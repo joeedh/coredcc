@@ -9,6 +9,8 @@
 
 #include <delayimp.h>
 
+#include <initializer_list>
+
 namespace {
 
 FARPROC WINAPI hostOfNodeApi(unsigned notify, PDelayLoadInfo info)
@@ -16,11 +18,15 @@ FARPROC WINAPI hostOfNodeApi(unsigned notify, PDelayLoadInfo info)
   if (notify != dliNotePreLoadLibrary || _stricmp(info->szDll, "node.exe") != 0) {
     return nullptr;
   }
-  HMODULE host = GetModuleHandleA("node.dll"); /* NW.js */
-  if (!host) {
-    host = GetModuleHandleA(nullptr); /* node.exe, or an executable that exports N-API */
+  /* NW.js's node.dll, a shared-library Node's libnode.dll, else the executable (node.exe,
+   * or another that exports N-API). Only a module that exports N-API counts. */
+  for (const char *name : {"node.dll", "libnode.dll"}) {
+    HMODULE host = GetModuleHandleA(name);
+    if (host && GetProcAddress(host, "napi_module_register")) {
+      return reinterpret_cast<FARPROC>(host);
+    }
   }
-  return reinterpret_cast<FARPROC>(host);
+  return reinterpret_cast<FARPROC>(GetModuleHandleA(nullptr));
 }
 
 } // namespace

@@ -31,6 +31,9 @@ namespace coredcc::script::napi {
  *   that env is torn down (a `process.dlopen` of the loaded file makes a second env);
  * - a bound signature is one the N-API runtime can't marshal (scan.h);
  * - litestl's own checks of `mgr` fail.
+ *
+ * Only a successful install claims the env: after a refusal for `mgr`, a second attempt
+ * reports the same reason.
  */
 napi_value
 install(napi_env env, napi_value exports, litestl::binding::BindingManager *mgr);

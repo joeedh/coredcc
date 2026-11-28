@@ -311,9 +311,11 @@ litestl::util::string callSlotOffThread(uint32_t h)
 }
 
 /**
- * Sends this module's stderr to the file `path`, unbuffered, and returns true if it
- * could. For the native test app: the renderer's own stderr reaches no one, so a failed
- * check's message would be lost with it (P6a, native A3).
+ * Sends stderr to the file `path`, unbuffered, and returns true if it could. With the
+ * shared CRT (/MD) that is the whole process's stderr, not only this module's: the host's
+ * and every other DLL's writes go to the file too. For the native test app: the renderer's
+ * own stderr reaches no one, so a failed check's message would be lost with it (P6a,
+ * native A3).
  */
 bool redirectStderr(const litestl::util::string &path)
 {

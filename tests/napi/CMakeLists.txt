@@ -9,9 +9,13 @@ if(NOT COREDCC_NODE)
   message(FATAL_ERROR "COREDCC_NAPI's tests need node on the PATH")
 endif()
 
+# An addon that install refuses (bad_addon.cc).
+coredcc_napi_addon(coredcc_napi_bad_test OUTPUT_NAME coredcc_bad SOURCES bad_addon.cc)
+
 add_test(NAME napi_load
   COMMAND "${COREDCC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/load.mjs"
     --addon $<TARGET_FILE:coredcc_napi>
+    --bad-addon $<TARGET_FILE:coredcc_napi_bad_test>
     --gen-exe $<TARGET_FILE:coredcc_gen_ts>
     --out "${CMAKE_CURRENT_BINARY_DIR}/load")
 set_tests_properties(napi_load PROPERTIES LABELS napi)

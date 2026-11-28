@@ -31,6 +31,26 @@ void bumpByPointer(int32_t *v)
   (*v)++;
 }
 
+/* A struct with a field N-API can't write (a pointer to an int) beside ones it can. */
+struct Fields {
+  int32_t plain = 0;
+  int32_t *counter = nullptr;
+  Fields *next = nullptr;
+
+  static litestl::binding::types::Struct<Fields> *defineBindings()
+  {
+    static litestl::binding::types::Struct<Fields> *st = nullptr;
+    if (!st) {
+      litestl::alloc::PermanentGuard guard;
+      st = new litestl::binding::types::Struct<Fields>("scan::Fields", sizeof(Fields));
+      BIND_STRUCT_MEMBER(st, plain);
+      BIND_STRUCT_MEMBER(st, counter);
+      BIND_STRUCT_MEMBER(st, next);
+    }
+    return st;
+  }
+};
+
 bool anyMentions(const litestl::util::Vector<litestl::util::string> &lines,
                  const char *what)
 {
@@ -65,11 +85,25 @@ void test_finds_unsupported()
   test_assert(!anyMentions(issues, "addOne"));
 }
 
+void test_finds_unsupported_fields()
+{
+  litestl::alloc::PermanentGuard guard;
+  auto *mgr = new litestl::binding::BindingManager();
+  mgr->add(litestl::binding::Bind<Fields>());
+  const auto issues = sn::unsupportedSignatures(*mgr);
+  for (const auto &line : issues) {
+    fprintf(stderr, "  %s\n", line.c_str());
+  }
+  test_assert(issues.size() == 1);
+  test_assert(anyMentions(issues, "scan::Fields.counter"));
+}
+
 } // namespace
 
 int main()
 {
   test_coredcc_bindings();
   test_finds_unsupported();
+  test_finds_unsupported_fields();
   return test_end();
 }

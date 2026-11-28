@@ -180,6 +180,29 @@ const char *slotReturn(const lbt::Method *m)
   }
 }
 
+/* ---- fields, read by toJS and written by assign (napi_runtime.cc) ---- */
+
+const char *fieldType(const BindingBase *t)
+{
+  t = strip(t);
+  switch (t->type) {
+  case BindingType::Number:
+  case BindingType::Boolean:
+  case BindingType::Enum:
+  case BindingType::Struct:
+  case BindingType::Array:
+    return nullptr;
+  case BindingType::Pointer:
+    return isPointerToStruct(t) ? nullptr : "a pointer to a non-struct (assign can't write it)";
+  case BindingType::Reference:
+    return asStruct(static_cast<const lbt::Reference *>(t)->refType)
+               ? nullptr
+               : "a reference to a non-struct (assign can't write it)";
+  default:
+    return "a kind toJS reads as undefined";
+  }
+}
+
 void report(Vector<string> &out,
             const string &where,
             const char *why,
@@ -222,6 +245,9 @@ Vector<string> unsupportedSignatures(const lb::BindingManager &mgr)
       continue;
     }
     const string owner = st->buildFullName();
+    for (const lbt::StructMember &f : st->members) {
+      report(out, owner + "." + f.name, fieldType(f.type), f.type);
+    }
     for (const lbt::Method *m : st->methods) {
       scanMethod(out, owner, m, st->isInterface);
     }

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // The ctest napi_load (tests/napi/CMakeLists.txt): loads coredcc.node in this Node, runs
 // checks.cjs on it, and compares the TypeScript the addon generates with coredcc_gen_ts's,
-// file for file, so the two backends' types can't drift.
+// file for file, so the two backends' types can't drift. It also requires an addon that
+// install refuses, twice, and checks that both attempts give the refusal's own reason.
 //
-//   node load.mjs --addon <coredcc.node> --gen-exe <coredcc_gen_ts> --out <scratch dir>
+//   node load.mjs --addon <coredcc.node> --bad-addon <coredcc_bad.node> --gen-exe <coredcc_gen_ts> --out <scratch dir>
 import {spawnSync} from 'node:child_process'
 import {mkdirSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {createRequire} from 'node:module'
@@ -11,15 +12,33 @@ import {join, relative, resolve, sep} from 'node:path'
 import {parseArgs} from 'node:util'
 
 const require = createRequire(import.meta.url)
-const {values: opts} = parseArgs({options: {addon: {type: 'string'}, 'gen-exe': {type: 'string'}, out: {type: 'string'}}})
-if (!opts.addon || !opts['gen-exe'] || !opts.out) {
-  console.error('usage: node load.mjs --addon <coredcc.node> --gen-exe <coredcc_gen_ts> --out <dir>')
+const {values: opts} = parseArgs({
+  options: {addon: {type: 'string'}, 'bad-addon': {type: 'string'}, 'gen-exe': {type: 'string'}, out: {type: 'string'}},
+})
+if (!opts.addon || !opts['bad-addon'] || !opts['gen-exe'] || !opts.out) {
+  console.error('usage: node load.mjs --addon <coredcc.node> --bad-addon <coredcc_bad.node> --gen-exe <coredcc_gen_ts> --out <dir>')
   process.exit(2)
 }
 const addonPath = resolve(opts.addon)
 
 const seen = require('./checks.cjs').check(addonPath)
 console.log(`loaded ${addonPath}: ${seen.bindings} bindings`)
+
+/* A refused install leaves the addon unclaimed, so a retry says why again. */
+const bad = resolve(opts['bad-addon'])
+for (let attempt = 1; attempt <= 2; attempt++) {
+  let error = ''
+  try {
+    require(bad)
+  } catch (err) {
+    error = String(err?.message ?? err)
+  }
+  if (!/can't marshal:[^]*bad::bumpByRef\(v\)/.test(error)) {
+    console.error(`require #${attempt} of ${bad}: expected the scan's refusal, got: ${error || 'no error'}`)
+    process.exit(1)
+  }
+}
+console.log('a refused addon gives its reason on each require')
 
 const native = join(resolve(opts.out), 'gen-native')
 rmSync(native, {recursive: true, force: true})
