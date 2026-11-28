@@ -352,6 +352,39 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a JS RangeError text inside a coredcc Status means the stack, not coredcc, ran
   out. Count the levels with a command that stops at a given depth.
 
+### An addon loads in Node but the NW.js page dies at its `require`
+- **Symptom:** in NW.js, the page stops at `require('...node')` with no error and no log line, and nw.exe exits 0.
+  The same file loads in Node.
+- **Cause:** the addon imports the node-api functions from `node.exe`. NW.js has them in `node.dll`, so the
+  loader can't bind them and the renderer ends.
+- **Fix:** build the addon with `coredcc_napi_addon` (`cmake/CoredccNapi.cmake`), which delay-loads `node.exe`
+  and links `bind/napi/delay_load.cc`, whose hook answers with `node.dll` or the host exe.
+- **How to spot it next time:** `dumpbin /imports` on the `.node`. `node.exe` should be among the delay-load
+  imports, not the ordinary ones.
+
+### LNK1104 on a `.node` file
+- **Symptom:** relinking `coredcc.node` or `coredcc_testapp.node` fails with LNK1104, "cannot open file".
+- **Cause:** a running Node or NW.js has the addon loaded, and Windows keeps a loaded DLL locked.
+- **Fix:** end that process (a test app left open by `pnpm run launch`, or a hung test), then build again.
+- **How to spot it next time:** `Get-Process node, nw` before a build that relinks an addon.
+
+### "already in use by another environment" from coredcc's addon
+- **Symptom:** a `require` or `process.dlopen` of the addon throws that message.
+- **Cause:** the addon serves one `napi_env` per process. A `process.dlopen` of a file that is already loaded runs
+  its init again with a new env, and so does a worker thread, or a `require` after the require cache was cleared.
+- **Fix:** require it once, on the main thread, and keep the exports. `load()` returns the same backend again.
+- **How to spot it next time:** the refusal is `install`'s (`bind/napi/addon.cc`); `checks.cjs` in `tests/napi`
+  shows the `dlopen` that triggers it.
+
+### A native crash in the test app leaves no dump and no message
+- **Symptom:** on the native backend, the page vanishes (the CDP socket closes), NW.js exits 0, and there is no
+  crash dump and no `CDCC_CHECK` text in nw.exe's output.
+- **Cause:** with the CRT's dialogs off, `abort()` is `_exit(3)`: nothing for crashpad to write. The renderer's
+  stderr reaches no one.
+- **Fix:** read `<--apptest-log>.stderr`. The native page sends the addon's stderr there (`testapp::redirectStderr`);
+  a failed test keeps it in `apps/testapp/test-artifacts/`.
+- **How to spot it next time:** `app.crashed()` is true, and the exit code says nothing.
+
 ## Techniques
 
 ### Checking that a regression test can fail

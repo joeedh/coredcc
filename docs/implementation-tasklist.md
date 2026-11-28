@@ -12,7 +12,7 @@ States: `todo`, `planning`, `pressure-tested`, `in progress`, `done`, `reviewed`
 | # | Plan | Phase | Depends on | State | Feature report |
 |---|---|---|---|---|---|
 | 1 | [Architecture](plans/2026-11-19-architecture.md) | all | — | pressure-tested | — |
-| 2 | [Integration test app](plans/2026-11-19-test-app.md) | TA0–TA4 | staged with P0–P6 | in progress (TA0-TA3 done) | — |
+| 2 | [Integration test app](plans/2026-11-19-test-app.md) | TA0–TA4 | staged with P0–P6 | in progress (TA0-TA3 done; TA4 built in P6a) | — |
 | 3 | [P0 scaffold and interface system](plans/2026-11-19-p0-scaffold-interfaces.md) | P0 | 1, 4 | reviewed | [interfaces](reports/feature-report-interfaces-2026-11-20.md) |
 | 4 | [P0b litestl PRs](plans/2026-11-19-p0-scaffold-interfaces.md#litestl-prs-p0b) | P0b | 1 | done (litestl #4 B, #5 A, #6 C1 merged; C2 moves to P1f) | — |
 | 5 | [P1 application spine: library, props, datapath, commands](plans/2026-11-20-p1-application-spine.md) | P1 | 3 | reviewed | [props and parsers](reports/feature-report-props-parse-2026-11-21.md); [library and datapath](reports/feature-report-lib-api-2026-11-21.md); [commands and undo](reports/feature-report-command-2026-11-21.md); [script bindings](reports/feature-report-bind-2026-11-22.md); [TS spike](reports/feature-report-ts-spike-2026-11-22.md); [TA1](reports/feature-report-ta1-2026-11-23.md) |
@@ -22,7 +22,7 @@ States: `todo`, `planning`, `pressure-tested`, `in progress`, `done`, `reviewed`
 | 9 | [P5 graph and instancing](plans/2026-11-24-p5-graph.md) | P5 | 5 | reviewed | [graph](reports/feature-report-graph-2026-11-25.md) |
 | 10 | [P5c scene evaluator](plans/2026-11-25-p5c-scene-evaluator.md) | P5c | 7, 9 | reviewed | [scene evaluator](reports/feature-report-scene-evaluator-2026-11-25.md) |
 | 10b | [Naming pass](plans/2026-11-26-naming-pass.md) (audit: [naming](reports/naming-audit-2026-11-26.md)) | before P6 | 8, 10 | reviewed | [naming pass](reports/feature-report-naming-2026-11-26.md) |
-| 11 | [P6a N-API addon](plans/2026-11-28-p6a-napi-addon.md) (risks: [appendix](plans/2026-11-28-p6a-napi-addon-risks.md)) | P6a, TA4 | 8, 10, 10b | planned | napi addon |
+| 11 | [P6a N-API addon](plans/2026-11-28-p6a-napi-addon.md) (risks: [appendix](plans/2026-11-28-p6a-napi-addon-risks.md)) | P6a, TA4 | 8, 10, 10b | in progress (steps 1-6 built; litestl #21 and the feature review open) | napi addon |
 | 11b | P6 integration: faberforge and ubertopo spikes, UnrealHistory | P6b+ | 11 | todo | integration |
 
 Each plan file is created in `docs/plans/` when its phase starts, and its row is linked

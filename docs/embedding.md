@@ -157,6 +157,9 @@ Unreal, coredcc is exactly one module, so they exist once.
 - Foreign (JS) interface implementations are thread-affine. Parallel algorithms check
   the `threadAffine` flag and either run serially or gather foreign data on the main
   thread first.
+  - **Under N-API, a foreign call from another thread fails at once** with "no foreign host": litestl's host is
+    per thread, and only the thread that loaded the addon has one. The slot's Status is Internal. Nothing waits
+    for the main thread.
 - **Queries of a `GeometryBvh`, `Bvh` or `AnyBvh` are const** and may run on several threads at once, but
   not while it is built or refitted.
 - **coredcc uses litestl's task pool** (`parallel_for`) in these places, and nowhere else so far:
@@ -316,6 +319,33 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
   any pick. Off the object, samples lie on the plane through the last hit.
 - **Symmetry** of the object's data block (or of the object) mirrors the samples when the `symmetry` setting
   is on. Each copy has `mirror` set.
+
+## Node and NW.js
+coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(addon)` takes the addon's exports
+(P6a, [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)).
+- **Build your own addon** with `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)`
+  (`cmake/CoredccNapi.cmake`), and register your types in it, so that they share coredcc's image (see
+  "Interfaces across binary images"). Its init calls `coredcc::script::napi::install(env, exports, manager)`
+  (`bind/napi/addon.h`). `coredcc.node` is coredcc's bindings alone.
+- **Loading:** `require()` the `.node` file, then `load(require(path))`. The same binary loads in Node and in
+  NW.js: `/DELAYLOAD:node.exe` and a hook (`bind/napi/delay_load.cc`) resolve the node-api calls against the
+  host exe, or NW.js's `node.dll`. An addon without the hook dies silently at the `require` in NW.js.
+- **One thread and one env per process.** A second env, such as a `process.dlopen` of the loaded file or a
+  worker thread that requires it, is refused with "already in use by another environment".
+- **`install` checks the bindings** for parameter and return types the N-API runtime can't pass (`scan.h`), and
+  throws a list of them.
+- **Teardown at Node exit:** Node runs cleanup hooks first and finalizers after, when litestl's foreign host is
+  already gone. So the TS layer closes the open `Session`s on `process.once('exit')`, newest first. A host that no
+  Session owns is left to its finalizer, which runs after the hooks; the teardown test covers that path too.
+  NW.js runs neither at a quit: the renderer is ended.
+- **DrawList bytes are copied** out of C++ by `readDrawList`, through a span. That is cheap once litestl #21 is
+  in: about 0.06 ms for 240 KB.
+- **A failed `CDCC_CHECK` or `abort()` ends the process**, as it does natively. In NW.js that is the renderer: the
+  CDP socket closes, and nw.exe still exits 0. Its stderr reaches no one, so a host that wants the message must
+  send stderr to a file (the test app's `testapp::redirectStderr`).
+- **Nesting:** each level of a script command that runs another uses about 40 KB of V8's stack, so 22 levels fit
+  in a Debug build and 25 in RelWithDebInfo, short of the executor's 32. Beyond that the call fails cleanly with
+  "Maximum call stack size exceeded". Node's `--stack-size` raises the limit.
 
 ## Unreal
 `apps/unreal-spike/` is an Editor module that hosts coredcc's history and tools (`node tools/unreal-spike.mjs`;

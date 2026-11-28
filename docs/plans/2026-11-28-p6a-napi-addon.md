@@ -423,12 +423,12 @@ What was built differently from the plan above, step by step.
   `spike.test.ts` checks that no handle is taken.
 - **The exit listener keeps weak references** to the open sessions, so that a dropped session is still collected.
 
-### Step 3
+### Step 3 (`233de5e`)
 - The disposed-context test the pressure test asked for already existed (`spike.test.ts`, "T1, T8, T11").
 - `tests/support/no_dialogs.cc` is linked into the test addon as it is, rather than copied into `napi_entry.cc`.
 - `run.mjs` counts skips from a TAP report it writes beside the spec output.
 
-### Step 4
+### Step 4 (`84853ef`)
 - **Native nesting stops short of the executor's cap.** Each level of a script command that invokes another runs
   C++ frames on V8's own stack (WASM keeps them in linear memory). With Node's default stack, about 22 levels fit in a
   Debug build and 25 in RelWithDebInfo, so TA1's A1 (a command that invokes itself) fails with "Maximum call stack size
@@ -442,7 +442,7 @@ What was built differently from the plan above, step by step.
 - The clean-quit test can check little: `close()` marks the quit as expected before it sends it, and NW.js runs no
   teardown (see "Pressure test"). It checks `crashed()` before and after, and exit code 0.
 
-### Step 5: DrawList reads, measured
+### Step 5 (`5761732`): DrawList reads, measured
 - Per frame in Node, averaged over 500 frames (gizmo) or 50 (lines): `drawTools` into a list, then `readDrawList`
   (`byteSize` and 64 KB `drawListRead`s into a `Uint8Array`), then `decodeDrawList`. "Read" is the read's share of
   draw plus read. TA3's scene is one selected object under `core.tool.transform`; "10k lines" is a TS overlay of
@@ -467,6 +467,21 @@ What was built differently from the plan above, step by step.
 - **WASM's read is now the slower one**, unchanged by #21: 0.86 ms per 64 KB, 63% of the 10k-line frame. The TS
   runtime copies a span out of the heap itself. `readDrawList(list, {view: true})` avoids it, but `drawTools` returns
   the bytes, which a view would not keep valid. Outside P6a; noted for the drawing work.
+
+### Step 6: documents, and what is left
+- Updated: `building.md` (the addons, their labels, the gates), `embedding.md` ("Node and NW.js", and off-thread
+  calls under "Threading"), `modules.md`, `naming.md`, `drawlist-format.md`, `debugging.md` (five entries), the
+  architecture plan's §10, §13 and two "Still unverified" items, the test app plan's TA4, and the task list.
+- **Local gate times** (2 jobs, warm cache): pre-commit 25-39 s; `native-clang-debug` 86-469 s (174 tests, with
+  `testapp_napi`); `native-msvc-debug` 126-631 s; `wasm-st-debug` 108-647 s. The ranges are cache-warm against
+  rebuilt-after-a-litestl-change.
+- **Left:**
+  - litestl #21: merge, then move the gitlink, which closes R3.
+  - CI times on GitHub: nothing is pushed yet, so the table in "Gates and CI" is still the estimate.
+  - `native-clang-release` and `native-msvc-release` in CI mode, not run locally (`native-clang-release` runs as
+    pre-commit, with the N-API tests).
+  - The feature review (task list, "Feature reviews").
+  - The 40 KB of stack per nesting level (step 4).
 
 ## Pressure test
 Done 2026-11-28 by a fresh agent that saw the plan and the code but not the author's reasoning. Probes are in the

@@ -36,6 +36,9 @@ How coredcc names things that scripts and hosts see. New code follows these rule
   `name()`, and `id()` is its hash (`CommandId`, `TypeId`). Facade parameters call the text `id`.
 
 ## TS
+- **A facade's registered name is in the script namespace,** `coredcc::getValue`, although the C++ function is in
+  `coredcc::script`. That name is its key on both backends (WASM and N-API), and decides its generated TS file
+  (`coredcc-gen/coredcc/functions.ts`), so it is the same everywhere.
 - **TS types take the C++ name** of the same thing: `NodeExecContext`, `DrawRecord`, `InvocationChecks`. The
   exception is `ToolEvent`, which wraps `InputEvent`, because DOM declares a global `InputEvent`.
 - **TS functions are verb first for actions** and noun phrases for queries, even where the facade is subject

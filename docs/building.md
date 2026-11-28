@@ -36,15 +36,32 @@ Only Windows is built and tested so far.
 - WASM tests run in node.
 - `wasm-mt` needs COOP and COEP headers in a browser. `wasm-st` doesn't.
 
+## N-API addons
+The native presets also build coredcc as Node addons (`COREDCC_NAPI`, on by default in coredcc's own build).
+Design: [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md).
+- **Targets:** `coredcc_napi` (`coredcc.node`: coredcc's bindings) and `coredcc_testapp_napi`
+  (`coredcc_testapp.node`: the test app's host, when tests are built). One binary loads in Node and in NW.js.
+- **Your own addon:** `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)` from
+  `cmake/CoredccNapi.cmake` ([embedding.md](embedding.md), "Node and NW.js").
+- **Tests, by label** (each needs what the one before it does):
+  - `napi`: `napi_load`. Needs Node.
+  - `napi-node`: `spike_napi`, the Node suites of `tests/wasm` on the test addon. Needs `npm ci` in `tests/wasm`.
+  - `napi-nw`: `napi_load_nw` and `testapp_napi` (the test app on the native backend). Need `pnpm install` in
+    `apps/testapp`.
+- `-LE napi-n` leaves out both of the last two. Label patterns reach ctest through `cmd.exe`, so `|` can't be used.
+
 ## Gates
 
 | Gate | When | What |
 |---|---|---|
-| `node tools/gate.mjs pre-commit` | by hand, before a commit of anything but documentation. It is not a git hook | builds and tests `native-clang-release` |
+| `node tools/gate.mjs pre-commit` | by hand, before a commit of anything but documentation. It is not a git hook | builds and tests `native-clang-release`, with `napi_load` and `spike_napi` required |
 | `node tools/gate.mjs ci` | by GitHub, after a push to master and for a pull request | builds and tests the four native presets, `wasm-st-debug` and `wasm-mt-debug`; builds the benchmarks |
 
 - **They fail** if a test fails, times out, is skipped, is disabled or can't run, and if the script tests
-  (`spike_ts`, `testapp`) aren't there. Missing dependencies are a failure.
+  (`spike_ts`, `testapp`, and natively `napi_load`, `spike_napi`, `napi_load_nw`, `testapp_napi`) a step requires
+  aren't there. Missing dependencies are a failure.
+- **The N-API tests in CI:** `native-clang-debug` runs all four. The other native jobs run `napi_load` and leave
+  out `napi-node` and `napi-nw`, which need the script dependencies only that job installs.
 - **They fail if the code changes while they run.** Documentation may change: `docs/` and `*.md`.
 - **After a failure** the other presets still run. Logs are `build/gate/<preset>.log`.
 - **Options:** `--jobs N` (5), `--fresh` to configure from scratch, and `--only <preset>`, as often as you
@@ -70,9 +87,11 @@ Only Windows is built and tested so far.
 it. `tools\devshell.cmd clang-format -i <file>` formats a file.
 
 ## Test app
-`apps/testapp` is an NW.js app that hosts the wasm-st module. Build `wasm-st-debug` first.
+`apps/testapp` is an NW.js app that hosts the wasm-st module, or the native addon. Build `wasm-st-debug` first.
 - **Tests:** `pnpm test` there, or the wasm-st ctest `testapp`. They launch NW.js on throwaway profiles and
   drive it over CDP.
+- **On the native backend:** the native ctest `testapp_napi`, or `node ctest.mjs --addon <coredcc_testapp.node>`.
+  `COREDCC_TESTAPP_ADDON` makes the launcher pass the addon instead of a module.
 - **By hand:** `pnpm run launch`, then `node apps/testapp/cdp.mjs --port <port> call info`.
 - **Types:** `pnpm run typecheck`.
 - Design: [plans/2026-11-19-test-app.md](plans/2026-11-19-test-app.md).

@@ -114,6 +114,9 @@ A module uses those above it, and no others.
   Their names follow [naming.md](naming.md).
 - `ts/`: the TypeScript layer, with plain values in and out and errors as exceptions. `ts/index.ts` has its
   rules.
+- `napi/` (`coredcc_bind_napi`, when `COREDCC_NAPI` is on): the N-API addon. `addon.h`'s `install` puts a
+  binding manager into an addon's exports; `coredcc_addon.cc` is `coredcc.node`. See [embedding.md](embedding.md),
+  "Node and NW.js".
 
 ## Examples
 There is no tutorial yet. These tests are small and complete:
@@ -122,4 +125,4 @@ There is no tutorial yet. These tests are small and complete:
 - `tests/graph/test_graph_scene.cc`: a graph that drives transforms.
 - `tests/tool/tool_fixture.h`: a headless host of tools, driven by events.
 - `tests/wasm/spike.test.ts`, `scene.test.ts`, `ui.test.ts` and `tool.test.ts`: all of it from TypeScript.
-- `source/coredcc/testapp/`: a host. `apps/unreal-spike/`: an Unreal Editor host of the history and the tools.
+- `source/coredcc/testapp/`: a host, as a WASM module and as an N-API addon. `apps/unreal-spike/`: an Unreal Editor host of the history and the tools.
