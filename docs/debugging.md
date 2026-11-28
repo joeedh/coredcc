@@ -375,6 +375,9 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** require it once, on the main thread, and keep the exports. `load()` returns the same backend again.
 - **How to spot it next time:** the refusal is `install`'s (`bind/napi/addon.cc`); `checks.cjs` in `tests/napi`
   shows the `dlopen` that triggers it.
+- **Not this cause:** a first `require` that `install` refused (its scan found signatures it can't marshal).
+  Until the P6a review, that refusal kept the env claimed, so each later `require` gave this message instead of
+  the list. Now the list comes back each time. With an older build, look for the first `require`'s error.
 
 ### A native crash in the test app leaves no dump and no message
 - **Symptom:** on the native backend, the page vanishes (the CDP socket closes), NW.js exits 0, and there is no

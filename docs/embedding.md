@@ -3,7 +3,8 @@
 Rules for hosting coredcc inside another process: an Unreal editor module, Maya, a
 Node/NW.js addon, or a WASM page. The requirement is in architecture §2: coredcc owns no
 global mutable state. Every registry lives in a `coredcc::Runtime`, and several Runtimes
-may coexist in one process.
+may coexist in one process. The one exception is the N-API addon's env guard (see "Node and
+NW.js").
 
 ## litestl's process globals
 coredcc accepts these. They exist once per copy of litestl linked into the process. In
@@ -15,6 +16,12 @@ Unreal, coredcc is exactly one module, so they exist once.
 | Task pool | `util/task.cc` (`TaskPool pool`) | Shared by every `parallel_for` caller. coredcc never calls `task::run` and never raises `ScopedBandCount` above 1. Calling `parallel_for` from inside a worker can starve the pool. |
 | String keys | `util/string.cc` (`keymap`, `stringkey_idgen`) | `get_stringkey` interns into a global map with no lock. coredcc never calls it from worker threads. Interned strings are never freed. |
 | Binding descriptors | `binding/` | Allocated with `new` and never freed, by design. coredcc builds its cached interface descriptors under `alloc::PermanentGuard`, on the main thread only. |
+
+coredcc adds one global of its own, in N-API addons only:
+
+| Global | Where | Notes |
+|---|---|---|
+| The addon's env | `bind/napi/addon.cc` (`g_env`, atomic) | The `napi_env` that the addon serves, one per copy of the addon. It guards litestl's globals above and its per-thread foreign host, which one env at a time may use. A failed `install` leaves it free; an env's cleanup hook frees it. |
 
 ## Host build flags
 - coredcc builds with exceptions and RTTI off. When coredcc is the top-level project it
@@ -328,12 +335,23 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
   "Interfaces across binary images"). Its init calls `coredcc::script::napi::install(env, exports, manager)`
   (`bind/napi/addon.h`). `coredcc.node` is coredcc's bindings alone.
 - **Loading:** `require()` the `.node` file, then `load(require(path))`. The same binary loads in Node and in
-  NW.js: `/DELAYLOAD:node.exe` and a hook (`bind/napi/delay_load.cc`) resolve the node-api calls against the
-  host exe, or NW.js's `node.dll`. An addon without the hook dies silently at the `require` in NW.js.
+  NW.js: `/DELAYLOAD:node.exe` and a hook (`bind/napi/delay_load.cc`) resolve the node-api calls against
+  NW.js's `node.dll`, a shared-library Node's `libnode.dll`, or the host exe. An addon without the hook dies
+  silently at the `require` in NW.js.
+- **`load(module, opts)`:** `opts.getManager` names a WASM module's manager export (default `CDCC_GetManager`);
+  an addon ignores it. `opts.replace` switches from the loaded module to another, and invalidates everything
+  made through the first; without it, a second module is refused. `load(module, getManager, opts)` is the
+  older form, and still works.
 - **One thread and one env per process.** A second env, such as a `process.dlopen` of the loaded file or a
   worker thread that requires it, is refused with "already in use by another environment".
-- **`install` checks the bindings** for parameter and return types the N-API runtime can't pass (`scan.h`), and
-  throws a list of them.
+- **Each env leaks one litestl N-API `Runtime`,** on purpose: its wrappers and finalizers point at it until the
+  env is gone. A process that runs a series of workers, each loading the addon after the last one ended, leaks
+  one per worker.
+- **An NW.js page reload keeps the env.** The new page's `require` returns the same exports, and `load()` takes
+  them again. Nothing closes the Sessions the old page left open.
+- **`install` checks the bindings** for parameter, return and field types the N-API runtime can't pass
+  (`scan.h`), and throws a list of them. The refusal doesn't claim the env, so a second `require` gives the
+  same list, not "already in use".
 - **Teardown at Node exit:** Node runs cleanup hooks first and finalizers after, when litestl's foreign host is
   already gone. So the TS layer closes the open `Session`s on `process.once('exit')`, newest first. A host that no
   Session owns is left to its finalizer, which runs after the hooks; the teardown test covers that path too.
@@ -342,7 +360,8 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
   in: about 0.06 ms for 240 KB.
 - **A failed `CDCC_CHECK` or `abort()` ends the process**, as it does natively. In NW.js that is the renderer: the
   CDP socket closes, and nw.exe still exits 0. Its stderr reaches no one, so a host that wants the message must
-  send stderr to a file (the test app's `testapp::redirectStderr`).
+  send stderr to a file (the test app's `testapp::redirectStderr`, which with the shared CRT redirects the
+  whole process's stderr).
 - **Nesting:** each level of a script command that runs another uses about 40 KB of V8's stack, so 22 levels fit
   in a Debug build and 25 in RelWithDebInfo, short of the executor's 32. Beyond that the call fails cleanly with
   "Maximum call stack size exceeded". Node's `--stack-size` raises the limit.
