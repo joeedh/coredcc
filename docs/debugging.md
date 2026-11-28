@@ -341,6 +341,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** check the exit status of `tools/unreal-spike.mjs`, not only the report.
   Before renaming, grep the spike for `->Name(` and `::Name` on engine types.
 
+### Nested script commands fail with "Maximum call stack size exceeded" on N-API
+- **Symptom:** TA1's A1 (a script command that invokes itself) passed on wasm-st, but on the native test app it
+  failed with `Internal: exec: Maximum call stack size exceeded` instead of OutOfRange "nested deeper than 32".
+- **Cause:** under N-API each level's C++ frames (executor, binding dispatch, foreign call) are on the thread's
+  stack, which V8 counts against its own limit; under WASM they are in linear memory. About 22 levels fit in a
+  Debug build and 25 in RelWithDebInfo, with Node's default `--stack-size`.
+- **Fix:** none yet; A1 accepts the stack error on native (P6a plan, "Outcome", step 4). `node --stack-size=4000`
+  lets all 32 levels run, which confirms the cause.
+- **How to spot it next time:** a JS RangeError text inside a coredcc Status means the stack, not coredcc, ran
+  out. Count the levels with a command that stops at a given depth.
+
 ## Techniques
 
 ### Checking that a regression test can fail

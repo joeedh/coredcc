@@ -2,17 +2,18 @@
 /**
  * Builds the page (`pnpm run build`):
  *
- *   node build.mjs [--node-module <coredcc_testapp_node.mjs>]
+ *   node build.mjs [--node-module <coredcc_testapp_node.mjs> | --addon <coredcc_testapp.node>]
  *
  * 1. `dist/app.js` from `src/main.ts`: the shell and the testbus, no coredcc.
- * 2. With the test app's wasm-st module built (source/coredcc/testapp), the coredcc
- *    backend:
+ * 2. With the test app's wasm-st module or its N-API addon built (source/coredcc/testapp),
+ *    the coredcc backends:
  *    - generates the bindings' TS into `gen/` from the module's *node* variant (the web
- *      variant can't run here; both have the same bindings);
- *    - bundles `src/backend/wasm.ts` into `dist/backend-wasm.js`, with coredcc's TS
- *      layer and litestl's runtime.
- *    Without the module it says so and skips this: the page then runs with no backend,
- *    and TA1's tests skip.
+ *      variant can't run here) or from the addon; all have the same bindings;
+ *    - bundles `src/backend/wasm.ts` into `dist/backend-wasm.js` and
+ *      `src/backend/native.ts` into `dist/backend-native.js`, with coredcc's TS layer and
+ *      litestl's runtime.
+ *    Without either it says so and skips this: the page then runs with no backend, and
+ *    TA1's tests skip.
  *
  * The page picks the *web* module at launch (`--apptest-module`, nwjs/launcher.mjs), so a
  * build doesn't depend on which build tree's module it was generated from.
@@ -36,12 +37,20 @@ const tmpSuffix = `.${process.pid}.tmp`
 /** The default node module: the wasm-st Debug build. */
 const DEFAULT_NODE_MODULE = join(root, 'build/wasm-st/source/coredcc/testapp/Debug/coredcc_testapp_node.mjs')
 
-const {values: opts} = parseArgs({options: {'node-module': {type: 'string'}}})
-if (opts['node-module'] && !existsSync(opts['node-module'])) {
-  console.error(`[testapp] no module at --node-module ${opts['node-module']}`)
+const {values: opts} = parseArgs({options: {'node-module': {type: 'string'}, addon: {type: 'string'}}})
+for (const k of ['node-module', 'addon']) {
+  if (opts[k] && !existsSync(opts[k])) {
+    console.error(`[testapp] no file at --${k} ${opts[k]}`)
+    process.exit(1)
+  }
+}
+if (opts['node-module'] && opts.addon) {
+  console.error('[testapp] give --node-module or --addon, not both')
   process.exit(1)
 }
-const nodeModule = resolve(opts['node-module'] ?? DEFAULT_NODE_MODULE)
+/* What the bindings' TS is generated from. */
+const nodeModule = resolve(opts.addon ?? opts['node-module'] ?? DEFAULT_NODE_MODULE)
+const backends = ['backend-wasm', 'backend-native']
 
 /* Windows refuses a rename over a file another process has open, briefly. */
 function renameRetrying(from, to) {
@@ -70,7 +79,7 @@ const page = {bundle: true, format: 'esm', target: 'chrome140', sourcemap: true,
 await bundle(join(here, 'src/main.ts'), join(dist, 'app.js'), page)
 
 if (!existsSync(nodeModule)) {
-  for (const f of ['backend-wasm.js', 'backend-wasm.js.map']) rmSync(join(dist, f), {force: true})
+  for (const b of backends) for (const f of [`${b}.js`, `${b}.js.map`]) rmSync(join(dist, f), {force: true})
   rmSync(gen, {recursive: true, force: true}) /* stale bindings would type-check as current */
   console.warn(`[testapp] no wasm-st module at ${nodeModule}: building without the coredcc backend`)
   console.warn(String.raw`[testapp] build it with: tools\devshell.cmd cmake --build --preset wasm-st-debug`)
@@ -102,6 +111,7 @@ if (r.status !== 0) {
   process.exit(1)
 }
 await bundle(join(here, 'src/backend/wasm.ts'), join(dist, 'backend-wasm.js'), {...page, alias: alias(genTmp)})
+await bundle(join(here, 'src/backend/native.ts'), join(dist, 'backend-native.js'), {...page, alias: alias(genTmp)})
 rmSync(gen, {recursive: true, force: true})
 renameRetrying(genTmp, gen)
 console.log(`[testapp] built with the coredcc backend (bindings from ${nodeModule})`)

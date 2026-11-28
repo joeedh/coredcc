@@ -28,3 +28,10 @@ add_test(NAME spike_napi
     --addon $<TARGET_FILE:coredcc_testapp_napi>
     --out "${CMAKE_CURRENT_BINARY_DIR}/spike")
 set_tests_properties(spike_napi PROPERTIES LABELS napi-node SKIP_RETURN_CODE 77 TIMEOUT 600)
+
+# The NW.js test app on the native backend (TA4, apps/testapp/ctest.mjs). Serial, as
+# testapp is: both build into apps/testapp/dist.
+add_test(NAME testapp_napi
+  COMMAND "${COREDCC_NODE}" "${PROJECT_SOURCE_DIR}/apps/testapp/ctest.mjs"
+    --addon $<TARGET_FILE:coredcc_testapp_napi>)
+set_tests_properties(testapp_napi PROPERTIES LABELS napi-nw SKIP_RETURN_CODE 77 TIMEOUT 600 RUN_SERIAL TRUE)

@@ -30,6 +30,7 @@
 #include "litestl/binding/foreign.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <functional>
 
 #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
@@ -309,6 +310,26 @@ litestl::util::string callSlotOffThread(uint32_t h)
   return ok ? where : where + error;
 }
 
+/**
+ * Sends this module's stderr to the file `path`, unbuffered, and returns true if it
+ * could. For the native test app: the renderer's own stderr reaches no one, so a failed
+ * check's message would be lost with it (P6a, native A3).
+ */
+bool redirectStderr(const litestl::util::string &path)
+{
+#ifdef _WIN32
+  FILE *f = nullptr;
+  if (freopen_s(&f, path.c_str(), "w", stderr) != 0) {
+    return false;
+  }
+#else
+  if (!std::freopen(path.c_str(), "w", stderr)) {
+    return false;
+  }
+#endif
+  return std::setvbuf(stderr, nullptr, _IONBF, 0) == 0;
+}
+
 /** Aborts the module, for tests of how the page reports a dead backend. */
 void abortForTest()
 {
@@ -338,6 +359,7 @@ litestl::binding::BindingManager *manager()
     BIND_FUNCTION(mgr, "testapp::addBox", testapp::addBox, MARGS("h", "half"));
     BIND_FUNCTION(
         mgr, "testapp::callSlotOffThread", testapp::callSlotOffThread, MARGS("h"));
+    BIND_FUNCTION(mgr, "testapp::redirectStderr", testapp::redirectStderr, MARGS("path"));
     mgr->validate();
   }
   return mgr;

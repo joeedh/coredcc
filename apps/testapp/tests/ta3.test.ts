@@ -50,7 +50,7 @@ describe('TA3: the transform gizmo in the page', () => {
     app = await startApp({name: 'ta3'})
     const info = ok(await app.client.call('info'))
     if (info.backendMissing && !process.env.COREDCC_TESTAPP_REQUIRE_BACKEND) missing = info.backendError
-    else assert.equal(info.backend, 'wasm-st', `the backend failed to load: ${info.backendError}`)
+    else assert.equal(info.backend, process.env.COREDCC_TESTAPP_BACKEND ?? 'wasm-st', `the backend failed to load: ${info.backendError}`)
   })
   after(async () => {
     await app?.close({failed})

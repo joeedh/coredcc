@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * The wasm-st ctest `testapp` (tests/wasm/CMakeLists.txt): builds the page against the
- * given modules and runs every test file under `node --test`.
+ * The ctests `testapp` (wasm-st, tests/wasm/CMakeLists.txt) and `testapp_napi` (native,
+ * tests/napi/CMakeLists.txt): build the page against the given modules or addon and run
+ * every test file under `node --test`.
  *
  *   node ctest.mjs --node-module <coredcc_testapp_node.mjs> --module <coredcc_testapp.mjs>
+ *   node ctest.mjs --addon <coredcc_testapp.node>
  *
  * Exits 77 (a ctest skip) when the app can't run here: no `pnpm install`, no NW.js
  * binary, or a node too old to run `.ts` tests. Missing modules are a failure: ctest
@@ -22,12 +24,15 @@ const skip = (why) => {
   process.exit(77)
 }
 
-const {values: opts} = parseArgs({options: {'node-module': {type: 'string'}, module: {type: 'string'}}})
-if (!opts['node-module'] || !opts.module) {
-  console.error('usage: node ctest.mjs --node-module <coredcc_testapp_node.mjs> --module <coredcc_testapp.mjs>')
+const {values: opts} = parseArgs({
+  options: {'node-module': {type: 'string'}, module: {type: 'string'}, addon: {type: 'string'}},
+})
+const wasm = opts['node-module'] !== undefined && opts.module !== undefined
+if (wasm === (opts.addon !== undefined) || (!wasm && (opts['node-module'] || opts.module))) {
+  console.error('usage: node ctest.mjs (--node-module <coredcc_testapp_node.mjs> --module <coredcc_testapp.mjs> | --addon <coredcc_testapp.node>)')
   process.exit(2)
 }
-for (const m of [opts['node-module'], opts.module]) {
+for (const m of wasm ? [opts['node-module'], opts.module] : [opts.addon]) {
   if (!existsSync(m)) {
     console.error(`missing module: ${m}`)
     process.exit(1)
@@ -50,14 +55,18 @@ try {
 const node = (args, env = {}) =>
   spawnSync(process.execPath, args, {cwd: here, stdio: 'inherit', env: {...process.env, ...env}}).status ?? 1
 
-if (node([join(here, 'build.mjs'), '--node-module', resolve(opts['node-module'])]) !== 0) process.exit(1)
-if (!existsSync(join(here, 'dist', 'backend-wasm.js'))) {
+const source = wasm ? ['--node-module', resolve(opts['node-module'])] : ['--addon', resolve(opts.addon)]
+if (node([join(here, 'build.mjs'), ...source]) !== 0) process.exit(1)
+if (!existsSync(join(here, 'dist', wasm ? 'backend-wasm.js' : 'backend-native.js'))) {
   console.error('the build produced no coredcc backend')
   process.exit(1)
 }
+const backendEnv = wasm
+  ? {COREDCC_TESTAPP_MODULE: resolve(opts.module)}
+  : {COREDCC_TESTAPP_ADDON: resolve(opts.addon), COREDCC_TESTAPP_BACKEND: 'native'}
 process.exit(
   node(['--test', '--test-concurrency=4', '--test-reporter=spec', 'tests/**/*.test.ts'], {
-    COREDCC_TESTAPP_MODULE: resolve(opts.module),
+    ...backendEnv,
     /* TA1's tests fail rather than skip when the page has no backend. */
     COREDCC_TESTAPP_REQUIRE_BACKEND: '1',
   })

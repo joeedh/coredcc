@@ -10,6 +10,8 @@
  * (`info().backendMissing`); any other load failure fails them.
  */
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import {after, afterEach, before, beforeEach, describe, test} from 'node:test'
 import {DEBUG_MODULE} from '../nwjs/launcher.mjs'
@@ -23,7 +25,9 @@ interface Reply {
 
 /** The backend the page should report: TA4 runs these against 'native' too. */
 const EXPECTED_BACKEND = process.env.COREDCC_TESTAPP_BACKEND ?? 'wasm-st'
-const MODULE = process.env.COREDCC_TESTAPP_MODULE ?? DEBUG_MODULE
+const NATIVE = EXPECTED_BACKEND === 'native'
+/** The file the page loaded: the addon (native), or the web module. */
+const MODULE = (NATIVE ? process.env.COREDCC_TESTAPP_ADDON : undefined) ?? process.env.COREDCC_TESTAPP_MODULE ?? DEBUG_MODULE
 
 /** Starts the app; throws (failing the suite) if its backend failed to load. Returns
  * undefined when the build has none, so the suite skips. */
@@ -36,7 +40,7 @@ async function startWithBackend(name: string, appArgs: string[] = []): Promise<{
 const call = async (app: App, method: string, ...args: unknown[]): Promise<Reply> =>
   (await app.client.call(method, args)) as Reply
 
-describe('TA1: the wasm-st backend over CDP', () => {
+describe('TA1: the backend over CDP', () => {
   let app: App | undefined
   let missing: string | undefined
   let failed = false
@@ -270,8 +274,14 @@ describe('TA1: the wasm-st backend over CDP', () => {
   step('A1: a command that runs itself fails at the nesting cap, and the document is fine', async () => {
     await value('defineCommand', 'ta1.recurse', {}, `class { exec(ctx) { cdcc.invoke(ctx, 'ta1.recurse') } undo() {} }`)
     const e = await scriptError('exec', 'ta1.recurse')
-    assert.equal(e.code, 'OutOfRange')
-    assert.match(e.message, /nested deeper than 32/)
+    if (NATIVE && e.code === 'Internal') {
+      /* Natively, each level's C++ frames share V8's stack: about 22 levels fit in a Debug
+       * build, 25 in RelWithDebInfo (P6a "Outcome", step 4). The failure is still clean. */
+      assert.match(e.message, /Maximum call stack size exceeded/)
+    } else {
+      assert.equal(e.code, 'OutOfRange', e.message)
+      assert.match(e.message, /nested deeper than 32/)
+    }
     assert.deepEqual(await value('history'), {size: 0, canUndo: false, canRedo: false})
     assert.deepEqual(await value('exec', 'testapp.addCount(amount=2)'), {result: 2})
     assert.equal((await value('check')).liveInstances, 1)
@@ -307,26 +317,61 @@ describe('TA1: startup and a dead module', () => {
       }
     })
 
-  launched(
-    'A4: a wrong module fails to load, and is reported, not skipped',
-    'ta1-wrong-module',
-    [`--apptest-module=${MODULE.replace(/coredcc_testapp\.mjs$/, 'coredcc_testapp_node.mjs')}`],
-    async (_app, info) => {
-      assert.equal(info.backend, 'none')
-      assert.equal(info.backendMissing, undefined)
-      assert.match(info.backendError, /node variant/)
-    }
-  )
+  /* Each backend's own twins are registered for it alone: a skip would hide them. */
+  if (!NATIVE) {
+    launched(
+      'A4: a wrong module fails to load, and is reported, not skipped',
+      'ta1-wrong-module',
+      [`--apptest-module=${MODULE.replace(/coredcc_testapp\.mjs$/, 'coredcc_testapp_node.mjs')}`],
+      async (_app, info) => {
+        assert.equal(info.backend, 'none')
+        assert.equal(info.backendMissing, undefined)
+        assert.match(info.backendError, /node variant/)
+      }
+    )
 
-  launched('A3: an aborted module is reported, and later calls say so', 'ta1-abort', [], async (app) => {
-    const r = await call(app, 'abortForTest')
-    assert.equal(r.ok, false)
-    assert.match(r.error!.message, /module aborted/)
-    assert.match(r.error!.message, /testapp::abortForTest/, "the C++ check's text, from stderr")
-    const info = ok(await app.client.call('info'))
-    assert.match(info.backendError, /aborted/)
-    const later = await call(app, 'get', 'count')
-    assert.equal(later.ok, false)
-    assert.match(later.error!.message, /module aborted/)
-  })
+    launched('A3: an aborted module is reported, and later calls say so', 'ta1-abort', [], async (app) => {
+      const r = await call(app, 'abortForTest')
+      assert.equal(r.ok, false)
+      assert.match(r.error!.message, /module aborted/)
+      assert.match(r.error!.message, /testapp::abortForTest/, "the C++ check's text, from stderr")
+      const info = ok(await app.client.call('info'))
+      assert.match(info.backendError, /aborted/)
+      const later = await call(app, 'get', 'count')
+      assert.equal(later.ok, false)
+      assert.match(later.error!.message, /module aborted/)
+    })
+  } else {
+    /* Not a valid image: Windows' loader refuses it, which require reports. */
+    const notAnAddon = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ta1-')), 'not-an-addon.node')
+    fs.writeFileSync(notAnAddon, 'not a DLL')
+    launched(
+      'A4 (native): a file that is not an addon fails to load, and is reported, not skipped',
+      'ta1-wrong-addon',
+      [`--apptest-addon=${notAnAddon}`],
+      async (_app, info) => {
+        assert.equal(info.backend, 'none')
+        assert.equal(info.backendMissing, undefined)
+        assert.match(info.backendError, /not-an-addon\.node/)
+      }
+    )
+
+    /* An abort ends the renderer: no reply, no dump, nothing left to ask. */
+    launched('A3 (native): an abort ends the page, and its message is in the log', 'ta1-abort', [], async (app) => {
+      await call(app, 'abortForTest').catch(() => undefined)
+      await app.exited
+      assert.ok(app.crashed(), 'the CDP socket closed without a quit')
+      const stderr = fs.readFileSync(`${app.logFile}.stderr`, 'utf8')
+      assert.match(stderr, /testapp::abortForTest/, "the C++ check's text, from the addon's stderr")
+    })
+
+    launched('a quit with an open document and script commands is not a crash', 'ta1-quit', [], async (app) => {
+      assert.deepEqual(ok(await app.client.call('exec', ['testapp.addCount'])), {result: 1})
+      assert.deepEqual(ok(await app.client.call('history')), {size: 1, canUndo: true, canRedo: false})
+      assert.ok(!app.crashed())
+      await app.close()
+      assert.ok(!app.crashed())
+      assert.equal((await app.exited).code, 0)
+    })
+  }
 })

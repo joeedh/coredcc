@@ -62,6 +62,8 @@ export function profileInUse(profileDir) {
  * @property {string} [artifactsDir] where the log file and NW.js stdio go; default: profile
  * @property {string} [module]       the wasm-st web module; default: $COREDCC_TESTAPP_MODULE,
  *                                   else DEBUG_MODULE
+ * @property {string} [addon]        the native backend's addon, coredcc_testapp.node; default:
+ *                                   $COREDCC_TESTAPP_ADDON. Given, it is used instead of a module
  * @property {number} [timeoutMs]    how long to wait for the CDP port (default 20 s)
  * @property {string} [appDir]       another NW.js app to run (default APP_DIR); it gets no
  *                                   backend arguments
@@ -84,11 +86,20 @@ export const DEBUG_MODULE = path.resolve(APP_DIR, '../../build/wasm-st/source/co
 /**
  * The page's backend arguments. `--apptest-no-backend=<why>` only when the build has no
  * backend: no `dist/backend-wasm.js`, or (with no module named) none at the default
- * Debug path. A module named explicitly (an option, the environment, or an app argument)
+ * Debug path. An addon, from an option, the environment or an app argument, takes the
+ * place of a module. A module named explicitly (an option, the environment, or an app argument)
  * is resolved against this process's directory and passed even if it is missing, so a
  * wrong one fails instead of skipping.
  */
 function backendArgs(opts) {
+  const givenAddon = (opts.appArgs ?? []).find((a) => a.startsWith('--apptest-addon='))
+  const addon = givenAddon?.slice('--apptest-addon='.length) ?? opts.addon ?? process.env.COREDCC_TESTAPP_ADDON
+  if (addon !== undefined) {
+    if (!fs.existsSync(path.join(APP_DIR, 'dist', 'backend-native.js'))) {
+      return ['--apptest-no-backend=the page was built without the coredcc backend']
+    }
+    return [`--apptest-addon=${path.resolve(addon)}`]
+  }
   const given = (opts.appArgs ?? []).find((a) => a.startsWith('--apptest-module='))
   const explicit = given?.slice('--apptest-module='.length) ?? opts.module ?? process.env.COREDCC_TESTAPP_MODULE
   if (!fs.existsSync(path.join(APP_DIR, 'dist', 'backend-wasm.js'))) {
@@ -126,7 +137,7 @@ export async function launch(opts = {}) {
   }
   if (opts.headless) args.push('--apptest-headless')
   args.push(`--apptest-log=${logFile}`, ...(opts.appDir ? [] : backendArgs(opts)))
-  args.push(...(opts.appArgs ?? []).filter((a) => !a.startsWith('--apptest-module=')))
+  args.push(...(opts.appArgs ?? []).filter((a) => !a.startsWith('--apptest-module=') && !a.startsWith('--apptest-addon=')))
 
   const child = spawn(await nwBin(), args, {stdio: ['ignore', 'pipe', 'pipe']})
   const stdio = fs.createWriteStream(path.join(artifactsDir, 'nw-stdio.txt'))

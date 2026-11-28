@@ -428,6 +428,20 @@ What was built differently from the plan above, step by step.
 - `tests/support/no_dialogs.cc` is linked into the test addon as it is, rather than copied into `napi_entry.cc`.
 - `run.mjs` counts skips from a TAP report it writes beside the spec output.
 
+### Step 4
+- **Native nesting stops short of the executor's cap.** Each level of a script command that invokes another runs
+  C++ frames on V8's own stack (WASM keeps them in linear memory). With Node's default stack, about 22 levels fit in a
+  Debug build and 25 in RelWithDebInfo, so TA1's A1 (a command that invokes itself) fails with "Maximum call stack size
+  exceeded" before `kMaxNesting` (32) is reached. The failure is clean: an Internal status, an empty history and a
+  valid document. A1 accepts it on native only. That is about 40 KB of stack per level, which is worth finding;
+  `--stack-size=4000` lets all 32 levels run.
+- `testapp::redirectStderr(path)` is how "the page passes it a log path": a binding of the host, so both backends'
+  bindings stay the same.
+- Native A4 loads a file that isn't an image (`not-an-addon.node`), not the WASM module: a `.mjs` would be refused by
+  the loader's own extension check rather than by Windows.
+- The clean-quit test can check little: `close()` marks the quit as expected before it sends it, and NW.js runs no
+  teardown (see "Pressure test"). It checks `crashed()` before and after, and exit code 0.
+
 ## Pressure test
 Done 2026-11-28 by a fresh agent that saw the plan and the code but not the author's reasoning. Probes are in the
 session scratchpad, `p6a-pt\`: `probe.cc` (a delay-loaded addon with finalizers, a static thread pool, abort and
