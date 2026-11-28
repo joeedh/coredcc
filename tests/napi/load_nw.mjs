@@ -51,7 +51,12 @@ let failed = true
 if (!existsSync(out)) {
   console.error('NW.js wrote no result: the page died at the require (no delay-load hook?), or timed out')
 } else {
-  const result = JSON.parse(readFileSync(out, 'utf8'))
+  let result
+  try {
+    result = JSON.parse(readFileSync(out, 'utf8'))
+  } catch (err) {
+    result = {ok: false, error: `unreadable result (${err.message})`}
+  }
   if (result.ok) {
     console.log(`loaded in NW.js ${result.versions.nw} (Node ${result.versions.node}): ${result.bindings} bindings`)
     failed = false

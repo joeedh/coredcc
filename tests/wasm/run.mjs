@@ -4,7 +4,7 @@
 //   node run.mjs (--module <coredcc_testapp_node.mjs> | --addon <coredcc_testapp.node>) [--out <scratch dir>]
 //
 // Exits 77 (a ctest skip) when the dev dependencies aren't installed (`npm ci` here).
-// A run in which a test reports a skip fails: tests that belong to one backend are
+// A run in which a test reports a skip or a todo fails: tests that belong to one backend are
 // registered only for it.
 //
 // 1. generates the bindings' TS with the generator inside the module;
@@ -127,9 +127,13 @@ const status = run(
   ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=tap', `--test-reporter-destination=${tap}`, ...suites.map(mjs)],
   {SPIKE_MODULE: modulePath, SPIKE_TEARDOWN: mjs('teardown.ts')}
 )
-const skipped = Number(/^# skipped (\d+)/m.exec(readFileSync(tap, 'utf8'))?.[1] ?? NaN)
-if (status === 0 && skipped !== 0) {
-  console.error(Number.isNaN(skipped) ? `no skip count in ${tap}` : `${skipped} tests were skipped: a skip is a failure here`)
-  process.exit(1)
+/* A todo is a skip that passes: both fail the run. */
+const summary = readFileSync(tap, 'utf8')
+for (const [kind, re] of [['skipped', /^# skipped (\d+)/m], ['todo', /^# todo (\d+)/m]]) {
+  const n = Number(re.exec(summary)?.[1] ?? NaN)
+  if (status === 0 && n !== 0) {
+    console.error(Number.isNaN(n) ? `no ${kind} count in ${tap}` : `${n} tests were ${kind}: that is a failure here`)
+    process.exit(1)
+  }
 }
 process.exit(status)

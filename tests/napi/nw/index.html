@@ -13,7 +13,10 @@
   } catch (err) {
     result = {ok: false, error: String((err && err.stack) || err)}
   }
-  require('node:fs').writeFileSync(arg('probe-out'), JSON.stringify(result))
+  /* Written whole, then renamed: load_nw.mjs polls for the file. */
+  const fs = require('node:fs')
+  fs.writeFileSync(arg('probe-out') + '.tmp', JSON.stringify(result))
+  fs.renameSync(arg('probe-out') + '.tmp', arg('probe-out'))
 </script>
 </body>
 </html>

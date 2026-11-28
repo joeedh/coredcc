@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
+import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {setFlagsFromString} from 'node:v8'
 import {runInNewContext} from 'node:vm'
@@ -19,10 +20,10 @@ export const isNapi = modulePath.endsWith('.node')
 /** A new instance of the WASM module; of the addon, Node's cached one. */
 export const create = async (): Promise<object> =>
   isNapi
-    ? (createRequire(import.meta.url)(modulePath) as object)
+    ? (createRequire(import.meta.url)(resolve(modulePath)) as object)
     : await (await import(pathToFileURL(modulePath).href)).default()
 export const module = await create()
-export const backend = cdcc.load(module, 'TESTAPP_GetManager')
+export const backend = cdcc.load(module, {getManager: 'TESTAPP_GetManager'})
 
 setFlagsFromString('--expose-gc')
 export const gc = runInNewContext('gc') as () => void

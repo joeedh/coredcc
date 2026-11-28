@@ -135,22 +135,34 @@ let loaded: {module: object; backend: IBindingBackend} | undefined
 export const isAddon = (m: object): m is IBindingBackend =>
   (m as {kind?: unknown}).kind === 'napi' && typeof (m as {getFunction?: unknown}).getFunction === 'function'
 
+/** What `load` takes besides the module. */
+export interface LoadOptions {
+  /** A WASM module's export that returns its BindingManager (default `CDCC_GetManager`).
+   * An addon has no such export, and ignores it. */
+  getManager?: string
+  /** Switch from the loaded module to this one, which invalidates everything made through
+   * the first. */
+  replace?: boolean
+}
+
 /**
  * Makes `module` the active binding backend: an instantiated Emscripten module, through
- * the BindingManager its `getManager` export returns, or an N-API addon's exports
- * (`getManager` is then unused).
+ * the BindingManager its `getManager` export returns, or an N-API addon's exports.
+ * `load(module, opts)` is the usual form; `load(module, getManager, opts)` is the older one.
  *
  * One coredcc module per JS realm: bound functions resolve against the active backend,
  * and a wrapper from one module would read another's memory. Loading the same module
- * again returns its backend; another module throws unless `replace` is set, which
- * invalidates everything made through the first.
+ * again returns its backend; another module throws unless `replace` is set.
  */
-export function load(module: object, getManager = 'CDCC_GetManager', opts: {replace?: boolean} = {}): IBindingBackend {
+export function load(module: object, opts?: LoadOptions): IBindingBackend
+export function load(module: object, getManager: string, opts?: LoadOptions): IBindingBackend
+export function load(module: object, a: string | LoadOptions = {}, b: LoadOptions = {}): IBindingBackend {
+  const opts = typeof a === 'string' ? {...b, getManager: a} : a
   if (loaded?.module === module) return loaded.backend
   if (loaded && !opts.replace) {
     throw new Error('load: another coredcc module is loaded (pass {replace: true} to switch)')
   }
-  const backend = isAddon(module) ? module : wasmBackend(module, getManager)
+  const backend = isAddon(module) ? module : wasmBackend(module, opts.getManager ?? 'CDCC_GetManager')
   setBindingBackend(backend)
   /* A slot returning nothing returns an ok Status. */
   const ok = backend.construct('coredcc::Status') as Status
@@ -182,6 +194,8 @@ export const scriptSlots = {callDepth: 0}
 
 /* The sessions not yet disposed. Weak, so that a dropped one can still be collected. */
 const openSessions = new Set<WeakRef<Session>>()
+/* Drops the WeakRef of a session collected without being disposed. */
+const sessionGone = new FinalizationRegistry<WeakRef<Session>>((ref) => openSessions.delete(ref))
 let exitHooked = false
 
 /*
@@ -231,6 +245,7 @@ export class Session implements Disposable {
     this.host = host
     this.ctx = ctx
     openSessions.add(this.ref)
+    sessionGone.register(this, this.ref, this.ref)
     owners.set(ctx, new Set())
     Object.defineProperty(ctx, '__host', {value: host, enumerable: false})
   }
@@ -247,6 +262,7 @@ export class Session implements Disposable {
     /* The context is a view: disposing it detaches it, so later calls throw on both backends. */
     ;(this.ctx as unknown as Disposable)[Symbol.dispose]()
     openSessions.delete(this.ref)
+    sessionGone.unregister(this.ref)
     const host = this.host
     this.host = undefined
     host[Symbol.dispose]()
@@ -262,15 +278,20 @@ export function moduleHeap(): Uint8Array | undefined {
 /**
  * Throws unless `ctx` still addresses a live context: not detached by its session, nor a
  * slot's argument after the slot returned. A side-effect-free call is the probe, since
- * N-API wrappers show no pointer to look at.
+ * N-API wrappers show no pointer to look at. Any other error, such as a fatal one after an
+ * abort, is rethrown as it is.
  */
 export function checkCtx(ctx: Context) {
   try {
     cd.graphInstanceCount(ctx)
-  } catch {
-    throw new Error('the context was disposed')
+  } catch (e) {
+    if (!isFatal(e) && e instanceof Error && detached.test(e.message)) throw new Error('the context was disposed')
+    throw e
   }
 }
+/* What both backends throw for a wrapper whose object is gone (litestl's bind.ts, binding.ts,
+ * foreign.ts and napi_runtime.cc). */
+const detached = /bound object was disposed|outlived its call/
 
 /* ---- values ---- */
 

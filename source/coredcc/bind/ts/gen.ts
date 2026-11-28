@@ -5,7 +5,7 @@
  * what this writes. */
 import {mkdirSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
-import {dirname, join} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 
 import {BindingManager, createWasmHelpers, type IBindingBackend} from '@litestl/typescript-runtime'
@@ -15,7 +15,8 @@ if (!getManager) throw new Error('usage: gen.mjs <module.mjs | addon.node> <outd
 
 async function generated(): Promise<Iterable<[string, string]>> {
   if (modulePath.endsWith('.node')) {
-    const addon = createRequire(import.meta.url)(modulePath) as IBindingBackend
+    /* Resolved against the cwd, as the WASM branch's path is. */
+    const addon = createRequire(import.meta.url)(resolve(modulePath)) as IBindingBackend
     return Object.entries(addon.generateTypeScript())
   }
   const create = (await import(pathToFileURL(modulePath).href)).default

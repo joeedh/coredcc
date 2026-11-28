@@ -2,7 +2,8 @@
  * The child process of spike.test.ts's teardown test (P6a, R7): it opens two documents with
  * script commands, undo records and an evaluated graph of a TS node type, plus a host that
  * no Session owns, and exits without closing any of them. With `finalizers`, it first
- * removes the TS layer's exit listener, so that only Node's finalizers run.
+ * removes the TS layer's exit listener, so that only Node's finalizers run. An exit listener
+ * of its own, after the TS layer's, prints what that one did, for the parent to check.
  *
  *   node teardown.mjs sessions|finalizers   (SPIKE_MODULE names the module or the addon)
  */
@@ -11,7 +12,9 @@ import {type Context, type ScriptCommand} from 'coredcc-script'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as spike from 'coredcc-gen/testapp/functions'
 
-import {open} from './fixture.ts'
+import {writeSync} from 'node:fs'
+
+import {backend, open} from './fixture.ts'
 
 class Add implements ScriptCommand {
   before = 0
@@ -57,6 +60,11 @@ const looseCtx = spike.context(loose) as Context
 cdcc.defineCommand(looseCtx, {id: 'ts.add'}, Add)
 cdcc.invoke(looseCtx, 'ts.add')
 if (mode === 'finalizers') process.removeAllListeners('exit')
+const foreign = backend.foreignCount()
+process.once('exit', () => {
+  const closed = sessions.every((s) => s.disposed)
+  writeSync(1, `teardown: at exit, sessions closed: ${closed}, foreign ${foreign} -> ${backend.foreignCount()}\n`)
+})
 /* Kept reachable until the process exits. */
 Object.assign(globalThis, {teardownKeep: {sessions, graphs, loose, looseCtx}})
 console.log(`teardown: ready (${mode})`)

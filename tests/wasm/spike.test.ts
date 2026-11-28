@@ -624,19 +624,21 @@ describe('coredcc wasm-st spike', () => {
   /* Registered for one backend each, not skipped: run.mjs fails a run with a skip. */
   if (isNapi) {
     test('T4, T14 (N-API): one addon per process, and one module per realm', () => {
-      assert.equal(cdcc.load(module, 'TESTAPP_GetManager'), backend)
+      assert.equal(cdcc.load(module), backend)
       /* A dlopen of the loaded file runs its init again, with a second env. */
       const again = () => process.dlopen({exports: {}}, process.env.SPIKE_MODULE as string)
       assert.throws(again, /already in use by another environment/)
-      assert.throws(() => cdcc.load({}, 'TESTAPP_GetManager', {replace: true}), /Emscripten module/)
-      assert.equal(cdcc.load(module, 'TESTAPP_GetManager'), backend)
+      assert.throws(() => cdcc.load({}, {replace: true}), /Emscripten module/)
+      assert.equal(cdcc.load(module), backend)
     })
   } else {
     test('T4, T14: one module per realm', async () => {
-      assert.equal(cdcc.load(module, 'TESTAPP_GetManager'), backend)
+      assert.equal(cdcc.load(module, {getManager: 'TESTAPP_GetManager'}), backend)
       const second = await create()
-      assert.throws(() => cdcc.load(second, 'TESTAPP_GetManager'), /another coredcc module/)
-      assert.throws(() => cdcc.load({}, 'TESTAPP_GetManager', {replace: true}), /Emscripten module/)
+      assert.throws(() => cdcc.load(second, {getManager: 'TESTAPP_GetManager'}), /another coredcc module/)
+      assert.throws(() => cdcc.load({}, {getManager: 'TESTAPP_GetManager', replace: true}), /Emscripten module/)
+      assert.throws(() => cdcc.load(second, {getManager: 'NoSuchExport', replace: true}), /exports no NoSuchExport/)
+      /* The older form: the export name second. */
       assert.throws(() => cdcc.load(second, 'NoSuchExport', {replace: true}), /exports no NoSuchExport/)
     })
   }
@@ -683,6 +685,17 @@ describe('coredcc wasm-st spike', () => {
       assert.match(r.stdout, /teardown: ready/, r.stderr)
       assert.doesNotMatch(r.stderr, /assertion failed/)
       assert.equal(r.status, 0, r.stderr)
+      /* Under N-API the TS layer's exit listener closed the sessions, and their handles went
+       * with them. Without it (finalizers), and on WASM, which has none, nothing did. */
+      const at = /teardown: at exit, sessions closed: (\w+), foreign (\d+) -> (\d+)/.exec(r.stdout)
+      assert.ok(at, r.stdout)
+      if (mode === 'sessions' && isNapi) {
+        assert.equal(at[1], 'true')
+        assert.ok(Number(at[3]) < Number(at[2]), at[0])
+      } else {
+        assert.equal(at[1], 'false')
+        assert.equal(at[3], at[2])
+      }
     })
   }
 })

@@ -57,7 +57,7 @@ export async function install(
   const {pathToFileURL} = (globalThis as any).require('url') as typeof import('node:url')
   const module = await instantiate(pathToFileURL(modulePath).href, printErr)
   /* Once per page: load() refuses a second module, so reset() only replaces the doc. */
-  const backend = cdcc.load(module, 'TESTAPP_GetManager')
+  const backend = cdcc.load(module, {getManager: 'TESTAPP_GetManager'})
   const info: BackendInfo = {backend: 'wasm-st', module: modulePath}
   const loaded: LoadedBackend = {
     kind: 'wasm-st',

@@ -47,7 +47,7 @@ import {
 
 export {CommandFlags, StatusCode}
 export type {Context}
-export {float, FloatValue, fromJs, load, quat, QuatValue, Ref, ScriptError, Session, toJs, type NamedValue, type Value, type Writable} from './core.ts'
+export {float, FloatValue, fromJs, load, quat, QuatValue, Ref, ScriptError, Session, toJs, type LoadOptions, type NamedValue, type Value, type Writable} from './core.ts'
 export * from './catalog.ts'
 export * from './graph.ts'
 export * from './layout.ts'

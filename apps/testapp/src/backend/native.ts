@@ -27,7 +27,7 @@ export async function install(
   if (!/\.node$/.test(addonPath)) throw new Error(`${addonPath} is not an N-API addon (a .node file)`)
   const addon = (globalThis as any).require(addonPath) as object
   /* Once per page: load() refuses a second module, so reset() only replaces the doc. */
-  const backend = cdcc.load(addon, 'TESTAPP_GetManager')
+  const backend = cdcc.load(addon)
   if (logPath && !ta.redirectStderr(`${logPath}.stderr`)) {
     console.error(`[testapp] could not send the addon's stderr to ${logPath}.stderr`)
   }
