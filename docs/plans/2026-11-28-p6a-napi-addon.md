@@ -384,6 +384,20 @@ step that adds a test also adds what the test needs to the jobs that run it.
     it would run after litestl's foreign host is gone anyway); or the addon leaks everything at exit by skipping
     finalizers, which hides destructor bugs that a host's normal close would then hit.
 
+## Decisions (user, 2026-11-28)
+"Go with recommendations": the first option of each of the eleven open questions below.
+- `detach` goes up as a litestl PR first; step 2's coredcc half waits for it to merge.
+- The headers come from `tools/install-node-api.mjs`, pinned like the emsdk.
+- The delay-load hook stays in coredcc.
+- Pre-commit runs `napi_load` and `spike_napi`, and leaves out the `napi-nw` label.
+- Only `native-clang-debug` runs the Node and NW.js suites; the other native jobs run `napi_load`.
+- `COREDCC_NAPI` is on by default for top-level native builds.
+- The naming pass's other deferred items move to P6b.
+- DrawList stays a copy unless step 5 measures a need.
+- One `napi_env` per process.
+- coredcc ships `coredcc.node` and the CMake function.
+- Teardown at Node exit: an exit listener disposes open sessions; the rest is left to finalizers.
+
 ## Pressure test
 Done 2026-11-28 by a fresh agent that saw the plan and the code but not the author's reasoning. Probes are in the
 session scratchpad, `p6a-pt\`: `probe.cc` (a delay-loaded addon with finalizers, a static thread pool, abort and
