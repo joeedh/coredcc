@@ -442,6 +442,32 @@ What was built differently from the plan above, step by step.
 - The clean-quit test can check little: `close()` marks the quit as expected before it sends it, and NW.js runs no
   teardown (see "Pressure test"). It checks `crashed()` before and after, and exit code 0.
 
+### Step 5: DrawList reads, measured
+- Per frame in Node, averaged over 500 frames (gizmo) or 50 (lines): `drawTools` into a list, then `readDrawList`
+  (`byteSize` and 64 KB `drawListRead`s into a `Uint8Array`), then `decodeDrawList`. "Read" is the read's share of
+  draw plus read. TA3's scene is one selected object under `core.tool.transform`; "10k lines" is a TS overlay of
+  10,000 segments (240 KB).
+
+  | Backend | Gizmo: draw / read | Read share | 10k lines: draw / read | Read share |
+  |---|---|---|---|---|
+  | wasm-st, Debug | 0.048 / 0.017 ms | 27% | 1.83 / 3.14 ms | 63% |
+  | N-API Debug, litestl master | 0.025 / 0.061 ms | 71% | 4.4 / 22.5 ms | 84% |
+  | N-API RelWithDebInfo, litestl master | 0.004 / 0.039 ms | 90% | 3.1 / 17.8 ms | 85% |
+  | N-API RelWithDebInfo, litestl #21 | 0.0056 / 0.0033 ms | 37% | 3.2 / 0.055 ms | 1.7% |
+
+- **The cost was a litestl bug, not the copy.** `FlagOperators`' `|=` took its left operand by value, so no
+  unsigned number's descriptor was flagged unsigned. A `span<uint8_t>` then wanted an `Int8Array`, missed the shared
+  typed-array path, and was copied element by element, in and back out (6 ms per 64 KB). litestl #21
+  (https://github.com/joeedh/litestl/pull/21) fixes the operators, with a test. coredcc's native-clang-debug and
+  wasm-st-debug jobs pass on it.
+- **R3 closes as "not needed" once #21 is in.** The 10k-line read is then 1.7% of the frame's coredcc time. The
+  gizmo's 3 µs is the fixed cost of two calls, which an external buffer would not remove. `decodeDrawList`
+  (2.5 ms for 10k lines, the same on both backends) costs more than the read; that is the TS decoder, not N-API.
+- Until #21 merges and coredcc's gitlink moves, the native backend pays the element-wise copy.
+- **WASM's read is now the slower one**, unchanged by #21: 0.86 ms per 64 KB, 63% of the 10k-line frame. The TS
+  runtime copies a span out of the heap itself. `readDrawList(list, {view: true})` avoids it, but `drawTools` returns
+  the bytes, which a view would not keep valid. Outside P6a; noted for the drawing work.
+
 ## Pressure test
 Done 2026-11-28 by a fresh agent that saw the plan and the code but not the author's reasoning. Probes are in the
 session scratchpad, `p6a-pt\`: `probe.cc` (a delay-loaded addon with finalizers, a static thread pool, abort and
