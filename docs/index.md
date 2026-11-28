@@ -42,6 +42,7 @@ A fresh review of each feature's API, and what became of each finding.
 | Naming | [naming audit](reports/naming-audit-2026-11-26.md) (the pass's input), [naming pass](reports/feature-report-naming-2026-11-26.md) |
 | P5 | [graph](reports/feature-report-graph-2026-11-25.md) |
 | P5c | [scene evaluator](reports/feature-report-scene-evaluator-2026-11-25.md) |
+| P6a | [N-API addon](reports/feature-report-napi-2026-11-28.md) |
 
 ## Measurements and research
 - [BVH leaf size](bvh-leafsize.md), written by `tools/bench-bvh.mjs`.

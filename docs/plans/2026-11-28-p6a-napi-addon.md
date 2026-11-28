@@ -307,6 +307,7 @@ step that adds a test also adds what the test needs to the jobs that run it.
 
   - Wall-clock time stays at wasm-st-debug's 17 minutes, but `native-msvc-release` comes within a minute of it. If
     it overtakes, the run gets longer by the difference; step 6 records the real times.
+  - The real times are in the Outcome: the run took about 21 minutes.
   - Minutes billed rise by about 8 per run (78 to 86).
 - `tools/gate.test.mjs` gets cases for the labels, the new required tests and the `napi` matrix key.
 
@@ -476,10 +477,22 @@ What was built differently from the plan above, step by step.
   `testapp_napi`); `native-msvc-debug` 126-631 s; `wasm-st-debug` 108-647 s. At `c0e3af8`, in CI mode: `native-clang-release` 120 s and `native-msvc-release`
   624 s, 171 tests each. The ranges are cache-warm against
   rebuilt-after-a-litestl-change.
+- **CI times on GitHub** (run 46200783580 on `74e7a3a`, passed), against the estimate in "Gates and CI":
+
+  | Job | Estimate | Real |
+  |---|---|---|
+  | native-clang-release | ~13 min | 8.4 min |
+  | native-clang-debug | ~14 min | 13.2 min |
+  | native-msvc-release | ~16.5 min | 13.9 min |
+  | native-msvc-debug | ~14 min | 15.1 min |
+  | wasm-st-debug | 17 min | 17.7 min |
+  | wasm-mt-debug | 12 min | 20.5 min |
+
+  - The whole run took about 21 minutes, set by `wasm-mt-debug`, not by `wasm-st-debug` or `native-msvc-release` as
+    estimated. Minutes billed came to about 89, against the estimated 86.
+- **The feature review:** done ([reports/feature-report-napi-2026-11-28.md](../reports/feature-report-napi-2026-11-28.md)).
 - **Left:**
   - litestl #21: merge, then move the gitlink, which closes R3.
-  - CI times on GitHub: nothing is pushed yet, so the table in "Gates and CI" is still the estimate.
-  - The feature review (task list, "Feature reviews").
   - The 40 KB of stack per nesting level (step 4).
 
 ## Pressure test
