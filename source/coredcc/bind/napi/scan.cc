@@ -248,8 +248,13 @@ Vector<string> unsupportedSignatures(const lb::BindingManager &mgr)
     for (const lbt::StructMember &f : st->members) {
       report(out, owner + "." + f.name, fieldType(f.type), f.type);
     }
+    /* An interface's methods are slots that C++ calls, and also methods JS can call on a
+     * wrapper of the interface (its forwarders dispatch to the implementation). */
     for (const lbt::Method *m : st->methods) {
-      scanMethod(out, owner, m, st->isInterface);
+      scanMethod(out, owner, m, false);
+      if (st->isInterface) {
+        scanMethod(out, owner + " (slot)", m, true);
+      }
     }
     for (const lbt::Constructor *c : st->constructors) {
       for (const lbt::ConstructorParam &p : c->params) {
