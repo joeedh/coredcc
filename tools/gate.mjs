@@ -26,15 +26,20 @@ import {root} from './checkout.mjs'
 
 const LOG_TAIL = 40
 
-/** `benchmarks`: also build them. `tests`: what has to be among the tests. */
+/**
+ * `benchmarks`: also build them. `tests`: what has to be among the tests. `exclude`: the ctest
+ * labels it leaves out (`-LE`), as a regex without `|` or `^`, which cmd.exe would take
+ * (`napi-n` is napi-node and napi-nw). `scripts`: it needs `npm ci` in tests/wasm and
+ * `pnpm install` in apps/testapp. The N-API tests' labels say what they need (tests/napi).
+ */
 export const GATES = {
-  'pre-commit': [{preset: 'native-clang-release'}],
+  'pre-commit': [{preset: 'native-clang-release', tests: ['napi_load'], exclude: 'napi-nw'}],
   ci: [
-    {preset: 'native-clang-debug'},
-    {preset: 'native-clang-release', benchmarks: true},
-    {preset: 'native-msvc-debug'},
-    {preset: 'native-msvc-release', benchmarks: true},
-    {preset: 'wasm-st-debug', benchmarks: true, tests: ['spike_ts', 'testapp']},
+    {preset: 'native-clang-debug', tests: ['napi_load', 'napi_load_nw'], scripts: true},
+    {preset: 'native-clang-release', benchmarks: true, tests: ['napi_load'], exclude: 'napi-nw'},
+    {preset: 'native-msvc-debug', tests: ['napi_load'], exclude: 'napi-nw'},
+    {preset: 'native-msvc-release', benchmarks: true, tests: ['napi_load'], exclude: 'napi-nw'},
+    {preset: 'wasm-st-debug', benchmarks: true, tests: ['spike_ts', 'testapp'], scripts: true},
     {preset: 'wasm-mt-debug'},
   ],
 }
@@ -44,8 +49,16 @@ const unescape = (s) => s.replace(/&(lt|gt|quot|apos|amp);/g, (_, name) => ENTIT
 
 /** The gate's presets as GitHub's job matrix, and what each needs installed. */
 export const matrix = (gate) => ({
-  include: gate.map(({preset, tests}) => ({preset, wasm: preset.startsWith('wasm-'), scripts: tests !== undefined})),
+  include: gate.map(({preset, scripts}) => ({
+    preset,
+    wasm: preset.startsWith('wasm-'),
+    napi: preset.startsWith('native-'),
+    scripts: scripts === true,
+  })),
 })
+
+/** ctest's arguments that leave out a step's excluded labels. */
+export const labelFilter = (step) => (step.exclude ? ['-LE', step.exclude] : [])
 
 /** What ctest's JUnit file says: how many tests, and everything in it that isn't a pass. */
 export function judge(junit, required = []) {
@@ -98,7 +111,7 @@ function runPreset(step, log, opts, configured, result) {
 
   const junit = path.join(path.dirname(log), `${step.preset}.xml`)
   fs.rmSync(junit, {force: true})
-  failed = sh(log, ['ctest', '--preset', step.preset, '--output-junit', junit])
+  failed = sh(log, ['ctest', '--preset', step.preset, ...labelFilter(step), '--output-junit', junit])
   if (!fs.existsSync(junit)) return `ctest wrote no results (${failed ?? 'exit code 0'})`
   const {count, problems} = judge(fs.readFileSync(junit, 'utf8'), step.tests)
   result.count = count

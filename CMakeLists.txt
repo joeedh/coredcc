@@ -10,6 +10,17 @@ option(COREDCC_BUILD_TESTS "Build coredcc's tests" ${PROJECT_IS_TOP_LEVEL})
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CoredccHelpers)
+
+# The N-API addons (coredcc.node and the test app's), in coredcc's own native builds.
+set(_coredcc_napi_default OFF)
+if(PROJECT_IS_TOP_LEVEL AND NOT EMSCRIPTEN)
+  set(_coredcc_napi_default ON)
+endif()
+option(COREDCC_NAPI "Build the N-API addons (needs node tools/install-node-api.mjs)"
+  ${_coredcc_napi_default})
+if(COREDCC_NAPI)
+  include(CoredccNapi)
+endif()
 if(PROJECT_IS_TOP_LEVEL AND WIN32 AND NOT EMSCRIPTEN)
   include(CoredccCache)
 endif()
@@ -59,11 +70,15 @@ if(NOT TARGET util)
   endif()
 endif()
 # When a host supplied litestl non-SYSTEM, its header warnings would hit coredcc's /WX.
-foreach(_lt util platform math binding io lz4)
+foreach(_lt util platform math binding binding_napi io lz4)
   if(TARGET ${_lt})
     set_property(TARGET ${_lt} PROPERTY SYSTEM ON)
   endif()
 endforeach()
+
+if(COREDCC_NAPI AND NOT TARGET binding_napi)
+  message(FATAL_ERROR "COREDCC_NAPI needs litestl's binding_napi, which this litestl didn't configure")
+endif()
 
 add_subdirectory(source/coredcc)
 

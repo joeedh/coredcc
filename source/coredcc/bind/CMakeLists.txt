@@ -35,3 +35,8 @@ else()
   target_link_libraries(coredcc_gen_ts PRIVATE coredcc_bind binding_generators)
   coredcc_target_flags(coredcc_gen_ts)
 endif()
+
+# The N-API addons (cmake/CoredccNapi.cmake).
+if(COREDCC_NAPI)
+  add_subdirectory(napi)
+endif()

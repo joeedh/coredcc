@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- napi_load_nw's page (tests/napi/load_nw.mjs): runs checks.cjs on the addon in NW.js, and
+     writes the result where --probe-out says. Without the delay-load hook the page dies at
+     the require, and no result is written. -->
+<html>
+<head><meta charset="utf-8"><title>coredcc napi_load</title></head>
+<body>
+<script>
+  const arg = (name) => nw.App.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
+  let result
+  try {
+    result = {ok: true, ...require(arg('probe-checks')).check(arg('probe-addon')), versions: process.versions}
+  } catch (err) {
+    result = {ok: false, error: String((err && err.stack) || err)}
+  }
+  require('node:fs').writeFileSync(arg('probe-out'), JSON.stringify(result))
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# The N-API addons' tests (docs/plans/2026-11-28-p6a-napi-addon.md). Each carries a label
+# that says what it needs, and the gates leave labels out per preset (tools/gate.mjs):
+# - napi: Node only;
+# - napi-nw: NW.js, from `pnpm install` in apps/testapp.
+# Registered here, not under source/: an add_test there is dropped (tests/wasm/CMakeLists.txt).
+find_program(COREDCC_NODE node)
+if(NOT COREDCC_NODE)
+  message(FATAL_ERROR "COREDCC_NAPI's tests need node on the PATH")
+endif()
+
+add_test(NAME napi_load
+  COMMAND "${COREDCC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/load.mjs"
+    --addon $<TARGET_FILE:coredcc_napi>
+    --gen-exe $<TARGET_FILE:coredcc_gen_ts>
+    --out "${CMAKE_CURRENT_BINARY_DIR}/load")
+set_tests_properties(napi_load PROPERTIES LABELS napi)
+
+add_test(NAME napi_load_nw
+  COMMAND "${COREDCC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/load_nw.mjs"
+    --addon $<TARGET_FILE:coredcc_napi>)
+set_tests_properties(napi_load_nw PROPERTIES LABELS napi-nw SKIP_RETURN_CODE 77 TIMEOUT 120)

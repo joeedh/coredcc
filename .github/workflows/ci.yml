@@ -62,6 +62,9 @@ jobs:
       - name: Install the Emscripten SDK
         if: matrix.wasm
         run: node tools/install-emsdk.mjs
+      - name: Install the node-api headers
+        if: matrix.napi
+        run: node tools/install-node-api.mjs
       - name: Install the script tests' dependencies
         if: matrix.scripts
         working-directory: tests/wasm

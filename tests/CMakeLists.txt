@@ -190,6 +190,12 @@ if(EMSCRIPTEN)
   add_subdirectory(wasm)
 endif()
 
+# P6a: the N-API addons (tests/napi/).
+if(COREDCC_NAPI)
+  coredcc_test(test_bind_napi_scan SOURCES bind/test_bind_napi_scan.cc DEPS coredcc_bind_napi)
+  add_subdirectory(napi)
+endif()
+
 # P4: tools and overlay.
 coredcc_test(test_draw_drawlist SOURCES draw/test_drawlist.cc DEPS coredcc_draw)
 coredcc_test(test_tool_manager SOURCES tool/test_tool_manager.cc DEPS coredcc_tool)

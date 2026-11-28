@@ -9,6 +9,9 @@ Only Windows is built and tested so far.
 - **litestl**, the submodule: `git submodule update --init`.
 - **The hook** that keeps the submodule on litestl's master: `git config core.hooksPath tools/hooks`, once
   for each clone.
+- **The node-api headers,** for the N-API addons that the native presets build: `node tools/install-node-api.mjs`.
+  They go into `build/deps/node-api-headers`, the main checkout's for a worktree. Without them configuring fails;
+  `-DCOREDCC_NAPI=OFF` leaves the addons out.
 - **For WASM, and the tests of scripts:**
   - Node 22.18 or later (of 23, 23.6 or later), and pnpm.
   - The pinned Emscripten SDK: `node tools/install-emsdk.mjs`. It goes into `build/deps/emsdk`.

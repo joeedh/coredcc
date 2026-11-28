@@ -63,6 +63,8 @@ export function profileInUse(profileDir) {
  * @property {string} [module]       the wasm-st web module; default: $COREDCC_TESTAPP_MODULE,
  *                                   else DEBUG_MODULE
  * @property {number} [timeoutMs]    how long to wait for the CDP port (default 20 s)
+ * @property {string} [appDir]       another NW.js app to run (default APP_DIR); it gets no
+ *                                   backend arguments
  */
 
 /**
@@ -114,7 +116,7 @@ export async function launch(opts = {}) {
   const logFile = path.join(artifactsDir, 'app.log')
 
   const args = [
-    APP_DIR,
+    opts.appDir ?? APP_DIR,
     `--user-data-dir=${profileDir}`,
     '--remote-debugging-port=0',
     '--force-device-scale-factor=1',
@@ -123,7 +125,7 @@ export async function launch(opts = {}) {
     args.push('--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu')
   }
   if (opts.headless) args.push('--apptest-headless')
-  args.push(`--apptest-log=${logFile}`, ...backendArgs(opts))
+  args.push(`--apptest-log=${logFile}`, ...(opts.appDir ? [] : backendArgs(opts)))
   args.push(...(opts.appArgs ?? []).filter((a) => !a.startsWith('--apptest-module=')))
 
   const child = spawn(await nwBin(), args, {stdio: ['ignore', 'pipe', 'pipe']})

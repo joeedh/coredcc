@@ -1,0 +1,6 @@
+{
+  "name": "coredcc-napi-load",
+  "private": true,
+  "main": "index.html",
+  "window": {"show": false}
+}
