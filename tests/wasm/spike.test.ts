@@ -585,6 +585,10 @@ describe('coredcc wasm-st spike', () => {
     assert.ok(!inner.disposed)
     inner[Symbol.dispose]()
     assert.throws(() => cdcc.get(kept as Context, 'count'), /disposed/)
+    /* A stale slot context is refused before a handle is taken for it. */
+    const handles = backend.foreignCount()
+    assert.throws(() => cdcc.defineCommand(kept as Context, {id: 'ts.stale'}, AddCount), /the context was disposed/)
+    assert.equal(backend.foreignCount(), handles)
   })
 
   test('T1: a context keeps its document alive through GC', async () => {

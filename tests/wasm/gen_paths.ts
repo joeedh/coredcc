@@ -1,6 +1,7 @@
 // Writes the test app's typed paths (gen-paths), and those of an odd catalog:
-// node gen_paths.mjs <module.mjs> <out.ts> <odd.ts>
+// node gen_paths.mjs <module.mjs | addon.node> <out.ts> <odd.ts>
 import {writeFileSync} from 'node:fs'
+import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 
 import * as cdcc from 'coredcc-script'
@@ -9,8 +10,10 @@ import type {Host} from 'coredcc-gen/testapp/Host'
 import * as ta from 'coredcc-gen/testapp/functions'
 
 const [modulePath, out, oddOut] = process.argv.slice(2)
-const create = (await import(pathToFileURL(modulePath).href)).default
-cdcc.load(await create(), 'TESTAPP_GetManager')
+const module = modulePath.endsWith('.node')
+  ? (createRequire(import.meta.url)(modulePath) as object)
+  : await (await import(pathToFileURL(modulePath).href)).default()
+cdcc.load(module, 'TESTAPP_GetManager')
 const host = ta.create() as Host
 const session = new cdcc.Session(host, ta.context(host) as cdcc.Context)
 cdcc.defineCommand(

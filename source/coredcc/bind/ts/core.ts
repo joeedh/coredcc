@@ -131,9 +131,14 @@ export const isFatal = (e: unknown) =>
 
 let loaded: {module: object; backend: IBindingBackend} | undefined
 
+/** An N-API addon's exports (bind/napi/addon.h), which are a binding backend as they are. */
+export const isAddon = (m: object): m is IBindingBackend =>
+  (m as {kind?: unknown}).kind === 'napi' && typeof (m as {getFunction?: unknown}).getFunction === 'function'
+
 /**
- * Makes `module` (an instantiated Emscripten module) the active binding backend,
- * through the BindingManager its `getManager` export returns.
+ * Makes `module` the active binding backend: an instantiated Emscripten module, through
+ * the BindingManager its `getManager` export returns, or an N-API addon's exports
+ * (`getManager` is then unused).
  *
  * One coredcc module per JS realm: bound functions resolve against the active backend,
  * and a wrapper from one module would read another's memory. Loading the same module
@@ -145,9 +150,20 @@ export function load(module: object, getManager = 'CDCC_GetManager', opts: {repl
   if (loaded && !opts.replace) {
     throw new Error('load: another coredcc module is loaded (pass {replace: true} to switch)')
   }
+  const backend = isAddon(module) ? module : wasmBackend(module, getManager)
+  setBindingBackend(backend)
+  /* A slot returning nothing returns an ok Status. */
+  const ok = backend.construct('coredcc::Status') as Status
+  backend.setForeignConverter('coredcc::Status', {ret: (v) => (v === undefined ? ok : v)})
+  loaded = {module, backend}
+  if (isAddon(module)) closeSessionsAtExit()
+  return backend
+}
+
+function wasmBackend(module: object, getManager: string): IBindingBackend {
   const m = module as Record<string, unknown>
   if (!(m.HEAPU8 instanceof Uint8Array) || typeof m.wasmMemory !== 'object') {
-    throw new TypeError('load: expected an instantiated Emscripten module (HEAPU8, wasmMemory)')
+    throw new TypeError('load: expected an instantiated Emscripten module (HEAPU8, wasmMemory) or a coredcc N-API addon')
   }
   if (typeof m['_' + getManager] !== 'function' && typeof m[getManager] !== 'function') {
     throw new TypeError(`load: the module exports no ${getManager}`)
@@ -155,13 +171,7 @@ export function load(module: object, getManager = 'CDCC_GetManager', opts: {repl
   const wasm = createWasmHelpers(module as never, undefined) as unknown as Record<string, () => number>
   const manager = new BindingManager(wasm as never, wasm[getManager]())
   manager.load()
-  const backend = new WasmBindingBackend(manager)
-  setBindingBackend(backend)
-  /* A slot returning nothing returns an ok Status. */
-  const ok = backend.construct('coredcc::Status') as Status
-  backend.setForeignConverter('coredcc::Status', {ret: (v) => (v === undefined ? ok : v)})
-  loaded = {module, backend}
-  return backend
+  return new WasmBindingBackend(manager)
 }
 
 /* ---- sessions ---- */
@@ -169,6 +179,31 @@ export function load(module: object, getManager = 'CDCC_GetManager', opts: {repl
 /* Script slots (of commands and graph kernels) in progress: a document can't close under
  * one. */
 export const scriptSlots = {callDepth: 0}
+
+/* The sessions not yet disposed. Weak, so that a dropped one can still be collected. */
+const openSessions = new Set<WeakRef<Session>>()
+let exitHooked = false
+
+/*
+ * Under N-API, Node destroys at exit every C++ object a wrapper still owns, newest first,
+ * after the foreign host is gone (docs/embedding.md, "Node and NW.js"). Closing the open
+ * sessions first, on 'exit', runs their normal dispose while it still exists. A session
+ * whose dispose is refused (a slot in progress) is left to its finalizer.
+ */
+function closeSessionsAtExit() {
+  const proc = (globalThis as {process?: {once?: (event: string, fn: () => void) => void}}).process
+  if (exitHooked || typeof proc?.once !== 'function') return
+  exitHooked = true
+  proc.once('exit', () => {
+    for (const ref of [...openSessions].reverse()) {
+      try {
+        ref.deref()?.[Symbol.dispose]()
+      } catch {
+        /* left to its finalizer */
+      }
+    }
+  })
+}
 
 /* What goes with a session's context, before its host. */
 const owners = new WeakMap<Context, Set<Disposable>>()
@@ -191,9 +226,11 @@ export function forget(ctx: Context, owned: Disposable) {
 export class Session implements Disposable {
   readonly ctx: Context
   private host: Disposable | undefined
+  private ref = new WeakRef(this)
   constructor(host: Disposable, ctx: Context) {
     this.host = host
     this.ctx = ctx
+    openSessions.add(this.ref)
     owners.set(ctx, new Set())
     Object.defineProperty(ctx, '__host', {value: host, enumerable: false})
   }
@@ -207,7 +244,9 @@ export class Session implements Disposable {
     for (const owned of [...(owners.get(this.ctx) ?? [])]) owned[Symbol.dispose]()
     owners.delete(this.ctx)
     cd.disableDrivers(this.ctx)[Symbol.dispose]() /* before the Library goes */
-    ;(this.ctx as unknown as {ptr: number}).ptr = 0
+    /* The context is a view: disposing it detaches it, so later calls throw on both backends. */
+    ;(this.ctx as unknown as Disposable)[Symbol.dispose]()
+    openSessions.delete(this.ref)
     const host = this.host
     this.host = undefined
     host[Symbol.dispose]()
@@ -220,9 +259,17 @@ export function moduleHeap(): Uint8Array | undefined {
   return heap instanceof Uint8Array ? heap : undefined
 }
 
-/** Throws unless `ctx` still addresses a live context. */
+/**
+ * Throws unless `ctx` still addresses a live context: not detached by its session, nor a
+ * slot's argument after the slot returned. A side-effect-free call is the probe, since
+ * N-API wrappers show no pointer to look at.
+ */
 export function checkCtx(ctx: Context) {
-  if (!(ctx as unknown as {ptr?: number}).ptr) throw new Error('the context was disposed')
+  try {
+    cd.graphInstanceCount(ctx)
+  } catch {
+    throw new Error('the context was disposed')
+  }
 }
 
 /* ---- values ---- */
