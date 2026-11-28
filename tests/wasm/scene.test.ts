@@ -4,15 +4,13 @@
  */
 import assert from 'node:assert/strict'
 import {afterEach, beforeEach, describe, test} from 'node:test'
-import {pathToFileURL} from 'node:url'
 
 import * as cdcc from 'coredcc-script'
 import {Ref, ScriptError, Session, StatusCode, type Context, type TransformTypeSpec} from 'coredcc-script'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
-const create = (await import(pathToFileURL(process.env.SPIKE_MODULE as string).href)).default
-cdcc.load(await create(), 'TESTAPP_GetManager')
+import './fixture.ts' /* loads the module or the addon */
 
 const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
   e instanceof ScriptError && e.code === code && re.test(e.message)

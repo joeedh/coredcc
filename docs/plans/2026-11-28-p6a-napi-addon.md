@@ -398,6 +398,36 @@ step that adds a test also adds what the test needs to the jobs that run it.
 - coredcc ships `coredcc.node` and the CMake function.
 - Teardown at Node exit: an exit listener disposes open sessions; the rest is left to finalizers.
 
+## Outcome
+What was built differently from the plan above, step by step.
+
+### Step 1 (`f8d337a`)
+- **The type scan is C++** (`bind/napi/scan.cc`), run by `install` on every load, not a script in `napi_load`:
+  the N-API backend shows no descriptors to JS. `test_bind_napi_scan` checks that it finds what it should.
+  - It skips `litestl::util::Vector`, `Span`, `String` and `CString`. They cross as JS arrays and strings, so
+    their own constructors (`Vector`'s from a pointer and a count, which the pressure test found) never cross.
+- **Label patterns go through `cmd.exe`,** which takes `|` and `^`. So "leave out `napi-node` and `napi-nw`" is
+  the pattern `napi-n`, and `gate.test.mjs` refuses a pattern with those characters.
+- `scripts` is a field of a gate step, not "has `tests`", now that native steps list required tests too.
+
+### litestl (`1b449c2`)
+- **`detach` is not a new API.** Both runtimes already detached a borrowed wrapper on `[Symbol.dispose]()`
+  (the TS runtime sets `ptr = 0`, the N-API one clears `Wrapped::ptr`); nothing tested or documented it. litestl
+  #19 adds the test and the documentation, and coredcc disposes the context's view. Nothing waited on the PR.
+- **litestl #20** (exact `operator==` and `operator!=` on `Vec`) came with the bump. coredcc defines no
+  equality on Vecs and compares none that I found; the build and every test are unchanged.
+
+### Step 2 (`4053a58`)
+- **`checkCtx` probes with a call** (`graphInstanceCount(ctx)`) instead of keeping a `WeakSet`. A set would miss a
+  slot's context after its slot, which on N-API would let `defineCommand` take a handle that nobody releases.
+  `spike.test.ts` checks that no handle is taken.
+- **The exit listener keeps weak references** to the open sessions, so that a dropped session is still collected.
+
+### Step 3
+- The disposed-context test the pressure test asked for already existed (`spike.test.ts`, "T1, T8, T11").
+- `tests/support/no_dialogs.cc` is linked into the test addon as it is, rather than copied into `napi_entry.cc`.
+- `run.mjs` counts skips from a TAP report it writes beside the spec output.
+
 ## Pressure test
 Done 2026-11-28 by a fresh agent that saw the plan and the code but not the author's reasoning. Probes are in the
 session scratchpad, `p6a-pt\`: `probe.cc` (a delay-loaded addon with finalizers, a static thread pool, abort and

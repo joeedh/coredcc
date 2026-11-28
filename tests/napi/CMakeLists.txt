@@ -1,6 +1,7 @@
 # The N-API addons' tests (docs/plans/2026-11-28-p6a-napi-addon.md). Each carries a label
 # that says what it needs, and the gates leave labels out per preset (tools/gate.mjs):
 # - napi: Node only;
+# - napi-node: also `npm ci` in tests/wasm;
 # - napi-nw: NW.js, from `pnpm install` in apps/testapp.
 # Registered here, not under source/: an add_test there is dropped (tests/wasm/CMakeLists.txt).
 find_program(COREDCC_NODE node)
@@ -19,3 +20,11 @@ add_test(NAME napi_load_nw
   COMMAND "${COREDCC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/load_nw.mjs"
     --addon $<TARGET_FILE:coredcc_napi>)
 set_tests_properties(napi_load_nw PROPERTIES LABELS napi-nw SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+# The Node suites of tests/wasm on the test app's addon (tests/wasm/run.mjs); they need
+# `npm ci` in tests/wasm.
+add_test(NAME spike_napi
+  COMMAND "${COREDCC_NODE}" "${PROJECT_SOURCE_DIR}/tests/wasm/run.mjs"
+    --addon $<TARGET_FILE:coredcc_testapp_napi>
+    --out "${CMAKE_CURRENT_BINARY_DIR}/spike")
+set_tests_properties(spike_napi PROPERTIES LABELS napi-node SKIP_RETURN_CODE 77 TIMEOUT 600)

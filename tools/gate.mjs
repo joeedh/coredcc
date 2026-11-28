@@ -33,12 +33,12 @@ const LOG_TAIL = 40
  * `pnpm install` in apps/testapp. The N-API tests' labels say what they need (tests/napi).
  */
 export const GATES = {
-  'pre-commit': [{preset: 'native-clang-release', tests: ['napi_load'], exclude: 'napi-nw'}],
+  'pre-commit': [{preset: 'native-clang-release', tests: ['napi_load', 'spike_napi'], exclude: 'napi-nw'}],
   ci: [
-    {preset: 'native-clang-debug', tests: ['napi_load', 'napi_load_nw'], scripts: true},
-    {preset: 'native-clang-release', benchmarks: true, tests: ['napi_load'], exclude: 'napi-nw'},
-    {preset: 'native-msvc-debug', tests: ['napi_load'], exclude: 'napi-nw'},
-    {preset: 'native-msvc-release', benchmarks: true, tests: ['napi_load'], exclude: 'napi-nw'},
+    {preset: 'native-clang-debug', tests: ['napi_load', 'napi_load_nw', 'spike_napi'], scripts: true},
+    {preset: 'native-clang-release', benchmarks: true, tests: ['napi_load'], exclude: 'napi-n'},
+    {preset: 'native-msvc-debug', tests: ['napi_load'], exclude: 'napi-n'},
+    {preset: 'native-msvc-release', benchmarks: true, tests: ['napi_load'], exclude: 'napi-n'},
     {preset: 'wasm-st-debug', benchmarks: true, tests: ['spike_ts', 'testapp'], scripts: true},
     {preset: 'wasm-mt-debug'},
   ],

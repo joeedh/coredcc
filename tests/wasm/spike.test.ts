@@ -10,6 +10,7 @@
  * and runs it.
  */
 import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
 import {afterEach, beforeEach, describe, test} from 'node:test'
 
 import * as cdcc from 'coredcc-script'
@@ -21,7 +22,7 @@ import type {Status} from 'coredcc-gen/coredcc/Status'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as spike from 'coredcc-gen/testapp/functions'
 
-import {backend, create, fails, gc, hostOf, module, open, validate} from './fixture.ts'
+import {backend, create, fails, gc, hostOf, isNapi, module, open, validate} from './fixture.ts'
 import {graphTests} from './graphs.ts'
 
 /* Adds `amount` to `count`, keeping what undo needs; writes `result`. */
@@ -620,11 +621,68 @@ describe('coredcc wasm-st spike', () => {
     fails,
   })
 
-  test('T4, T14: one module per realm', async () => {
-    assert.equal(cdcc.load(module, 'TESTAPP_GetManager'), backend)
-    const second = await create()
-    assert.throws(() => cdcc.load(second, 'TESTAPP_GetManager'), /another coredcc module/)
-    assert.throws(() => cdcc.load({}, 'TESTAPP_GetManager', {replace: true}), /Emscripten module/)
-    assert.throws(() => cdcc.load(second, 'NoSuchExport', {replace: true}), /exports no NoSuchExport/)
+  /* Registered for one backend each, not skipped: run.mjs fails a run with a skip. */
+  if (isNapi) {
+    test('T4, T14 (N-API): one addon per process, and one module per realm', () => {
+      assert.equal(cdcc.load(module, 'TESTAPP_GetManager'), backend)
+      /* A dlopen of the loaded file runs its init again, with a second env. */
+      const again = () => process.dlopen({exports: {}}, process.env.SPIKE_MODULE as string)
+      assert.throws(again, /already in use by another environment/)
+      assert.throws(() => cdcc.load({}, 'TESTAPP_GetManager', {replace: true}), /Emscripten module/)
+      assert.equal(cdcc.load(module, 'TESTAPP_GetManager'), backend)
+    })
+  } else {
+    test('T4, T14: one module per realm', async () => {
+      assert.equal(cdcc.load(module, 'TESTAPP_GetManager'), backend)
+      const second = await create()
+      assert.throws(() => cdcc.load(second, 'TESTAPP_GetManager'), /another coredcc module/)
+      assert.throws(() => cdcc.load({}, 'TESTAPP_GetManager', {replace: true}), /Emscripten module/)
+      assert.throws(() => cdcc.load(second, 'NoSuchExport', {replace: true}), /exports no NoSuchExport/)
+    })
+  }
+
+  test('R2: a foreign call off the main thread fails, and does not wait', () => {
+    const handles = backend.foreignCount()
+    const started = Date.now()
+    const error = spike.callSlotOffThread(backend.foreignHandle({make: () => 7}))
+    assert.ok(Date.now() - started < 1000)
+    /* wasm-st has no threads: the call is made on this one, and succeeds. */
+    if (isNapi) assert.match(error, /no foreign host/)
+    else assert.equal(error, 'same thread: ')
+    assert.equal(backend.foreignCount(), handles)
   })
+
+  test('R6: a dropped document with script commands is finalized, and gives its handles back', async () => {
+    const handles = backend.foreignCount()
+    let finalized = false
+    const registry = new FinalizationRegistry(() => (finalized = true))
+    ;(() => {
+      const host = spike.create() as Host
+      const c = spike.context(host) as Context
+      cdcc.defineCommand(c, addSpec, AddCount)
+      cdcc.invoke(c, 'ts.add(amount=2)') /* an undo record holds an instance */
+      assert.ok(backend.foreignCount() > handles)
+      registry.register(host, 0)
+    })()
+    /* Finalizers run in tasks of their own: gc() alone runs none of them. */
+    for (let i = 0; i < 20 && !(finalized && backend.foreignCount() === handles); i++) {
+      gc()
+      await new Promise((r) => setImmediate(r))
+    }
+    assert.ok(finalized, 'the host was collected')
+    assert.equal(backend.foreignCount(), handles)
+  })
+
+  for (const mode of ['sessions', 'finalizers']) {
+    test(`R7: a process ends cleanly with documents open (${mode})`, () => {
+      const r = spawnSync(process.execPath, [process.env.SPIKE_TEARDOWN as string, mode], {
+        env: process.env,
+        encoding: 'utf8',
+        timeout: 60000,
+      })
+      assert.match(r.stdout, /teardown: ready/, r.stderr)
+      assert.doesNotMatch(r.stderr, /assertion failed/)
+      assert.equal(r.status, 0, r.stderr)
+    })
+  }
 })

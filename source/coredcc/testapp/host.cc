@@ -2,6 +2,7 @@
  * step 6"): one host object owning a Runtime, a Library, a small root struct, an
  * executor and a LinearHistory, bound with coredcc's bindings. The NW.js test app
  * (apps/testapp) and the TS spike (tests/wasm/spike.test.ts) both drive it. */
+#include "coredcc/testapp/host.h"
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/struct.h"
 #include "coredcc/bind/foreign_command.h"
@@ -26,10 +27,15 @@
 #include "litestl/binding/manager.h"
 #include "litestl/util/alloc.h"
 
-#include <emscripten/emscripten.h>
+#include "litestl/binding/foreign.h"
 
 #include <algorithm>
 #include <functional>
+
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+#include <thread>
+#define TESTAPP_HAS_THREADS 1
+#endif
 
 namespace testapp {
 
@@ -276,6 +282,33 @@ litestl::util::string addBox(Host &h, double half)
   return litestl::util::string(createBox(h.context(), half).c_str());
 }
 
+/**
+ * Calls `make` of the factory-like host object `h` (`{make() {...}}`) from another
+ * thread, and releases `h`. Returns "" when the call succeeded, else its error. Where
+ * there are no threads (wasm-st) it calls on this thread and returns "same thread: " and
+ * the error. For the test that a foreign call off the main thread fails instead of
+ * waiting (P6a R2).
+ */
+litestl::util::string callSlotOffThread(uint32_t h)
+{
+  const litestl::binding::types::Method *make =
+      script::ForeignFactory::defineBindings()->methods[0];
+  litestl::util::string error;
+  uint32_t made = 0;
+  bool ok = false;
+#ifdef TESTAPP_HAS_THREADS
+  std::thread worker(
+      [&] { ok = litestl::binding::foreign::call(h, make, nullptr, &made, &error); });
+  worker.join();
+  litestl::util::string where;
+#else
+  ok = litestl::binding::foreign::call(h, make, nullptr, &made, &error);
+  litestl::util::string where("same thread: ");
+#endif
+  litestl::binding::foreign::release(h);
+  return ok ? where : where + error;
+}
+
 /** Aborts the module, for tests of how the page reports a dead backend. */
 void abortForTest()
 {
@@ -303,14 +336,11 @@ litestl::binding::BindingManager *manager()
     BIND_FUNCTION(mgr, "testapp::validate", testapp::validate, MARGS("h"));
     BIND_FUNCTION(mgr, "testapp::abortForTest", testapp::abortForTest, MARGS());
     BIND_FUNCTION(mgr, "testapp::addBox", testapp::addBox, MARGS("h", "half"));
+    BIND_FUNCTION(
+        mgr, "testapp::callSlotOffThread", testapp::callSlotOffThread, MARGS("h"));
     mgr->validate();
   }
   return mgr;
 }
 
 } // namespace testapp
-
-extern "C" EMSCRIPTEN_KEEPALIVE litestl::binding::BindingManager *TESTAPP_GetManager()
-{
-  return testapp::manager();
-}

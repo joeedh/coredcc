@@ -103,4 +103,9 @@ test('a step that runs NW.js tests has the script dependencies', () => {
     const runsNw = !(step.exclude && new RegExp(step.exclude).test('napi-nw'))
     if (step.preset.startsWith('native-') && runsNw) assert.ok(step.scripts, step.preset)
   }
+  /* In CI, Node's suites run only where their dependencies are installed. */
+  for (const step of GATES.ci) {
+    const runsNode = !(step.exclude && new RegExp(step.exclude).test('napi-node'))
+    if (step.preset.startsWith('native-') && runsNode) assert.ok(step.scripts, step.preset)
+  }
 })

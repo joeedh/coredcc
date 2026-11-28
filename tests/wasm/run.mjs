@@ -1,16 +1,18 @@
 // Runs the TS suites (spike.test.ts, the P1f TS spike, ui.test.ts, scene.test.ts, drive.test.ts and tool.test.ts) against the test app's wasm-st module, node
-// variant (source/coredcc/testapp):
+// variant, or against its N-API addon (source/coredcc/testapp):
 //
-//   node run.mjs --module <coredcc_testapp_node.mjs> [--out <scratch dir>]
+//   node run.mjs (--module <coredcc_testapp_node.mjs> | --addon <coredcc_testapp.node>) [--out <scratch dir>]
 //
 // Exits 77 (a ctest skip) when the dev dependencies aren't installed (`npm ci` here).
+// A run in which a test reports a skip fails: tests that belong to one backend are
+// registered only for it.
 //
 // 1. generates the bindings' TS with the generator inside the module;
 // 2. generates the test app's typed paths (gen-paths);
 // 3. type-checks all of it with coredcc's TS layer (source/coredcc/bind/ts) and the suites;
 // 4. bundles the suites with esbuild, and runs them under node:test.
 import {spawnSync} from 'node:child_process'
-import {existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -24,13 +26,15 @@ const genPaths = join(root, 'source/coredcc/bind/ts/gen_paths.ts')
 const genScript = join(root, 'source/coredcc/bind/ts/gen.ts')
 
 const suites = ['spike.test.ts', 'ui.test.ts', 'scene.test.ts', 'drive.test.ts', 'tool.test.ts']
+/* Not a suite: the child process of spike.test.ts's teardown test. */
+const helpers = ['teardown.ts']
 
-const {values: opts} = parseArgs({options: {module: {type: 'string'}, out: {type: 'string'}}})
-if (!opts.module) {
-  console.error('usage: node run.mjs --module <coredcc_testapp_node.mjs> [--out <dir>]')
+const {values: opts} = parseArgs({options: {module: {type: 'string'}, addon: {type: 'string'}, out: {type: 'string'}}})
+if (!opts.module === !opts.addon) {
+  console.error('usage: node run.mjs (--module <coredcc_testapp_node.mjs> | --addon <coredcc_testapp.node>) [--out <dir>]')
   process.exit(2)
 }
-const modulePath = resolve(opts.module)
+const modulePath = resolve(opts.module ?? opts.addon)
 const out = resolve(opts.out ?? join(tmpdir(), 'coredcc-spike'))
 const gen = join(out, 'gen')
 rmSync(gen, {recursive: true, force: true})
@@ -102,7 +106,7 @@ writeFileSync(
           'coredcc-gen/*': [join(gen, '*')],
         },
       },
-      files: [...suites.map((s) => join(here, s)), join(here, 'gen_paths.ts'), join(here, 'paths.types.ts'), genScript],
+      files: [...suites.map((s) => join(here, s)), ...helpers.map((s) => join(here, s)), join(here, 'gen_paths.ts'), join(here, 'paths.types.ts'), genScript],
       include: [join(gen, '**', '*.ts')],
     },
     null,
@@ -114,8 +118,18 @@ if (run([tools.tsc, '-p', tsconfig]) !== 0) {
 }
 
 console.log('== suites')
-const bundles = suites.map((s) => join(out, s.replace(/\.ts$/, '.mjs')))
-if (suites.some((s, i) => bundle(join(here, s), bundles[i]) !== 0)) {
+const mjs = (s) => join(out, s.replace(/\.ts$/, '.mjs'))
+if ([...suites, ...helpers].some((s) => bundle(join(here, s), mjs(s)) !== 0)) {
   process.exit(1)
 }
-process.exit(run(['--test', '--test-reporter=spec', ...bundles], {SPIKE_MODULE: modulePath}))
+const tap = join(out, 'results.tap')
+const status = run(
+  ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=tap', `--test-reporter-destination=${tap}`, ...suites.map(mjs)],
+  {SPIKE_MODULE: modulePath, SPIKE_TEARDOWN: mjs('teardown.ts')}
+)
+const skipped = Number(/^# skipped (\d+)/m.exec(readFileSync(tap, 'utf8'))?.[1] ?? NaN)
+if (status === 0 && skipped !== 0) {
+  console.error(Number.isNaN(skipped) ? `no skip count in ${tap}` : `${skipped} tests were skipped: a skip is a failure here`)
+  process.exit(1)
+}
+process.exit(status)

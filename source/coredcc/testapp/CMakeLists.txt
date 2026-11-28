@@ -1,4 +1,16 @@
-# The test app's WASM module (P1f step 6): one host, linked twice.
+# The test app's host (P1f step 6), built two ways.
+#
+# Natively, the N-API addon coredcc_testapp.node (P6a), when COREDCC_NAPI is on. The CRT's
+# abort and assert dialogs are off in it (tests/support/no_dialogs.cc), so a failed check
+# ends the process with its message instead of a dialog.
+if(COREDCC_NAPI AND COREDCC_BUILD_TESTS)
+  coredcc_napi_addon(coredcc_testapp_napi OUTPUT_NAME coredcc_testapp
+    SOURCES boxes.cc host.cc items.cc napi_entry.cc "${PROJECT_SOURCE_DIR}/tests/support/no_dialogs.cc"
+    DEPS binding_generators)
+  return()
+endif()
+
+# Under Emscripten, the WASM module, linked twice:
 # - coredcc_testapp_node: node; the TS spike (tests/wasm) and the TS generator load it.
 # - coredcc_testapp: web; the NW.js test app (apps/testapp) loads it. A module that also
 #   allows node takes emscripten's node path in NW.js and fails.
@@ -7,7 +19,7 @@ if(NOT (EMSCRIPTEN AND COREDCC_BUILD_TESTS AND NOT COREDCC_WASM_THREADS))
   return()
 endif()
 
-add_library(coredcc_testapp_host OBJECT boxes.cc host.cc items.cc)
+add_library(coredcc_testapp_host OBJECT boxes.cc host.cc items.cc wasm_entry.cc)
 target_link_libraries(coredcc_testapp_host PUBLIC coredcc_bind binding_generators)
 coredcc_target_flags(coredcc_testapp_host)
 

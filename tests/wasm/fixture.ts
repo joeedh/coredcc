@@ -3,6 +3,7 @@
  * own copy, and runs it in a process of its own.
  */
 import assert from 'node:assert/strict'
+import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {setFlagsFromString} from 'node:v8'
 import {runInNewContext} from 'node:vm'
@@ -12,7 +13,14 @@ import {ScriptError, Session, StatusCode, type Context} from 'coredcc-script'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as spike from 'coredcc-gen/testapp/functions'
 
-export const create = (await import(pathToFileURL(process.env.SPIKE_MODULE as string).href)).default
+const modulePath = process.env.SPIKE_MODULE as string
+/** The suites run on the wasm-st module or on the N-API addon (run.mjs --addon). */
+export const isNapi = modulePath.endsWith('.node')
+/** A new instance of the WASM module; of the addon, Node's cached one. */
+export const create = async (): Promise<object> =>
+  isNapi
+    ? (createRequire(import.meta.url)(modulePath) as object)
+    : await (await import(pathToFileURL(modulePath).href)).default()
 export const module = await create()
 export const backend = cdcc.load(module, 'TESTAPP_GetManager')
 
