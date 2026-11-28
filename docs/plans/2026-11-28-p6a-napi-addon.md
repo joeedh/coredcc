@@ -473,13 +473,12 @@ What was built differently from the plan above, step by step.
   calls under "Threading"), `modules.md`, `naming.md`, `drawlist-format.md`, `debugging.md` (five entries), the
   architecture plan's §10, §13 and two "Still unverified" items, the test app plan's TA4, and the task list.
 - **Local gate times** (2 jobs, warm cache): pre-commit 25-39 s; `native-clang-debug` 86-469 s (174 tests, with
-  `testapp_napi`); `native-msvc-debug` 126-631 s; `wasm-st-debug` 108-647 s. The ranges are cache-warm against
+  `testapp_napi`); `native-msvc-debug` 126-631 s; `wasm-st-debug` 108-647 s. At `c0e3af8`, in CI mode: `native-clang-release` 120 s and `native-msvc-release`
+  624 s, 171 tests each. The ranges are cache-warm against
   rebuilt-after-a-litestl-change.
 - **Left:**
   - litestl #21: merge, then move the gitlink, which closes R3.
   - CI times on GitHub: nothing is pushed yet, so the table in "Gates and CI" is still the estimate.
-  - `native-clang-release` and `native-msvc-release` in CI mode, not run locally (`native-clang-release` runs as
-    pre-commit, with the N-API tests).
   - The feature review (task list, "Feature reviews").
   - The 40 KB of stack per nesting level (step 4).
 
