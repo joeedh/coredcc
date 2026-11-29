@@ -268,6 +268,25 @@ coredcc adds one global of its own, in N-API addons only:
 - `pickScene` answers for the last `evaluateScene`. A `pick` slot is called while nothing may change.
 - To find the first hit only, as a hover does, set `maxHits` to 1: objects behind it aren't asked.
 
+## UberTopo face BVHs
+UberTopo is the first host with its own spatial trees. Its `FaceBvh` is specialized and
+exact, and it works alongside coredcc's `bvh/` without replacing it. The UberTopo side is
+its DEC-023, which builds on DEC-020.
+- **One `AnyBvhSource` primitive per face tree.** A scene object may own several trees, so its
+  `AnyBvh` holds one box per tree.
+- **coredcc does the broad phase; UberTopo answers.** `AnyBvh` queries return candidate tree
+  indices. The object's `Spatial` slots run UberTopo's exact face queries on those trees and
+  report faces. coredcc never sees UberTopo's triangles.
+- **`SceneBvh` stays the scene-level tree.** It holds the object's `localBounds`, as it does
+  for any host object.
+- **Bounds are in the object's local frame**, which is the complex's tile-local metres. The
+  tile origin is part of the object's transform.
+- **An empty tree reports min above max.** The source drops it rather than adding a point box
+  at the origin.
+- **Updates:** a tree whose bounds changed is refitted with `refit(rt, src, i, 1)`. A change in
+  the number of trees calls `build`. Both happen on the main thread, after the host's
+  `invalidateData`.
+
 ## Tools and the viewport
 - **One `ToolManager` per viewport**, given to the Context with `Context::setTools`. Call `shutdown` with a
   Context before destroying it, then destroy it before the Runtime.
