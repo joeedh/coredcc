@@ -9,7 +9,7 @@ or one copy. `DrawListReader` (C++) and `bind/ts/drawlist.ts` (TS) read it and c
   typed-array view: the list's storage moves when it grows, and so does WASM memory.
 - The list is frozen between `end()` and the next `begin()`. It is read in that time only.
 - Under N-API there is no module memory to view: `readDrawList` copies the bytes out through `drawListRead`, into
-  a `Uint8Array` that the call fills in place. It needs litestl #21; before it, the copy went element by element.
+  a `Uint8Array` that the call fills in place. Before litestl #21, the copy went element by element.
 - Check it before rendering it if it came from somewhere you don't trust (`DrawListReader::read`).
 - Unknown versions are refused. A newer version may add kinds; a reader of this version refuses them.
 

@@ -461,10 +461,9 @@ What was built differently from the plan above, step by step.
   typed-array path, and was copied element by element, in and back out (6 ms per 64 KB). litestl #21
   (https://github.com/joeedh/litestl/pull/21) fixes the operators, with a test. coredcc's native-clang-debug and
   wasm-st-debug jobs pass on it.
-- **R3 closes as "not needed" once #21 is in.** The 10k-line read is then 1.7% of the frame's coredcc time. The
+- **R3 is closed as "not needed":** #21 merged (litestl `c88ed58`, gitlink moved 2026-11-29). The 10k-line read is then 1.7% of the frame's coredcc time. The
   gizmo's 3 µs is the fixed cost of two calls, which an external buffer would not remove. `decodeDrawList`
   (2.5 ms for 10k lines, the same on both backends) costs more than the read; that is the TS decoder, not N-API.
-- Until #21 merges and coredcc's gitlink moves, the native backend pays the element-wise copy.
 - **WASM's read is now the slower one**, unchanged by #21: 0.86 ms per 64 KB, 63% of the 10k-line frame. The TS
   runtime copies a span out of the heap itself. `readDrawList(list, {view: true})` avoids it, but `drawTools` returns
   the bytes, which a view would not keep valid. Outside P6a; noted for the drawing work.
@@ -492,7 +491,6 @@ What was built differently from the plan above, step by step.
     estimated. Minutes billed came to about 89, against the estimated 86.
 - **The feature review:** done ([reports/feature-report-napi-2026-11-28.md](../reports/feature-report-napi-2026-11-28.md)).
 - **Left:**
-  - litestl #21: merge, then move the gitlink, which closes R3.
   - The 40 KB of stack per nesting level (step 4).
 
 ## Pressure test

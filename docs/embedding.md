@@ -356,8 +356,7 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
   already gone. So the TS layer closes the open `Session`s on `process.once('exit')`, newest first. A host that no
   Session owns is left to its finalizer, which runs after the hooks; the teardown test covers that path too.
   NW.js runs neither at a quit: the renderer is ended.
-- **DrawList bytes are copied** out of C++ by `readDrawList`, through a span. That is cheap once litestl #21 is
-  in: about 0.06 ms for 240 KB.
+- **DrawList bytes are copied** out of C++ by `readDrawList`, through a span. That is cheap: about 0.06 ms for 240 KB.
 - **A failed `CDCC_CHECK` or `abort()` ends the process**, as it does natively. In NW.js that is the renderer: the
   CDP socket closes, and nw.exe still exits 0. Its stderr reaches no one, so a host that wants the message must
   send stderr to a file (the test app's `testapp::redirectStderr`, which with the shared CRT redirects the
