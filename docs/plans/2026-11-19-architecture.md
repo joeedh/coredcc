@@ -9,8 +9,8 @@
 coredcc is a C++20 foundation library for 3D DCC tools, built on litestl. It has to work
 in four settings:
 - As WASM inside a browser or WebGPU frontend. faberforge is the first such host.
-- As a native N-API addon inside NW.js or Chromium. ubertopo works this way, and faberforge
-  can too.
+- As a native N-API addon inside NW.js or Chromium. ubertopo plans to work this way (its
+  addon is deferred by its DEC-006), and faberforge can too.
 - Statically linked into a native editor. Unreal's editor is the main target, with Maya
   possible. Blender is explicitly not a target.
 - Later, as the core of faberforge and as the interactive-test harness for ubertopo.

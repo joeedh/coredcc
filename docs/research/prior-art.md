@@ -33,8 +33,9 @@ taken on 2026-11-19 and will drift.
   - A side table keyed by `(struct descriptor, member name)`. This needs no litestl change.
   - Extending `StructMember`. This needs an ABI table update, an `LSTL_AbiVersion` bump and
     changes to the TS and N-API readers.
-- litestl has no N-API runtime. sculptcore's `source/napi/` walks the same descriptors.
-  ubertopo DEC-005 plans to move it into `litestl/binding/napi/`.
+- litestl had no N-API runtime when this was written. sculptcore's `source/napi/` walks the
+  same descriptors. ubertopo DEC-005 planned to move it into `litestl/binding/napi/`, and
+  litestl now has one there (`92f7afd`, 2026-11-19).
 
 ### Utilities
 - Containers: `Vector`, `Map`, `Set`, `OrderedSet`, `BinaryHeap`, `BoolVector`,
@@ -220,9 +221,11 @@ taken on 2026-11-19 and will drift.
 - It asks for a demand-driven, incremental evaluation IR.
 - Requirements: stable IDs, content-addressed caching, override layers and provenance
   (`docs/research/procedural-systems/critique-and-recommendations.md`).
-- No existing ubertopo doc mentions coredcc.
+- When this was written, no ubertopo doc mentioned coredcc. ubertopo DEC-023 (2026-11-29) now
+  records how its face BVHs plug into coredcc's `AnyBvhSource`.
 
 ### litestl versions
-- ubertopo pins branch `ubertopo/p4-support`.
+- ubertopo pinned branch `ubertopo/p4-support` when this was written. That branch has since
+  merged into litestl master, and ubertopo's pin is now a master commit (`c88ed58`, 2026-11-29).
 - sculptcore pins an older commit with no `attr/`.
 - coredcc should pin `608afca` or later.
