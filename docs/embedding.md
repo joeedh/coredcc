@@ -30,6 +30,15 @@ coredcc adds one global of its own, in N-API addons only:
 - `/WX` is on only when coredcc is the top-level project (`COREDCC_WERROR`). coredcc
   marks the litestl targets it links as `SYSTEM`, so litestl's header warnings don't
   reach coredcc's own warnings-as-errors when a host supplies litestl.
+  - A host whose own include root is litestl's parent sets `COREDCC_LITESTL_SYSTEM=OFF`.
+    ubertopo is one: its litestl targets export ubertopo's `source/`, so `SYSTEM` on them
+    would hide warnings in every ubertopo header. litestl's header warnings then show in
+    coredcc's translation units, which is harmless while `/WX` is off.
+- coredcc's benchmarks are configured only when coredcc is the top-level project. A host
+  has its own targets, and ubertopo has a `bench_bvh` too.
+- coredcc's public headers use `__VA_OPT__`. An MSVC host that includes them needs
+  `/Zc:preprocessor` on its own targets. coredcc sets it only on its own targets, and
+  clang-cl rejects it.
 - coredcc sets no floating-point flags. litestl's `attr` target has a PUBLIC
   `/fp:precise`, so linking `attr` would pass that to coredcc; coredcc doesn't link it.
 - When the host already has litestl (ubertopo does, at `source/litestl`), coredcc uses

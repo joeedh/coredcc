@@ -149,7 +149,10 @@ if(WIN32)
     coredcc_bvh coredcc_draw coredcc_scene coredcc_command coredcc_layout coredcc_graph)
 endif()
 
-add_subdirectory(bench)
+# Only coredcc's own tools build the benchmarks. A host has its own (ubertopo has a bench_bvh).
+if(PROJECT_IS_TOP_LEVEL)
+  add_subdirectory(bench)
+endif()
 
 add_test(NAME matrix_ops COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
   -P ${CMAKE_CURRENT_SOURCE_DIR}/matrix_ops.cmake)
