@@ -60,6 +60,10 @@ endif()
 
 # litestl lives in extern/, not source/: it adds its parent directory as an include root,
 # and under source/ adding it SYSTEM would silence warnings in coredcc's own headers.
+set(_coredcc_host_litestl OFF)
+if(TARGET util)
+  set(_coredcc_host_litestl ON)
+endif()
 if(NOT TARGET util)
   set(LITESTL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   add_subdirectory(extern/litestl EXCLUDE_FROM_ALL SYSTEM)
@@ -73,6 +77,11 @@ endif()
 # A host whose own include root is litestl's parent (ubertopo's source/) turns this off:
 # SYSTEM on those targets would hide warnings in every one of the host's headers.
 option(COREDCC_LITESTL_SYSTEM "Mark a host-supplied litestl's targets SYSTEM" ON)
+# The UberTopo spike measured it: litestl's headers fail coredcc's /WX (P6b step 6).
+if(_coredcc_host_litestl AND NOT COREDCC_LITESTL_SYSTEM AND COREDCC_WERROR)
+  message(FATAL_ERROR "COREDCC_LITESTL_SYSTEM=OFF with COREDCC_WERROR=ON: litestl's header "
+    "warnings would be errors in coredcc's targets. Turn COREDCC_WERROR off (docs/embedding.md).")
+endif()
 if(COREDCC_LITESTL_SYSTEM)
   foreach(_lt util platform math binding binding_napi io lz4)
     if(TARGET ${_lt})

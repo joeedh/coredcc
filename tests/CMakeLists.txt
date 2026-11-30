@@ -190,6 +190,22 @@ coredcc_compile_fail(iface_wrong_arg_type
   REGEX "C2664|could not bind|cannot initialize|no matching function|no viable conversion"
   DEPS coredcc_base)
 
+# A host that supplies litestl (tests/host/): configure only. With COREDCC_LITESTL_SYSTEM
+# off, COREDCC_WERROR on is refused, and off configures.
+if(NOT EMSCRIPTEN)
+  foreach(_werror ON OFF)
+    add_test(NAME host_litestl_config_werror_${_werror}
+      COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}/host"
+        -B "${CMAKE_CURRENT_BINARY_DIR}/host_litestl_config_${_werror}" -G "${CMAKE_GENERATOR}"
+        "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}" "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        -DCOREDCC_LITESTL_SYSTEM=OFF -DCOREDCC_WERROR=${_werror})
+  endforeach()
+  set_tests_properties(host_litestl_config_werror_ON PROPERTIES
+    PASS_REGULAR_EXPRESSION "COREDCC_LITESTL_SYSTEM=OFF with COREDCC_WERROR=ON")
+  set_tests_properties(host_litestl_config_werror_OFF PROPERTIES
+    PASS_REGULAR_EXPRESSION "Generating done")
+endif()
+
 # The P1f TS spike, against the wasm-st module (tests/wasm/).
 if(EMSCRIPTEN)
   add_subdirectory(wasm)

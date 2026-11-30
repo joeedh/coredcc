@@ -33,7 +33,9 @@ coredcc adds one global of its own, in N-API addons only:
   - A host whose own include root is litestl's parent sets `COREDCC_LITESTL_SYSTEM=OFF`.
     ubertopo is one: its litestl targets export ubertopo's `source/`, so `SYSTEM` on them
     would hide warnings in every ubertopo header. litestl's header warnings then show in
-    coredcc's translation units, which is harmless while `/WX` is off.
+    coredcc's translation units, so `COREDCC_WERROR` must stay off: configuring refuses
+    the two together. The UberTopo spike measured 26 such errors in `coredcc_command`
+    alone (P6b step 6).
 - coredcc's benchmarks are configured only when coredcc is the top-level project. A host
   has its own targets, and ubertopo has a `bench_bvh` too.
 - coredcc's public headers use `__VA_OPT__`. An MSVC host that includes them needs
