@@ -112,6 +112,8 @@ A module uses those above it, and no others.
 ### `bind/`
 - `facades.h` and the other `*_facades.h`: the functions that scripts call. `manager.h` registers all of it.
   Their names follow [naming.md](naming.md).
+- `foreign_object.h`: object types whose objects are a script host's (`registerForeignObjectType`, `newObject`);
+  `ts/object.ts` is its TS half, `defineObjectType`. See [embedding.md](embedding.md), "Objects of a script host".
 - `ts/`: the TypeScript layer, with plain values in and out and errors as exceptions. `ts/index.ts` has its
   rules.
 - `napi/` (`coredcc_bind_napi`, when `COREDCC_NAPI` is on): the N-API addon. `addon.h`'s `install` puts a
@@ -126,3 +128,4 @@ There is no tutorial yet. These tests are small and complete:
 - `tests/tool/tool_fixture.h`: a headless host of tools, driven by events.
 - `tests/wasm/spike.test.ts`, `scene.test.ts`, `ui.test.ts` and `tool.test.ts`: all of it from TypeScript.
 - `source/coredcc/testapp/`: a host, as a WASM module and as an N-API addon. `apps/unreal-spike/`: an Unreal Editor host of the history and the tools.
+  `apps/ubertopo-spike/`: commands over UberTopo's `Editor<double>`, built in UberTopo's host layout.

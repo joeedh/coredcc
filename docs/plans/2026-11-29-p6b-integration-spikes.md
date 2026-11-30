@@ -1,7 +1,8 @@
 # P6b: integration spikes (faberforge, UberTopo, Unreal)
 
-- Status: pressure-tested 2026-11-29 and revised; the summary is the last section, the full record is in the
-  appendix. The owner's answers are under "Decisions (user, 2026-11-29)".
+- Status: steps 1 to 9 implemented (2026-11-29; coredcc branch `p6b-spikes`, faberforge branch `coredcc-spike`);
+  steps 10 and 11 are open. See "Outcome" at the end. Pressure-tested 2026-11-29 and revised (the summary is under
+  "Pressure test", the full record in the appendix). The owner's answers are under "Decisions (user, 2026-11-29)".
 - Phase: the rest of P6 (architecture §14, "P6 — Integration"; task list row 11b). P6a, the N-API addon, is done
   ([plan](2026-11-28-p6a-napi-addon.md), [review](../reports/feature-report-napi-2026-11-28.md)).
 - Depends on: P6a's addon and TS layer; the P4 Unreal spike (`apps/unreal-spike/`, passed 11 of 11 checks, P4 plan
@@ -431,3 +432,103 @@ claim by claim, with its failing scenarios, is in the appendix ("Pressure test r
     `finishInteractive` on `ScriptCommand` and in the slot scopes; path.ux's own `DataPathSetOp` turned off.
 - **Left open:** whether WebGPU draws in faberforge's hidden window, and whether path.ux's `ResolvePathResult` can be
   filled from coredcc's meta.
+
+## Outcome
+### What each step did
+| Step | Commits | Result |
+|---|---|---|
+| 1 | `b95caae` | Kept last-used lines; PropKind, PropSubtype, UnitFamily and LayoutSeverity bound; TS unions and a type test |
+| 4 | `068281f` | `historyState`; ids through fold, undo, redo, `popHead`, `rerunHead`, truncation, eviction and `clear` |
+| 5 | `bef9820`, `eea3e2e` | `defineObjectType`; `object.test.ts` on both backends; `test_bind_object` |
+| 6, 7 | `be14e17` | `apps/ubertopo-spike`, `tools/ubertopo-spike.mjs`; the configure refusal and `host_litestl_config_werror_*` |
+| 8 | `143d10c` | UnrealHistory's two faults fixed; S12 to S16; `unreal-spike.mjs` passes 16 of 16 |
+| 9 | faberforge `143e9ac9` | The addon loads coredcc in faberforge's app; the boot test passes |
+
+Steps 2 and 3 were coredcc PRs #2 and #1. What they left is done: the TS `finishInteractive` case runs on N-API (it
+is in `ui.test.ts`, which `spike_napi` runs), and `unreal-spike.mjs` passed with the slot in use (S16).
+
+### Checks
+- `node tools/gate.mjs pre-commit --jobs 2` passed before each code commit (174 to 176 tests).
+- CI mode, one preset at a time, after step 5:
+  - `native-clang-debug` passed (176 tests).
+  - `wasm-st-debug` failed once. `object.test.ts` expected releases at exit, which WASM never makes because it has
+    no exit listener. Fixed in `eea3e2e`, after which `spike_ts` passed.
+  - `apps/testapp`'s `pnpm run typecheck` passed.
+- The spikes ran outside the gates:
+  - `tools/ubertopo-spike.mjs`: 34 of 34 tests;
+  - `tools/unreal-spike.mjs`: 16 of 16;
+  - faberforge's `addons/builtin/coredcc/tests/load.test.mjs`: passed.
+
+### Deviations
+- **Last-used (step 1):** a kept line is dropped at save only when the store has values of its own for that command,
+  found through an alias too. Otherwise it is written back, and read again at the next load.
+- **Foreign objects (step 5):**
+  - `setFlags`, `setLocks` and `setParentId` are kept by the C++ record, not passed to the script.
+  - `release` and `localBounds` are optional slots.
+  - `notifyChanged` now also invalidates the block's kept data (its Invalidation). Without that, bounds stayed old
+    after a host changed its geometry.
+  - The C++ test is a new `tests/bind/test_bind_object.cc`, not part of `test_bind_foreign.cc`.
+  - A throwing `writeChannels` during `updateDrag` returns the error, and the executor doesn't cancel. The built-in
+    tools do cancel, so the test drives the gizmo tool.
+- **History ids (step 4):** a `rerunHead` that works gives a new id; one that fails keeps the old one.
+- **`COREDCC_LITESTL_SYSTEM` (step 6, left open by step 3):** OFF with `COREDCC_WERROR` ON now refuses at configure.
+  The spike measured it before the refusal existed: `coredcc_command` failed with 26 errors in litestl's headers.
+  The configure-only tests are `host_litestl_config_werror_ON` and `_OFF`, over `tests/host/`.
+- **The UberTopo tool** takes the repository as a path relative to the checkout's parent (`tools/ubertopo.json`), so
+  no machine path is committed. `--repo` overrides it.
+- **faberforge (step 9):**
+  - The addon loads coredcc's **test-app addon** (`coredcc_testapp.node`), not `coredcc.node`. `coredcc.node` has no
+    way to make a document: a Runtime with the scene types, commands and tools, a Library and a history. A host
+    with only scripts needs one, which is a gap in coredcc (see "Open").
+  - The aliases are machine-local, so `sync.mjs` writes them (`vendor/paths.json`, `vendor/tsconfig.json`) instead
+    of faberforge's generator. The generator only leaves an addon with its own `tsconfig.json` out of the root
+    program. `builtin_addons.js` treats an addon that has a `sync.mjs` and no `vendor/paths.json` as unavailable.
+  - The tests are `node:test` files in the addon (`tests/*.test.mjs`), not faberforge jest suites, because
+    faberforge's integration suites need a sculptcore build that the spike's worktree doesn't have. faberforge's
+    unit tests (54 suites), its typecheck and its layer check pass. Its integration suites were not run.
+
+### What the spikes found
+- **UberTopo** (the report is `build/ubertopo-spike/report.txt`):
+  - S0: with `COREDCC_LITESTL_SYSTEM` ON, the probe header in UberTopo's tree is silent, because UberTopo's headers
+    are hidden as `SYSTEM`. With it OFF, the probe warns twice. So UberTopo must build coredcc with it OFF, as PR #1
+    said.
+  - FP: UberTopo's 56 TUs and its litestl's 31 have `/fp:precise`. coredcc's 185 have no FP flag, and clang-cl's
+    default is precise. No TU has `/arch:`, `-mfma` or `-march`.
+  - coredcc's `test_command_*`, `test_lib_*` and `test_scene_eval` (32 tests) pass under UberTopo's flags.
+  - The adapter on today's API behaves in every case but one:
+    - interleaving with object moves;
+    - drags (committed, cancelled, unmoved), with depth 0 after each;
+    - an outside write: the undo fails with `JournalStale`, the history drops it and what came after, and the
+      oracle agrees;
+    - a host's own commit: the label check refuses;
+    - eviction and `clear`.
+    The barrier ABA case fails, as expected.
+- **Unreal:**
+  - Both faults are fixed and tested (S12, S13).
+  - UE's buffer outliving the Runtime works (S14).
+  - UE's own eviction discards the records it drops (S15: a queue of 1).
+  - A failing `finishInteractive` inside the adapter's transaction leaves UE no transaction (S16).
+- **faberforge:** the app boots headless with the addon. A page's `require` of a copied `.node` works, and a Status
+  and `historyState` come back.
+
+### For UberTopo's session (the user decides whether to pass it on)
+UberTopo's section 3.2 mechanisms, against what the spike needed:
+- **Ids and generations:** needed, shown by the barrier ABA test (a host's barrier is undone as coredcc's).
+- **Ids kept through undo and redo:** not needed by the spike. Today's labels survive undo and redo, so a label token
+  stands in for an id.
+- **`commit(uint64_t *id)`:** not needed by the spike. The label and the journal's position were enough.
+- **`top_id()` and `undo_expect` / `redo_expect`:** needed, shown by the host-commit test. The label check refuses,
+  but only because the adapter's labels are unique; `NotOnTop` would make it a contract.
+- **`release(id)`:** needed, shown by the eviction and clear tests. The journal keeps 6 transactions while coredcc's
+  history keeps 3, and it keeps all 6 after `clear`.
+- **`rollback()` not absorbing outside writes:** not exercised. The outside-write test writes with no transaction
+  open, and `JournalStale` catches it.
+- **`txn_bytes(id)`:** needed, shown by the eviction test: coredcc's budget counts only what the adapter estimates.
+- **Barrier snapshots without `geom`:** not needed by the spike.
+
+### Open
+- Steps 10 and 11: faberforge's objects, the gizmo tool, the proxy ToolOps and the property sheet.
+- The feature review of steps 1 to 5's API (the user's).
+- coredcc gives a host with only scripts no way to make a document: `coredcc.node` binds no Runtime, Library or
+  history constructor. faberforge's addon borrows the test app's.
+- The UberTopo adapter waits for UberTopo's ids, generations and `release`.

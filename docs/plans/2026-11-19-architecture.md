@@ -1239,8 +1239,10 @@ Each phase ends with tests passing on native. P1 onward also builds as `wasm-st`
 - N-API addon build, against litestl's N-API runtime (see §13).
 - A faberforge spike: a property sheet from a layout, and a gizmo tool, with a TS object
   implemented in TS through foreign vtables.
-- A ubertopo spike: commands delegating to `Editor<C>`.
-- `UnrealHistory` if the P4 spike succeeded.
+- A ubertopo spike: commands delegating to `Editor<C>`. Done (P6b steps 6 and 7): it works on today's API, and
+  needs UberTopo's transaction ids, generations and `release` for barriers and memory.
+- `UnrealHistory` if the P4 spike succeeded. Done (P6b step 8).
+- The faberforge spike loads coredcc (P6b step 9); its objects, gizmo and sheet are open.
 
 ### Deferred
 - Python.

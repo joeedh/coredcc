@@ -399,6 +399,35 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the code is `null`, not a number, and the test ran about 5 s longer than usual
   (the kill timer).
 
+### PowerShell: `[IO.File]` writes into the wrong checkout
+- **Symptom:** a file written with `[IO.File]::WriteAllText('docs/x.md', ...)` from a worktree changed the main
+  checkout's copy instead (P6b, 2026-11-29).
+- **Cause:** .NET resolves a relative path against the process's current directory, which `cd` (Set-Location) in
+  PowerShell does not change. The tool's shell started in the main checkout.
+- **Fix:** give `[IO.File]` absolute paths, or write with a tool that takes them. Restore the other checkout with
+  `git -C <checkout> checkout -- <files>`.
+- **How to spot it next time:** `git -C <main checkout> status` after any scripted write.
+
+### A ctest regex through `devshell.cmd` runs a program named after part of it
+- **Symptom:** `ctest -R "^(a|b)$"` run through `cmd.exe /c tools\devshell.cmd` failed with "'b$' is not
+  recognized as an internal or external command".
+- **Cause:** cmd.exe reads the `|` in the regex as a pipe; Node's `spawnSync` doesn't quote it.
+- **Fix:** run `ctest.exe` directly (it needs no Developer environment): `tools/ubertopo-spike.mjs` takes it from
+  beside the `CMAKE_COMMAND` in `CMakeCache.txt`.
+
+### An Unreal automation test fails although every check passed
+- **Symptom:** `Coredcc.History.S12` reported `Fail` with no failed `Test*` call; the log showed only the
+  history's own `UE_LOG(..., Error, ...)` lines.
+- **Cause:** UE's automation framework counts every Error-verbosity log line during a test as a test error.
+- **Fix:** a test that provokes an expected error declares it: `AddExpectedErrorPlain(TEXT("flaky undo"), ...)`.
+
+### faberforge: `tools/eslint.mts --fix` on a directory rewrites other files
+- **Symptom:** after `node tools/eslint.mts --fix addons/builtin/coredcc/src ...` in faberforge, six unrelated
+  files under `scripts/` and `addons/builtin/litemesh/` were modified.
+- **Cause:** the wrapper's project service lints and fixes more than the files named.
+- **Fix:** name files, not directories, or `git checkout --` what it touched outside the change. The coredcc
+  addon is outside the root TS program, so eslint checks little of it anyway.
+
 ## Techniques
 
 ### Checking that a regression test can fail

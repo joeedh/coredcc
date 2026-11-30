@@ -237,6 +237,42 @@ coredcc adds one global of its own, in N-API addons only:
     `setSelection` and `activeCell` when the host's change.
 - **For drawing:** `Scene::results()`, with `lastChanges` for what is different. Scripts have `sceneResults`.
 
+## Objects of a script host
+A script host whose objects are its own (faberforge's `SceneObject`s) gives coredcc one object type for them,
+with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`; P6b step 5).
+- **The type:** `id` (dotted, not `core.`), `transformType` (which may be a script's, `defineTransformType`),
+  and the slots `read(key)`, `writeChannels(key, channels)`, and optionally `localBounds(key)` and `release(key)`.
+  The key is the host's: a whole number that names one of its objects.
+- **The objects:** `newObject(ctx, type, key, name)` makes the block, not undoably (the host's object is there
+  already); link it into the scene as "A host's own scenes" says. `foreignObjectKey(ctx, ref)` gives the key back,
+  for a pick.
+- **Bounds are local,** the data's own box untransformed: coredcc applies the world matrix. They are kept until
+  `notifyChanged` on the object (which now also invalidates what the block keeps) or `invalidateData`. Without
+  `localBounds` the object can't be picked.
+- **Inside a slot,** every coredcc call that takes a Context is Busy. A host whose own change listeners call
+  coredcc must keep `writeChannels` from reaching them.
+- **Flags, locks and the parent** are kept by coredcc's record, not passed to the script.
+- **Saving:** the type has no serialize slot and says nothing about storage, so a save of a document holding one
+  fails with FailedPrecondition and names the type. The host saves its objects.
+- **`release`** runs once per key, when coredcc destroys the block for good. A throw in it is reported on stderr and
+  dropped. At Node exit it runs only in the sessions teardown mode: on WASM, and with finalizers, nothing does.
+- **A throwing slot** gives a Status, not a crash. During `updateDrag` the error is returned; coredcc's own tools
+  then cancel the drag.
+- **Cost** (1,000 objects, RelWithDebInfo N-API; WASM is two to seven times slower): one moved then
+  `evaluateScene` 0.26 ms against 0.14 ms for C++ boxes; all moved 149 ms against 7.7 ms, which is
+  `writeChannels` and `read` per object; a pick 0.05 ms against 0.06 ms.
+
+## Following coredcc's history
+A host with an undo stack of its own (faberforge's tool stack) keeps one entry per coredcc record by reading
+`historyState(ctx)`, `{serial, undoId, redoId}`, after each command it runs (P6b step 4).
+- `serial` moves on every push, fold, barrier, eviction, undo, redo, `popHead` and `clear`. `undoId` and `redoId`
+  are the ids of the records an undo or a redo would act on, or 0.
+- A record's id is given at its push and kept through folds, undo and redo. A rerun (`rerunHead`) that works gives
+  a new id; one that fails keeps the old one.
+- After a command: a new `undoId` is a new record (one new entry); the same `undoId` with a new `serial` is a fold
+  (no new entry). An entry's undo checks that `undoId` is its own before calling coredcc's `undo`.
+- `LinearHistory` gives ids. Another `UndoHistory` may report 0 for all three, which means "can't follow".
+
 ## Graphs that drive objects
 - `registerDriveTypes(rt)`, after the scene's and the graph's types and commands. Then one `SceneDrivers` per
   Library that should be driven: `SceneDrivers::make(lib)` makes it the Library's `OverrideProvider`.
@@ -299,6 +335,23 @@ its DEC-023, which builds on DEC-020.
 - **Updates:** a tree whose bounds changed is refitted with `refit(rt, src, i, 1)`. A change in
   the number of trees calls `build`. Both happen on the main thread, after the host's
   `invalidateData`.
+
+## UberTopo's Editor as coredcc commands
+`apps/ubertopo-spike/` (`node tools/ubertopo-spike.mjs`; P6b steps 6 and 7) builds coredcc inside UberTopo's
+host layout and runs coredcc commands over UberTopo's `Editor<double>` journal.
+- **The build:** UberTopo is added first and supplies litestl and its flags (`/fp:precise` on its TUs, none on
+  coredcc's, no `/arch:`, `-mfma` or `-march` anywhere); coredcc is added after it with `COREDCC_LITESTL_SYSTEM=OFF`
+  and `COREDCC_WERROR` off. coredcc's command, lib and scene-evaluation tests pass under those flags.
+- **The adapter, on today's UberTopo API:** a block type holding a `Complex<double>`, its journal and its editor,
+  and commands that undo and redo through the journal. Each transaction is labelled with its command's token, and
+  an undo checks that the journal's top is its own before undoing it.
+- **What works:** interleaving with object moves, drags (committed, cancelled, unmoved), an outside write (the
+  undo fails with `JournalStale`, the history drops it and what came after), a host's own commit (refused by the
+  label check), eviction and `clear`.
+- **What needs UberTopo's changes** (its delegated-undo plan, section 3.2): transaction ids and generations (the
+  barrier ABA case fails without them), `release(id)` (eviction and `clear` leave the journal holding every
+  transaction: 6 against coredcc's 3, so coredcc's budget counts 2,619 bytes of the journal's 5,238), and
+  `txn_bytes(id)` (the adapter estimates each record's size from the transaction's log and snapshot).
 
 ## Tools and the viewport
 - **One `ToolManager` per viewport**, given to the Context with `Context::setTools`. Call `shutdown` with a
@@ -408,6 +461,13 @@ the plan's U-A and U-B notes have the findings). What a real integration takes f
   disable it around coredcc's includes (`CoredccIncludesBegin.h`, `CoredccIncludesEnd.h`).
 - **History:** each coredcc command is one Unreal transaction holding an `FCommandChange` on a transactional
   UObject (`UnrealHistory.cpp`). Expire the changes before the Runtime goes, and root the document object.
+  - A failed undo or redo from Unreal expires that change and every newer one; their transactions stay in UE's
+    buffer and do nothing.
+  - Two documents can share UE's buffer: a history's `undo` and `redo` refuse unless UE's next step holds one of
+    its own changes, so coredcc's Ctrl+Z never undoes the other document's command.
+  - UE's buffer may outlive the Runtime (S14), and UE's own eviction discards the records it drops (S15).
+  - A gesture's transaction is the tools adapter's, not the history's: a drag's record joins it at `commit`, and a
+    failing `finishInteractive` leaves an empty transaction that undoes to nothing (S16).
 - **Tools:** one `UInteractiveTool` adapter forwards ITF's click-drag and hover behaviors as InputEvents, holds
   one transaction open while a coredcc gesture is open, and draws the DrawList in `Render` and `DrawHUD`.
 - **The View from an `FSceneView`:** `UnscaledViewRect`, the view matrix, and
