@@ -29,6 +29,7 @@ LastUsedStore::~LastUsedStore()
 
 LastUsedStore::Entry &LastUsedStore::entry(const CommandDef &def)
 {
+  adoptKept(def);
   if (Entry **e = byId_.lookup_ptr(def.id().value)) {
     return **e;
   }
@@ -42,8 +43,60 @@ LastUsedStore::Entry &LastUsedStore::entry(const CommandDef &def)
 
 const LastUsedStore::Entry *LastUsedStore::findEntry(const CommandDef &def) const
 {
+  /* Reading a kept line moves values within the store without changing them. */
+  const_cast<LastUsedStore *>(this)->adoptKept(def);
   Entry *const *e = byId_.lookup_ptr(def.id().value);
   return e ? *e : nullptr;
+}
+
+void LastUsedStore::adoptKept(const CommandDef &def)
+{
+  if (unknown_.size() == 0) {
+    return;
+  }
+  const CommandRegistry &commands = rt_.ext<CommandRegistry>();
+  for (int i = 0; i < int(unknown_.size());) {
+    if (commands.find(unknown_[i].command) != &def) {
+      i++;
+      continue;
+    }
+    const std::string line = std::move(unknown_[i].line);
+    unknown_.remove_at(i);
+    Result<Invocation> inv = parseInvocation(line);
+    if (inv.ok()) {
+      readArgs(def, *inv, false);
+    }
+  }
+}
+
+void LastUsedStore::adoptAllKept()
+{
+  const CommandRegistry &commands = rt_.ext<CommandRegistry>();
+  for (int i = 0; i < int(unknown_.size());) {
+    if (const CommandDef *def = commands.find(unknown_[i].command)) {
+      adoptKept(*def); /* removes this line */
+    }
+    else {
+      i++;
+    }
+  }
+}
+
+void LastUsedStore::readArgs(const CommandDef &def, const Invocation &inv, bool notify)
+{
+  Entry &e = entry(def);
+  for (bool dynamic : {false, true}) {
+    for (const InvocationArg &arg : inv.args) {
+      const int i = e.indexOf(arg.name.c_str());
+      if (i < 0 || e.def(i).isDynamic() != dynamic) {
+        continue;
+      }
+      Result<PropValue> v = parseLiteral(rt_, e.resolvedDef(i), arg.value);
+      if (v.ok()) {
+        put(def, arg.name.c_str(), *v, notify).ignore();
+      }
+    }
+  }
 }
 
 void LastUsedStore::remember(const CommandDef &def, const PropertyBag &inputs)
@@ -78,6 +131,14 @@ const PropValue *LastUsedStore::get(const CommandDef &def, std::string_view inpu
 Status
 LastUsedStore::set(const CommandDef &def, std::string_view input, const PropValue &value)
 {
+  return put(def, input, value, true);
+}
+
+Status LastUsedStore::put(const CommandDef &def,
+                          std::string_view input,
+                          const PropValue &value,
+                          bool notify)
+{
   const PropertyDef *in = def.findInput(input);
   if (!in) {
     return Status::error(
@@ -96,7 +157,7 @@ LastUsedStore::set(const CommandDef &def, std::string_view input, const PropValu
   const PropValue before = e.value(i);
   const bool wasSet = e.wasSet(i);
   CDCC_TRY(e.setAt(i, value));
-  if (e.wasSet(i) != wasSet || !(e.value(i) == before)) {
+  if (notify && (e.wasSet(i) != wasSet || !(e.value(i) == before))) {
     changed();
   }
   return Status();
@@ -104,6 +165,7 @@ LastUsedStore::set(const CommandDef &def, std::string_view input, const PropValu
 
 void LastUsedStore::forget(const CommandDef &def)
 {
+  adoptKept(def); /* a kept line of the command's goes too */
   if (Entry **e = byId_.lookup_ptr(def.id().value)) {
     (*e)->resetAll();
     changed();
@@ -134,6 +196,7 @@ void LastUsedStore::destroyEntries()
 
 std::string LastUsedStore::serialize() const
 {
+  const_cast<LastUsedStore *>(this)->adoptAllKept(); /* so each command has one line */
   std::string out;
   for (const Entry *e : entries_) {
     std::string args;
@@ -151,24 +214,15 @@ std::string LastUsedStore::serialize() const
       out += std::string(e->command->name().c_str()) + "(" + args + ")\n";
     }
   }
-  /* A kept line whose command is back gives way to the store's own values. */
-  const CommandRegistry &commands = rt_.ext<CommandRegistry>();
   for (const Unknown &u : unknown_) {
-    const CommandDef *def = commands.find(u.command);
-    const Entry *e = def ? findEntry(*def) : nullptr;
-    bool own = false;
-    for (int i = 0; e && i < e->size() && !own; i++) {
-      own = e->wasSet(i);
-    }
-    if (!own) {
-      out += u.line + "\n";
-    }
+    out += u.line + "\n"; /* commands that still aren't registered */
   }
   return out;
 }
 
 litestl::util::Vector<std::string> LastUsedStore::unknownCommands() const
 {
+  const_cast<LastUsedStore *>(this)->adoptAllKept();
   litestl::util::Vector<std::string> out;
   for (const Unknown &u : unknown_) {
     out.append(u.command);
@@ -220,22 +274,7 @@ Status LastUsedStore::load(std::string_view text)
       }
       continue;
     }
-    if (kept >= 0) {
-      unknown_.remove_at(kept); /* read for real now */
-    }
-    const Entry &e = entry(*def);
-    for (bool dynamic : {false, true}) {
-      for (const InvocationArg &arg : inv->args) {
-        const int i = e.indexOf(arg.name.c_str());
-        if (i < 0 || e.def(i).isDynamic() != dynamic) {
-          continue;
-        }
-        Result<PropValue> v = parseLiteral(rt_, e.resolvedDef(i), arg.value);
-        if (v.ok()) {
-          set(*def, arg.name.c_str(), *v).ignore();
-        }
-      }
-    }
+    readArgs(*def, *inv, true); /* `entry` reads a kept line of def's first */
   }
   return first;
 }

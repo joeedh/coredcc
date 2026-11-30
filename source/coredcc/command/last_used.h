@@ -13,6 +13,8 @@
 
 namespace coredcc {
 
+struct Invocation;
+
 /**
  * The input values a command last ran with, per command. A Runtime extension.
  *
@@ -26,10 +28,13 @@ namespace coredcc {
  * - `serialize` writes one invocation per line; `load` reads it back, skipping inputs
  *   that no longer exist, so old files keep loading.
  * - A line whose command isn't registered (an addon that is off) is kept as text, one
- *   per command (a later line replaces an earlier one). `serialize` writes the kept
- *   lines after its own, leaving out any whose command, directly or through an alias,
- *   is registered by then and has values of its own in the store, which are newer.
- *   Otherwise the line stays, and the next `load` after its command is back reads it.
+ *   per command (a later line replaces an earlier one).
+ * - Once its command is registered, directly or through an alias, a kept line is read
+ *   into the store the first time anything asks about that command (`apply`, `get`,
+ *   `set`, `remember`, a `load` of a newer line, the datapath), and at `serialize`. So
+ *   values set after that override the kept ones input by input, and the others stay.
+ * - `serialize` writes the lines of commands that still aren't registered after its
+ *   own, as they were read.
  */
 class LastUsedStore {
 public:
@@ -82,6 +87,12 @@ private:
   void destroyEntries();
   Entry &entry(const CommandDef &def);
   const Entry *findEntry(const CommandDef &def) const;
+  /* Reads, then drops, the kept lines that name `def`, directly or through an alias. */
+  void adoptKept(const CommandDef &def);
+  void adoptAllKept();
+  void readArgs(const CommandDef &def, const Invocation &inv, bool notify);
+  Status
+  put(const CommandDef &def, std::string_view input, const PropValue &value, bool notify);
 
   Runtime &rt_;
   litestl::util::Vector<Entry *> entries_;

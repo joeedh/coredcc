@@ -241,8 +241,7 @@ static void test_last_used_unknown()
   /* A second load of the same text doesn't duplicate them. */
   test_assert(lu.load(text).ok() && lu.serialize() == kept);
 
-  /* Registered after the load but not run: the kept line stays, and is read at the next
-   * load. */
+  /* Registered after the load but not run: the kept line's values are the store's. */
   test_assert(addNativeCommand<AddCount>(rt,
                                          CommandDef("addon.op")
                                              .input(PropertyDef::intProp("x"))
@@ -250,33 +249,43 @@ static void test_last_used_unknown()
                                              .input(PropertyDef::intProp("mem")))
                   .ok());
   const CommandDef *op = rt.ext<CommandRegistry>().find("addon.op");
-  test_assert(lu.serialize() == kept && lu.get(*op, "x") == nullptr);
-  test_assert(lu.load(lu.serialize()).ok());
   test_assert(*lu.get(*op, "x") == PropValue::ofInt(3));
   test_assert(lu.unknownCommands().size() == 1);
-  test_assert(lu.serialize() ==
-              "test.add(amount=5)\naddon.op(x=3)\naddon.other(y=2)\n");
+  test_assert(lu.serialize() == kept);
+  test_assert(lu.load(lu.serialize()).ok() && lu.serialize() == kept);
 
-  /* The pressure test's scenario 1: registered after the load, then run with a new
-   * value; only the new value is saved. */
+  /* Registered after the load, then run with a new value for one input of three: that
+   * input is replaced and the others stay, both for `apply` and in the save. */
   lu.clear();
-  test_assert(lu.load("addon.late(x=1)\n").ok());
+  test_assert(lu.load("addon.late(x=1 amount=2 mem=4)\n").ok());
   test_assert(addNativeCommand<AddCount>(rt,
                                          CommandDef("addon.late")
                                              .input(PropertyDef::intProp("x"))
                                              .input(PropertyDef::intProp("amount"))
                                              .input(PropertyDef::intProp("mem")))
                   .ok());
+  const CommandDef *late = rt.ext<CommandRegistry>().find("addon.late");
+  PropertyBag fresh = late->newInputs();
+  lu.apply(*late, fresh);
+  test_assert(*fresh.get("amount") == PropValue::ofInt(2) &&
+              *fresh.get("mem") == PropValue::ofInt(4));
+  const int before = s.w.tool.count;
   test_assert(invoke(s.ctx, "addon.late(x=5)").ok());
-  test_assert(lu.serialize() == "addon.late(x=5)\n");
+  test_assert(s.w.tool.count == before + 2); /* ran with the kept amount */
+  test_assert(lu.serialize() == "addon.late(x=5 amount=2 mem=4)\n");
 
-  /* The same through an alias added after the load. */
+  /* The same through an alias added after the load; the save uses the current name. */
+  lu.clear();
+  test_assert(lu.load("addon.old(x=1 mem=3)\n").ok());
+  test_assert(rt.ext<CommandRegistry>().addAlias("addon.old", "addon.late").ok());
+  test_assert(lu.serialize() == "addon.late(x=1 mem=3)\n");
+  test_assert(invoke(s.ctx, "addon.late(x=6)").ok());
+  test_assert(lu.serialize() == "addon.late(x=6 mem=3)\n");
+  /* forget drops a kept line too. */
   lu.clear();
   test_assert(lu.load("addon.old(x=1)\n").ok());
-  test_assert(rt.ext<CommandRegistry>().addAlias("addon.old", "addon.late").ok());
-  test_assert(lu.serialize() == "addon.old(x=1)\n");
-  test_assert(invoke(s.ctx, "addon.late(x=6)").ok());
-  test_assert(lu.serialize() == "addon.late(x=6)\n");
+  lu.forget(*late);
+  test_assert(lu.get(*late, "x") == nullptr && lu.serialize().empty());
   lu.clear();
   test_assert(lu.unknownCommands().size() == 0 && lu.serialize().empty());
   test_assert(rt.validateAll().ok());
