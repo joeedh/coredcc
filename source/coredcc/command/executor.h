@@ -122,12 +122,19 @@ using RecordPtr = std::unique_ptr<CommandRecord, RecordDeleter>;
  * eviction. 0 for a history that can't be followed.
  * - `undoId` and `redoId` are the ids (CommandRecord::historyId) of the records an undo
  * or a redo would act on, or 0.
+ * - `oldestId` is the id of the oldest record an undo can still reach (above the last
+ * barrier, not evicted), or 0 when there is none.
+ * - Ids grow along the history, and a record keeps its id through folds, undo, redo and
+ * a successful rerunHead. So, read after each call, the records alive are those that were
+ * alive at the last read with ids from `oldestId` to `undoId` and, when `redoId` isn't 0,
+ * from `redoId` on, plus a new `undoId`.
  * A new `undoId` after a command is a new record; the same one with a new serial, a fold.
  */
 struct HistoryState {
   uint64_t serial = 0;
   uint64_t undoId = 0;
   uint64_t redoId = 0;
+  uint64_t oldestId = 0;
 };
 
 /**
@@ -291,6 +298,7 @@ public:
    * Re-runs the last command with new inputs (the last-command panel): undo it, run it
    * again. If the new run fails, the old run is redone and put back, and the error is
    * returned; if that fails too, the command is dropped and both errors are reported.
+   * Either way a record that stays has the old record's history id.
    *
    * Refused before anything is undone for Interactive commands (their values come from
    * the drag) and for commands made by runInstance (setValueUndo: their state isn't in
@@ -377,6 +385,8 @@ private:
   int slotDepth_ = 0;
   RecordPtr open_;
   uint64_t interactiveSerial_ = 0;
+  /** rerunHead's: the history id the new record takes, so a host sees it as the old. */
+  uint64_t keepId_ = 0;
   Context *openCtx_ = nullptr;
   class Library *openLib_ = nullptr;
 };

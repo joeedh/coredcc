@@ -9,6 +9,7 @@
 #include "coredcc/parse/invocation.h"
 
 #include <string>
+#include <utility>
 
 namespace coredcc {
 
@@ -449,6 +450,7 @@ HistoryState LinearHistory::state() const
   s.serial = serial_;
   s.undoId = canUndo() ? entries_[cursor_ - 1]->historyId_ : 0;
   s.redoId = canRedo() ? entries_[cursor_]->historyId_ : 0;
+  s.oldestId = floor_ < int(entries_.size()) ? entries_[floor_]->historyId_ : 0;
   return s;
 }
 
@@ -646,6 +648,7 @@ Result<PropertyBag> CommandExecutor::finish(Context &, RecordPtr rec)
       rec->discard();
       history_->pushBarrier();
     } else {
+      rec->historyId_ = std::exchange(keepId_, 0); /* 0: the history gives one */
       history_->push(std::move(rec));
     }
   }
@@ -860,7 +863,10 @@ Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
 
   Result<PropertyBag> out = [&] {
     PrefixScope prefix(ctx, old->prefix());
-    return run(ctx, def, std::move(fresh).value());
+    keepId_ = old->historyId_; /* the new record stands for the old one */
+    Result<PropertyBag> ran = run(ctx, def, std::move(fresh).value());
+    keepId_ = 0;
+    return ran;
   }();
   if (out.ok()) {
     discardRecord(*old);

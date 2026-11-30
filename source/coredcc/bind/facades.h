@@ -183,6 +183,7 @@ struct HistoryIds {
   double serial = 0;
   double undoId = 0;
   double redoId = 0;
+  double oldestId = 0;
   static const litestl::binding::types::Struct<HistoryIds> *defineBindings();
 };
 struct HistoryStateResult {

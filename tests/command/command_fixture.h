@@ -20,6 +20,8 @@ using namespace fixture;
 /* ---- test commands ---- */
 
 inline std::string g_log;
+/* AddCount's undo leaves a sticky error while it is set. */
+inline bool g_failUndo = false;
 
 #define BIND_COMMAND_CORE(st)                                                            \
   BIND_STRUCT_METHOD(st, canRun, MARGS("ctx"));                                          \
@@ -66,6 +68,10 @@ struct AddCount {
   }
   void undo(Context &ctx)
   {
+    if (g_failUndo) {
+      ctx.runtime().setStickyError(Status::error(StatusCode::Internal, "undo failed"));
+      return;
+    }
     setCount(ctx, before);
     g_log += "undo;";
   }

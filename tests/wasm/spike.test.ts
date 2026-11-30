@@ -205,6 +205,23 @@ describe('coredcc wasm-st spike', () => {
     assert.deepEqual([u.undoId, u.redoId], [a.undoId, b.undoId])
     cdcc.redo(ctx)
     assert.deepEqual([cdcc.historyState(ctx).undoId, cdcc.historyState(ctx).redoId], [b.undoId, 0])
+    /* oldestId is the first record, below which nothing is alive. */
+    assert.equal(cdcc.historyState(ctx).oldestId, a.undoId)
+  })
+
+  test('historyState: rerunLast keeps the record id and moves the serial', () => {
+    cdcc.defineCommand(ctx, addSpec, AddCount)
+    cdcc.invoke(ctx, 'ts.add(amount=2)')
+    const ran = cdcc.historyState(ctx)
+    cdcc.rerunLast(ctx, {amount: 5})
+    const rerun = cdcc.historyState(ctx)
+    assert.equal(rerun.undoId, ran.undoId)
+    assert.equal(rerun.redoId, 0)
+    assert.ok(rerun.serial > ran.serial)
+    assert.equal(cdcc.get(ctx, 'count'), 5)
+    cdcc.undo(ctx)
+    assert.equal(cdcc.get(ctx, 'count'), 0)
+    assert.equal(cdcc.historyState(ctx).redoId, ran.undoId)
   })
 
   test('sets of one gesture are one undo step', () => {

@@ -200,13 +200,13 @@ static void test_history_ids()
   test_assert(popped && moved() && st.undoId == b);
   s.history.push(std::move(popped));
   test_assert(moved() && st.undoId == f);
-  /* rerunHead pushes a new record: a new id. */
+  /* rerunHead's new record keeps the old one's id, as a fold does. */
   test_assert(s.runAdd(2).ok() && moved());
   const uint64_t r = st.undoId;
   PropertyBag in = s.add->newInputs();
   test_assert(in.set("amount", PropValue::ofInt(5)).ok());
   test_assert(s.ex.rerunHead(s.ctx, std::move(in)).ok() && moved());
-  test_assert(st.undoId != r && st.undoId != 0);
+  test_assert(st.undoId == r && st.redoId == 0);
   /* A rerun that fails puts the old one back, with its id. */
   const uint64_t r2 = st.undoId;
   in = s.add->newInputs();
@@ -216,17 +216,31 @@ static void test_history_ids()
   test_assert(s.ex.undo(s.ctx).ok() && moved() && st.redoId == r2);
   test_assert(s.runAdd(1).ok() && moved() && st.redoId == 0);
   test_assert(st.undoId != r2 && st.undoId != f);
-  /* A barrier: nothing to undo. clear: nothing at all. */
+  /* oldestId is the first record: ids grow along the history. */
+  test_assert(st.oldestId == s.history.at(0).historyId() && st.oldestId < st.undoId);
+  /* A barrier: nothing to undo, and nothing below it alive. clear: nothing at all. */
   s.history.pushBarrier();
-  test_assert(moved() && st.undoId == 0);
-  test_assert(s.runAdd(1).ok() && moved() && st.undoId != 0);
+  test_assert(moved() && st.undoId == 0 && st.oldestId == 0);
+  test_assert(s.runAdd(1).ok() && moved() && st.undoId != 0 && st.oldestId == st.undoId);
   s.history.clear();
-  test_assert(moved() && st.undoId == 0 && st.redoId == 0);
-  /* Eviction moves the serial. */
-  s.history.setMemoryBudget(150);
-  test_assert(s.runAdd(1, 100).ok() && moved());
-  test_assert(s.runAdd(1, 100).ok() && moved() && s.history.size() == 1);
+  test_assert(moved() && st.undoId == 0 && st.redoId == 0 && st.oldestId == 0);
+  /* Eviction alone (a smaller budget) moves the serial and oldestId, not undoId. */
+  test_assert(s.runAdd(1, 100).ok() && s.runAdd(1, 100).ok() && s.runAdd(1, 100).ok());
+  test_assert(moved() && s.history.size() == 3);
+  const uint64_t oldest = st.oldestId, newest = st.undoId;
+  s.history.setMemoryBudget(250);
+  test_assert(moved() && s.history.size() == 2 && st.undoId == newest);
+  test_assert(st.oldestId > oldest && st.oldestId == s.history.at(0).historyId());
   test_assert(s.history.validate().ok());
+  /* A failed undo drops it and what follows: redoId 0, and nothing above undoId. */
+  s.history.setMemoryBudget(uint64_t(1) << 30);
+  test_assert(s.ex.undo(s.ctx).ok() && moved() && st.redoId == newest);
+  test_assert(s.runAdd(1).ok() && moved());
+  const uint64_t top = st.undoId;
+  g_failUndo = true;
+  test_assert(!s.ex.undo(s.ctx).ok() && moved());
+  g_failUndo = false;
+  test_assert(st.redoId == 0 && st.undoId < top && s.history.size() == 1);
 
   /* A history that gives no ids reports 0. */
   struct Plain final : UndoHistory {

@@ -572,6 +572,7 @@ HistoryStateResult historyState(Context &ctx)
   r.value.serial = double(s.serial);
   r.value.undoId = double(s.undoId);
   r.value.redoId = double(s.redoId);
+  r.value.oldestId = double(s.oldestId);
   return r;
 }
 
@@ -587,6 +588,7 @@ const litestl::binding::types::Struct<HistoryIds> *HistoryIds::defineBindings()
     BIND_STRUCT_MEMBER(st, serial);
     BIND_STRUCT_MEMBER(st, undoId);
     BIND_STRUCT_MEMBER(st, redoId);
+    BIND_STRUCT_MEMBER(st, oldestId);
   }
   return st;
 }
