@@ -34,6 +34,11 @@ namespace coredcc {
  * - `undo`, and the optional `redo`. Without `redo`, redo runs `exec` again: right
  *   only for commands whose result depends on their inputs alone. Interactive
  *   commands must have `redo`.
+ * - `finishInteractive` (optional): `CommandExecutor::commit` calls it on the open
+ *   interactive command before the record is pushed, to finish the live edit. If it
+ *   fails, or leaves a sticky error, the executor cancels the command (`undo`, then
+ *   `discard`) and returns the error, and nothing is pushed. Only `commit` calls it, and
+ *   only for an interactive command.
  * - `byteSize`: bytes held for undo, for the history's budget.
  * - `discard`: the command leaves the history for good (redo truncation, the budget);
  *   release journal steps and the like. The object is destroyed after.
@@ -62,6 +67,14 @@ struct Command : IfaceRef {
   {
     return CDCC_CALL(redo, ctx);
   }
+  bool hasFinishInteractive() const
+  {
+    return CDCC_HAS(finishInteractive);
+  }
+  Status finishInteractive(Context &ctx)
+  {
+    return CDCC_CALL(finishInteractive, ctx);
+  }
   uint64_t byteSize() const
   {
     return CDCC_CALL(byteSize);
@@ -89,6 +102,7 @@ struct Command : IfaceRef {
     BIND_STRUCT_METHOD(st, exec, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, undo, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, redo, MARGS("ctx"));
+    BIND_OPTIONAL_METHOD(st, finishInteractive, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS());
     BIND_STRUCT_METHOD(st, discard, MARGS());
     BIND_OPTIONAL_METHOD(st, foldKey, MARGS());

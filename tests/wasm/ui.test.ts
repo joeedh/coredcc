@@ -492,6 +492,62 @@ describe('coredcc wasm-st UI', () => {
     assert.equal(cdcc.get(ctx, ball), 3)
   })
 
+  test('interactive commands: finishInteractive runs at commit, and a throw cancels', () => {
+    let finishes = 0
+    let fail = false
+    let historyAtFinish = -1
+    class FinishDrag extends Drag {
+      finishInteractive(_c: Context) {
+        finishes++
+        historyAtFinish = spike.historySize(hostOf(ctx)) /* the session's: a slot's ctx has no host */
+        if (fail) throw new ScriptError(StatusCode.OutOfRange, 'the drag was lost')
+      }
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.drag', inputs: {note: ''}, flags: CommandFlags.Interactive}, FinishDrag)
+    weigh()
+    const drag = (w: number) => {
+      cdcc.beginInteractive(ctx, 'ts.drag', {note: 'x'}, {prefix: '/items["Ball"]'})
+      cdcc.writeInteractive(ctx, 'weight', w)
+    }
+    drag(3)
+    assert.equal(finishes, 0)
+    cdcc.commitInteractive(ctx)
+    assert.equal(finishes, 1)
+    assert.equal(historyAtFinish, 0, 'called before the record is pushed')
+    assert.equal(spike.historySize(hostOf(ctx)), 1)
+    assert.equal(cdcc.get(ctx, ball), 3)
+
+    fail = true
+    drag(5)
+    assert.throws(() => cdcc.commitInteractive(ctx), fails(StatusCode.OutOfRange, /finishInteractive failed.*the drag was lost/))
+    assert.equal(finishes, 2)
+    assert.equal(cdcc.interactiveId(ctx), undefined)
+    assert.equal(cdcc.get(ctx, ball), 3, 'cancelled: undone')
+    assert.equal(spike.historySize(hostOf(ctx)), 1)
+
+    fail = false
+    drag(6)
+    cdcc.cancelInteractive(ctx)
+    assert.equal(finishes, 2, 'cancel does not call it')
+    cdcc.undo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 1)
+    cdcc.redo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 3)
+    assert.equal(finishes, 2)
+  })
+
+  test('finishInteractive as a field is refused', () => {
+    class Field extends Drag {
+      finishInteractive = () => {}
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.field', inputs: {note: ''}, flags: CommandFlags.Interactive}, Field)
+    weigh()
+    assert.throws(
+      () => cdcc.beginInteractive(ctx, 'ts.field', {note: 'x'}, {prefix: '/items["Ball"]'}),
+      fails(StatusCode.Internal, /finishInteractive must be a method/)
+    )
+  })
+
   test('the last command, again with other inputs', () => {
     weigh()
     assert.equal(cdcc.lastCommand(ctx), undefined)
