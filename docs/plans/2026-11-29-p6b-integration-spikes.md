@@ -1,7 +1,7 @@
 # P6b: integration spikes (faberforge, UberTopo, Unreal)
 
 - Status: pressure-tested 2026-11-29 and revised; the summary is the last section, the full record is in the
-  appendix. Waiting on the owner's answers to the open questions.
+  appendix. The owner's answers are under "Decisions (user, 2026-11-29)".
 - Phase: the rest of P6 (architecture §14, "P6 — Integration"; task list row 11b). P6a, the N-API addon, is done
   ([plan](2026-11-28-p6a-napi-addon.md), [review](../reports/feature-report-napi-2026-11-28.md)).
 - Depends on: P6a's addon and TS layer; the P4 Unreal spike (`apps/unreal-spike/`, passed 11 of 11 checks, P4 plan
@@ -387,6 +387,20 @@ See step 12.
     binding them is a runtime check of the strings, which catches drift only when the test runs, not when it compiles.
 11. **One plan and one task-list row for all three spikes.** Recommended: they share steps 1 to 5. The architecture's
     names P6c and P6d are dropped.
+
+## Decisions (user, 2026-11-29)
+"Go with the plan's recommendation" on all eleven open questions above.
+- The faberforge spike lives in a sibling worktree of faberforge, never merged or pushed.
+- faberforge runs without sculptcore (`faber-leaf-core` plus the addon).
+- Native (N-API) only.
+- faberforge's undo keeps a proxy ToolOp per coredcc record, in step through `historyState`.
+- The property sheet goes through a path.ux `ModelInterface`, with a callback fallback.
+- UberTopo is built from a clone at a pinned commit.
+- The adapter uses today's UberTopo API, with label tokens and positions.
+- `finishInteractive` and `COREDCC_LITESTL_SYSTEM` land in coredcc now (done, PRs #2 and #1).
+- UnrealHistory stays in the spike project.
+- The naming deferrals go as in the table, including binding the four enums.
+- One plan and one task-list row for all three spikes; the names P6c and P6d are dropped.
 
 ## Pressure test
 Done 2026-11-29 by a fresh agent that saw the plan and the three repositories, not the author's reasoning. It read the
