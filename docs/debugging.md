@@ -388,6 +388,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   a failed test keeps it in `apps/testapp/test-artifacts/`.
 - **How to spot it next time:** `app.crashed()` is true, and the exit code says nothing.
 
+### CI: a test app test sees exit code `null` after a clean quit
+- **Symptom:** "a quit with an open document and script commands is not a crash" failed in `native-clang-debug`
+  with `null !== 0` at `(await app.exited).code`. The test took about 10 s. Its artifacts had no crash dump, and
+  `cdp-log.json` showed nothing but the start-up lines. Run 46356087406 (bd28734): a rerun of the job passed.
+- **Cause:** NW.js answered `quit` but did not exit within the 5 s that `close()` in `apps/testapp/tests/harness.ts`
+  allows, so the harness killed it, and a killed child exits with code `null`. GitHub's runners are slow
+  (see "a test's time limit fails on GitHub's machines").
+- **Fix:** none yet; the rerun passed. If it recurs, give the kill timer in `close()` more room.
+- **How to spot it next time:** the code is `null`, not a number, and the test ran about 5 s longer than usual
+  (the kill timer).
+
 ## Techniques
 
 ### Checking that a regression test can fail
