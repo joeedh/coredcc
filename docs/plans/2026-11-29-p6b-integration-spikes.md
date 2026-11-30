@@ -204,7 +204,10 @@ pass the pre-commit gate, which doesn't build them. faberforge's commits stay on
      a save, in order; a second `load` of the same text doesn't duplicate them; a command registered after the load,
      then run with a new value, saves only the new value (the pressure test's scenario 1); an alias added after the
      load does the same. The type test runs in `spike_ts` and `spike_napi`.
-2. **`finishInteractive`.**
+2. **`finishInteractive`.** *Done by UberTopo's session, coredcc PR #2 (`bd28734`).* It matches this step: the slot
+   runs in `commit` after the live phase's sticky-error check and before `byteSize` and the push, under the slot and
+   bag scopes; a failure cancels. Tests: `test_command_finish.cc`, `test_bind_foreign`, `ui.test.ts`. Left for P6b:
+   the TS case on the N-API backend, and one `unreal-spike.mjs` run, both folded into step 8.
    - The slot, the executor call (under the slot and bag scopes, collecting its sticky error), the foreign slot name,
      `ScriptCommand.finishInteractive?` and the adapter's slot list.
    - Tests, in a new `tests/command/test_command_finish_interactive.cc`: called once at commit and never at cancel,
@@ -212,7 +215,13 @@ pass the pre-commit gate, which doesn't build them. faberforge's commits stay on
      leaves no record, and the command's `undo` ran; a sticky error from the live phase still cancels without calling
      it. In `tests/wasm/spike.test.ts`: a TS command with the slot, on both backends.
    - Then `node tools/unreal-spike.mjs` once, to check nothing changed for the ITF adapter.
-3. **`COREDCC_LITESTL_SYSTEM`.**
+3. **`COREDCC_LITESTL_SYSTEM`.** *Done by UberTopo's session, coredcc PR #1 (`3726e96`), differently:* the option
+   (default ON) has no refusal; with it OFF, litestl's header warnings show in coredcc's translation units, and the
+   docs say that is harmless only while `/WX` is off. It also configures the benchmarks only at top level. It was
+   tested from UberTopo (`compile_commands.json`, 228 tests on both compilers), not by a ctest here.
+   `embedding.md`'s FP sentence is corrected (2026-11-29). The configure-only ctest below moves to step 6, where the
+   UberTopo spike exercises the option anyway; whether OFF with `COREDCC_WERROR` should refuse is decided there.
+   The original text of this step follows.
    - The option, the refusal, and `embedding.md`'s "Host build flags" (which also gets corrected: coredcc does set one
      FP flag, `-ffp-contract=off` on `bvh/kernels.cc`, `source/coredcc/bvh/CMakeLists.txt:10-18`).
    - Test: a configure-only ctest, `host_litestl_config`, that configures a tiny host project in `tests/host/` (it adds
