@@ -178,4 +178,20 @@ Status redo(Context &ctx);
 BoolResult canUndo(Context &ctx);
 BoolResult canRedo(Context &ctx);
 
+/** HistoryState (command/executor.h), as numbers: they stay below 2^53. */
+struct HistoryIds {
+  double serial = 0;
+  double undoId = 0;
+  double redoId = 0;
+  static const litestl::binding::types::Struct<HistoryIds> *defineBindings();
+};
+struct HistoryStateResult {
+  Status status;
+  HistoryIds value;
+  static const litestl::binding::types::Struct<HistoryStateResult> *defineBindings();
+};
+/** The history's state, for a host that follows it. All 0 without a history, or for one
+ * that gives no ids. FailedPrecondition without an executor. */
+HistoryStateResult historyState(Context &ctx);
+
 } // namespace coredcc::script

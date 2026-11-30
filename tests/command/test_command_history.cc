@@ -168,6 +168,106 @@ static void test_interactive()
               StatusCode::FailedPrecondition);
 }
 
+/* Record ids and the serial (historyState): what a host with its own undo follows. */
+static void test_history_ids()
+{
+  Setup s;
+  HistoryState st = s.history.state();
+  test_assert(st.serial > 0 && st.undoId == 0 && st.redoId == 0);
+  uint64_t serial = st.serial;
+  const auto moved = [&] {
+    const HistoryState now = s.history.state();
+    const bool m = now.serial != serial;
+    serial = now.serial;
+    st = now;
+    return m;
+  };
+  test_assert(s.runAdd(1).ok() && moved());
+  const uint64_t a = st.undoId;
+  test_assert(a != 0 && st.redoId == 0);
+  test_assert(s.runAdd(1).ok() && moved());
+  const uint64_t b = st.undoId;
+  test_assert(b != 0 && b != a);
+  /* Kept through undo and redo. */
+  test_assert(s.ex.undo(s.ctx).ok() && moved() && st.undoId == a && st.redoId == b);
+  test_assert(s.ex.redo(s.ctx).ok() && moved() && st.undoId == b && st.redoId == 0);
+  /* A fold keeps the id and moves the serial. */
+  test_assert(s.runFold(7).ok() && moved());
+  const uint64_t f = st.undoId;
+  test_assert(s.runFold(7).ok() && moved() && st.undoId == f && s.history.size() == 3);
+  /* popHead: the one before is next, and a push back keeps the id. */
+  RecordPtr popped = s.history.popHead();
+  test_assert(popped && moved() && st.undoId == b);
+  s.history.push(std::move(popped));
+  test_assert(moved() && st.undoId == f);
+  /* rerunHead pushes a new record: a new id. */
+  test_assert(s.runAdd(2).ok() && moved());
+  const uint64_t r = st.undoId;
+  PropertyBag in = s.add->newInputs();
+  test_assert(in.set("amount", PropValue::ofInt(5)).ok());
+  test_assert(s.ex.rerunHead(s.ctx, std::move(in)).ok() && moved());
+  test_assert(st.undoId != r && st.undoId != 0);
+  /* A rerun that fails puts the old one back, with its id. */
+  const uint64_t r2 = st.undoId;
+  in = s.add->newInputs();
+  test_assert(in.set("amount", PropValue::ofInt(-1)).ok());
+  test_assert(!s.ex.rerunHead(s.ctx, std::move(in)).ok() && moved() && st.undoId == r2);
+  /* Redo truncation: the undone record goes, and with it its id. */
+  test_assert(s.ex.undo(s.ctx).ok() && moved() && st.redoId == r2);
+  test_assert(s.runAdd(1).ok() && moved() && st.redoId == 0);
+  test_assert(st.undoId != r2 && st.undoId != f);
+  /* A barrier: nothing to undo. clear: nothing at all. */
+  s.history.pushBarrier();
+  test_assert(moved() && st.undoId == 0);
+  test_assert(s.runAdd(1).ok() && moved() && st.undoId != 0);
+  s.history.clear();
+  test_assert(moved() && st.undoId == 0 && st.redoId == 0);
+  /* Eviction moves the serial. */
+  s.history.setMemoryBudget(150);
+  test_assert(s.runAdd(1, 100).ok() && moved());
+  test_assert(s.runAdd(1, 100).ok() && moved() && s.history.size() == 1);
+  test_assert(s.history.validate().ok());
+
+  /* A history that gives no ids reports 0. */
+  struct Plain final : UndoHistory {
+    void push(RecordPtr) override
+    {
+    }
+    void pushBarrier() override
+    {
+    }
+    bool canUndo() const override
+    {
+      return false;
+    }
+    bool canRedo() const override
+    {
+      return false;
+    }
+    Status undo(Context &) override
+    {
+      return Status();
+    }
+    Status redo(Context &) override
+    {
+      return Status();
+    }
+    CommandRecord *head() override
+    {
+      return nullptr;
+    }
+    RecordPtr popHead() override
+    {
+      return RecordPtr();
+    }
+    void clear() override
+    {
+    }
+  } plain;
+  const HistoryState none = plain.state();
+  test_assert(none.serial == 0 && none.undoId == 0 && none.redoId == 0);
+}
+
 int main()
 {
   test_undo_redo();
@@ -176,5 +276,6 @@ int main()
   test_memory_budget();
   test_rerun_head();
   test_interactive();
+  test_history_ids();
   return test_end();
 }

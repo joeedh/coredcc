@@ -551,10 +551,44 @@ BoolResult canRedo(Context &ctx)
 {
   return historyCan(ctx, "canRedo", false);
 }
+HistoryStateResult historyState(Context &ctx)
+{
+  if (Status s = detail::kernelGate(ctx, "historyState"); !s.ok()) {
+    return failed<HistoryStateResult>(std::move(s));
+  }
+  CommandExecutor *ex = ctx.executor();
+  if (!ex) {
+    return failed<HistoryStateResult>(
+        error(StatusCode::FailedPrecondition, "historyState: the context has no executor"));
+  }
+  const HistoryState s = ex->history() ? ex->history()->state() : HistoryState();
+  HistoryStateResult r;
+  r.value.serial = double(s.serial);
+  r.value.undoId = double(s.undoId);
+  r.value.redoId = double(s.redoId);
+  return r;
+}
+
+const litestl::binding::types::Struct<HistoryIds> *HistoryIds::defineBindings()
+{
+  static litestl::binding::types::Struct<HistoryIds> *st = nullptr;
+  if (!st) {
+    litestl::alloc::PermanentGuard guard;
+    st = new litestl::binding::types::Struct<HistoryIds>("coredcc::HistoryIds",
+                                                         sizeof(HistoryIds));
+    BIND_STRUCT_DEFAULT_CONSTRUCTOR(st);
+    BIND_STRUCT_COPY_CONSTRUCTOR(st);
+    BIND_STRUCT_MEMBER(st, serial);
+    BIND_STRUCT_MEMBER(st, undoId);
+    BIND_STRUCT_MEMBER(st, redoId);
+  }
+  return st;
+}
 
 /* ---- result struct descriptors ---- */
 
 CDCC_RESULT_BINDINGS(BoolResult)
+CDCC_RESULT_BINDINGS(HistoryStateResult)
 CDCC_RESULT_BINDINGS(IntResult)
 CDCC_RESULT_BINDINGS(FloatResult)
 CDCC_RESULT_BINDINGS(StringResult)

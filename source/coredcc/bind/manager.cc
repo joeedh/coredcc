@@ -40,6 +40,8 @@ void addTypes(litestl::binding::BindingManager *mgr)
   mgr->add(Bind<PropValue>());
   mgr->add(Bind<PropertyBag>());
   mgr->add(Bind<BoolResult>());
+  mgr->add(Bind<HistoryIds>());
+  mgr->add(Bind<HistoryStateResult>());
   mgr->add(Bind<IntResult>());
   mgr->add(Bind<FloatResult>());
   mgr->add(Bind<StringResult>());
@@ -166,6 +168,7 @@ void addFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::redo", script::redo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canUndo", script::canUndo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canRedo", script::canRedo, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::historyState", script::historyState, MARGS("ctx"));
 
   BIND_FUNCTION(mgr, "coredcc::newCommandDef", script::newCommandDef, MARGS("id"))
       .returnsOwned();

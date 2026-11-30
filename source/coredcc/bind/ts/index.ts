@@ -188,6 +188,21 @@ export function canUndo(ctx: Context): boolean {
 export function canRedo(ctx: Context): boolean {
   return take(cd.canRedo(ctx), (x) => x)
 }
+/**
+ * What a host with its own undo stack follows coredcc's history by: one step of its own per record.
+ * - `serial` moves on every change to the history; 0 means the history can't be followed.
+ * - `undoId` and `redoId` are the records an undo or a redo would act on, or 0. A record keeps its id
+ *   through folds, undo and redo: after a command, a new `undoId` is a new record, and the same one with a
+ *   new serial is a fold.
+ */
+export interface HistoryState {
+  serial: number
+  undoId: number
+  redoId: number
+}
+export function historyState(ctx: Context): HistoryState {
+  return take(cd.historyState(ctx), (v) => ({serial: v.serial, undoId: v.undoId, redoId: v.redoId}))
+}
 /** The running command's input `name` (inside a slot). */
 export function commandInput(ctx: Context, name: string): Value {
   return take(cd.commandInput(ctx, name), (v) => toJs(ctx, v))

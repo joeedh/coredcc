@@ -86,6 +86,12 @@ public:
   }
   /** After a fold: the head shows the folded run's inputs and outputs. */
   void adoptBags(CommandRecord &from);
+  /** Given by a history at the first push (LinearHistory), and kept through folds, undo,
+   * redo and a pop and push again; 0 before, or in a history that gives none. */
+  uint64_t historyId() const
+  {
+    return historyId_;
+  }
 
 private:
   friend class CommandExecutor;
@@ -98,6 +104,7 @@ private:
   /** The executor's. */
   Runtime *rt_ = nullptr;
   bool fromFactory_ = false;
+  uint64_t historyId_ = 0;
   std::optional<StableRef> prefix_;
   /** byteSize() when the history took it, for the budget's running total. */
   uint64_t cachedSize_ = 0;
@@ -107,6 +114,21 @@ struct RecordDeleter {
   void operator()(CommandRecord *r) const;
 };
 using RecordPtr = std::unique_ptr<CommandRecord, RecordDeleter>;
+
+/**
+ * What a script host follows a history by (`historyState`): faberforge keeps one undo
+ * step of its own per record.
+ * - `serial` moves on every push (a fold too), undo, redo, pop, clear, barrier and
+ * eviction. 0 for a history that can't be followed.
+ * - `undoId` and `redoId` are the ids (CommandRecord::historyId) of the records an undo
+ * or a redo would act on, or 0.
+ * A new `undoId` after a command is a new record; the same one with a new serial, a fold.
+ */
+struct HistoryState {
+  uint64_t serial = 0;
+  uint64_t undoId = 0;
+  uint64_t redoId = 0;
+};
 
 /**
  * Where finished top-level commands go. Native hosts with their own undo (Unreal,
@@ -133,6 +155,11 @@ public:
    * but nothing folds into it. */
   virtual RecordPtr popHead() = 0;
   virtual void clear() = 0;
+  /** All 0 unless the history gives ids (LinearHistory does). */
+  virtual HistoryState state() const
+  {
+    return HistoryState();
+  }
 };
 
 /**
@@ -165,6 +192,7 @@ public:
   CommandRecord *head() override;
   RecordPtr popHead() override;
   void clear() override;
+  HistoryState state() const override;
 
   void setMemoryBudget(uint64_t bytes);
   uint64_t memoryUsed() const;
@@ -199,6 +227,9 @@ private:
   bool headValid_ = false;
   bool headFoldable_ = false;
   uint64_t budget_ = uint64_t(256) << 20;
+  /* From 1, so that 0 means "can't follow". */
+  uint64_t serial_ = 1;
+  uint64_t lastId_ = 0;
 };
 
 /**

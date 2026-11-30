@@ -183,6 +183,30 @@ describe('coredcc wasm-st spike', () => {
     assert.throws(() => cdcc.meta(ctx, 'nope'), fails(StatusCode.NotFound, /nope/))
   })
 
+  test('historyState: record ids and a serial, for a host that follows the history', () => {
+    const s0 = cdcc.historyState(ctx)
+    assert.ok(s0.serial > 0)
+    assert.deepEqual([s0.undoId, s0.redoId], [0, 0])
+    cdcc.set(ctx, 'strength', 0.6)
+    const a = cdcc.historyState(ctx)
+    assert.ok(a.serial > s0.serial && a.undoId > 0 && a.redoId === 0)
+    /* A fold (one gesture) keeps the id and moves the serial. */
+    const drag = cdcc.beginGesture(ctx)
+    cdcc.set(ctx, 'strength', 0.7, drag)
+    const b = cdcc.historyState(ctx)
+    assert.ok(b.undoId !== a.undoId)
+    cdcc.set(ctx, 'strength', 0.8, drag)
+    const folded = cdcc.historyState(ctx)
+    assert.equal(folded.undoId, b.undoId)
+    assert.ok(folded.serial > b.serial)
+    /* Kept through undo and redo. */
+    cdcc.undo(ctx)
+    const u = cdcc.historyState(ctx)
+    assert.deepEqual([u.undoId, u.redoId], [a.undoId, b.undoId])
+    cdcc.redo(ctx)
+    assert.deepEqual([cdcc.historyState(ctx).undoId, cdcc.historyState(ctx).redoId], [b.undoId, 0])
+  })
+
   test('sets of one gesture are one undo step', () => {
     const drag = cdcc.beginGesture(ctx)
     for (const x of [0.6, 0.7, 0.8]) cdcc.set(ctx, 'strength', x, drag)

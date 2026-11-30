@@ -302,12 +302,17 @@ void LinearHistory::push(RecordPtr rec)
       used_ -= head->cachedSize_;
       head->cachedSize_ = head->byteSize();
       used_ += head->cachedSize_;
+      serial_++;
       enforceBudget();
       return;
     }
   }
   rec->cachedSize_ = rec->byteSize();
   used_ += rec->cachedSize_;
+  if (rec->historyId_ == 0) {
+    rec->historyId_ = ++lastId_; /* a popped record pushed back keeps its id */
+  }
+  serial_++;
   entries_.append(rec.release());
   cursor_ = int(entries_.size());
   headValid_ = headFoldable_ = true;
@@ -320,6 +325,7 @@ void LinearHistory::pushBarrier()
   truncateRedo();
   floor_ = cursor_;
   headFoldable_ = false;
+  serial_++;
 }
 
 void LinearHistory::enforceBudget()
@@ -335,6 +341,7 @@ void LinearHistory::enforceBudget()
     drop(oldest);
     cursor_--;
     floor_ = floor_ > 0 ? floor_ - 1 : 0;
+    serial_++;
   }
 }
 
@@ -366,6 +373,7 @@ Status LinearHistory::undo(Context &ctx)
   }
   HistoryCall call(inCall_);
   headValid_ = headFoldable_ = false;
+  serial_++;
   Runtime &rt = ctx.runtime();
   const bool stray = rt.hasStickyError();
   CommandRecord *rec = entries_[--cursor_];
@@ -394,6 +402,7 @@ Status LinearHistory::redo(Context &ctx)
   }
   HistoryCall call(inCall_);
   headValid_ = headFoldable_ = false;
+  serial_++;
   Status s = entries_[cursor_]->redo(ctx);
   if (!s.ok()) {
     truncateRedo(); /* the failed command (already rolled back) and what depends on it */
@@ -420,6 +429,7 @@ RecordPtr LinearHistory::popHead()
   h->cachedSize_ = 0;
   cursor_--;
   headFoldable_ = false;
+  serial_++;
   return RecordPtr(h);
 }
 
@@ -430,6 +440,16 @@ void LinearHistory::clear()
   truncateRedo();
   floor_ = 0;
   headValid_ = headFoldable_ = false;
+  serial_++;
+}
+
+HistoryState LinearHistory::state() const
+{
+  HistoryState s;
+  s.serial = serial_;
+  s.undoId = canUndo() ? entries_[cursor_ - 1]->historyId_ : 0;
+  s.redoId = canRedo() ? entries_[cursor_]->historyId_ : 0;
+  return s;
 }
 
 void LinearHistory::setMemoryBudget(uint64_t bytes)
