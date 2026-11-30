@@ -300,7 +300,9 @@ public:
   updateInteractive(Context &ctx,
                     litestl::util::function_ref<Status(Context &ctx, Command &cmd)> fn);
   /** Records the open command. A sticky error left by the live phase cancels it
-   * instead, and is returned. */
+   * instead, and is returned. Then the command's `finishInteractive` slot, if it has
+   * one, finishes the live edit; if that fails or leaves a sticky error, the command is
+   * cancelled too, and the error returned. Only then is the record pushed. */
   Status commit(Context &ctx);
   Status cancel(Context &ctx);
 

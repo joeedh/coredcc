@@ -127,6 +127,54 @@ static void test_run_undo_redo()
   test_assert(k.discards == k.makes && host.live() == 0 && host.allReleasedOnce());
 }
 
+/* finishInteractive is resolved by name: called by commit when the script has it, and a
+ * throw cancels the command. */
+static void test_finish_interactive()
+{
+  Host host;
+  Script k;
+  {
+    Setup s;
+    const uint32_t interactive = uint32_t(CommandFlags::Interactive);
+    test_assert(registerScript(s,
+                               host,
+                               &k,
+                               "js.drag",
+                               "canRun exec undo redo byteSize discard finishInteractive",
+                               interactive)
+                    .ok());
+    test_assert(
+        registerScript(s, host, &k, "js.plain", "canRun exec undo redo byteSize discard", interactive)
+            .ok());
+    const CommandRegistry &reg = s.w.rt.ext<CommandRegistry>();
+    const CommandDef *drag = reg.find("js.drag");
+    const CommandDef *plain = reg.find("js.plain");
+    const int64_t c0 = count(s.ctx);
+
+    test_assert(s.ex.beginInteractive(s.ctx, *drag, drag->newInputs()).ok());
+    test_assert(s.ex.interactiveCommand()->hasFinishInteractive());
+    test_assert(s.ex.commit(s.ctx).ok() && k.finishes == 1 && s.history.size() == 1);
+    test_assert(count(s.ctx) == c0 + 5);
+
+    /* a throw cancels: undo, nothing pushed, the host's message in the error */
+    k.failFinish = true;
+    const int undos = k.undos;
+    test_assert(s.ex.beginInteractive(s.ctx, *drag, drag->newInputs()).ok());
+    test_assert(count(s.ctx) == c0 + 10);
+    Status st = s.ex.commit(s.ctx);
+    test_assert(!st.ok() && strstr(st.message(), "finishInteractive failed") != nullptr);
+    test_assert(strstr(st.message(), "the drag was lost") != nullptr);
+    test_assert(k.finishes == 2 && k.undos == undos + 1 && s.history.size() == 1);
+    test_assert(count(s.ctx) == c0 + 5 && !s.ex.interactiveOpen() && !s.w.rt.hasStickyError());
+
+    /* a script without the slot: the table's slot is null, and commit doesn't call it */
+    test_assert(s.ex.beginInteractive(s.ctx, *plain, plain->newInputs()).ok());
+    test_assert(!s.ex.interactiveCommand()->hasFinishInteractive());
+    test_assert(s.ex.commit(s.ctx).ok() && k.finishes == 2 && s.history.size() == 2);
+  }
+  test_assert(k.discards == k.makes && host.live() == 0 && host.allReleasedOnce());
+}
+
 static void test_failing_slots()
 {
   Host host;
@@ -408,6 +456,7 @@ int main()
   test_registration_refusals();
   test_def_facades();
   test_run_undo_redo();
+  test_finish_interactive();
   test_failing_slots();
   test_factory_failures();
   test_reentrancy_guard();

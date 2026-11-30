@@ -21,9 +21,10 @@ using litestl::util::string;
 
 /* The "JS class": shared counters and switches for every instance one factory makes. */
 struct Script {
-  int makes = 0, execs = 0, undos = 0, redos = 0, discards = 0;
+  int makes = 0, execs = 0, undos = 0, redos = 0, discards = 0, finishes = 0;
   int failExecAt = 0; /* the n-th exec (1-based) throws */
   bool failRedo = false;
+  bool failFinish = false; /* finishInteractive throws */
   bool failMake = false;
   bool makeZero = false;
   bool useSetValue = false; /* exec sets through setValue (a sub-command) */
@@ -103,6 +104,14 @@ inline Obj commandObj(Script *s)
     }
     const int64_t amount = *sc::commandInput(ctx, "amount").value.tryInt();
     return ok(ret, sc::writeValue(ctx, "tool.count", sc::makeInt(*before + amount)));
+  };
+  o.methods["finishInteractive"] = [s](void **, void *ret, string *err) {
+    s->finishes++;
+    if (s->failFinish) {
+      *err = "finishInteractive: Error: the drag was lost";
+      return false;
+    }
+    return ok(ret);
   };
   o.methods["byteSize"] = [s](void **, void *ret, string *err) {
     if (s->failMemSize) {

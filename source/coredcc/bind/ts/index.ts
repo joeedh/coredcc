@@ -202,6 +202,10 @@ export function setCommandOutput(ctx: Context, name: string, value: Writable) {
  *   Internal, with the error in the message (undo has no Status to carry one), and so
  *   is a throw from the constructor.
  * - `redo` is optional: without it, redo runs `exec` again.
+ * - `finishInteractive` is optional, for Interactive commands: `commitInteractive` calls it
+ *   before the command is recorded, to finish the live edit. A throw cancels the command
+ *   (`undo`, then `discard`), and `commitInteractive` throws (Internal, or a ScriptError's
+ *   code).
  * - `byteSize` (bytes held for undo) and `discard` are optional; a throw from either is
  *   ignored (reported with console.warn).
  */
@@ -210,6 +214,7 @@ export interface ScriptCommand {
   exec(ctx: Context): void
   undo(ctx: Context): void
   redo?(ctx: Context): void
+  finishInteractive?(ctx: Context): void
   byteSize?(): number
   discard?(): void
 }
@@ -233,11 +238,16 @@ class Adapter {
   constructor(
     private cmd: ScriptCommand,
     private id: string,
-    hasRedoSlot: boolean
+    hasRedoSlot: boolean,
+    hasFinishSlot: boolean
   ) {
     const own = (cmd as {redo?: unknown}).redo
     if (!hasRedoSlot && typeof own === 'function') {
       throw new TypeError(`${id}: redo must be a method, not a field (redo would run exec instead)`)
+    }
+    const finish = (cmd as {finishInteractive?: unknown}).finishInteractive
+    if (!hasFinishSlot && typeof finish === 'function') {
+      throw new TypeError(`${id}: finishInteractive must be a method, not a field (commit wouldn't call it)`)
     }
   }
   canRun(ctx: Context): Status | undefined {
@@ -269,6 +279,16 @@ class Adapter {
     return inSlot(() => {
       try {
         sync('redo', this.cmd.redo?.(ctx))
+        return undefined
+      } catch (e) {
+        return statusOf(StatusCode.Internal, e)
+      }
+    })
+  }
+  finishInteractive(ctx: Context): Status | undefined {
+    return inSlot(() => {
+      try {
+        sync('finishInteractive', this.cmd.finishInteractive?.(ctx))
         return undefined
       } catch (e) {
         return statusOf(StatusCode.Internal, e)
@@ -325,12 +345,14 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sc
       withValue(ctx, v, (pv) => check(cd.commandDefOutput(def, name, pv)))
     }
     /* The adapter supplies every required slot; redo only when the class has one, so
-     * a class without it keeps redo-by-exec. */
+     * a class without it keeps redo-by-exec, and finishInteractive likewise. */
     const hasRedo = typeof Cls.prototype.redo === 'function'
+    const hasFinish = typeof Cls.prototype.finishInteractive === 'function'
     const slots = ['canRun', 'exec', 'undo', 'byteSize', 'discard']
     if (hasRedo) slots.push('redo')
+    if (hasFinish) slots.push('finishInteractive')
     const id = spec.id
-    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, hasRedo))}
+    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, hasRedo, hasFinish))}
     /* checkCtx above: a stale ctx refused while packing the arguments would leave the
      * handle's count with nobody to release it. */
     check(cd.registerForeignCommand(ctx, def as CommandDef, backend.foreignHandle(factory), slots.join(' ')))

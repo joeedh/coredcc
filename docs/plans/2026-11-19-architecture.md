@@ -539,6 +539,9 @@ separate.
 ### Interactive commands
 - `beginInteractive(cmd)` captures undo state. The tool then mutates data live.
 - `commit()` pushes the command. `cancel()` undoes it and drops it.
+- **`finishInteractive`** is an optional slot that `commit()` calls before it pushes, to
+  finish the live edit; ubertopo's `EditCommand` commits its open transaction there. If it
+  fails or leaves a sticky error, `commit()` cancels the command and returns the error.
 - **While an interactive command is open:**
   - Every other `exec` returns `Status::Busy`. This covers panel edits and hotkeys.
   - Undo and redo requests first cancel the open command.

@@ -971,6 +971,25 @@ Status CommandExecutor::commit(Context &ctx)
   }
   Binding bind(ctx, this);
   CDCC_TRY(bind.status());
+  if (open_->command().hasFinishInteractive()) {
+    Status f;
+    {
+      SlotScope slot(slotDepth_);
+      BagScope scope(ctx, *open_);
+      f = open_->command().finishInteractive(ctx);
+    }
+    f = collect(f);
+    if (!f.ok()) {
+      /* The edit is half finished: undo all of it, as for a failed live phase. */
+      Status c = cancel(ctx);
+      Status s = Status::error(f.code(),
+                               ("commit: finishInteractive failed, so the command was "
+                                "cancelled: " +
+                                std::string(f.message()))
+                                   .c_str());
+      return c.ok() ? s : combine(s, "; also: ", c);
+    }
+  }
   if (openLib_) {
     openLib_->endNoCollect();
   }
