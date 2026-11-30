@@ -70,11 +70,16 @@ if(NOT TARGET util)
   endif()
 endif()
 # When a host supplied litestl non-SYSTEM, its header warnings would hit coredcc's /WX.
-foreach(_lt util platform math binding binding_napi io lz4)
-  if(TARGET ${_lt})
-    set_property(TARGET ${_lt} PROPERTY SYSTEM ON)
-  endif()
-endforeach()
+# A host whose own include root is litestl's parent (ubertopo's source/) turns this off:
+# SYSTEM on those targets would hide warnings in every one of the host's headers.
+option(COREDCC_LITESTL_SYSTEM "Mark a host-supplied litestl's targets SYSTEM" ON)
+if(COREDCC_LITESTL_SYSTEM)
+  foreach(_lt util platform math binding binding_napi io lz4)
+    if(TARGET ${_lt})
+      set_property(TARGET ${_lt} PROPERTY SYSTEM ON)
+    endif()
+  endforeach()
+endif()
 
 if(COREDCC_NAPI AND NOT TARGET binding_napi)
   message(FATAL_ERROR "COREDCC_NAPI needs litestl's binding_napi, which this litestl didn't configure")
