@@ -11,7 +11,7 @@ import {Ref, ScriptError, Session, StatusCode, type Context, type ObjectTypeSpec
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
-import './fixture.ts' /* loads the module or the addon */
+import {isNapi} from './fixture.ts' /* loads the module or the addon */
 
 const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
   e instanceof ScriptError && e.code === code && re.test(e.message)
@@ -287,13 +287,15 @@ test('dropping the objects and the document releases each key once', () => {
   assert.deepEqual(calls.released.sort(), [1, 2, 3])
 })
 
+/* Under N-API the TS layer's exit listener closes the sessions; WASM has none, so nothing does. */
 for (const mode of ['sessions', 'finalizers'] as const) {
-  test(`at exit, in ${mode} mode: ${mode === 'sessions' ? 'released once each' : 'none released, no crash'}`, () => {
+  const closes = mode === 'sessions' && isNapi
+  test(`at exit, in ${mode} mode: ${closes ? 'released once each' : 'none released, no crash'}`, () => {
     const r = spawnSync(process.execPath, [process.env.SPIKE_TEARDOWN as string, mode, 'objects'], {encoding: 'utf8'})
     assert.equal(r.status, 0, r.stderr)
     const m = /objects released: (\d+)/.exec(r.stdout)
     assert.ok(m, r.stdout)
-    assert.equal(Number(m[1]), mode === 'sessions' ? 3 : 0)
+    assert.equal(Number(m[1]), closes ? 3 : 0)
   })
 }
 
