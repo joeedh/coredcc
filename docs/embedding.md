@@ -3,8 +3,8 @@
 Rules for hosting coredcc inside another process: an Unreal editor module, Maya, a
 Node/NW.js addon, or a WASM page. The requirement is in architecture §2: coredcc owns no
 global mutable state. Every registry lives in a `coredcc::Runtime`, and several Runtimes
-may coexist in one process. The one exception is the N-API addon's env guard (see "Node and
-NW.js").
+may coexist in one process. The one exception is the N-API addon's env guard (see
+[script-hosts.md](script-hosts.md), "Node and NW.js").
 
 ## litestl's process globals
 coredcc accepts these. They exist once per copy of litestl linked into the process. In
@@ -157,21 +157,6 @@ coredcc adds one global of its own, in N-API addons only:
 - **One `beginGesture` for each drag,** and `cancelGesture` for Escape. It takes back the gesture's sets
   as far as they are the last commands.
 
-## Watching paths from scripts
-- **A `PathReader` that watches holds the Context.** Dispose of it, or `unwatch`, before the Context
-  goes; a `Session` does that for its readers.
-- **Nothing is called back.** `flushChanges` runs the ChangeBus, and `takeChanges` gives the paths of
-  a reader that changed since they were last taken, with their values or errors, in one call. Call
-  them as often as the UI should follow. After `watch`, `takeAll` gives them all.
-- **Widgets may need to be made again.** A change's `metaChanged` says that its path leads to another
-  struct or member, or to a dynamic def that is another now (its range, its items). `meta` marks such defs with
-  `dynamic`. Their watchers are read at every flush that has changes, so a hook should be cheap.
-- **Pending changes are merged.** Past 4,096 distinct ones the next flush reads every watcher. A host
-  that never flushes holds no more than that.
-- **Types.** `generatePaths(apiCatalog(ctx))` is a file of types, for `typed<Root, Commands>(ctx)`. Make
-  it again when structs or commands change. It describes what is registered at that time.
-- **`resolvePlaceholders` needs an empty history;** `clearHistory` first.
-
 ## Threading
 - The public API is single-threaded, on the host's main thread.
 - Foreign (JS) interface implementations are thread-affine. Parallel algorithms check
@@ -236,42 +221,6 @@ coredcc adds one global of its own, in N-API addons only:
   - the selection is the mirror's. Listen to `selectedObjects` and `activeObject` of the scene, and set them with
     `setSelection` and `activeCell` when the host's change.
 - **For drawing:** `Scene::results()`, with `lastChanges` for what is different. Scripts have `sceneResults`.
-
-## Objects of a script host
-A script host whose objects are its own (faberforge's `SceneObject`s) gives coredcc one object type for them,
-with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`; P6b step 5).
-- **The type:** `id` (dotted, not `core.`), `transformType` (which may be a script's, `defineTransformType`),
-  and the slots `read(key)`, `writeChannels(key, channels)`, and optionally `localBounds(key)` and `release(key)`.
-  The key is the host's: a whole number that names one of its objects.
-- **The objects:** `newObject(ctx, type, key, name)` makes the block, not undoably (the host's object is there
-  already); link it into the scene as "A host's own scenes" says. `foreignObjectKey(ctx, ref)` gives the key back,
-  for a pick.
-- **Bounds are local,** the data's own box untransformed: coredcc applies the world matrix. They are kept until
-  `notifyChanged` on the object (which now also invalidates what the block keeps) or `invalidateData`. Without
-  `localBounds` the object can't be picked.
-- **Inside a slot,** every coredcc call that takes a Context is Busy. A host whose own change listeners call
-  coredcc must keep `writeChannels` from reaching them.
-- **Flags, locks and the parent** are kept by coredcc's record, not passed to the script.
-- **Saving:** the type has no serialize slot and says nothing about storage, so a save of a document holding one
-  fails with FailedPrecondition and names the type. The host saves its objects.
-- **`release`** runs once per key, when coredcc destroys the block for good. A throw in it is reported on stderr and
-  dropped. At Node exit it runs only in the sessions teardown mode: on WASM, and with finalizers, nothing does.
-- **A throwing slot** gives a Status, not a crash. During `updateDrag` the error is returned; coredcc's own tools
-  then cancel the drag.
-- **Cost** (1,000 objects, RelWithDebInfo N-API; WASM is two to seven times slower): one moved then
-  `evaluateScene` 0.26 ms against 0.14 ms for C++ boxes; all moved 149 ms against 7.7 ms, which is
-  `writeChannels` and `read` per object; a pick 0.05 ms against 0.06 ms.
-
-## Following coredcc's history
-A host with an undo stack of its own (faberforge's tool stack) keeps one entry per coredcc record by reading
-`historyState(ctx)`, `{serial, undoId, redoId}`, after each command it runs (P6b step 4).
-- `serial` moves on every push, fold, barrier, eviction, undo, redo, `popHead` and `clear`. `undoId` and `redoId`
-  are the ids of the records an undo or a redo would act on, or 0.
-- A record's id is given at its push and kept through folds, undo and redo. A rerun (`rerunHead`) that works gives
-  a new id; one that fails keeps the old one.
-- After a command: a new `undoId` is a new record (one new entry); the same `undoId` with a new `serial` is a fold
-  (no new entry). An entry's undo checks that `undoId` is its own before calling coredcc's `undo`.
-- `LinearHistory` gives ids. Another `UndoHistory` may report 0 for all three, which means "can't follow".
 
 ## Graphs that drive objects
 - `registerDriveTypes(rt)`, after the scene's and the graph's types and commands. Then one `SceneDrivers` per
@@ -412,43 +361,11 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
 - **Symmetry** of the object's data block (or of the object) mirrors the samples when the `symmetry` setting
   is on. Each copy has `mirror` set.
 
-## Node and NW.js
-coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(addon)` takes the addon's exports
-(P6a, [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)).
-- **Build your own addon** with `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)`
-  (`cmake/CoredccNapi.cmake`), and register your types in it, so that they share coredcc's image (see
-  "Interfaces across binary images"). Its init calls `coredcc::script::napi::install(env, exports, manager)`
-  (`bind/napi/addon.h`). `coredcc.node` is coredcc's bindings alone.
-- **Loading:** `require()` the `.node` file, then `load(require(path))`. The same binary loads in Node and in
-  NW.js: `/DELAYLOAD:node.exe` and a hook (`bind/napi/delay_load.cc`) resolve the node-api calls against
-  NW.js's `node.dll`, a shared-library Node's `libnode.dll`, or the host exe. An addon without the hook dies
-  silently at the `require` in NW.js.
-- **`load(module, opts)`:** `opts.getManager` names a WASM module's manager export (default `CDCC_GetManager`);
-  an addon ignores it. `opts.replace` switches from the loaded module to another, and invalidates everything
-  made through the first; without it, a second module is refused. `load(module, getManager, opts)` is the
-  older form, and still works.
-- **One thread and one env per process.** A second env, such as a `process.dlopen` of the loaded file or a
-  worker thread that requires it, is refused with "already in use by another environment".
-- **Each env leaks one litestl N-API `Runtime`,** on purpose: its wrappers and finalizers point at it until the
-  env is gone. A process that runs a series of workers, each loading the addon after the last one ended, leaks
-  one per worker.
-- **An NW.js page reload keeps the env.** The new page's `require` returns the same exports, and `load()` takes
-  them again. Nothing closes the Sessions the old page left open.
-- **`install` checks the bindings** for parameter, return and field types the N-API runtime can't pass
-  (`scan.h`), and throws a list of them. The refusal doesn't claim the env, so a second `require` gives the
-  same list, not "already in use".
-- **Teardown at Node exit:** Node runs cleanup hooks first and finalizers after, when litestl's foreign host is
-  already gone. So the TS layer closes the open `Session`s on `process.once('exit')`, newest first. A host that no
-  Session owns is left to its finalizer, which runs after the hooks; the teardown test covers that path too.
-  NW.js runs neither at a quit: the renderer is ended.
-- **DrawList bytes are copied** out of C++ by `readDrawList`, through a span. That is cheap: about 0.06 ms for 240 KB.
-- **A failed `CDCC_CHECK` or `abort()` ends the process**, as it does natively. In NW.js that is the renderer: the
-  CDP socket closes, and nw.exe still exits 0. Its stderr reaches no one, so a host that wants the message must
-  send stderr to a file (the test app's `testapp::redirectStderr`, which with the shared CRT redirects the
-  whole process's stderr).
-- **Nesting:** each level of a script command that runs another uses about 40 KB of V8's stack, so 22 levels fit
-  in a Debug build and 25 in RelWithDebInfo, short of the executor's 32. Beyond that the call fails cleanly with
-  "Maximum call stack size exceeded". Node's `--stack-size` raises the limit.
+## Script hosts
+A host that drives coredcc from TypeScript (a WASM page, Node or NW.js) has rules of its own in
+[script-hosts.md](script-hosts.md): loading an N-API addon, a document made by `openDocument`, watching
+paths, objects whose data is the script's (`defineObjectType`), and following coredcc's history with
+`historyState`.
 
 ## Unreal
 `apps/unreal-spike/` is an Editor module that hosts coredcc's history and tools (`node tools/unreal-spike.mjs`;

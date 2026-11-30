@@ -4,6 +4,8 @@
 - [Building and testing](building.md): prerequisites, presets, the gates, the test app, benchmarks.
 - [Modules](modules.md): what is where, what depends on what, and where to start reading.
 - [Embedding](embedding.md): the rules for a host: files, graphs, layouts, threads, objects, scenes, picking.
+- [Script hosts](script-hosts.md): the rules for a TS host: Node and NW.js, `openDocument`, watching paths, a
+  script's object types, following coredcc's history.
 - [Debugging](debugging.md): problems that took effort to find, techniques, the build cache.
 - [Naming](naming.md): how to name facades, TS functions, enums, command ids, counts and registry names.
 - [DrawList format](drawlist-format.md): the bytes of what tools and overlays draw, for a host's renderer.
@@ -45,6 +47,7 @@ A fresh review of each feature's API, and what became of each finding.
 | P5 | [graph](reports/feature-report-graph-2026-11-25.md) |
 | P5c | [scene evaluator](reports/feature-report-scene-evaluator-2026-11-25.md) |
 | P6a | [N-API addon](reports/feature-report-napi-2026-11-28.md) |
+| P6b | [API for script hosts](reports/feature-report-p6b-2026-11-30.md) |
 
 ## Measurements and research
 - [BVH leaf size](bvh-leafsize.md), written by `tools/bench-bvh.mjs`.

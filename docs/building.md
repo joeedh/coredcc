@@ -42,7 +42,7 @@ Design: [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)
 - **Targets:** `coredcc_napi` (`coredcc.node`: coredcc's bindings) and `coredcc_testapp_napi`
   (`coredcc_testapp.node`: the test app's host, when tests are built). One binary loads in Node and in NW.js.
 - **Your own addon:** `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)` from
-  `cmake/CoredccNapi.cmake` ([embedding.md](embedding.md), "Node and NW.js").
+  `cmake/CoredccNapi.cmake` ([script-hosts.md](script-hosts.md), "Node and NW.js").
 - **Tests, by label** (each needs what the one before it does):
   - `napi`: `napi_load`. Needs Node.
   - `napi-node`: `spike_napi`, the Node suites of `tests/wasm` on the test addon. Needs `npm ci` in `tests/wasm`.

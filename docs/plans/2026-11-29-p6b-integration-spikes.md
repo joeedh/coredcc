@@ -1,7 +1,7 @@
 # P6b: integration spikes (faberforge, UberTopo, Unreal)
 
-- Status: steps 1 to 10 implemented (2026-11-29; coredcc branch `p6b-spikes`, faberforge branch `coredcc-spike`);
-  step 11 (the property sheet) is open. See "Outcome" at the end. Pressure-tested 2026-11-29 and revised (the summary is under
+- Status: steps 1 to 11 implemented (2026-11-29 and 30; coredcc branch `p6b-spikes`, faberforge branch
+  `coredcc-spike`), and steps 1 to 5 reviewed ([report](../reports/feature-report-p6b-2026-11-30.md)). See "Outcome" at the end. Pressure-tested 2026-11-29 and revised (the summary is under
   "Pressure test", the full record in the appendix). The owner's answers are under "Decisions (user, 2026-11-29)".
 - Phase: the rest of P6 (architecture §14, "P6 — Integration"; task list row 11b). P6a, the N-API addon, is done
   ([plan](2026-11-28-p6a-napi-addon.md), [review](../reports/feature-report-napi-2026-11-28.md)).
@@ -528,10 +528,28 @@ is in `ui.test.ts`, which `spike_napi` runs), and `unreal-spike.mjs` passed with
   - The X arrow drag moves the object along x only, by the expected amount, and faberforge's undo and redo take
     it back and forth through coredcc's history.
   - Headless NW.js draws WebGPU: a `--screenshot` shows the scene (open question left by the pressure test). The
-    gizmo's lines didn't show in it, and that wasn't diagnosed.
+    gizmo's lines didn't show in it. Diagnosed after the review: the ToolMode copied the selection to coredcc only
+    on a press, so there was nothing to draw the gizmo on. It now does that when the mode becomes active, and a
+    test checks the gizmo draws before any press (faberforge `e88f0523`).
   - `core.object.setParent` with `keepWorld` on randomly parented objects failed with "the target isn't
-    representable: the translation differs" in `faber.euler`'s `setWorld`. Not diagnosed: faberforge's matrix
-    inverse and decompose were right in isolation, and the mirror now sets parents with `keepWorld=false`.
+    representable: the translation differs" in `faber.euler`'s `setWorld`. Diagnosed after the review: shear. With a
+    nonuniform scale on the parent or the child, rotated against each other, inverse(parent) * world can't be
+    location, Euler rotation and scale; faberforge's world = parent * local sends the parent's translation through
+    the child's matrix, so the translation is where it shows. Uniform scales reparent exactly; a refusal leaves
+    faberforge's parent edge as it was (faberforge `aa7354b8`). The mirror keeps `keepWorld=false`.
+- **Step 11, the property sheet** (faberforge `e88f0523`):
+  - Built as planned, through a `ModelInterface`, not the fallback. `CoredccModel` answers `resolvePath`,
+    `getValue`, `setValue` and `getDescription` for paths under `coredcc.`; `composeInto` wraps those four methods
+    of faberforge's DataAPI instance, since path.ux's DataAPI has no hook for a second model and path.ux is a
+    submodule. Path watchers go through the same methods, so they work unchanged.
+  - The layout (location, rotation, scale and rotation order of `scene.activeObject.transform`, and a Nudge X
+    command) is drawn with path.ux's widgets: three vector panels and a dropbox. Each prop has a label of coredcc's
+    unit text ("2 m, 0 m, 0 m", "0°, 0°, 0°"); path.ux's widgets show plain numbers.
+  - A widget's edit is coredcc's `set`: one record and one proxy ToolOp, with `useDataPathUndo` off. faberforge's
+    undo restores it. A gizmo drag reaches the sheet through `flushChanges` and a PathReader, during the drag too.
+    The command button runs through `invokeAt` and undoes the same way.
+  - The mirror copies faberforge's active object too, so `scene.activeObject` is faberforge's.
+  - Tests: 2 in `sheet.test.mjs`, besides 7 earlier ones; 9 of 9 pass.
 
 ### For UberTopo's session (the user decides whether to pass it on)
 UberTopo's section 3.2 mechanisms, against what the spike needed:
@@ -549,12 +567,10 @@ UberTopo's section 3.2 mechanisms, against what the spike needed:
 - **Barrier snapshots without `geom`:** not needed by the spike.
 
 ### Open
-- Step 11: the property sheet (a coredcc layout in path.ux widgets through a `ModelInterface`, or its fallback).
-- The two undiagnosed step 10 findings above: the gizmo missing from the screenshot, and `setWorld` with
-  `keepWorld` on parented objects.
-- `ChannelSpec.subtype` and `unit` are plain strings in `scene.ts`; step 1's unions would have caught the spike's
-  first mistake ('Translation', 'Rotation').
-- The feature review of steps 1 to 5's API (the user's).
-- coredcc gives a host with only scripts no way to make a document: `coredcc.node` binds no Runtime, Library or
-  history constructor. faberforge's addon borrows the test app's.
+- The sheet's slider drags: each step of a drag is its own `set`, so its own record and proxy. A gesture per drag
+  (`beginGesture`) would fold them; path.ux doesn't say when a drag starts and ends to a model.
+- The sheet's widgets show path.ux's plain numbers beside coredcc's unit text; typing "2 cm" into a widget isn't
+  parsed by coredcc.
+- The sheet's PathReader isn't disposed when the editor closes.
+- A new screenshot with the gizmo, to confirm the fix in pixels as well as in the ToolMode's lines.
 - The UberTopo adapter waits for UberTopo's ids, generations and `release`.

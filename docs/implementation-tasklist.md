@@ -24,7 +24,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 10 | [P5c scene evaluator](plans/2026-11-25-p5c-scene-evaluator.md) | P5c | 7, 9 | reviewed | [scene evaluator](reports/feature-report-scene-evaluator-2026-11-25.md) |
 | 10b | [Naming pass](plans/2026-11-26-naming-pass.md) (audit: [naming](reports/naming-audit-2026-11-26.md)) | before P6 | 8, 10 | reviewed | [naming pass](reports/feature-report-naming-2026-11-26.md) |
 | 11 | [P6a N-API addon](plans/2026-11-28-p6a-napi-addon.md) (risks: [appendix](plans/2026-11-28-p6a-napi-addon-risks.md)) | P6a, TA4 | 8, 10, 10b | reviewed | [N-API addon](reports/feature-report-napi-2026-11-28.md) |
-| 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 10 done (2026-11-29); faberforge's step 11 (the property sheet) open | integration |
+| 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
 
 Each plan file is created in `docs/plans/` when its phase starts, and its row is linked
 then.

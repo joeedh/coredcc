@@ -1,0 +1,151 @@
+# Script hosts
+
+Rules for a host that drives coredcc from TypeScript: a page on the WASM module, or Node and NW.js on an N-API
+addon. They add to [embedding.md](embedding.md), whose rules hold for every host; these were split out of it
+(P6b review, 2026-11-30). The TS layer is `source/coredcc/bind/ts/`, and the facades it calls are in
+`source/coredcc/bind/`.
+
+## Node and NW.js
+coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(addon)` takes the addon's exports
+(P6a, [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)).
+- **Build your own addon** with `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)`
+  (`cmake/CoredccNapi.cmake`), and register your types in it, so that they share coredcc's image (see
+  embedding.md, "Interfaces across binary images"). Its init calls
+  `coredcc::script::napi::install(env, exports, manager)` (`bind/napi/addon.h`). `coredcc.node` is coredcc's
+  bindings alone; a host with no native types of its own uses it as it is (see "A document of coredcc's own").
+- **Loading:** `require()` the `.node` file, then `load(require(path))`. The same binary loads in Node and in
+  NW.js: `/DELAYLOAD:node.exe` and a hook (`bind/napi/delay_load.cc`) resolve the node-api calls against
+  NW.js's `node.dll`, a shared-library Node's `libnode.dll`, or the host exe. An addon without the hook dies
+  silently at the `require` in NW.js.
+- **`load(module, opts)`:** `opts.getManager` names a WASM module's manager export (default `CDCC_GetManager`);
+  an addon ignores it. `opts.replace` switches from the loaded module to another, and invalidates everything
+  made through the first; without it, a second module is refused. `load(module, getManager, opts)` is the
+  older form, and still works.
+- **One thread and one env per process.** A second env, such as a `process.dlopen` of the loaded file or a
+  worker thread that requires it, is refused with "already in use by another environment".
+- **Each env leaks one litestl N-API `Runtime`,** on purpose: its wrappers and finalizers point at it until the
+  env is gone. A process that runs a series of workers, each loading the addon after the last one ended, leaks
+  one per worker.
+- **An NW.js page reload keeps the env.** The new page's `require` returns the same exports, and `load()` takes
+  them again. Nothing closes the Sessions the old page left open.
+- **`install` checks the bindings** for parameter, return and field types the N-API runtime can't pass
+  (`scan.h`), and throws a list of them. The refusal doesn't claim the env, so a second `require` gives the
+  same list, not "already in use".
+- **Teardown at Node exit:** Node runs cleanup hooks first and finalizers after, when litestl's foreign host is
+  already gone. So the TS layer closes the open `Session`s on `process.once('exit')`, newest first. A host that no
+  Session owns is left to its finalizer, which runs after the hooks; the teardown test covers that path too.
+  NW.js runs neither at a quit: the renderer is ended.
+- **DrawList bytes are copied** out of C++ by `readDrawList`, through a span. That is cheap: about 0.06 ms for 240 KB.
+- **A failed `CDCC_CHECK` or `abort()` ends the process**, as it does natively. In NW.js that is the renderer: the
+  CDP socket closes, and nw.exe still exits 0. Its stderr reaches no one, so a host that wants the message must
+  send stderr to a file (the test app's `testapp::redirectStderr`, which with the shared CRT redirects the
+  whole process's stderr).
+- **Nesting:** each level of a script command that runs another uses about 40 KB of V8's stack, so 22 levels fit
+  in a Debug build and 25 in RelWithDebInfo, short of the executor's 32. Beyond that the call fails cleanly with
+  "Maximum call stack size exceeded". Node's `--stack-size` raises the limit.
+
+## A document of coredcc's own
+A host with only scripts has no C++ of its own to make a Runtime, a Library and a history. `openDocument()`
+(`bind/ts/library.ts`) makes one, through the facades `newScriptDocument` and `scriptDocumentContext`
+(`bind/document.h`). It has the shape the test app's `create` and `context` have.
+- **What it has:** a Runtime with coredcc's scene types and commands, the graph commands, the drivers and the
+  built-in tools; a Library; a `LinearHistory`, a `CommandExecutor` and a `ToolManager`.
+- **Its root** is the runtime owner `document`, of the struct `coredcc.Document`, with the members `scene` (the
+  Context's scene), `commandDefaults`, `toolSettings`, `evaluated` and `driverGraphs`. There is no scene at
+  first: `setScene(ctx, newScene(ctx, 'Scene'))`.
+- **Closing:** `session[Symbol.dispose]()` closes it, as any Session, and at Node exit the TS layer does.
+- A host that needs members of its own in the root, or block types in C++, builds its own addon instead.
+
+## Watching paths from scripts
+- **A `PathReader` that watches holds the Context.** Dispose of it, or `unwatch`, before the Context
+  goes; a `Session` does that for its readers.
+- **Nothing is called back.** `flushChanges` runs the ChangeBus, and `takeChanges` gives the paths of
+  a reader that changed since they were last taken, with their values or errors, in one call. Call
+  them as often as the UI should follow. After `watch`, `takeAll` gives them all.
+- **Widgets may need to be made again.** A change's `metaChanged` says that its path leads to another
+  struct or member, or to a dynamic def that is another now (its range, its items). `meta` marks such defs with
+  `dynamic`. Their watchers are read at every flush that has changes, so a hook should be cheap.
+- **Pending changes are merged.** Past 4,096 distinct ones the next flush reads every watcher. A host
+  that never flushes holds no more than that.
+- **Types.** `generatePaths(apiCatalog(ctx))` is a file of types, for `typed<Root, Commands>(ctx)`. Make
+  it again when structs or commands change. It describes what is registered at that time.
+- **`resolvePlaceholders` needs an empty history;** `clearHistory` first.
+
+## Objects of a script host
+A script host whose objects are its own (faberforge's `SceneObject`s) gives coredcc one object type for them,
+with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`; P6b step 5).
+- **The type:** `id` (dotted, not `core.`), `transformType` (which may be a script's, `defineTransformType`),
+  and the slots `read(key)` and `writeChannels(key, channels)`. Optional: `localBounds(key)`, `release(key)`,
+  `setParent(key, parent, parentKey)`, `setFlags(key, flags)` and `setLocks(key, locks)`.
+- **Keys:** the host's whole numbers, one per object. A key names one object of its type in a Runtime, across all
+  of its Libraries, because the slots get only the key. `newForeignObject` refuses a key that has an object
+  (AlreadyExists); the key is free again after that object's `release`.
+- **The objects:** `newForeignObject(ctx, type, key, name)` makes the block, not undoably (the host's object is
+  there already); link it into the scene as embedding.md's "A host's own scenes" says. `foreignObjectKey(ctx, ref)`
+  gives the key back, for a pick.
+- **Bounds are local,** the data's own box untransformed: coredcc applies the world matrix. The scene evaluator
+  keeps them, as for any type with Invalidation, until one of these asks again:
+  - `notifyChanged` on the object, or `invalidateData`;
+  - a coredcc change of the object, such as a command that moves it: its notice covers every aspect;
+  - a notice of everything, or a move of the Library's epoch (a block made or deleted).
+
+  Without `localBounds` the object can't be picked.
+- **Parent, flags and locks are coredcc's,** kept by the block's record. Each change (a command such as
+  `core.object.setParent`, its undo and its redo) calls `setParent`, `setFlags` or `setLocks` first, so the host
+  can follow it: a host that draws its objects with its own matrices must, or they part from coredcc's.
+  `setParent` gets the parent as a Ref (null for none) and, when the parent is a script's object too, its key.
+  A throw refuses the change: the command fails and coredcc keeps what it had.
+- **Inside a slot,** every coredcc call that takes a Context is Busy. A host whose own change listeners call
+  coredcc must keep `writeChannels` from reaching them.
+- **Saving:** the type has no serialize slot and says nothing about storage, so a save of a document holding one
+  fails with FailedPrecondition and names the type. `core.object.duplicate` of one, which copies a block through
+  its saved form, fails with Unsupported: "duplicating 'o1': writePayload: the type of 'o1' (host.object) has no
+  serialize and deserialize". The host saves and duplicates its objects.
+- **When the host removes an object** with its own undo (faberforge's delete), it calls
+  `markHostDestroyed(ctx, ref)`, and on its undo `markHostRestored(ctx, ref)` (the facades `blockHostDestroyed`
+  and `blockHostRestored`, Library::onHostDestroyed and onHostRestored). coredcc pushes no undo for either. The
+  block stays, Detached: scenes skip it, and what undo, redo or a drag would write to it is written when it is
+  back (embedding.md, "Objects and geometry of a host"). They work for any block a host owns. Not from a slot.
+- **`release`** runs once per key, when coredcc destroys the block for good:
+  - when the document closes;
+  - when the record of the command that deleted it leaves the history: `clearHistory`, or eviction, which a new
+    command past the memory budget or a smaller budget causes.
+  So it can run inside `invoke`, `clearHistory` and the like, where every coredcc call is Busy. A throw in it is
+  dropped; the first one per type is written to stderr. At Node exit it runs only in the sessions teardown mode:
+  on WASM, and with finalizers, nothing does.
+- **A throwing slot** gives a Status, not a crash. During `updateDrag` the error is returned; coredcc's own tools
+  then cancel the drag, which leaves no record.
+- **Cost** (1,000 objects, RelWithDebInfo N-API; WASM is two to seven times slower): one moved then
+  `evaluateScene` 0.26 ms against 0.14 ms for C++ boxes; all moved 149 ms against 7.7 ms, which is
+  `writeChannels` and `read` per object; a pick 0.05 ms against 0.06 ms.
+
+## Following coredcc's history
+A host with an undo stack of its own (faberforge's tool stack) keeps one entry per coredcc record by reading
+`historyState(ctx)`, `{serial, undoId, redoId, oldestId}`, after each call that can change the history (P6b step 4).
+- `serial` moves on every change. `undoId` and `redoId` are the ids of the records an undo or a redo would act
+  on, or 0. `oldestId` is the oldest record an undo can still reach, or 0.
+- Ids grow along the history. A record keeps its id through folds, undo, redo and `rerunLast`.
+- So the records alive after a call are those alive before it whose ids are from `oldestId` to `undoId` and, if
+  `redoId` isn't 0, from `redoId` on; plus a new `undoId`, which is one new record. A host that reads after each
+  call can drop every entry outside that.
+- An entry's undo checks that `undoId` is its own before calling coredcc's `undo`, and its redo that `redoId` is.
+- `LinearHistory` gives ids. Another `UndoHistory` may report 0 for all four, which means "can't follow".
+
+Every transition, what `historyState` shows after it, and what the host does:
+
+| Transition | `historyState` after it | The host |
+|---|---|---|
+| A command pushes a record | a new `undoId`, above every id before; `redoId` 0 | adds one entry; its own redo side goes, as coredcc's did |
+| A command folds into the head (the sets of one gesture, a fold) | the same `undoId`, a new serial | nothing |
+| `undo` | `undoId` is the record before; `redoId` the one undone | nothing (its entry's undo made the call) |
+| `redo` | the reverse | nothing |
+| A failed `undo` | the record and those after it are dropped: `undoId` is the one before, `redoId` 0 | drops that entry and those after it |
+| A failed `redo` | the redo side is dropped: `redoId` 0 | drops the entries of its redo side |
+| `rerunLast` that works | the same `undoId`, a new serial | nothing: the entry stands for the new run |
+| `rerunLast` that fails, the old run put back | the same `undoId` | nothing |
+| `rerunLast` whose undo of the old run fails | that record is dropped: `undoId` is the one before, `redoId` 0 | drops the entry |
+| `cancelGesture` (the gesture's records at the head are undone and dropped) | `undoId` is the last record before them, `redoId` 0 | drops the entries above `undoId` |
+| Eviction (a push past the memory budget, or a smaller budget) | `oldestId` moves up; nothing else changes | drops the entries below `oldestId` |
+| A barrier (an `UndoBarrier` command) | `undoId` and `oldestId` 0, the redo side dropped | drops every entry |
+| `clearHistory` | all 0 but the serial | drops every entry |
+| A coredcc command run behind the host's back (a script, a coredcc hotkey) | a new `undoId` the host didn't add | the next entry's undo finds another `undoId` and refuses; the host may add an entry when it notices |

@@ -428,6 +428,19 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** name files, not directories, or `git checkout --` what it touched outside the change. The coredcc
   addon is outside the root TS program, so eslint checks little of it anyway.
 
+### "the target isn't representable: the translation differs" from a script's transform type
+- **Seen:** faberforge's `core.object.setParent(... keepWorld=true)` refused random objects, although its inverse
+  and decompose were right.
+- **Cause:** shear. inverse(parent) * world has shear when either object has nonuniform scale and they are rotated
+  against each other, and location, rotation and scale can't hold it. The translation is checked first, and in a
+  model whose world is parent * local (row vectors) the parent's translation goes through the child's matrix, so a
+  wrong rotation or scale shows up there.
+- **Check:** retry with uniform scales; if that is exact, the model is right and the target can't be represented.
+
+### A pre-commit gate fails with "the code changed while the gate ran"
+- An edit of a source file during the run, even of a comment, fails it after the tests pass. Work in another
+  checkout while it runs, and run it again.
+
 ## Techniques
 
 ### Checking that a regression test can fail

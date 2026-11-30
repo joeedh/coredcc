@@ -112,8 +112,11 @@ A module uses those above it, and no others.
 ### `bind/`
 - `facades.h` and the other `*_facades.h`: the functions that scripts call. `manager.h` registers all of it.
   Their names follow [naming.md](naming.md).
-- `foreign_object.h`: object types whose objects are a script host's (`registerForeignObjectType`, `newObject`);
-  `ts/object.ts` is its TS half, `defineObjectType`. See [embedding.md](embedding.md), "Objects of a script host".
+- `foreign_object.h`: object types whose objects are a script host's (`registerForeignObjectType`,
+  `newForeignObject`); `ts/object.ts` is its TS half, `defineObjectType`. See
+  [script-hosts.md](script-hosts.md), "Objects of a script host".
+- `document.h`: `ScriptDocument`, a document for a host with only scripts (`openDocument` in TS). See
+  [script-hosts.md](script-hosts.md), "A document of coredcc's own".
 - `ts/`: the TypeScript layer, with plain values in and out and errors as exceptions. `ts/index.ts` has its
   rules.
 - `napi/` (`coredcc_bind_napi`, when `COREDCC_NAPI` is on): the N-API addon. `addon.h`'s `install` puts a
