@@ -1,7 +1,7 @@
 # P6b: integration spikes (faberforge, UberTopo, Unreal)
 
-- Status: steps 1 to 9 implemented (2026-11-29; coredcc branch `p6b-spikes`, faberforge branch `coredcc-spike`);
-  steps 10 and 11 are open. See "Outcome" at the end. Pressure-tested 2026-11-29 and revised (the summary is under
+- Status: steps 1 to 10 implemented (2026-11-29; coredcc branch `p6b-spikes`, faberforge branch `coredcc-spike`);
+  step 11 (the property sheet) is open. See "Outcome" at the end. Pressure-tested 2026-11-29 and revised (the summary is under
   "Pressure test", the full record in the appendix). The owner's answers are under "Decisions (user, 2026-11-29)".
 - Phase: the rest of P6 (architecture §14, "P6 — Integration"; task list row 11b). P6a, the N-API addon, is done
   ([plan](2026-11-28-p6a-napi-addon.md), [review](../reports/feature-report-napi-2026-11-28.md)).
@@ -443,6 +443,7 @@ claim by claim, with its failing scenarios, is in the appendix ("Pressure test r
 | 6, 7 | `be14e17` | `apps/ubertopo-spike`, `tools/ubertopo-spike.mjs`; the configure refusal and `host_litestl_config_werror_*` |
 | 8 | `143d10c` | UnrealHistory's two faults fixed; S12 to S16; `unreal-spike.mjs` passes 16 of 16 |
 | 9 | faberforge `143e9ac9` | The addon loads coredcc in faberforge's app; the boot test passes |
+| 10 | faberforge `54ada8fc` | `faber.object` and `faber.euler`, the proxy ToolOps, the ToolMode `coredcc.transform` |
 
 Steps 2 and 3 were coredcc PRs #2 and #1. What they left is done: the TS `finishInteractive` case runs on N-API (it
 is in `ui.test.ts`, which `spike_napi` runs), and `unreal-spike.mjs` passed with the slot in use (S16).
@@ -457,7 +458,7 @@ is in `ui.test.ts`, which `spike_napi` runs), and `unreal-spike.mjs` passed with
 - The spikes ran outside the gates:
   - `tools/ubertopo-spike.mjs`: 34 of 34 tests;
   - `tools/unreal-spike.mjs`: 16 of 16;
-  - faberforge's `addons/builtin/coredcc/tests/load.test.mjs`: passed.
+  - faberforge's `addons/builtin/coredcc/tests/` (`load`, `objects`, `gizmo`): 5 of 5.
 
 ### Deviations
 - **Last-used (step 1):** a kept line is dropped at save only when the store has values of its own for that command,
@@ -486,6 +487,14 @@ is in `ui.test.ts`, which `spike_napi` runs), and `unreal-spike.mjs` passed with
   - The tests are `node:test` files in the addon (`tests/*.test.mjs`), not faberforge jest suites, because
     faberforge's integration suites need a sculptcore build that the spike's worktree doesn't have. faberforge's
     unit tests (54 suites), its typecheck and its layer check pass. Its integration suites were not run.
+- **faberforge (step 10):**
+  - The mirror links objects with `core.scene.link` and parents them with `core.object.setParent`, then clears
+    coredcc's history (faberforge's undo owns adding objects). The selection is copied by a `NoUndo` script
+    command, `faber.syncSelection`, which runs `core.scene.select` under it, so it adds no record.
+  - The gizmo is drawn as lines only: line records as they are, and each shape as one line along its matrix's
+    axis. Shapes are not tessellated.
+  - The drag test checks the move against coredcc's own rays, which are first checked against faberforge's
+    projection at two points (to 1e-14): the grabbed point of the axis stays under the cursor.
 
 ### What the spikes found
 - **UberTopo** (the report is `build/ubertopo-spike/report.txt`):
@@ -508,8 +517,21 @@ is in `ui.test.ts`, which `spike_napi` runs), and `unreal-spike.mjs` passed with
   - UE's buffer outliving the Runtime works (S14).
   - UE's own eviction discards the records it drops (S15: a queue of 1).
   - A failing `finishInteractive` inside the adapter's transaction leaves UE no transaction (S16).
-- **faberforge:** the app boots headless with the addon. A page's `require` of a copied `.node` works, and a Status
-  and `historyState` come back.
+- **faberforge:**
+  - The app boots headless with the addon. A page's `require` of a copied `.node` works.
+  - coredcc's world matrices of 100 random faberforge objects (six Euler orders, nonuniform scale, parents) equal
+    faberforge's within 1e-9. The two flat layouts agree with no transposition.
+  - A coredcc View made from faberforge's camera (`cameramat`, `persmat`, depth -1 to 1) agrees with faberforge's
+    projection.
+  - Proxy ToolOps keep the two undo stacks in one order: an undo, a redo, three folded sets as one proxy, and a
+    faberforge op between two coredcc commands all undo in order, and no proxy ever met another's record.
+  - The X arrow drag moves the object along x only, by the expected amount, and faberforge's undo and redo take
+    it back and forth through coredcc's history.
+  - Headless NW.js draws WebGPU: a `--screenshot` shows the scene (open question left by the pressure test). The
+    gizmo's lines didn't show in it, and that wasn't diagnosed.
+  - `core.object.setParent` with `keepWorld` on randomly parented objects failed with "the target isn't
+    representable: the translation differs" in `faber.euler`'s `setWorld`. Not diagnosed: faberforge's matrix
+    inverse and decompose were right in isolation, and the mirror now sets parents with `keepWorld=false`.
 
 ### For UberTopo's session (the user decides whether to pass it on)
 UberTopo's section 3.2 mechanisms, against what the spike needed:
@@ -527,7 +549,11 @@ UberTopo's section 3.2 mechanisms, against what the spike needed:
 - **Barrier snapshots without `geom`:** not needed by the spike.
 
 ### Open
-- Steps 10 and 11: faberforge's objects, the gizmo tool, the proxy ToolOps and the property sheet.
+- Step 11: the property sheet (a coredcc layout in path.ux widgets through a `ModelInterface`, or its fallback).
+- The two undiagnosed step 10 findings above: the gizmo missing from the screenshot, and `setWorld` with
+  `keepWorld` on parented objects.
+- `ChannelSpec.subtype` and `unit` are plain strings in `scene.ts`; step 1's unions would have caught the spike's
+  first mistake ('Translation', 'Rotation').
 - The feature review of steps 1 to 5's API (the user's).
 - coredcc gives a host with only scripts no way to make a document: `coredcc.node` binds no Runtime, Library or
   history constructor. faberforge's addon borrows the test app's.
