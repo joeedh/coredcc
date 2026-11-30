@@ -6,6 +6,7 @@
 #include "coredcc/base/text.h"
 #include "coredcc/bind/detail.h"
 #include "coredcc/bind/foreign_command.h"
+#include "coredcc/bind/foreign_object.h"
 #include "coredcc/bind/meta.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/set_property.h"
@@ -76,6 +77,11 @@ Status detail::kernelGate(Context &ctx, const char *what)
   if (inForeignSlot(ctx.runtime(), coredcc::detail::ifaceDesc<TransformModel>())) {
     return error(StatusCode::Busy,
                  std::string(what) + ": not from a script's transform model "
+                                     "(only what its slot is given)");
+  }
+  if (inForeignSlot(ctx.runtime(), coredcc::detail::ifaceDesc<ObjectModel>())) {
+    return error(StatusCode::Busy,
+                 std::string(what) + ": not from a script's object type "
                                      "(only what its slot is given)");
   }
   return Status();

@@ -4,6 +4,7 @@
 #include "coredcc/api/ref_text.h"
 #include "coredcc/bind/detail.h"
 #include "coredcc/command/executor.h"
+#include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/pick_scene.h"
 
@@ -254,6 +255,15 @@ Status notifyChanged(Context &ctx, const string &block)
   CDCC_TRY(slotGate(ctx, "notifyChanged", {"exec", "undo", "redo"}));
   Result<BlockHandle> h = blockAt(ctx, "notifyChanged", block);
   CDCC_TRY(h.status());
+  /* What the block keeps of its data goes too (a script object type's bounds). */
+  if (Invalidation inv = ctx.library()->query<Invalidation>(*h)) {
+    Runtime &rt = ctx.runtime();
+    const bool pending = rt.hasStickyError();
+    inv.invalidate(~uint32_t(0));
+    if (!pending && rt.hasStickyError()) {
+      return rt.takeStickyError();
+    }
+  }
   ctx.runtime().ext<ChangeBus>().notify(OwnerKey::ofBlock(ctx.library()->get(*h)->id()));
   return Status();
 }

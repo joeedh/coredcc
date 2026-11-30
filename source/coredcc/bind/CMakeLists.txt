@@ -4,6 +4,7 @@ coredcc_library(coredcc_bind
     drive_facades.cc
     facades.cc
     foreign_command.cc
+    foreign_object.cc
     foreign_transform.cc
     graph_facades.cc
     graph_instance_facades.cc

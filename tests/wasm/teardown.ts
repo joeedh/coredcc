@@ -5,7 +5,10 @@
  * removes the TS layer's exit listener, so that only Node's finalizers run. An exit listener
  * of its own, after the TS layer's, prints what that one did, for the parent to check.
  *
- *   node teardown.mjs sessions|finalizers   (SPIKE_MODULE names the module or the addon)
+ *   node teardown.mjs sessions|finalizers [objects]   (SPIKE_MODULE names the module or the addon)
+ *
+ * With `objects` (object.test.ts), the first document also has three objects of a script's
+ * object type, and the line says how many keys were released.
  */
 import * as cdcc from 'coredcc-script'
 import {type Context, type ScriptCommand} from 'coredcc-script'
@@ -55,6 +58,25 @@ const mode = process.argv[2]
 if (mode !== 'sessions' && mode !== 'finalizers') throw new Error('usage: teardown.mjs sessions|finalizers')
 const sessions = [open(), open()]
 const graphs = sessions.map((s) => populate(s.ctx))
+let released = 0
+if (process.argv[3] === 'objects') {
+  const ctx = sessions[0].ctx
+  cdcc.setScene(ctx, cdcc.newScene(ctx, 'Scene'))
+  cdcc.defineTransformType(ctx, {
+    id: 'host.ts',
+    channels: {x: cdcc.float(0)},
+    evaluate: ({channels: [x]}) => ({world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1]}),
+    setWorld: (_, target) => [target[12]],
+  })
+  cdcc.defineObjectType(ctx, {
+    id: 'host.object',
+    transformType: 'host.ts',
+    read: () => [0],
+    writeChannels: () => {},
+    release: () => void released++,
+  })
+  for (const key of [1, 2, 3]) cdcc.invoke(ctx, `core.scene.link(object="${cdcc.newObject(ctx, 'host.object', key).text}")`)
+}
 const loose = spike.create() as Host
 const looseCtx = spike.context(loose) as Context
 cdcc.defineCommand(looseCtx, {id: 'ts.add'}, Add)
@@ -63,7 +85,7 @@ if (mode === 'finalizers') process.removeAllListeners('exit')
 const foreign = backend.foreignCount()
 process.once('exit', () => {
   const closed = sessions.every((s) => s.disposed)
-  writeSync(1, `teardown: at exit, sessions closed: ${closed}, foreign ${foreign} -> ${backend.foreignCount()}\n`)
+  writeSync(1, `teardown: at exit, sessions closed: ${closed}, foreign ${foreign} -> ${backend.foreignCount()}, objects released: ${released}\n`)
 })
 /* Kept reachable until the process exits. */
 Object.assign(globalThis, {teardownKeep: {sessions, graphs, loose, looseCtx}})

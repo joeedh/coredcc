@@ -5,6 +5,7 @@
 #include "coredcc/bind/drive_facades.h"
 #include "coredcc/bind/facades.h"
 #include "coredcc/bind/foreign_command.h"
+#include "coredcc/bind/foreign_object.h"
 #include "coredcc/bind/foreign_transform.h"
 #include "coredcc/bind/graph_facades.h"
 #include "coredcc/bind/layout_facades.h"
@@ -79,6 +80,7 @@ void addTypes(litestl::binding::BindingManager *mgr)
   mgr->add(Bind<TransformDelta>());
   mgr->add(Bind<SetWorldMode>());
   mgr->add(Bind<TransformModel>());
+  mgr->add(Bind<ObjectModel>());
   mgr->add(Bind<TransformTypeInfo>());
   mgr->add(Bind<EvalStatus>());
   mgr->add(Bind<ObjectEval>());
@@ -523,6 +525,15 @@ void addSceneFacades(litestl::binding::BindingManager *mgr)
                      script::registerForeignTransformType,
                      3,
                      MARGS("ctx", "type", "model", "slots"));
+  BIND_OWNING_FACADE(mgr,
+                     "coredcc::registerForeignObjectType",
+                     script::registerForeignObjectType,
+                     4,
+                     MARGS("ctx", "name", "transformType", "model", "slots"));
+  BIND_FACADE(
+      mgr, "coredcc::newObject", script::newObject, MARGS("ctx", "type", "key", "name"));
+  BIND_FACADE(
+      mgr, "coredcc::foreignObjectKey", script::foreignObjectKey, MARGS("ctx", "object"));
 
   BIND_FACADE(mgr, "coredcc::newScene", script::newScene, MARGS("ctx", "name"));
   BIND_FACADE(mgr, "coredcc::setScene", script::setScene, MARGS("ctx", "scene"));
