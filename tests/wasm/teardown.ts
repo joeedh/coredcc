@@ -75,7 +75,7 @@ if (process.argv[3] === 'objects') {
     writeChannels: () => {},
     release: () => void released++,
   })
-  for (const key of [1, 2, 3]) cdcc.invoke(ctx, `core.scene.link(object="${cdcc.newObject(ctx, 'host.object', key).text}")`)
+  for (const key of [1, 2, 3]) cdcc.invoke(ctx, `core.scene.link(object="${cdcc.newForeignObject(ctx, 'host.object', key).text}")`)
 }
 const loose = spike.create() as Host
 const looseCtx = spike.context(loose) as Context

@@ -213,7 +213,7 @@ static Status registerWith(Runtime &rt,
                            const string &slots)
 {
   const std::string name = type.name.c_str();
-  const std::string where = "transform type '" + name + "': ";
+  const std::string where = "registerForeignTransformType: transform type '" + name + "': ";
   if (!detail::reservedNamespace(name, {"core"}).empty()) {
     return error(StatusCode::InvalidArgument,
                  where + "the 'core.' namespace is reserved for coredcc");
@@ -223,20 +223,28 @@ static Status registerWith(Runtime &rt,
                  where + "the name must be dotted identifiers");
   }
   TransformRegistry &types = rt.ext<TransformRegistry>();
-  CDCC_TRY(types.checkInfo(type));
-  CDCC_TRY(foreignImplementable(coredcc::detail::ifaceDesc<TransformModel>()));
+  if (Status s = types.checkInfo(type); !s.ok()) {
+    return error(s.code(), where + s.message());
+  }
+  if (Status s = foreignImplementable(coredcc::detail::ifaceDesc<TransformModel>()); !s.ok()) {
+    return error(s.code(), where + s.message());
+  }
   const std::vector<std::string> names = detail::splitSlots(slots);
   std::vector<const char *> present;
   for (const std::string &n : names) {
     present.push_back(n.c_str());
   }
   const std::string impl = name + "#model";
-  CDCC_TRY(registerForeign<TransformModel>(
-      rt,
-      impl,
-      rt.ext<ForeignBindings>().dispatcher(),
-      nullptr,
-      std::span<const char *const>(present.data(), present.size())));
+  if (Status s = registerForeign<TransformModel>(
+          rt,
+          impl,
+          rt.ext<ForeignBindings>().dispatcher(),
+          nullptr,
+          std::span<const char *const>(present.data(), present.size()));
+      !s.ok())
+  {
+    return error(s.code(), where + s.message());
+  }
   const TransformModel m = query<TransformModel>(
       rt, TypeId::of(impl), reinterpret_cast<void *>(uintptr_t(model)));
   if (!m) {

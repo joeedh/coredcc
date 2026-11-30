@@ -450,7 +450,7 @@ const suite = () => {
       assert.throws(() => cdcc.defineTransformType(ctx, {...polar, id: 'ts.bad', distances: [], channels}), re)
     bad({x: {default: 1, items: [{key: 'A', value: 1}]}}, /default is a key/)
     bad({x: {default: 'B', items: [{key: 'A', value: 1}]}}, fails(StatusCode.InvalidArgument, /no item 'B'/))
-    bad({x: {default: 1.5, subtype: 'Bogus'}}, fails(StatusCode.InvalidArgument, /subtype 'Bogus'/))
+    bad({x: {default: 1.5, subtype: 'Bogus' as never}},fails(StatusCode.InvalidArgument, /subtype 'Bogus'/))
     bad({x: {default: 1.5, hardMin: 2, hardMax: 1}}, fails(StatusCode.InvalidArgument, /./))
     assert.throws(
       () => cdcc.defineTransformType(ctx, {...polar, id: 'ts.bad', pivot: 1 as never}),

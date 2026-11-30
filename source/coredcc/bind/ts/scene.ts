@@ -26,6 +26,7 @@ import type {PickOptions as BoundPickOptions} from 'coredcc-gen/coredcc/PickOpti
 import {UpAxis} from 'coredcc-gen/coredcc/UpAxis'
 import type {View as BoundView} from 'coredcc-gen/coredcc/View'
 import type {ViewMath} from 'coredcc-gen/coredcc/ViewMath'
+import type {PropSubtype, UnitFamily} from './index.ts'
 import {run} from './run.ts'
 import {
   bagToJs, check, checkCtx, inSlot, statusOf, sync, take, withValue, Ref, toJs, type Value, type Writable,
@@ -65,8 +66,8 @@ export interface ChannelSpec {
   uiName?: string
   description?: string
   icon?: string
-  subtype?: string
-  unit?: string
+  subtype?: PropSubtype
+  unit?: UnitFamily
   displayUnit?: string
   hardMin?: number
   hardMax?: number

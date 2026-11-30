@@ -32,6 +32,14 @@ ValueResult newScene(Context &ctx, const string &name);
 Status setScene(Context &ctx, const string &scene);
 /** A block's id as the `objects` input of commands takes it. */
 StringResult blockIdText(Context &ctx, const string &block);
+/** Library::onHostDestroyed for the block that `block` (pointer text) names: the host
+ * took its data away (removed its object, with its own undo), and coredcc pushes no
+ * undo for it. The block stays, Detached: scenes skip it, and what undo, redo or a drag
+ * would write to it waits. Outside slots only; FailedPrecondition unless it is Live. */
+Status blockHostDestroyed(Context &ctx, const string &block);
+/** Library::onHostRestored: the data is back (the host's undo of that removal), and what
+ * waited is written to it. FailedPrecondition unless it is Detached. */
+Status blockHostRestored(Context &ctx, const string &block);
 /** coredcc::evaluateScene for the Context's scene. */
 Status evaluateScene(Context &ctx);
 
@@ -153,7 +161,9 @@ MatrixResult worldMatrix(Context &ctx, const string &object);
 
 /** Tells everyone that a block changed other than through the datapath or a command: a
  * script's transform model or data that now answers otherwise. The incremental scene pass
- * evaluates only what was notified (or failed last time). */
+ * evaluates only what was notified (or failed last time). The notice covers every aspect,
+ * so the scene evaluator also asks the block's bounds again (a script object's
+ * `localBounds`). */
 Status notifyChanged(Context &ctx, const string &block);
 
 /* ---- picking ---- */

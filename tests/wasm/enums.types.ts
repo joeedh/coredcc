@@ -2,7 +2,7 @@
  * The TS layer's string unions against the bound enums whose item names they are, checked by
  * tsc (run.mjs): a union that drifts from its enum fails to type-check. Nothing here runs.
  */
-import type {LayoutIssue, LayoutSeverity, PathKind, PathMeta, PropKind, PropSubtype, SceneResults, UnitFamily} from 'coredcc-script'
+import type {ChannelSpec, LayoutIssue, LayoutSeverity, PathKind, PathMeta, PropKind, PropSubtype, SceneResults, UnitFamily} from 'coredcc-script'
 import type {EvalStatus} from 'coredcc-script'
 import type {LayoutSeverity as BoundLayoutSeverity} from 'coredcc-gen/coredcc/LayoutSeverity'
 import type {PropKind as BoundPropKind} from 'coredcc-gen/coredcc/PropKind'
@@ -21,6 +21,8 @@ check<Equal<LayoutSeverity, keyof typeof BoundLayoutSeverity>>(true)
 
 check<Equal<NonNullable<PathMeta['subtype']>, PropSubtype>>(true)
 check<Equal<NonNullable<PathMeta['unit']>, UnitFamily>>(true)
+check<Equal<NonNullable<ChannelSpec['subtype']>, PropSubtype>>(true)
+check<Equal<NonNullable<ChannelSpec['unit']>, UnitFamily>>(true)
 check<Equal<LayoutIssue['severity'], LayoutSeverity>>(true)
 check<Equal<SceneResults['status'], BoundEvalStatus[]>>(true)
 check<Equal<SceneResults['status'][number], EvalStatus>>(true)

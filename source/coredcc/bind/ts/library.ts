@@ -5,7 +5,19 @@
 import type {Context} from 'coredcc-gen/coredcc/Context'
 import * as cd from 'coredcc-gen/coredcc/functions'
 
-import {check, ScriptError, take} from './core.ts'
+import {check, ScriptError, Session, take} from './core.ts'
+
+/**
+ * A new document of coredcc's own (bind/document.h), for a host with only scripts: a Runtime with the scene
+ * types, commands and tools, a Library and a history. The context's root has `scene`, `commandDefaults`,
+ * `toolSettings`, `evaluated` and `driverGraphs`, and there is no scene yet (`newScene`, `setScene`).
+ * Closing the session frees it.
+ */
+export function openDocument(): Session {
+  const doc = cd.newScriptDocument()
+  if (!doc) throw new Error('openDocument: no document was made')
+  return new Session(doc as unknown as Disposable, cd.scriptDocumentContext(doc) as Context)
+}
 
 /** A block's id as text, as `core.block.duplicate(blocks=...)` takes it, and its name. */
 export interface BlockEntry {

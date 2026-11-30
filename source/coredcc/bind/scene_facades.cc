@@ -4,7 +4,6 @@
 #include "coredcc/api/ref_text.h"
 #include "coredcc/bind/detail.h"
 #include "coredcc/command/executor.h"
-#include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/pick_scene.h"
 
@@ -111,6 +110,34 @@ StringResult blockIdText(Context &ctx, const string &block)
   }
   const BlockId id = ctx.library()->get(*h)->id();
   return ok<StringResult>(string(formatBlockId(ctx.runtime(), id).c_str()));
+}
+
+/* Library::onHostDestroyed and onHostRestored, for the block that `block` names. */
+static Status hostChanged(Context &ctx, const char *what, const string &block, bool gone)
+{
+  CDCC_TRY(slotGate(ctx, what, {}));
+  CDCC_TRY(ctx.runtime().busyIfEvaluating(what));
+  Result<StableRef> ref = parseRef(ctx.runtime(), view(block));
+  Library *lib = ctx.library();
+  if (!ref.ok() || ref->owner.kind != OwnerKey::Kind::Block || ref->key.size() > 0 ||
+      !lib)
+  {
+    return error(StatusCode::InvalidArgument,
+                 std::string(what) + ": '" + block.c_str() + "' isn't a block");
+  }
+  Status s = gone ? lib->onHostDestroyed(ref->owner.block)
+                  : lib->onHostRestored(ref->owner.block);
+  return s.ok() ? s : error(s.code(), std::string(what) + ": " + s.message());
+}
+
+Status blockHostDestroyed(Context &ctx, const string &block)
+{
+  return hostChanged(ctx, "blockHostDestroyed", block, true);
+}
+
+Status blockHostRestored(Context &ctx, const string &block)
+{
+  return hostChanged(ctx, "blockHostRestored", block, false);
 }
 
 Status evaluateScene(Context &ctx)
@@ -255,15 +282,6 @@ Status notifyChanged(Context &ctx, const string &block)
   CDCC_TRY(slotGate(ctx, "notifyChanged", {"exec", "undo", "redo"}));
   Result<BlockHandle> h = blockAt(ctx, "notifyChanged", block);
   CDCC_TRY(h.status());
-  /* What the block keeps of its data goes too (a script object type's bounds). */
-  if (Invalidation inv = ctx.library()->query<Invalidation>(*h)) {
-    Runtime &rt = ctx.runtime();
-    const bool pending = rt.hasStickyError();
-    inv.invalidate(~uint32_t(0));
-    if (!pending && rt.hasStickyError()) {
-      return rt.takeStickyError();
-    }
-  }
   ctx.runtime().ext<ChangeBus>().notify(OwnerKey::ofBlock(ctx.library()->get(*h)->id()));
   return Status();
 }

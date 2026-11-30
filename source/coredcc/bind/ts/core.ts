@@ -200,7 +200,7 @@ let exitHooked = false
 
 /*
  * Under N-API, Node destroys at exit every C++ object a wrapper still owns, newest first,
- * after the foreign host is gone (docs/embedding.md, "Node and NW.js"). Closing the open
+ * after the foreign host is gone (docs/script-hosts.md, "Node and NW.js"). Closing the open
  * sessions first, on 'exit', runs their normal dispose while it still exists. A session
  * whose dispose is refused (a slot in progress) is left to its finalizer.
  */

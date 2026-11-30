@@ -13,8 +13,9 @@ import * as app from 'coredcc-gen/testapp/functions'
 
 import {isNapi} from './fixture.ts' /* loads the module or the addon */
 
+/* `detail` is the Status's message, without the code's name in front. */
 const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
-  e instanceof ScriptError && e.code === code && re.test(e.message)
+  e instanceof ScriptError && e.code === code && re.test(e.detail)
 const near = (a: ArrayLike<number>, b: ArrayLike<number>, eps = 1e-9) => {
   assert.equal(a.length, b.length)
   for (let i = 0; i < a.length; i++) assert.ok(Math.abs(a[i] - b[i]) < eps, `${Array.from(a)} isn't ${Array.from(b)}`)
@@ -61,8 +62,9 @@ const mul = (a: ArrayLike<number>, b: ArrayLike<number>) =>
 let session: Session
 let ctx: Context
 let objects: Map<number, HostObject>
-let calls: {read: number; write: number; bounds: number; released: number[]}
+let calls: {read: number; write: number; bounds: number; released: number[]; heard: string[]}
 let inWrite: (() => void) | undefined
+let inRelease: (() => void) | undefined
 
 const spec = (): ObjectTypeSpec => ({
   id: 'host.object',
@@ -86,19 +88,33 @@ const spec = (): ObjectTypeSpec => ({
   },
   release(key) {
     calls.released.push(key)
+    inRelease?.()
+  },
+  setParent(key, parent, parentKey) {
+    calls.heard.push(`parent ${key}: ${parent ? parent.text : 'none'} ${parentKey}`)
+  },
+  setFlags(key, flags) {
+    calls.heard.push(`flags ${key}: ${flags}`)
+  },
+  setLocks(key, locks) {
+    calls.heard.push(`locks ${key}: ${locks}`)
   },
 })
 
+const define = () => {
+  cdcc.setScene(ctx, cdcc.newScene(ctx, 'Scene'))
+  objects = new Map()
+  calls = {read: 0, write: 0, bounds: 0, released: [], heard: []}
+  inWrite = undefined
+  inRelease = undefined
+  cdcc.defineTransformType(ctx, hostTransform)
+  cdcc.defineObjectType(ctx, spec())
+}
 const open = () => {
   const host = app.create() as Host
   session = new Session(host, app.context(host) as Context)
   ctx = session.ctx
-  cdcc.setScene(ctx, cdcc.newScene(ctx, 'Scene'))
-  objects = new Map()
-  calls = {read: 0, write: 0, bounds: 0, released: []}
-  inWrite = undefined
-  cdcc.defineTransformType(ctx, hostTransform)
-  cdcc.defineObjectType(ctx, spec())
+  define()
 }
 beforeEach(open)
 afterEach(() => {
@@ -108,12 +124,24 @@ afterEach(() => {
 /** A host object and its coredcc object, linked into the scene. */
 const make = (key: number, location: number[], half = 1, scale = 1) => {
   objects.set(key, {location, scale, half})
-  const ref = cdcc.newObject(ctx, 'host.object', key, `o${key}`)
+  const ref = cdcc.newForeignObject(ctx, 'host.object', key, `o${key}`)
   cdcc.invoke(ctx, `core.scene.link(object="${ref.text}")`)
   return ref
 }
 const where = (o: Ref) => cdcc.worldMatrix(ctx, o).slice(12, 15)
 const ids = (...refs: Ref[]) => cdcc.blockIdText(ctx, refs)
+
+/** Grabs the transform gizmo's X arrow of an object at (x, 0, 0); the pixel it grabbed at, or 0. */
+const grabArrow = (x: number) => {
+  const [px, py] = pixel(x, 0)
+  for (let dx = 4; dx <= 20; dx++) {
+    cdcc.sendToolEvent(ctx, view, {type: 'pointermove', x: px + dx, y: py})
+    cdcc.sendToolEvent(ctx, view, {type: 'pointerdown', x: px + dx, y: py, button: 0, buttons: 1})
+    if (cdcc.interactiveId(ctx) !== undefined) return px + dx
+    cdcc.sendToolEvent(ctx, view, {type: 'pointerup', x: px + dx, y: py, button: 0})
+  }
+  return 0
+}
 
 test('objects of a script type: evaluated with the script transform type', () => {
   const refs = [make(1, [1, 2, 3]), make(2, [-4, 0, 1], 1, 2), make(3, [0, 0, -2], 1, 0.5)]
@@ -153,22 +181,11 @@ test('the transform gizmo drags a script object, and undo puts it back', () => {
   cdcc.invoke(ctx, `core.scene.select(objects="${ids(o)}")`)
   cdcc.setActiveTool(ctx, 'core.tool.transform')
   cdcc.evaluateScene(ctx)
-  /* Find the X arrow: the gizmo is at the object, the arrow along +x. */
-  const [px, py] = pixel(2, 0)
-  let grabbed = false
-  for (let dx = 4; dx <= 20 && !grabbed; dx++) {
-    cdcc.sendToolEvent(ctx, view, {type: 'pointermove', x: px + dx, y: py})
-    grabbed = cdcc.sendToolEvent(ctx, view, {type: 'pointerdown', x: px + dx, y: py, button: 0, buttons: 1})
-    if (grabbed && !(cdcc.interactiveId(ctx) !== undefined)) {
-      grabbed = false
-      cdcc.sendToolEvent(ctx, view, {type: 'pointerup', x: px + dx, y: py, button: 0})
-    }
-    if (grabbed) {
-      cdcc.sendToolEvent(ctx, view, {type: 'pointermove', x: px + dx + 10, y: py, buttons: 1})
-      cdcc.sendToolEvent(ctx, view, {type: 'pointerup', x: px + dx + 10, y: py, button: 0})
-    }
-  }
-  assert.ok(grabbed, 'the X arrow was not found')
+  const x = grabArrow(2)
+  assert.ok(x, 'the X arrow was not found')
+  const [, py] = pixel(2, 0)
+  cdcc.sendToolEvent(ctx, view, {type: 'pointermove', x: x + 10, y: py, buttons: 1})
+  cdcc.sendToolEvent(ctx, view, {type: 'pointerup', x: x + 10, y: py, button: 0})
   const moved = objects.get(1)!.location
   assert.ok(Math.abs(moved[0] - 4) < 1e-6, `moved to ${moved}`)
   near(moved.slice(1), [0, 0], 1e-6)
@@ -176,7 +193,7 @@ test('the transform gizmo drags a script object, and undo puts it back', () => {
   near(objects.get(1)!.location, [2, 0, 0])
 })
 
-test('picking by local bounds, kept until invalidated', () => {
+test('picking by local bounds, which the evaluator keeps until told', () => {
   const o = make(1, [6, 0, 0], 1)
   make(2, [-6, 0, 0], 0.5, 2)
   cdcc.evaluateScene(ctx)
@@ -191,19 +208,33 @@ test('picking by local bounds, kept until invalidated', () => {
   const [sx, sy] = pixel(-6.8, 0)
   assert.equal(cdcc.pick(ctx, view, sx, sy).length, 1)
 
-  /* Asked once over two evaluations, and again after notifyChanged. */
+  /* Asked once over more evaluations and picks, and again after notifyChanged; the new box is used. */
   const before = calls.bounds
-  objects.get(1)!.location = [6, 1, 0]
-  cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects="${ids(o)}")`)
   cdcc.evaluateScene(ctx)
   cdcc.evaluateScene(ctx)
   cdcc.pick(ctx, view, x, y)
   assert.equal(calls.bounds, before)
   objects.get(1)!.half = 3
+  /* Only the new box covers x = 8.5 (the old one ends at 7). */
+  const [nx, ny] = pixel(8.5, 0)
+  assert.deepEqual(cdcc.pick(ctx, view, nx, ny), [])
   cdcc.notifyChanged(ctx, o)
-  cdcc.evaluateScene(ctx)
-  cdcc.pick(ctx, view, x, y)
+  assert.equal(cdcc.pick(ctx, view, nx, ny)[0]?.object.text, o.text)
   assert.equal(calls.bounds, before + 1)
+
+  /* A new epoch (another object made) asks every box again, and the newest is used. */
+  objects.get(1)!.half = 4
+  const [ex, ey] = pixel(9.5, 0)
+  assert.deepEqual(cdcc.pick(ctx, view, ex, ey), [])
+  make(3, [0, -8, 0], 0.5)
+  assert.equal(cdcc.pick(ctx, view, ex, ey)[0]?.object.text, o.text)
+
+  /* So does a coredcc command that moves it: its notice covers every aspect. */
+  objects.get(1)!.half = 5
+  const [mx, my] = pixel(1.5, 0) /* only the new box reaches x = 1.5 */
+  assert.deepEqual(cdcc.pick(ctx, view, mx, my), [])
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects="${ids(o)}")`)
+  assert.equal(cdcc.pick(ctx, view, mx, my)[0]?.object.text, o.text)
 })
 
 test('a coredcc call from inside writeChannels is Busy; a throwing slot is a Status', () => {
@@ -228,24 +259,20 @@ test('a coredcc call from inside writeChannels is Busy; a throwing slot is a Sta
   near(objects.get(1)!.location, [1, 0, 0])
 })
 
-test('a throwing slot during a gizmo drag cancels it', () => {
+test('a throwing slot during a gizmo drag cancels it, and leaves no record', () => {
   const o = make(1, [2, 0, 0])
   cdcc.invoke(ctx, `core.scene.select(objects="${ids(o)}")`)
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects="${ids(o)}")`)
+  const moved = cdcc.historyState(ctx)
   cdcc.setActiveTool(ctx, 'core.tool.transform')
   cdcc.evaluateScene(ctx)
-  const [px, py] = pixel(2, 0)
-  let x = 0
-  for (let dx = 4; dx <= 20 && !x; dx++) {
-    cdcc.sendToolEvent(ctx, view, {type: 'pointermove', x: px + dx, y: py})
-    cdcc.sendToolEvent(ctx, view, {type: 'pointerdown', x: px + dx, y: py, button: 0, buttons: 1})
-    if (cdcc.interactiveId(ctx) !== undefined) x = px + dx
-    else cdcc.sendToolEvent(ctx, view, {type: 'pointerup', x: px + dx, y: py, button: 0})
-  }
+  const x = grabArrow(3)
   assert.ok(x, 'the X arrow was not found')
   inWrite = () => {
     throw new Error('drag boom')
   }
   let thrown: unknown
+  const [, py] = pixel(3, 0)
   try {
     cdcc.sendToolEvent(ctx, view, {type: 'pointermove', x: x + 10, y: py, buttons: 1})
     cdcc.sendToolEvent(ctx, view, {type: 'pointerup', x: x + 10, y: py, button: 0})
@@ -255,36 +282,116 @@ test('a throwing slot during a gizmo drag cancels it', () => {
   inWrite = undefined
   assert.match(String(thrown), /drag boom/)
   assert.equal(cdcc.interactiveId(ctx), undefined)
-  near(objects.get(1)!.location, [2, 0, 0])
-  assert.equal(cdcc.canUndo(ctx), true) /* only the selection */
+  near(objects.get(1)!.location, [3, 0, 0])
+  /* The next undo is the applyDelta's: the drag pushed nothing. */
+  assert.equal(cdcc.historyState(ctx).undoId, moved.undoId)
   cdcc.undo(ctx)
   near(objects.get(1)!.location, [2, 0, 0])
 })
 
-test('a save of a library holding one fails, naming the type', () => {
-  make(1, [0, 0, 0])
+test('a save or a duplicate of one fails, naming the type', () => {
+  const o = make(1, [0, 0, 0])
   assert.throws(() => cdcc.saveLibrary(ctx), fails(StatusCode.FailedPrecondition, /host\.object/))
+  let error: unknown
+  try {
+    cdcc.invoke(ctx, `core.object.duplicate(objects="${ids(o)}")`)
+  } catch (e) {
+    error = e
+  }
+  assert.ok(error instanceof ScriptError, String(error))
+  assert.match(error.message, /host\.object/)
+  console.log(`a duplicate of a script's object: ${StatusCode[error.code]}: ${error.message}`)
 })
 
-test('registration and newObject errors', () => {
-  assert.throws(() => cdcc.defineObjectType(ctx, {...spec(), id: 'core.x'}), fails(StatusCode.InvalidArgument, /reserved/))
+test('registration and newForeignObject errors', () => {
+  assert.throws(() => cdcc.defineObjectType(ctx, {...spec(), id: 'core.x'}), fails(StatusCode.InvalidArgument, /^registerForeignObjectType: .*reserved/))
   assert.throws(() => cdcc.defineObjectType(ctx, {...spec(), id: 'flat'}), fails(StatusCode.InvalidArgument, /dotted/))
   assert.throws(() => cdcc.defineObjectType(ctx, {...spec(), id: 'host.other', transformType: 'host.nope'}), fails(StatusCode.NotFound, /host\.nope/))
   assert.throws(() => cdcc.defineObjectType(ctx, spec()), fails(StatusCode.AlreadyExists, /host\.object/))
   assert.throws(() => cdcc.defineObjectType(ctx, {...spec(), read: 1 as never}), /read must be/)
-  assert.throws(() => cdcc.newObject(ctx, 'host.nope', 1), fails(StatusCode.NotFound, /host\.nope/))
-  assert.throws(() => cdcc.newObject(ctx, 'host.object', 1.5), fails(StatusCode.InvalidArgument, /whole number/))
+  assert.throws(() => cdcc.newForeignObject(ctx, 'host.nope', 1), fails(StatusCode.NotFound, /host\.nope/))
+  assert.throws(() => cdcc.newForeignObject(ctx, 'host.object', 1.5), fails(StatusCode.InvalidArgument, /whole number/))
   assert.throws(() => cdcc.foreignObjectKey(ctx, cdcc.newScene(ctx, 'x')), fails(StatusCode.NotFound, /script's object/))
+  /* A key names one object of its type. */
+  make(1, [0, 0, 0])
+  assert.throws(() => cdcc.newForeignObject(ctx, 'host.object', 1), fails(StatusCode.AlreadyExists, /^newForeignObject: .*key 1/))
 })
 
-test('dropping the objects and the document releases each key once', () => {
+test('the host hears of parents, flags and locks, through undo and redo', () => {
+  const a = make(1, [0, 0, 0])
+  const b = make(2, [1, 0, 0])
+  cdcc.invoke(ctx, `core.object.setParent(objects="${ids(a)}" parent="${b.text}" keepWorld=false)`)
+  assert.deepEqual(calls.heard, [`parent 1: ${b.text} 2`])
+  cdcc.undo(ctx)
+  cdcc.redo(ctx)
+  assert.deepEqual(calls.heard.slice(1), ['parent 1: none undefined', `parent 1: ${b.text} 2`])
+  /* The world is the parent's (the host's matrix would be too, now that it knows). */
+  near(where(a), [1, 0, 0])
+  calls.heard = []
+  cdcc.invoke(ctx, `core.object.setFlags(objects="${ids(a)}" flags="HIDDEN")`)
+  cdcc.invoke(ctx, `core.object.setLocks(objects="${ids(a)}")`)
+  cdcc.undo(ctx)
+  assert.deepEqual(calls.heard, ['flags 1: 1', 'locks 1: 15', 'locks 1: 0'])
+})
+
+test('the host removes its object and brings it back, with no coredcc undo', () => {
+  const o = make(1, [0, 0, 0])
+  cdcc.evaluateScene(ctx)
+  const before = cdcc.historyState(ctx)
+  cdcc.markHostDestroyed(ctx, o)
+  cdcc.evaluateScene(ctx)
+  assert.equal(cdcc.sceneResults(ctx).placeCount, 0)
+  assert.throws(() => cdcc.markHostDestroyed(ctx, o), fails(StatusCode.FailedPrecondition, /^blockHostDestroyed: /))
+  cdcc.markHostRestored(ctx, o)
+  cdcc.evaluateScene(ctx)
+  assert.equal(cdcc.sceneResults(ctx).placeCount, 1)
+  assert.deepEqual(cdcc.historyState(ctx), before)
+  assert.deepEqual(calls.released, [])
+})
+
+test('release runs when coredcc destroys the block: clearHistory after a delete, and the document', () => {
   const a = make(1, [0, 0, 0])
   make(2, [1, 0, 0])
   make(3, [2, 0, 0])
   cdcc.invoke(ctx, `core.object.delete(objects="${ids(a)}")`)
   assert.deepEqual(calls.released, []) /* the history keeps it */
+  /* Inside release, coredcc is Busy: it runs inside clearHistory. */
+  let inside: unknown
+  inRelease = () => {
+    try {
+      cdcc.historyState(ctx)
+      cdcc.invoke(ctx, 'core.scene.select(objects="")')
+    } catch (e) {
+      inside = e
+    }
+  }
+  cdcc.clearHistory(ctx)
+  inRelease = undefined
+  assert.deepEqual(calls.released, [1])
+  assert.ok(inside instanceof ScriptError && inside.code === StatusCode.Busy, String(inside))
+  /* The key is free again. */
+  make(1, [0, 0, 0])
   session[Symbol.dispose]()
-  assert.deepEqual(calls.released.sort(), [1, 2, 3])
+  assert.deepEqual(calls.released.sort(), [1, 1, 2, 3])
+})
+
+test("openDocument: a document of coredcc's own, without the test app", () => {
+  session[Symbol.dispose]()
+  session = cdcc.openDocument()
+  ctx = session.ctx
+  define()
+  const o = make(1, [1, 0, 0])
+  cdcc.evaluateScene(ctx)
+  near(where(o), [1, 0, 0])
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(2, 0, 0) objects="${ids(o)}")`)
+  near(objects.get(1)!.location, [3, 0, 0])
+  assert.ok(cdcc.historyState(ctx).undoId > 0)
+  cdcc.undo(ctx)
+  near(objects.get(1)!.location, [1, 0, 0])
+  assert.equal(cdcc.get(ctx, 'scene.objects[0].name'), 'o1')
+  assert.equal(cdcc.get(ctx, 'commandDefaults["core.object.applyDelta"].vector[0]'), 2)
+  session[Symbol.dispose]()
+  assert.deepEqual(calls.released, [1])
 })
 
 /* Under N-API the TS layer's exit listener closes the sessions; WASM has none, so nothing does. */
@@ -296,6 +403,8 @@ for (const mode of ['sessions', 'finalizers'] as const) {
     const m = /objects released: (\d+)/.exec(r.stdout)
     assert.ok(m, r.stdout)
     assert.equal(Number(m[1]), closes ? 3 : 0)
+    /* A release that can't reach the host is reported once per type, not per object. */
+    assert.ok((r.stderr.match(/release of a/g) ?? []).length <= 1, r.stderr)
   })
 }
 

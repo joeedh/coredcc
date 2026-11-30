@@ -8,6 +8,7 @@
 #include "coredcc/bind/foreign_command.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/scene/capabilities.h"
+#include "coredcc/scene/commands.h"
 #include "coredcc/scene/object.h"
 #include "coredcc/scene/transform_registry.h"
 
@@ -36,17 +37,23 @@ struct ObjectTypeInfo {
   TypeId transformType;
   ChannelBlock defaults;
   ObjectModel model;
+  /* The keys that have a block, so that each names one. */
+  mutable litestl::util::Map<int64_t, int> keys;
+  /* At exit every release fails the same way: only the first is reported. */
+  mutable bool releaseFailed = false;
 };
+
+const ObjectTypeInfo *foreignType(Runtime &rt, TypeId type);
 
 /* The data of a foreign object, and the Transformable, Spatial and Invalidation of it. */
 struct ForeignObject {
   const ObjectTypeInfo *type = nullptr;
+  /* The Library the block is in, to describe a parent to the host. */
+  const Library *lib = nullptr;
   double key = 0;
   OptRef<void> parent;
   uint32_t flags = 0;
   uint64_t locks = 0;
-  mutable bool boundsKnown = false;
-  mutable Box3d bounds;
 
   void read(ObjectInfo &info, ChannelBlock &channels) const
   {
@@ -62,31 +69,44 @@ struct ForeignObject {
   {
     return type->model.writeChannels(key, channels);
   }
+  /* The host hears each change before it is kept, and may refuse it. */
   Status setParentId(const BlockId &id)
   {
+    if (type->model.hasSetParent()) {
+      std::string text;
+      double parentKey = std::nan("");
+      const BlockHandle h = id.isNull() ? BlockHandle() : lib->find(id);
+      if (const Datablock *b = lib->get(h)) {
+        text = formatRef(*type->rt, *coredcc::detail::pointerTo(*lib, h).tryPointer());
+        if (foreignType(*type->rt, b->type()) && b->clientData()) {
+          parentKey = static_cast<const ForeignObject *>(b->clientData())->key;
+        }
+      }
+      CDCC_TRY(type->model.setParent(key, litestl::util::string(text.c_str()), parentKey));
+    }
     parent.cell().target = id;
     return Status();
   }
   Status setFlags(uint32_t f)
   {
+    if (type->model.hasSetFlags()) {
+      CDCC_TRY(type->model.setFlags(key, f));
+    }
     flags = f;
     return Status();
   }
   Status setLocks(uint64_t l)
   {
+    if (type->model.hasSetLocks()) {
+      CDCC_TRY(type->model.setLocks(key, double(l)));
+    }
     locks = l;
     return Status();
   }
-  /* Spatial: the script's box, kept until invalidate. */
+  /* Spatial: the script's box. The scene evaluator keeps it, because of Invalidation. */
   Box3d localBounds() const
   {
-    if (!boundsKnown) {
-      Runtime &rt = *type->rt;
-      const bool stray = rt.hasStickyError();
-      bounds = type->model.localBounds(key);
-      boundsKnown = stray || !rt.hasStickyError(); /* a failed call is asked again */
-    }
-    return bounds;
+    return type->model.localBounds(key);
   }
   uint32_t domains() const
   {
@@ -95,10 +115,10 @@ struct ForeignObject {
   void closestElements(const NearQuery &, NearSink &) const
   {
   }
-  /* Invalidation. */
+  /* Invalidation: nothing is kept here. Implementing it tells the evaluator to keep the
+   * box until a notify of the block's positions or topology. */
   void invalidate(uint32_t)
   {
-    boundsKnown = false;
   }
 
   static lbt::Struct<ForeignObject> *defineBindings()
@@ -142,6 +162,7 @@ struct ForeignObjectProvider {
     if (!o) {
       return;
     }
+    info.keys.remove(int64_t(o->key));
     if (info.model.hasRelease()) {
       /* A failed release (the foreign host is gone at exit) is no one's error. */
       Runtime &rt = *info.rt;
@@ -149,8 +170,10 @@ struct ForeignObjectProvider {
       info.model.release(o->key);
       if (!stray && rt.hasStickyError()) {
         const Status s = rt.takeStickyError();
-        fprintf(stderr, "coredcc: release of a %s failed: %s\n", info.name.c_str(),
-                s.message());
+        if (!std::exchange(info.releaseFailed, true)) {
+          fprintf(stderr, "coredcc: release of a %s failed (later ones aren't reported): %s\n",
+                  info.name.c_str(), s.message());
+        }
       }
     }
     litestl::alloc::Delete(o);
@@ -187,16 +210,18 @@ bool isDotted(std::string_view s)
   return dots > 0 && !start;
 }
 
-const char *kModelSuffix = "#model";
-const char *kProviderSuffix = "#provider";
+constexpr const char *kModelSuffix = "#model";
+constexpr const char *kProviderSuffix = "#provider";
 
+/* Everything that can refuse is checked or done before anything of the type's is
+ * registered; what can fail after that is an internal error. */
 Status registerWith(Runtime &rt,
                     const std::string &name,
                     const std::string &transformType,
                     lf::Handle handle,
                     const string &slots)
 {
-  const std::string where = "object type '" + name + "': ";
+  const std::string where = "registerForeignObjectType: object type '" + name + "': ";
   if (!detail::reservedNamespace(name, {"core"}).empty()) {
     return error(StatusCode::InvalidArgument,
                  where + "the 'core.' namespace is reserved for coredcc");
@@ -210,37 +235,52 @@ Status registerWith(Runtime &rt,
   if (blocks.find(typeId) || api.find(StructId::of(name))) {
     return error(StatusCode::AlreadyExists, where + "a block type or a struct has the name");
   }
+  const std::string modelImpl = name + kModelSuffix;
+  const std::string providerImpl = name + kProviderSuffix;
+  for (const std::string &impl : {name, modelImpl, providerImpl}) {
+    if (rt.ifaces().cachedImplDesc(TypeId::of(impl)) ||
+        rt.ifaces().find(TypeId::of(impl), InterfaceId::of(ObjectModel::ifaceName)))
+    {
+      return error(StatusCode::AlreadyExists,
+                   where + "interfaces are registered for '" + impl + "' already");
+    }
+  }
   const TransformType *tt = rt.ext<TransformRegistry>().find(transformType);
   if (!tt) {
     return error(StatusCode::NotFound,
                  where + "there is no transform type '" + transformType + "'");
   }
-  CDCC_TRY(foreignImplementable(coredcc::detail::ifaceDesc<ObjectModel>()));
+  if (Status s = foreignImplementable(coredcc::detail::ifaceDesc<ObjectModel>()); !s.ok()) {
+    return error(s.code(), where + s.message());
+  }
+  /* The client is the name's first part. Registering it again is harmless, so it is the
+   * one thing a later refusal (the slots) leaves. */
+  const std::string client = name.substr(0, name.find('.'));
+  Result<ClientId> cid = rt.ext<ClientRegistry>().add(client);
+  if (!cid.ok()) {
+    return error(cid.status().code(), where + cid.status().message());
+  }
   const std::vector<std::string> names = detail::splitSlots(slots);
   std::vector<const char *> present;
   for (const std::string &n : names) {
     present.push_back(n.c_str());
   }
-  const std::string modelImpl = name + kModelSuffix;
-  CDCC_TRY(registerForeign<ObjectModel>(
-      rt,
-      modelImpl,
-      rt.ext<ForeignBindings>().dispatcher(),
-      nullptr,
-      std::span<const char *const>(present.data(), present.size())));
+  if (Status s = registerForeign<ObjectModel>(
+          rt,
+          modelImpl,
+          rt.ext<ForeignBindings>().dispatcher(),
+          nullptr,
+          std::span<const char *const>(present.data(), present.size()));
+      !s.ok())
+  {
+    return error(s.code(), where + s.message());
+  }
   const ObjectModel model = query<ObjectModel>(
       rt, TypeId::of(modelImpl), reinterpret_cast<void *>(uintptr_t(handle)));
   if (!model) {
     return error(StatusCode::Internal, where + "its model's table is gone");
   }
 
-  /* The client is the name's first part. */
-  const std::string client = name.substr(0, name.find('.'));
-  Result<ClientId> cid = rt.ext<ClientRegistry>().add(client);
-  if (!cid.ok()) {
-    return cid.status();
-  }
-  const std::string providerImpl = name + kProviderSuffix;
   CDCC_TRY((registerImpl<BlockProvider, ForeignObjectProvider>(rt, providerImpl)));
   auto *provider =
       litestl::alloc::New<ForeignObjectProvider>("coredcc::script::ForeignObjectProvider");
@@ -307,39 +347,48 @@ Status registerForeignObjectType(Context &ctx,
   return s;
 }
 
-ValueResult newObject(Context &ctx, const string &type, double key, const string &name)
+ValueResult
+newForeignObject(Context &ctx, const string &type, double key, const string &name)
 {
-  if (Status s = detail::slotGate(ctx, "newObject", {}); !s.ok()) {
+  if (Status s = detail::slotGate(ctx, "newForeignObject", {}); !s.ok()) {
     return failed<ValueResult>(std::move(s));
   }
   Runtime &rt = ctx.runtime();
-  if (Status s = rt.busyIfEvaluating("newObject"); !s.ok()) {
+  if (Status s = rt.busyIfEvaluating("newForeignObject"); !s.ok()) {
     return failed<ValueResult>(std::move(s));
   }
   Library *lib = ctx.library();
   if (!lib) {
-    return failed<ValueResult>(
-        error(StatusCode::FailedPrecondition, "newObject: the context has no library"));
+    return failed<ValueResult>(error(StatusCode::FailedPrecondition,
+                                     "newForeignObject: the context has no library"));
   }
   const ObjectTypeInfo *info = foreignType(rt, TypeId::of(view(type)));
   if (!info) {
-    return failed<ValueResult>(error(
-        StatusCode::NotFound,
-        std::string("newObject: '") + type.c_str() + "' isn't a script's object type"));
+    return failed<ValueResult>(error(StatusCode::NotFound,
+                                     std::string("newForeignObject: '") + type.c_str() +
+                                         "' isn't a script's object type"));
   }
   if (!(std::fabs(key) <= 9007199254740992.0) || std::floor(key) != key) {
     return failed<ValueResult>(
         error(StatusCode::InvalidArgument,
-              "newObject: a key is a whole number within +-2^53"));
+              "newForeignObject: a key is a whole number within +-2^53"));
+  }
+  if (info->keys.contains(int64_t(key))) {
+    return failed<ValueResult>(error(StatusCode::AlreadyExists,
+                                     "newForeignObject: a " + info->name +
+                                         " with the key " + std::to_string(int64_t(key)) +
+                                         " exists (keys are unique per type and Runtime)"));
   }
   auto *o = litestl::alloc::New<ForeignObject>("coredcc::script::ForeignObject");
   o->type = info;
+  o->lib = lib;
   o->key = key;
   Result<BlockHandle> h = lib->create(TypeId::of(view(type)), view(name), o);
   if (!h.ok()) {
     litestl::alloc::Delete(o); /* not a block: no release */
     return failed<ValueResult>(h.status());
   }
+  info->keys.add(int64_t(key), 1);
   lib->setFlag(*h, BlockFlags::Root, true);
   StableRef ref;
   ref.owner = OwnerKey::ofBlock(lib->get(*h)->id());

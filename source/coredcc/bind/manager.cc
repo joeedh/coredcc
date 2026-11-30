@@ -2,6 +2,7 @@
 
 #include "coredcc/bind/catalog.h"
 #include "coredcc/bind/checked.h"
+#include "coredcc/bind/document.h"
 #include "coredcc/bind/drive_facades.h"
 #include "coredcc/bind/facades.h"
 #include "coredcc/bind/foreign_command.h"
@@ -49,6 +50,7 @@ void addTypes(litestl::binding::BindingManager *mgr)
   mgr->add(Bind<ValueResult>());
   mgr->add(Bind<BagResult>());
   mgr->add(Bind<Context>());
+  mgr->add(Bind<ScriptDocument>());
   mgr->add(Bind<CommandFlags>());
   mgr->add(Bind<CommandDef>());
   mgr->add(Bind<Command>());
@@ -171,6 +173,10 @@ void addFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::canUndo", script::canUndo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canRedo", script::canRedo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::historyState", script::historyState, MARGS("ctx"));
+  BIND_FUNCTION(mgr, "coredcc::newScriptDocument", script::newScriptDocument, MARGS())
+      .returnsOwned();
+  BIND_FUNCTION(
+      mgr, "coredcc::scriptDocumentContext", script::scriptDocumentContext, MARGS("doc"));
 
   BIND_FUNCTION(mgr, "coredcc::newCommandDef", script::newCommandDef, MARGS("id"))
       .returnsOwned();
@@ -530,14 +536,22 @@ void addSceneFacades(litestl::binding::BindingManager *mgr)
                      script::registerForeignObjectType,
                      4,
                      MARGS("ctx", "name", "transformType", "model", "slots"));
-  BIND_FACADE(
-      mgr, "coredcc::newObject", script::newObject, MARGS("ctx", "type", "key", "name"));
+  BIND_FACADE(mgr,
+              "coredcc::newForeignObject",
+              script::newForeignObject,
+              MARGS("ctx", "type", "key", "name"));
   BIND_FACADE(
       mgr, "coredcc::foreignObjectKey", script::foreignObjectKey, MARGS("ctx", "object"));
 
   BIND_FACADE(mgr, "coredcc::newScene", script::newScene, MARGS("ctx", "name"));
   BIND_FACADE(mgr, "coredcc::setScene", script::setScene, MARGS("ctx", "scene"));
   BIND_FACADE(mgr, "coredcc::blockIdText", script::blockIdText, MARGS("ctx", "block"));
+  BIND_FACADE(mgr,
+              "coredcc::blockHostDestroyed",
+              script::blockHostDestroyed,
+              MARGS("ctx", "block"));
+  BIND_FACADE(
+      mgr, "coredcc::blockHostRestored", script::blockHostRestored, MARGS("ctx", "block"));
   BIND_FACADE(mgr, "coredcc::evaluateScene", script::evaluateScene, MARGS("ctx"));
   BIND_FACADE(
       mgr, "coredcc::sceneResults", script::sceneResults, MARGS("ctx", "places", "all"));

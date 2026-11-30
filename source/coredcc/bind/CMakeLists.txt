@@ -1,6 +1,7 @@
 coredcc_library(coredcc_bind
   SOURCES
     catalog.cc
+    document.cc
     drive_facades.cc
     facades.cc
     foreign_command.cc

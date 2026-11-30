@@ -1,6 +1,6 @@
 /* coredcc.node: coredcc's bindings as a Node-API addon, for hosts with no native types of
  * their own. A host that binds its own types builds its own addon the same way
- * (docs/embedding.md, "Node and NW.js"). */
+ * (docs/script-hosts.md, "Node and NW.js"). */
 #include "coredcc/bind/manager.h"
 #include "coredcc/bind/napi/addon.h"
 

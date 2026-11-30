@@ -1,7 +1,7 @@
 #pragma once
 
 /** \file
- * The init of a coredcc N-API addon (docs/embedding.md, "Node and NW.js"). An addon's
+ * The init of a coredcc N-API addon (docs/script-hosts.md, "Node and NW.js"). An addon's
  * module init is one call:
  *
  *   napi_value Init(napi_env env, napi_value exports)

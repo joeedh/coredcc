@@ -349,9 +349,10 @@ payloadType(const Library &lib, const Datablock &b, const char *what)
   const BlockTypeRegistry::Entry *e =
       lib.runtime().ext<BlockTypeRegistry>().find(b.type());
   if (!e || e->info.storage != BlockStorage::Payload) {
+    const std::string type = e ? std::string(" (") + e->info.name.c_str() + ")" : std::string();
     return Status::error(StatusCode::Unsupported,
-                         (std::string(what) + ": the type of '" + b.name().c_str() +
-                          "' has no serialize and deserialize")
+                         (std::string(what) + ": the type of '" + b.name().c_str() + "'" +
+                          type + " has no serialize and deserialize")
                              .c_str());
   }
   return e;

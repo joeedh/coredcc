@@ -3,11 +3,17 @@
  * objects, through one spec per type that is told which object by its key. Exported by index.ts, whose
  * rules hold here too.
  *
+ * - A key names one object of its type in a Runtime: `newForeignObject` refuses a key that has an object,
+ *   until that object's `release`.
  * - Inside a slot every coredcc call that takes a Context is Busy. A host whose own change listeners call
  *   coredcc must keep `writeChannels` from reaching them.
- * - The host saves its objects: a save of a document holding one fails, naming the type.
- * - `release` is called once per object, when coredcc destroys its block for good; not at exit after the
- *   foreign host is gone.
+ * - Parent, flags and locks are kept by coredcc. `setParent`, `setFlags` and `setLocks` tell the host of each
+ *   change (a command, its undo or redo) before it is kept; throwing refuses it.
+ * - The host saves its objects: a save or a duplicate of a document holding one fails, naming the type.
+ * - `release` is called once per object, when coredcc destroys its block for good: the document closing, or
+ *   the record of the command that deleted it leaving the history (`clearHistory`, eviction). It can run
+ *   inside `invoke` or `clearHistory`, where coredcc calls are Busy. Not at exit after the foreign host is
+ *   gone.
  */
 import {getBindingBackend} from '@litestl/typescript-runtime'
 import type {Box3d} from 'coredcc-gen/coredcc/Box3d'
@@ -17,7 +23,7 @@ import * as cd from 'coredcc-gen/coredcc/functions'
 import type {Status} from 'coredcc-gen/coredcc/Status'
 import {StatusCode} from 'coredcc-gen/coredcc/StatusCode'
 
-import {check, checkCtx, inSlot, statusOf, sync, take, toJs, type Ref} from './core.ts'
+import {check, checkCtx, inSlot, Ref, statusOf, sync, take, toJs} from './core.ts'
 
 export interface ObjectTypeSpec {
   /** Dotted; `core.` is coredcc's. */
@@ -29,11 +35,18 @@ export interface ObjectTypeSpec {
   /** Stores them: an undo, a tool, a command. */
   writeChannels(key: number, channels: number[]): void
   /** The bounds of the object's data in its own space, untransformed (coredcc applies the world matrix): the
-   * minimum, then the maximum, 6 numbers; null for none. Kept until `notifyChanged` on the object. Without it
-   * the object can't be picked. */
+   * minimum, then the maximum, 6 numbers; null for none. coredcc keeps them until `notifyChanged` on the object
+   * (or a change of every block). Without it the object can't be picked. */
   localBounds?(key: number): ArrayLike<number> | null
   /** The object's block is gone for good. */
   release?(key: number): void
+  /** coredcc's parent of the object is now `parent` (null for none). `parentKey` is its key when the parent is
+   * a script's object too. */
+  setParent?(key: number, parent: Ref | null, parentKey: number | undefined): void
+  /** Its ObjectFlags are now `flags`. */
+  setFlags?(key: number, flags: number): void
+  /** Its locks are now `locks`: bit i locks channel i. */
+  setLocks?(key: number, locks: number): void
 }
 
 /** What C++ calls: the spec, with plain values. */
@@ -55,14 +68,9 @@ class ObjectAdapter {
     })
   }
   writeChannels(key: number, channels: ChannelBlock): Status | undefined {
-    return inSlot(() => {
-      try {
-        const values = Array.from({length: channels.size()}, (_, i) => channels.get(i))
-        sync('writeChannels', this.spec.writeChannels(key, values) as void)
-        return undefined
-      } catch (e) {
-        return statusOf(StatusCode.Internal, e)
-      }
+    return this.statusOf(() => {
+      const values = Array.from({length: channels.size()}, (_, i) => channels.get(i))
+      sync('writeChannels', this.spec.writeChannels(key, values) as void)
     })
   }
   localBounds(key: number): Box3d {
@@ -77,12 +85,34 @@ class ObjectAdapter {
   release(key: number) {
     inSlot(() => sync('release', this.spec.release!(key) as void))
   }
+  setParent(key: number, parent: string, parentKey: number): Status | undefined {
+    return this.statusOf(() => {
+      const ref = parent === '' ? null : new Ref(parent)
+      sync('setParent', this.spec.setParent!(key, ref, Number.isNaN(parentKey) ? undefined : parentKey) as void)
+    })
+  }
+  setFlags(key: number, flags: number): Status | undefined {
+    return this.statusOf(() => void sync('setFlags', this.spec.setFlags!(key, flags) as void))
+  }
+  setLocks(key: number, locks: number): Status | undefined {
+    return this.statusOf(() => void sync('setLocks', this.spec.setLocks!(key, locks) as void))
+  }
+  private statusOf(fn: () => void): Status | undefined {
+    return inSlot(() => {
+      try {
+        fn()
+        return undefined
+      } catch (e) {
+        return statusOf(StatusCode.Internal, e)
+      }
+    })
+  }
 }
 
 /** Registers an object type, for as long as the document is open. */
 export function defineObjectType(ctx: Context, spec: ObjectTypeSpec) {
   checkCtx(ctx)
-  const optional = ['localBounds', 'release'] as const
+  const optional = ['localBounds', 'release', 'setParent', 'setFlags', 'setLocks'] as const
   for (const slot of ['read', 'writeChannels', ...optional] as const) {
     const left = optional.some((s) => s === slot) && spec[slot] === undefined
     if (typeof spec[slot] !== 'function' && !left) {
@@ -96,11 +126,23 @@ export function defineObjectType(ctx: Context, spec: ObjectTypeSpec) {
 
 /** A new object of a script's object type for the host's object `key` (a whole number), not undoable: the
  * host's object is there already. Link it into a scene with `core.scene.link`. */
-export function newObject(ctx: Context, type: string, key: number, name = 'Object'): Ref {
-  return take(cd.newObject(ctx, type, key, name), (v) => toJs(ctx, v) as Ref)
+export function newForeignObject(ctx: Context, type: string, key: number, name = 'Object'): Ref {
+  return take(cd.newForeignObject(ctx, type, key, name), (v) => toJs(ctx, v) as Ref)
 }
 
 /** The key of an object of a script's object type, such as a pick's. */
 export function foreignObjectKey(ctx: Context, object: Ref): number {
   return take(cd.foreignObjectKey(ctx, object.text), (k) => k)
+}
+
+/** The host removed `block`'s data (its object), with its own undo: coredcc pushes no undo, keeps the block
+ * Detached (scenes skip it), and keeps what an undo, a redo or a drag would write to it until
+ * `markHostRestored`. Any block a host owns, not only a script's object. Not from inside a slot. */
+export function markHostDestroyed(ctx: Context, block: Ref) {
+  check(cd.blockHostDestroyed(ctx, block.text))
+}
+
+/** The host put `block`'s data back (its undo of the removal); what waited is written to it. */
+export function markHostRestored(ctx: Context, block: Ref) {
+  check(cd.blockHostRestored(ctx, block.text))
 }
