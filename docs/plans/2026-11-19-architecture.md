@@ -531,9 +531,15 @@ separate.
   - Folding happens only when the head is at the cursor and nothing has been undone since
     the head was pushed.
 - **Host adapters** (P6+):
-  - **`UnrealHistory`:** wraps each command in an `FCommandChange` inside a
-    `FScopedTransaction`. An interactive command maps to a transaction held open for the
-    whole drag, and folding maps onto that open transaction.
+  - **`UnrealHistory`:** wraps each finished command in an `FCommandChange` inside its own
+    `FScopedTransaction`. It holds no transaction open during a drag: a gesture's
+    transaction is the ITF adapter's, which the drag's record joins at `commit`, and an
+    Unreal undo outside one cancels the drag first. Folding needs UE's top to be the
+    history's own last change (P4 spike; P6b step 8).
+    - A failed undo or redo expires that change and every newer one, as `LinearHistory`
+      drops the failed record and what came after.
+    - Two Libraries can share UE's buffer: a history's `undo`/`redo` refuses unless UE's next
+      step holds one of its own changes.
   - **`MayaHistory`:** an `MPxCommand` whose `undoIt`/`redoIt` forward to the command.
 
 ### Interactive commands
@@ -829,9 +835,8 @@ So:
   - The adapter guide documents both rules. A debug check detects such cycles.
 - **History pins under host-owned undo.** They are released in the `FCommandChange` or
   `MPxCommand` destructor.
-  - Unverified: whether Unreal destroys its transaction buffer after coredcc's module
-    shuts down. If it does, the destructor would call into a dead Runtime. The P4 spike
-    checks this.
+  - Unreal's transaction buffer can outlive the Runtime. `UnrealHistory::Shutdown` expires
+    every change first, so their destructors no longer call into it (P6b step 8, S14).
 
 ### BlockProvider (an interface, §2a)
 - `data(block) -> void*`. This may return null when the block is Detached.
@@ -1451,7 +1456,6 @@ knowledge, not from running code.
 
 ### Still unverified
 - Whether Unreal repeats `ActorGuid` under PIE and Level Instances.
-- Whether Unreal's transaction buffer outlives the coredcc module.
 - Whether `FGCObject` plus the cross-heap rule is enough in practice.
 
 All three go to the P4 Unreal spike.

@@ -53,6 +53,12 @@ private:
 	void Expire(FRecordChange& Change);
 	void RevertChange(FRecordChange& Change);
 	void ApplyChange(FRecordChange& Change);
+	/** After a failed undo or redo: it and every newer change expire, as LinearHistory drops
+	 * the failed record and everything after it. */
+	void ExpireFrom(FRecordChange& Change);
+	/** Whether UE's next undo (or redo) is a transaction holding one of this history's live
+	 * changes: another Library's history may share UE's buffer. */
+	bool NextIsOurs(bool bUndo) const;
 	bool HeadIsOurs() const;
 	void OnBeforeUndoRedo(const struct FTransactionContext& Context);
 

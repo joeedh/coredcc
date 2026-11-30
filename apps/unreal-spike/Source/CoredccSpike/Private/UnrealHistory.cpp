@@ -55,6 +55,8 @@ public:
 
 	FUnrealHistory* History;
 	RecordPtr Rec;
+	/** The UE transaction that holds it. */
+	FGuid Transaction;
 };
 
 namespace
@@ -167,6 +169,7 @@ void FUnrealHistory::push(RecordPtr Rec)
 	const UTransBuffer* B = Buffer();
 	Last = Change;
 	LastTransaction = B && B->GetQueueLength() > 0 ? B->GetTransaction(B->GetQueueLength() - 1)->GetId() : FGuid();
+	if (Change) Change->Transaction = LastTransaction;
 	bFresh = Change != nullptr;
 }
 
@@ -188,9 +191,28 @@ bool FUnrealHistory::canRedo() const
 	return B && B->CanRedo();
 }
 
+bool FUnrealHistory::NextIsOurs(bool bUndo) const
+{
+	const UTransBuffer* B = Buffer();
+	if (!B) return false;
+	const int32 Index = B->GetQueueLength() - B->GetUndoCount() - (bUndo ? 1 : 0);
+	const FTransaction* T = Index >= 0 && Index < B->GetQueueLength() ? B->GetTransaction(Index) : nullptr;
+	if (!T) return false;
+	for (const FRecordChange* C : Changes)
+	{
+		if (C->Rec && C->Transaction == T->GetId()) return true;
+	}
+	return false;
+}
+
 Status FUnrealHistory::undo(coredcc::Context&)
 {
 	if (!canUndo()) return Status::error(StatusCode::FailedPrecondition, "nothing to undo");
+	if (!NextIsOurs(true))
+	{
+		return Status::error(StatusCode::FailedPrecondition,
+			"Unreal's next undo isn't this document's: undo it from Unreal");
+	}
 	LastError.Reset();
 	bFresh = false;
 	if (!GEditor->UndoTransaction()) return Status::error(StatusCode::FailedPrecondition, "Unreal refused the undo");
@@ -200,6 +222,11 @@ Status FUnrealHistory::undo(coredcc::Context&)
 Status FUnrealHistory::redo(coredcc::Context&)
 {
 	if (!canRedo()) return Status::error(StatusCode::FailedPrecondition, "nothing to redo");
+	if (!NextIsOurs(false))
+	{
+		return Status::error(StatusCode::FailedPrecondition,
+			"Unreal's next redo isn't this document's: redo it from Unreal");
+	}
 	LastError.Reset();
 	bFresh = false;
 	if (!GEditor->RedoTransaction()) return Status::error(StatusCode::FailedPrecondition, "Unreal refused the redo");
@@ -226,8 +253,17 @@ void FUnrealHistory::clear()
 	bFresh = false;
 }
 
-/* UE's undo: the record's undo. A failure can't be mirrored as LinearHistory does (dropping the
- * steps after it), so this step expires. */
+void FUnrealHistory::ExpireFrom(FRecordChange& Change)
+{
+	const int32 At = Changes.IndexOfByKey(&Change);
+	TArray<FRecordChange*> Newer;
+	for (int32 I = FMath::Max(At, 0); I < Changes.Num(); I++) Newer.Add(Changes[I]);
+	if (At < 0) Newer.Add(&Change);
+	for (FRecordChange* C : Newer) Expire(*C);
+}
+
+/* UE's undo: the record's undo. A failure expires it and every newer change, as LinearHistory
+ * drops the failed record and what came after: UE's transactions stay, and do nothing. */
 void FUnrealHistory::RevertChange(FRecordChange& Change)
 {
 	bFresh = false;
@@ -239,8 +275,9 @@ void FUnrealHistory::RevertChange(FRecordChange& Change)
 	{
 		const Status S = Rt.takeStickyError();
 		LastError = FString(UTF8_TO_TCHAR(S.toString().c_str()));
-		UE_LOG(LogCoredccHistory, Error, TEXT("undo of a coredcc command failed, so it expired: %s"), *LastError);
-		Expire(Change);
+		UE_LOG(LogCoredccHistory, Error, TEXT("undo of a coredcc command failed, so it and newer ones expired: %s"),
+			*LastError);
+		ExpireFrom(Change);
 	}
 }
 
@@ -252,8 +289,9 @@ void FUnrealHistory::ApplyChange(FRecordChange& Change)
 	if (!S.ok())
 	{
 		LastError = FString(UTF8_TO_TCHAR(S.toString().c_str()));
-		UE_LOG(LogCoredccHistory, Error, TEXT("redo of a coredcc command failed, so it expired: %s"), *LastError);
-		Expire(Change);
+		UE_LOG(LogCoredccHistory, Error, TEXT("redo of a coredcc command failed, so it and newer ones expired: %s"),
+			*LastError);
+		ExpireFrom(Change);
 	}
 }
 
