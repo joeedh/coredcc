@@ -26,6 +26,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [The naming pass](plans/2026-11-26-naming-pass.md): consistent names before P6 binds the API for N-API.
 - [P6a: the N-API addon](plans/2026-11-28-p6a-napi-addon.md): one `.node` for Node and NW.js, and the test app on both
   backends; [risks and research](plans/2026-11-28-p6a-napi-addon-risks.md).
+- [P6b: integration spikes](plans/2026-11-29-p6b-integration-spikes.md): faberforge, UberTopo's journal undo, and
+  `UnrealHistory`, with what coredcc needs for them; [risks and research](plans/2026-11-29-p6b-integration-spikes-risks.md).
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 
