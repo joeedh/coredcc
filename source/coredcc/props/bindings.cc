@@ -1,5 +1,6 @@
 /* Binding descriptors for props' value types. */
 #include "coredcc/props/bag.h"
+#include "coredcc/props/units.h"
 #include "coredcc/props/value.h"
 
 #include "litestl/binding/binding.h"
@@ -17,6 +18,40 @@ litestl::binding::Binder<coredcc::PropValue::Type>::bind()
       e->addItem(coredcc::propValueTypeName(T(i)), i);
     }
   }
+  return e;
+}
+
+/* An enum whose items are 0 to `last`, named by `nameOf`. */
+template <typename E>
+static const litestl::binding::BindingBase *
+bindNamedEnum(const char *name, E last, const char *(*nameOf)(E))
+{
+  litestl::alloc::PermanentGuard guard;
+  auto *e = new litestl::binding::types::Enum(name, sizeof(E));
+  for (int i = 0; i <= int(last); i++) {
+    e->addItem(nameOf(E(i)), i);
+  }
+  return e;
+}
+
+const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::PropKind>::bind()
+{
+  static const BindingBase *e = bindNamedEnum(
+      "coredcc::PropKind", coredcc::PropKind::Collection, coredcc::propKindName);
+  return e;
+}
+
+const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::PropSubtype>::bind()
+{
+  static const BindingBase *e = bindNamedEnum(
+      "coredcc::PropSubtype", coredcc::PropSubtype::Password, coredcc::propSubtypeName);
+  return e;
+}
+
+const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::UnitFamily>::bind()
+{
+  static const BindingBase *e = bindNamedEnum(
+      "coredcc::UnitFamily", coredcc::UnitFamily::Factor, coredcc::unitFamilyName);
   return e;
 }
 

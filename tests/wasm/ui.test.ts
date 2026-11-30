@@ -367,7 +367,7 @@ describe('coredcc wasm-st UI', () => {
   })
 
   test('numbers in units, and the parts of a vector', () => {
-    const length = {unit: 'Length', displayUnit: 'cm', precision: 1}
+    const length = {unit: 'Length' as const, displayUnit: 'cm', precision: 1}
     assert.equal(cdcc.formatUnit(0.0126, length), '1.3 cm')
     assert.equal(cdcc.parseUnit('1.5', length), 0.015)
     assert.equal(cdcc.parseUnit('2 m', length), 2)

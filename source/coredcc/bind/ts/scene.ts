@@ -14,6 +14,7 @@ import type {ChannelBlock} from 'coredcc-gen/coredcc/ChannelBlock'
 import type {Context} from 'coredcc-gen/coredcc/Context'
 import type {EvalContext} from 'coredcc-gen/coredcc/EvalContext'
 import {DeltaKind} from 'coredcc-gen/coredcc/DeltaKind'
+import {EvalStatus} from 'coredcc-gen/coredcc/EvalStatus'
 import * as cd from 'coredcc-gen/coredcc/functions'
 import {Handedness} from 'coredcc-gen/coredcc/Handedness'
 import {ClipDepth} from 'coredcc-gen/litestl/math/ClipDepth'
@@ -29,6 +30,9 @@ import {run} from './run.ts'
 import {
   bagToJs, check, checkCtx, inSlot, statusOf, sync, take, withValue, Ref, toJs, type Value, type Writable,
 } from './core.ts'
+
+/** A place's status in SceneResults, the generated enum: the numbers cross as they are, one per place. */
+export {EvalStatus}
 
 /* ---- numbers ---- */
 
@@ -380,8 +384,8 @@ export interface SceneResults {
   matrices: number[]
   /** 6 numbers for each: the minimum, then the maximum. An empty box has a minimum above its maximum. */
   bounds: number[]
-  /** EvalStatus as a number: 0 is Ok. */
-  status: number[]
+  /** One for each place: 0 is Ok. */
+  status: EvalStatus[]
   /** 1 for hidden, 2 for unselectable. */
   flags: number[]
   /** The parent's place, or -1. */

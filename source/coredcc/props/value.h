@@ -173,4 +173,12 @@ namespace litestl::binding {
 template <> struct Binder<coredcc::PropValue::Type> {
   static const BindingBase *bind();
 };
+/** PropKind and PropSubtype, bound as enums (props/bindings.cc). Scripts see them as the
+ * strings their names give; the enums let a type-level test check those unions. */
+template <> struct Binder<coredcc::PropKind> {
+  static const BindingBase *bind();
+};
+template <> struct Binder<coredcc::PropSubtype> {
+  static const BindingBase *bind();
+};
 } // namespace litestl::binding

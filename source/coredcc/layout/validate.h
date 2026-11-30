@@ -55,3 +55,11 @@ validateLayout(Runtime &rt, StructId root, const Layout &layout);
 bool layoutIsValid(const litestl::util::Vector<LayoutIssue> &issues);
 
 } // namespace coredcc
+
+namespace litestl::binding {
+/** LayoutSeverity, bound as an enum (bind/layout_facades.cc). Issues cross as JSON, with
+ * the item's name as the severity; the enum lets a type-level test check the union. */
+template <> struct Binder<coredcc::LayoutSeverity> {
+  static const BindingBase *bind();
+};
+} // namespace litestl::binding

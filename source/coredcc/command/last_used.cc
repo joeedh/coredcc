@@ -113,6 +113,7 @@ void LastUsedStore::forget(const CommandDef &def)
 void LastUsedStore::clear()
 {
   destroyEntries();
+  unknown_.clear();
   changed();
 }
 
@@ -150,6 +151,28 @@ std::string LastUsedStore::serialize() const
       out += std::string(e->command->name().c_str()) + "(" + args + ")\n";
     }
   }
+  /* A kept line whose command is back gives way to the store's own values. */
+  const CommandRegistry &commands = rt_.ext<CommandRegistry>();
+  for (const Unknown &u : unknown_) {
+    const CommandDef *def = commands.find(u.command);
+    const Entry *e = def ? findEntry(*def) : nullptr;
+    bool own = false;
+    for (int i = 0; e && i < e->size() && !own; i++) {
+      own = e->wasSet(i);
+    }
+    if (!own) {
+      out += u.line + "\n";
+    }
+  }
+  return out;
+}
+
+litestl::util::Vector<std::string> LastUsedStore::unknownCommands() const
+{
+  litestl::util::Vector<std::string> out;
+  for (const Unknown &u : unknown_) {
+    out.append(u.command);
+  }
   return out;
 }
 
@@ -183,8 +206,22 @@ Status LastUsedStore::load(std::string_view text)
       continue;
     }
     const CommandDef *def = rt_.ext<CommandRegistry>().find(inv->command.c_str());
+    int kept = -1;
+    for (int i = 0; i < int(unknown_.size()); i++) {
+      kept = unknown_[i].command == inv->command.c_str() ? i : kept;
+    }
     if (!def) {
-      continue; /* a command that's gone */
+      /* A command that's gone, or an addon that's off: kept, once per command. */
+      if (kept >= 0) {
+        unknown_[kept].line = std::string(ln);
+      }
+      else {
+        unknown_.append(Unknown{inv->command.c_str(), std::string(ln)});
+      }
+      continue;
+    }
+    if (kept >= 0) {
+      unknown_.remove_at(kept); /* read for real now */
     }
     const Entry &e = entry(*def);
     for (bool dynamic : {false, true}) {

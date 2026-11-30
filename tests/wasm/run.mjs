@@ -106,7 +106,7 @@ writeFileSync(
           'coredcc-gen/*': [join(gen, '*')],
         },
       },
-      files: [...suites.map((s) => join(here, s)), ...helpers.map((s) => join(here, s)), join(here, 'gen_paths.ts'), join(here, 'paths.types.ts'), genScript],
+      files: [...suites.map((s) => join(here, s)), ...helpers.map((s) => join(here, s)), join(here, 'gen_paths.ts'), join(here, 'paths.types.ts'), join(here, 'enums.types.ts'), genScript],
       include: [join(gen, '**', '*.ts')],
     },
     null,

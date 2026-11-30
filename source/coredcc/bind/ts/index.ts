@@ -61,10 +61,18 @@ export * from './typed.ts'
 
 /* ---- datapaths and commands ---- */
 
-/** What a path is: a PropKind for a member, or what the rest can name. */
-export type PathKind =
+/** A property's kind: the names of the bound enum PropKind (tests/wasm/enums.types.ts checks them). */
+export type PropKind =
   | 'Bool' | 'Int' | 'Float' | 'String' | 'Enum' | 'Flags' | 'Vec2' | 'Vec3' | 'Vec4'
-  | 'Mat4' | 'Quat' | 'Pointer' | 'Collection' | 'Struct' | 'Component' | 'EnumKey' | 'Length'
+  | 'Mat4' | 'Quat' | 'Pointer' | 'Collection'
+/** What a path is: a PropKind for a member, or what the rest can name. */
+export type PathKind = PropKind | 'Struct' | 'Component' | 'EnumKey' | 'Length'
+/** A property's subtype: the names of the bound enum PropSubtype. */
+export type PropSubtype =
+  | 'None' | 'Color' | 'ColorGamma' | 'Angle' | 'Distance' | 'Factor' | 'Percentage' | 'Time'
+  | 'Direction' | 'Euler' | 'Xyz' | 'FilePath' | 'Password'
+/** A family of units: the names of the bound enum UnitFamily. */
+export type UnitFamily = 'None' | 'Length' | 'Angle' | 'Time' | 'Mass' | 'Factor'
 
 /** A property's description, or a path's (bind/meta.h says which fields there are when). An
  * integer past 2^53 is a string. */
@@ -83,7 +91,7 @@ export interface PathMeta {
   uiName?: string
   description?: string
   icon?: string
-  subtype?: string
+  subtype?: PropSubtype
   access?: string[]
   ui?: {iconsOnly?: boolean; expand?: boolean; slider?: 'Slider' | 'Number'; multiline?: boolean}
   hardMin?: number
@@ -93,7 +101,7 @@ export interface PathMeta {
   step?: number
   precision?: number
   /** A family of units; values are in its base unit. */
-  unit?: string
+  unit?: UnitFamily
   /** What to show them in. */
   displayUnit?: string
   /** The components' names, of a vector. */

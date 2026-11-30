@@ -9,6 +9,7 @@
 
 #include "coredcc/base/status.h"
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,3 +62,10 @@ parse(std::string_view text, UnitFamily family, std::string_view displayUnit);
 
 } // namespace units
 } // namespace coredcc
+
+namespace litestl::binding {
+/** UnitFamily, bound as an enum (props/bindings.cc), as PropKind is. */
+template <> struct Binder<coredcc::UnitFamily> {
+  static const BindingBase *bind();
+};
+} // namespace litestl::binding

@@ -53,8 +53,11 @@ export interface LayoutNode {
   children?: LayoutNode[]
 }
 
+/** How bad an issue is: the names of the bound enum LayoutSeverity. */
+export type LayoutSeverity = 'Error' | 'Warning'
+
 export interface LayoutIssue {
-  severity: 'Error' | 'Warning'
+  severity: LayoutSeverity
   /** From 1. */
   line: number
   column: number

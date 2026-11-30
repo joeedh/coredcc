@@ -64,6 +64,12 @@ How coredcc names things that scripts and hosts see. New code follows these rule
   `ValueType`).
 - **TS sees a bound enum as a number,** with a generated numeric `export enum`. Where the TS layer has its own
   string table (`depthModes`, `eventTypes`, ...), the table is keyed by the generated enum.
+- **A TS string union may share its name with a generated enum** (`DepthMode`, `ShapeKind`, `ModalResult`,
+  `PropKind`, `PropSubtype`, `UnitFamily`, `LayoutSeverity`). The generated enums are internal to the TS layer,
+  which imports them under an alias (`BoundDepthMode`); a host sees only the union. Nothing is renamed for it.
+  A union of C++ item names is checked against its enum at type-check time (`tests/wasm/enums.types.ts`).
+- **The exception is a per-row number:** `SceneResults.status` stays numbers, one per place read per frame, typed
+  with the generated `EvalStatus`, which the TS layer re-exports.
 
 ## Words with one meaning
 - **`depth` alone means NDC depth in view, draw and pick code** (`ViewPoint::depth`, `ViewMath::unproject`'s

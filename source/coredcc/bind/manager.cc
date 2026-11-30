@@ -15,6 +15,8 @@
 #include "coredcc/bind/tool_facades.h"
 #include "coredcc/bvh/any_source.h"
 #include "coredcc/command/command.h"
+#include "coredcc/layout/validate.h"
+#include "coredcc/props/units.h"
 #include "coredcc/scene/evaluated.h"
 
 #include "litestl/binding/binding.h"
@@ -31,6 +33,10 @@ void addTypes(litestl::binding::BindingManager *mgr)
   mgr->add(Bind<StatusCode>());
   mgr->add(Bind<Status>());
   mgr->add(Bind<PropValue::Type>());
+  mgr->add(Bind<PropKind>());
+  mgr->add(Bind<PropSubtype>());
+  mgr->add(Bind<UnitFamily>());
+  mgr->add(Bind<LayoutSeverity>());
   mgr->add(Bind<PropValue>());
   mgr->add(Bind<PropertyBag>());
   mgr->add(Bind<BoolResult>());

@@ -1,6 +1,7 @@
 #include "coredcc/bind/layout_facades.h"
 
 #include "coredcc/api/resolve.h"
+#include "coredcc/base/detail/enum_binding.h"
 #include "coredcc/base/json_writer.h"
 #include "coredcc/bind/detail.h"
 #include "coredcc/layout/validate.h"
@@ -9,6 +10,18 @@
 #include <algorithm>
 #include <numeric>
 #include <vector>
+
+const litestl::binding::BindingBase *
+litestl::binding::Binder<coredcc::LayoutSeverity>::bind()
+{
+  using coredcc::LayoutSeverity;
+  static const BindingBase *e =
+      coredcc::detail::bindEnum("coredcc::LayoutSeverity",
+                                sizeof(LayoutSeverity),
+                                {{"Warning", int(LayoutSeverity::Warning)},
+                                 {"Error", int(LayoutSeverity::Error)}});
+  return e;
+}
 
 namespace coredcc::script {
 

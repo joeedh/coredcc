@@ -23,8 +23,13 @@ namespace coredcc {
  * - The datapath sees them as `commandDefaults["mesh.extrude"].dist` once
  *   `addCollectionTo` has added that collection to the host's root struct. Reading an
  *   input that was never used gives its default. Watchers see it change.
- * - `serialize` writes one invocation per line; `load` reads it back, skipping
- *   commands and inputs that no longer exist, so old files keep loading.
+ * - `serialize` writes one invocation per line; `load` reads it back, skipping inputs
+ *   that no longer exist, so old files keep loading.
+ * - A line whose command isn't registered (an addon that is off) is kept as text, one
+ *   per command (a later line replaces an earlier one). `serialize` writes the kept
+ *   lines after its own, leaving out any whose command, directly or through an alias,
+ *   is registered by then and has values of its own in the store, which are newer.
+ *   Otherwise the line stays, and the next `load` after its command is back reads it.
  */
 class LastUsedStore {
 public:
@@ -52,6 +57,9 @@ public:
   /** Merges `text` in. A malformed line is skipped and the rest still load; the first
    * one is returned as InvalidArgument naming its line. */
   Status load(std::string_view text);
+  /** The commands of the lines `load` kept because they weren't registered, in the
+   * order they were first seen. */
+  litestl::util::Vector<std::string> unknownCommands() const;
 
   /** Adds the `commandDefaults` collection (keyed by command id) to `root`. */
   void addCollectionTo(ApiStruct &root, std::string_view memberName = kMember);
@@ -78,6 +86,12 @@ private:
   Runtime &rt_;
   litestl::util::Vector<Entry *> entries_;
   litestl::util::Map<uint64_t, Entry *> byId_;
+  /* A line of a command that wasn't registered at load, as written. */
+  struct Unknown {
+    std::string command;
+    std::string line;
+  };
+  litestl::util::Vector<Unknown> unknown_;
 };
 
 } // namespace coredcc
