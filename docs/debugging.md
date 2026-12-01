@@ -441,6 +441,22 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - An edit of a source file during the run, even of a comment, fails it after the tests pass. Work in another
   checkout while it runs, and run it again.
 
+### "runSub(X): 'Y' has no redo slot ... and 'X' has a redo slot and isn't RerunSafe"
+- **Symptom:** a script command (or a native one) that ran fine before now fails at the
+  first sub-command that makes a block, a node or a journal step. Or its redo fails with
+  that message after an undo.
+- **Cause:** the re-run rule (architecture §6, "Redo"). `Y`, or a command above it, has no
+  `redo` slot, so its redo would throw `X` away and make it again with new ids. The check
+  runs at every runSub, at redo time too, so a redo whose exec takes another branch than
+  the first run is refused there.
+- **Fix:** give `Y` a `redo` slot (a no-op is enough when its sub-commands hold all of its
+  work: they are redone in order). Mark `X` RerunSafe only if running it again from the same
+  inputs gives the same state with the same identities, and add its case to
+  `tests/scene/test_scene_rerun.cc`. A NoUndo top-level command is exempt, since nothing
+  redoes it.
+- **How to spot it next time:** the message names both commands. In tests, a fake script
+  command registered with the slots "canRun exec undo byteSize discard" has no redo.
+
 ## Techniques
 
 ### Checking that a regression test can fail
