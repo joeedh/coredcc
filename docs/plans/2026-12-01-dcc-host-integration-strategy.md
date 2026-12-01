@@ -523,7 +523,8 @@ adapter or forgedcc register anything. They are small. Retrofitting ownership on
 full is the expensive order. Profiles come with the window.
 
 ### Naming
-The unit is a **kit** (owner, 2026-12-01): `Kit`, `KitManifest`, a kit id. The request called it an addon.
+The unit is a **kit** (owner, 2026-12-01): `Kit`, `KitDef` for its manifest, a kit id. The request called it an
+addon. The plan is [A1: kits](2026-12-01-a1-kits.md).
 - "Addon" stays what coredcc's documents already use it for: the N-API `.node` file.
 - "Extension" stays the Runtime's (`Runtime::ext`).
 - `docs/naming.md` records all three.
