@@ -44,9 +44,9 @@ Surveyed 2026-12-01. Each line was read in code unless it says otherwise.
   It covers object channels only.
 - **Animation does not exist.** It is on the architecture plan's deferred list, as are the Triangles and
   Attributes capabilities.
-- **No addon registry exists.** Every registry is per `Runtime` (block types, commands, tools, node types,
-  type aliases). There is no registry of menus, keymaps or editors, and a layout describes a property sheet
-  only (`list`, `menu`, `include` and `slot` are reserved).
+- **No registry of kits (the request's addons) exists.** Every registry is per `Runtime` (block types,
+  commands, tools, node types, type aliases). There is no registry of menus, keymaps or editors, and a layout
+  describes a property sheet only (`list`, `menu`, `include` and `slot` are reserved).
 - **Script surface:** `bind/ts` has `openDocument`, `get`/`set`, `invoke`, undo, graphs, tools, and
   `apiCatalog`, which lists every registered struct and command with its metadata. Scripts pull changes with
   `flushChanges`; nothing calls them back.
@@ -116,10 +116,10 @@ From its documentation and issue tracker, not tested here.
 
 ## 3. The strategy in brief
 1. **One rule decides where code goes:** what a workflow needs in both forgedcc and Unreal lives below the host,
-   in coredcc, UberTopo or a portable addon. What Unreal already has (a renderer, a material system, a UI,
+   in coredcc, UberTopo or a portable kit. What Unreal already has (a renderer, a material system, a UI,
    asset files) lives in the host.
 2. **forgedcc does not get its own datablock.** coredcc's blocks are the datablocks. Schemas in library files,
-   custom properties, animation and the addon registry are added to coredcc, on a serializer in litestl.
+   custom properties, animation and the kit registry are added to coredcc, on a serializer in litestl.
 3. **forgedcc is its own repository:** a C++ host that links coredcc, UberTopo and its renderer into one native
    image, with a TypeScript shell on path.ux.
 4. **It runs headless first.** A script edits a model, asks questions about it, renders it to an image and
@@ -130,9 +130,9 @@ From its documentation and issue tracker, not tested here.
 6. **The first step in each repository is a small one that this draft's pressure test showed is missing:**
    list values in coredcc, and a modeling vocabulary that fits UberTopo's actual Boolean model.
 7. **Slang is adopted early as the shader language** if a short spike passes. Its autodiff is not built on yet.
-8. **Addons are split in two:** code that registers things (portable, in coredcc), and profiles that decide
-   what a workflow's frontend shows. Loading an addon never adds UI by itself, and that includes the list of
-   commands an agent is given.
+8. **Kits (the request's addons, §11 "Naming") are split in two:** code that registers things (portable, in
+   coredcc), and profiles that decide what a workflow's frontend shows. Loading a kit never adds UI by
+   itself, and that includes the list of commands an agent is given.
 
 ## 4. Division of responsibility
 
@@ -153,8 +153,8 @@ From its documentation and issue tracker, not tested here.
 | Tools, gizmos, overlay DrawList | coredcc `tool/`, `draw/` | exists |
 | Property-sheet layouts | coredcc `layout/` | exists |
 | Menus, keymaps, editor ids | coredcc `layout/` or the host (§11) | don't exist |
-| Addon registry, manifests, profiles | coredcc, a new module | to build (§11) |
-| Materials, lights, cameras as neutral blocks | a portable addon | to build (§6) |
+| Kit registry, manifests, profiles | coredcc, a new module | to build (§11) |
+| Materials, lights, cameras as neutral blocks | a portable kit | to build (§6) |
 | Modeling kernel, exact Booleans | UberTopo | exists |
 | Kernel as blocks and commands | UberTopo `dcc/` | on a branch, `double` only |
 | Modeling operators and queries | UberTopo | mostly to build (§7) |
@@ -165,18 +165,18 @@ From its documentation and issue tracker, not tested here.
 | Project file: the library, large data, host sections | forgedcc | to build |
 | Import and export (glTF and others) | forgedcc | to build |
 | Window, panels, editors | forgedcc, in TS on path.ux | to build (§12) |
-| Loading addons, distributions | each host | to build |
+| Loading kits, distributions | each host | to build |
 | The agent harness and its tasks | forgedcc | to build (§10) |
 
 ### Checking the rule against Unreal
 In Unreal the host half is replaced, and the lower half is the same code:
 - Unreal renders, owns materials, owns undo (`UnrealHistory`) and draws the UI.
-- A workflow addon's portable part (block types, commands, graph nodes, tools, property sheets) runs unchanged.
-- This is why the datablock, its serialization and the addon registry can't be forgedcc's: an addon that defines
+- A workflow kit's portable part (block types, commands, graph nodes, tools, property sheets) runs unchanged.
+- This is why the datablock, its serialization and the kit registry can't be forgedcc's: a kit that defines
   a block type in forgedcc terms could not load in Unreal.
 - **It also applies to materials, lights and cameras.** If they were forgedcc's block types, a level made in
   forgedcc would open in Unreal with placeholders where its material slots point. So their identity and plain
-  parameters are neutral blocks in a portable addon. forgedcc attaches a shading network to a material; the
+  parameters are neutral blocks in a portable kit. forgedcc attaches a shading network to a material; the
   Unreal host maps the same block to a `UMaterial`.
 
 ### Two points where this differs from the request
@@ -190,7 +190,7 @@ In Unreal the host half is replaced, and the lower half is the same code:
 ## 5. Process architecture
 
 ### One native image
-- coredcc, UberTopo, the renderer and every native addon are linked into one binary, `forgedcc.node`.
+- coredcc, UberTopo, the renderer and every native kit are linked into one binary, `forgedcc.node`.
   - Interfaces don't cross binary images, so they can't be separate DLLs.
   - This settles UberTopo's open question in DEC-005 (its own addon or a combined one): combined.
 - One litestl, and UberTopo's floating-point rules (`/fp:precise`, no fast-math).
@@ -217,7 +217,7 @@ In Unreal the host half is replaced, and the lower half is the same code:
 |---|---|---|---|
 | Headless | Node + `forgedcc.node` | the native backend, to image files | agents, tests, CI |
 | Interactive | NW.js (or Electron) + `forgedcc.node` | see "The window" | people, and agents being watched |
-| Embedded | Unreal + coredcc + portable addons | Unreal's renderer | workflows inside Unreal |
+| Embedded | Unreal + coredcc + portable kits | Unreal's renderer | workflows inside Unreal |
 
 - Headless needs a GPU or a software adapter. CI uses the software one.
 - WASM is not a target for forgedcc, because UberTopo rules it out. So forgedcc can replace faberforge's desktop
@@ -271,7 +271,7 @@ uses. That, and Slang testing its WGSL against Dawn's compiler only, is why Dawn
 - **Geometry is whatever implements the render-geometry capability** (§8), not UberTopo specifically. A
   complex, a plain triangle mesh (a 2M-triangle scan from glTF) and later a sculptcore mesh are all blocks
   that an object references as its data.
-- **Materials, lights and cameras** are neutral blocks in a portable addon (§4).
+- **Materials, lights and cameras** are neutral blocks in a portable kit (§4).
 - **Large data stays out of the library section.** A save is one buffer, and a load is bounded. Images and
   other large blobs are sections of the project file, or external files, that a block refers to. forgedcc's
   project file is a container around the library section.
@@ -289,7 +289,7 @@ and a query returns text.
 ### Schemas in files
 What exists already: bag payloads load by name and keep unknown entries. What a schema in the file adds:
 - names are written once per type, not once per record;
-- a block whose addon is missing can be read and listed by tools and agents, not only round-tripped;
+- a block whose kit is missing can be read and listed by tools and agents, not only round-tripped;
 - migrators can rewrite a generic tree of values before the type sees it.
 
 **Two layers** (owner's decision, 2026-12-01):
@@ -330,7 +330,7 @@ making a schema a table of property definitions, which would have kept the seria
   1. By name, with no code: a new field takes its default, an unknown one is kept, a changed numeric type is
      converted when nothing is lost.
   2. Aliases for renamed fields, next to coredcc's `TypeAliases` for renamed types.
-  3. Migrators registered per type and version, over the generic tree. Addons register their own.
+  3. Migrators registered per type and version, over the generic tree. Kits register their own.
   4. A missing type becomes a coredcc placeholder that keeps its schema and bytes.
 - **The schema is declared separately from the datapath struct.** Datapath members are an API, with computed
   members and setters with side effects, and reshaping the API must not change files.
@@ -338,7 +338,7 @@ making a schema a table of property definitions, which would have kept the seria
 ### Custom data, drivers, animation
 - **Custom properties:** a built-in attachment type that holds a property bag, reached by a datapath. A bag's
   definitions come from code today, so user-defined ones are stored with it, which the schema chunk gives.
-- **Addon data on blocks:** attachments, which exist.
+- **Kit data on blocks:** attachments, which exist.
 - **Per-element data:** attribute columns, which UberTopo has and saves.
 - **Drivers:** exist for object channels.
 - **Animation:** a new optional coredcc module, an `OverrideProvider` asked before drivers.
@@ -391,7 +391,7 @@ UI uses.
 - The renderer reads geometry through a capability that any block may implement: triangles, normals and the
   attribute layers a material asks for, with a report of what changed. coredcc's architecture plan defers this
   as `Triangles` and `Attributes`; this strategy needs it early.
-- It sits below the host because UberTopo implements it, and a portable addon may too.
+- It sits below the host because UberTopo implements it, and a portable kit may too.
 
 ### Renderer
 - **The backend interface and the native Dawn backend first.** sculptcore's `gpu/` layer is the model for the
@@ -469,49 +469,49 @@ renderer starts on WGSL and the node library is written to be portable.
 - **The harness** is a set of modeling tasks with geometric acceptance checks, run headless.
 - **MCP** can come later as a thin wrapper over the same TS functions.
 
-## 11. Addons
+## 11. Kits
 
 ### The problem
 Unrelated workflows share a great deal of code and must not share a frontend. Some run in forgedcc and in Unreal.
 
 ### Three separate ideas
-1. **An addon is code that registers things.** It has a manifest (id, version, what it depends on, what it
+1. **A kit is code that registers things.** It has a manifest (id, version, what it depends on, what it
    needs from a host) and a registration function.
    - It registers into the per-Runtime registries: block types, attachment types, commands, tools, node types,
      structs, property sheets, schemas and migrators.
-   - Each registration is tagged with its addon's id. Files record which addons their blocks came from, so a
-     load can name the addon that is missing.
-2. **An addon has parts.** A portable part, and parts for a host: for forgedcc (render passes, shader nodes,
+   - Each registration is tagged with its kit's id. Files record which kits their blocks came from, so a
+     load can name the kit that is missing.
+2. **A kit has parts.** A portable part, and parts for a host: for forgedcc (render passes, shader nodes,
    editors in TS), for Unreal (actor adapters, panels). A host loads the parts it can serve.
    - What a part needs from the host is declared, a GPU device for example. sculptcore's brushes run as GPU
-     compute, so that part of a sculpting addon is a forgedcc part.
-3. **A profile is what a workflow's frontend shows.** It names the addons it uses and which commands, tools and
+     compute, so that part of a sculpting kit is a forgedcc part.
+3. **A profile is what a workflow's frontend shows.** It names the kits it uses and which commands, tools and
    property sheets appear. The catalog an agent sees is filtered by it too.
 
 ### The rule that prevents clutter
-**Loading an addon adds no UI.** UI appears only through a profile that names it.
-- A *library* addon (UberTopo's procedural authoring, say) has no profile. Others build on it.
-- A *workflow* addon (the level editor, the test-environment tool, the modeling tool) depends on library
-  addons and supplies a profile.
+**Loading a kit adds no UI.** UI appears only through a profile that names it.
+- A *library* kit (UberTopo's procedural authoring, say) has no profile. Others build on it.
+- A *workflow* kit (the level editor, the test-environment tool, the modeling tool) depends on library
+  kits and supplies a profile.
 - Data is never filtered: a file made in another workflow loads, with placeholders for what isn't installed.
 
 ### Two levels of selection
-- **Distribution, at build time:** which addons a product ships. faberforge's `distributions/` does this now.
+- **Distribution, at build time:** which kits a product ships. faberforge's `distributions/` does this now.
 - **Profile, at run time:** which workflow the window shows, within a distribution.
 
 ### Where it lives
 - **coredcc:** the registry, manifests, the ownership tags, and the part of a profile made of coredcc things:
-  the addon set, and the visibility of commands, tools and property sheets.
+  the kit set, and the visibility of commands, tools and property sheets.
 - **Each host, for now:** menus, keymaps, editors and screen layouts. coredcc has no registry for any of them.
   - Moving menus and keymaps into coredcc, so that they are portable too, is a design question of its own.
     `menu` is a reserved layout node, and nothing is planned for keymaps.
   - Until then a profile has a portable half and a host half, and a workflow in Unreal brings its own menus.
-- **Each host:** finding and loading addons. forgedcc maps a profile to path.ux screens; Unreal maps it to an
+- **Each host:** finding and loading kits. forgedcc maps a profile to path.ux screens; Unreal maps it to an
   editor mode.
 
 ### Limits to accept at the start
-- **Native addons are linked in,** because interfaces don't cross binary images. A distribution is a build.
-- **Script addons load at run time,** in script hosts only. Today a script can't provide a block or attachment
+- **Native kits are linked in,** because interfaces don't cross binary images. A distribution is a build.
+- **Script kits load at run time,** in script hosts only. Today a script can't provide a block or attachment
   type.
 - **A renderer is not portable.** A workflow that needs rendered images in both hosts (a drone's camera) uses
   each host's renderer through its own part.
@@ -523,8 +523,10 @@ adapter or forgedcc register anything. They are small. Retrofitting ownership on
 full is the expensive order. Profiles come with the window.
 
 ### Naming
-coredcc's documents call the N-API `.node` an addon, and the Runtime has "extensions". `docs/naming.md` defines
-neither word. One of them needs settling before the new module is written.
+The unit is a **kit** (owner, 2026-12-01): `Kit`, `KitManifest`, a kit id. The request called it an addon.
+- "Addon" stays what coredcc's documents already use it for: the N-API `.node` file.
+- "Extension" stays the Runtime's (`Runtime::ext`).
+- `docs/naming.md` records all three.
 
 ## 12. UI on path.ux
 - path.ux stays TypeScript, in the page. coredcc is the one model: its datapaths, its history, its commands.
@@ -562,7 +564,7 @@ neither word. One of them needs settling before the new module is written.
   - UberTopo's adapter tests run in forgedcc's build, and they decide whether a newer coredcc works with it.
     When one breaks, the forgedcc session tells the UberTopo session.
 - **litestl and path.ux may be changed** as this work needs. path.ux's own submodule too.
-- **sculptcore** is not in the first scope. Later it is a candidate sculpting addon, and it would move to the
+- **sculptcore** is not in the first scope. Later it is a candidate sculpting kit, and it would move to the
   new serializer then.
 - **Reading `.wproj` files** is not planned.
 
@@ -607,7 +609,7 @@ work nor a decision in §16. It found a coupling between the pins, since loosene
 They run in parallel, in their own repositories, one session each (§13, "Sessions").
 
 **Track A, coredcc**
-1. The addon registration function, manifest and ownership tags.
+1. The kit registration function, manifest and ownership tags.
 2. List, struct and bytes values.
 3. The render-geometry capability.
 4. What UberTopo's `datapath-undo` plan needs.
@@ -624,7 +626,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 **Track C, forgedcc**
 1. The repository, the build and the one image (S3).
 2. The backend interface, the Dawn backend and the offscreen PBR renderer (S2, S4).
-3. The neutral material, light and camera blocks, as a portable addon.
+3. The neutral material, light and camera blocks, as a portable kit.
 4. Shading networks.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
@@ -639,10 +641,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 3. **Shading networks.** A6 and C4, edited from scripts.
 4. **The window.** The shell (S1), path.ux with Track D, the page backend or a native picture, the first
    editors, coredcc's tools and gizmos.
-5. **Profiles and a second workflow.** Proven by two workflows that share a library addon and show different
+5. **Profiles and a second workflow.** Proven by two workflows that share a library kit and show different
    frontends and different agent catalogs.
 6. **Animation,** and drivers for any property.
-7. **Unreal:** one workflow addon's portable part, and a file with neutral materials, in the Unreal plugin.
+7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
 
 Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
@@ -656,7 +658,7 @@ vocabulary. That is the honest size of "agents build models".
 - **path.ux coupling** is deeper than the P6b sheet exercised (§12).
 - **Slang's WGSL output,** and compile latency.
 - **Two GPU backends** to keep in step, if the window uses the page backend.
-- **Linked-in native addons** make every product a build.
+- **Linked-in native kits** make every product a build.
 - **Five repositories and one litestl.** A litestl change that forgedcc needs goes through litestl's PRs and then
   two or three pin bumps.
 - **A coredcc change can break UberTopo's adapter in forgedcc first** (§13), since forgedcc may run a newer
@@ -669,11 +671,12 @@ vocabulary. That is the honest size of "agents build models".
 
 ### Decided (owner, 2026-12-01)
 1. **The renderer is C++** (§5).
-2. **Blocks, schemas in library files and the addon registry are coredcc's.** The serializer under them is
+2. **Blocks, schemas in library files and the kit registry are coredcc's.** The serializer under them is
    litestl's, extended or rewritten there, with sculptcore migrated later if needed (§6).
 3. **List, struct and bytes values go into coredcc's `props/`** (§6).
 4. **A new repository, named forgedcc,** which is to replace faberforge eventually (§13).
 5. **One session per repository, and no litestl session** (§13).
+6. **The unit that registers things is a "kit",** not an addon (§11).
 
 ### Open
 Each has a recommendation, and the strategy above assumes it.
@@ -684,7 +687,6 @@ Each has a recommendation, and the strategy above assumes it.
 4. **One combined native image, UberTopo included?** Recommended: yes; it answers UberTopo's DEC-005 (§5).
 5. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
 6. **Is animation after the window acceptable?** Recommended: yes (§6).
-7. **Which word is the addon's** (§11)?
 
 ## Pressure test record
 One test, 2026-12-01, by a fresh agent that had the first draft and the five repositories, and not the

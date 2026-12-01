@@ -97,6 +97,11 @@ How coredcc names things that scripts and hosts see. New code follows these rule
 - **Booleans:** `has<Thing>` for presence (`hasPick`), `can<Verb>` for permission (`canRun`), and `is<State>`
   where the bare word would read as a noun or a verb (`isLinked`). A bare adjective is fine otherwise
   (`valid`, `frozen`, `alive`, `busy`).
+- **Kit, addon, extension:**
+  - a **kit** is a unit of code that registers things with a Runtime under one id (block types, commands,
+    tools, node types), with a manifest. Not yet built: the host strategy, §11;
+  - an **addon** is an N-API `.node` file (`coredcc_napi_addon`, `bind/napi/addon.h`), and nothing else;
+  - an **extension** is a Runtime's per-module state (`Runtime::ext`).
 - **Spelling is US English:** `center`, `color`.
 - **A DrawList record** is a record: `DrawRecord` and `DrawRecordKind` in C++ (`DrawListReader::records`),
   `DrawRecord` and `RecordKind` in TS.
