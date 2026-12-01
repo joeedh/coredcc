@@ -83,10 +83,20 @@ struct CollectionAccessor {
   litestl::util::function<int64_t(const PointerRef &self, Context &ctx)> length;
   litestl::util::function<PointerRef(const PointerRef &self, Context &ctx, int64_t index)>
       at;
-  /** By a string key or a handle; a null result means no such item. */
+  /** By a string key or a handle; a null result means no such item. Optional when
+   * `find` is set. */
   litestl::util::function<PointerRef(
       const PointerRef &self, Context &ctx, const KeySegment &key)>
       lookup;
+  /**
+   * Optional, used in place of `lookup` when set: the same, but it may say why there is
+   * no item. Resolving returns its error as given, with the path segment's position: a
+   * key spelled wrong (InvalidArgument), or one that names two items. An ok null result
+   * is NotFound, as from `lookup`.
+   */
+  litestl::util::function<Result<PointerRef>(
+      const PointerRef &self, Context &ctx, const KeySegment &key)>
+      find;
   /** A stable key for `item`: a StringKey or a Handle segment. */
   litestl::util::function<KeySegment(
       const PointerRef &self, Context &ctx, const PointerRef &item)>
