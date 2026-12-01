@@ -230,6 +230,7 @@ Status detail::registerBlockEdits(Runtime &rt)
 {
   CommandDef rename(kRenameBlockCommand);
   rename.uiName("Rename Block")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::pointerProp("block", StructId()))
       .input(PropertyDef::stringProp("name"));
   CDCC_TRY(detail::addCommandOnce<RenameBlock>(rt, std::move(rename)));

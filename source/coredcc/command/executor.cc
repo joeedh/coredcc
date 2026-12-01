@@ -551,10 +551,38 @@ void CommandExecutor::discardRecord(CommandRecord &rec)
   rec.discard();
 }
 
+Status CommandExecutor::checkRerun(const CommandDef &def, Command &cmd) const
+{
+  if (stack_.size() == 0 || !cmd.hasRedo() || def.has(CommandFlags::RerunSafe)) {
+    return Status();
+  }
+  const CommandRecord &top = *stack_[0];
+  if (!history_ ||
+      (!top.sub_ && top.def().has(CommandFlags::NoUndo | CommandFlags::UndoBarrier)))
+  {
+    return Status(); /* nothing of this run is ever redone */
+  }
+  for (int i = int(stack_.size()) - 1; i >= 0; i--) {
+    if (!stack_[i]->command().hasRedo()) {
+      const std::string sub = def.name().c_str();
+      const std::string parent = stack_[i]->def().name().c_str();
+      return Status::error(StatusCode::FailedPrecondition,
+                           ("runSub(" + sub + "): '" + parent +
+                            "' has no redo slot, so its redo discards its sub-commands "
+                            "and runs its exec again, and '" +
+                            sub + "' has a redo slot and isn't RerunSafe: give '" +
+                            parent + "' a redo slot")
+                               .c_str());
+    }
+  }
+  return Status();
+}
+
 Result<RecordPtr> CommandExecutor::start(Context &ctx,
                                          const CommandDef &def,
                                          Owned<Command> cmd,
-                                         PropertyBag inputs)
+                                         PropertyBag inputs,
+                                         uint64_t gesture)
 {
   if (ctx.executor() != this) {
     return Status::error(StatusCode::FailedPrecondition,
@@ -595,7 +623,13 @@ Result<RecordPtr> CommandExecutor::start(Context &ctx,
       "coredcc::CommandRecord", &def, std::move(cmd), std::move(bag).value()));
   rec->rt_ = &rt_;
   rec->fromFactory_ = fromFactory;
+  rec->sub_ = stack_.size() > 0;
+  rec->gesture_ = gesture;
   rec->prefix_ = std::move(prefix);
+  if (Status r = checkRerun(def, rec->command()); !r.ok()) {
+    discardRecord(*rec);
+    return collect(r);
+  }
   Status ok;
   {
     SlotScope slot(slotDepth_);
@@ -670,6 +704,25 @@ Result<PropertyBag> CommandExecutor::runInstance(Context &ctx,
                                                  Owned<Command> cmd,
                                                  PropertyBag inputs)
 {
+  return runTop(ctx, def, std::move(cmd), std::move(inputs), 0);
+}
+
+Result<PropertyBag> CommandExecutor::runUndoable(Context &ctx,
+                                                 const CommandDef &def,
+                                                 Owned<Command> cmd,
+                                                 uint64_t gestureId,
+                                                 PropertyBag inputs)
+{
+  return running() ? subRun(ctx, def, std::move(cmd), std::move(inputs), gestureId)
+                   : runTop(ctx, def, std::move(cmd), std::move(inputs), gestureId);
+}
+
+Result<PropertyBag> CommandExecutor::runTop(Context &ctx,
+                                            const CommandDef &def,
+                                            Owned<Command> cmd,
+                                            PropertyBag inputs,
+                                            uint64_t gesture)
+{
   const std::string what = "run(" + std::string(def.name().c_str()) + ")";
   CDCC_TRY(rt_.busyIfEvaluating(what.c_str()));
   CDCC_TRY(refuseNested(what.c_str()));
@@ -684,7 +737,7 @@ Result<PropertyBag> CommandExecutor::runInstance(Context &ctx,
   }
   Binding bind(ctx, this);
   CDCC_TRY(bind.status());
-  Result<RecordPtr> rec = start(ctx, def, std::move(cmd), std::move(inputs));
+  Result<RecordPtr> rec = start(ctx, def, std::move(cmd), std::move(inputs), gesture);
   if (!rec.ok()) {
     return rec.status();
   }
@@ -746,7 +799,8 @@ CommandExecutor::runSub(Context &ctx, const CommandDef &def, PropertyBag inputs)
 Result<PropertyBag> CommandExecutor::subRun(Context &ctx,
                                             const CommandDef &def,
                                             Owned<Command> cmd,
-                                            PropertyBag inputs)
+                                            PropertyBag inputs,
+                                            uint64_t gesture)
 {
   CDCC_TRY(rt_.busyIfEvaluating("runSub"));
   if (!running() || slotDepth_ > 0) {
@@ -761,7 +815,7 @@ Result<PropertyBag> CommandExecutor::subRun(Context &ctx,
                           "): commands nested deeper than " + std::to_string(kMaxNesting))
                              .c_str());
   }
-  Result<RecordPtr> rec = start(ctx, def, std::move(cmd), std::move(inputs));
+  Result<RecordPtr> rec = start(ctx, def, std::move(cmd), std::move(inputs), gesture);
   if (!rec.ok()) {
     return rec.status();
   }

@@ -1,8 +1,12 @@
-/* setValueUndo, invocation, LastUsed, value literals and registration. */
+/* setValueUndo and its undo handlers, cancelGesture, invocation, LastUsed, value literals
+ * and registration. */
 #include "command_fixture.h"
 
 #include <cmath>
+#include <cstring>
+#include <memory>
 #include <string>
+#include <vector>
 
 test_init;
 
@@ -431,6 +435,292 @@ static void test_registration()
   test_assert(rt.validateAll().ok());
 }
 
+/* ---- undo modes: a member's or a block type's undo handler ---- */
+
+struct HeldInner {
+  double depth = 0;
+};
+/* The data of the test.Held and test.Bare block types. */
+struct HeldData {
+  double value = 0;
+  double plain = 0;
+  double quiet = 0;
+  HeldInner inner;
+};
+struct HeldProvider {
+  void *data(const Datablock &b) const
+  {
+    return b.clientData();
+  }
+  void forEachRef(const Datablock &, RefVisitor &) const
+  {
+  }
+  void destroy(const Datablock &b)
+  {
+    litestl::alloc::Delete(static_cast<HeldData *>(b.clientData()));
+  }
+  static lbt::Struct<HeldProvider> *defineBindings()
+  {
+    auto *st = new lbt::Struct<HeldProvider>("test::HeldProvider", sizeof(HeldProvider));
+    BIND_STRUCT_METHOD(st, data, MARGS("block"));
+    BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "visitor"));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
+    return st;
+  }
+};
+
+/* Sets one double, and puts it back: what the handlers run. */
+struct HeldSet {
+  double *field = nullptr;
+  double was = 0;
+  double now = 0;
+  Status canRun(Context &) const
+  {
+    return Status();
+  }
+  Status exec(Context &)
+  {
+    was = *field;
+    *field = now;
+    return Status();
+  }
+  void undo(Context &)
+  {
+    *field = was;
+  }
+  Status redo(Context &)
+  {
+    *field = now;
+    return Status();
+  }
+  uint64_t byteSize() const
+  {
+    return 8;
+  }
+  void discard()
+  {
+  }
+  static lbt::Struct<HeldSet> *defineBindings()
+  {
+    auto *st = new lbt::Struct<HeldSet>("test::HeldSet", sizeof(HeldSet));
+    BIND_COMMAND_CORE(st);
+    BIND_STRUCT_METHOD(st, redo, MARGS("ctx"));
+    return st;
+  }
+};
+
+/* A call of a handler. */
+struct HandlerCall {
+  std::string which;
+  std::string path;
+  uint64_t gesture = 0;
+};
+static std::vector<HandlerCall> g_calls;
+
+static double *fieldOf(const ResolvedPath &rp)
+{
+  const std::string name = rp.member->name();
+  if (name == "depth") {
+    return &static_cast<HeldInner *>(rp.ptr.data)->depth;
+  }
+  HeldData *d = static_cast<HeldData *>(rp.ptr.data);
+  return name == "value" ? &d->value : name == "plain" ? &d->plain : &d->quiet;
+}
+
+/* Runs a HeldSet through runUndoable, with the gesture. */
+static SetUndoFn heldHandler(const char *which)
+{
+  return [which](Context &ctx,
+                 const ResolvedPath &rp,
+                 const Path &path,
+                 const PropValue &value,
+                 uint64_t gesture) -> Status {
+    g_calls.push_back(HandlerCall{which, path.toString(), gesture});
+    HeldSet *impl = litestl::alloc::New<HeldSet>("HeldSet");
+    impl->field = fieldOf(rp);
+    impl->now = value.asFloat();
+    Result<Owned<Command>> cmd = own<Command>(ctx.runtime(), "test.heldSet#impl", impl);
+    if (!cmd.ok()) {
+      return cmd.status();
+    }
+    const CommandDef *def = ctx.runtime().ext<CommandRegistry>().find("test.heldSet");
+    return runUndoable(ctx, *def, std::move(cmd).value(), gesture).status();
+  };
+}
+
+/* Two blocks with the struct test.Held: `held`, whose block type has a handler, and
+ * `bare`, whose type has none. In each, `value` has a member handler, `quiet` is NoUndo,
+ * and `inner.depth` is in a nested struct. `hctx` is rooted at both. */
+struct HeldSetup : Setup {
+  BlockHandle held, bare;
+  std::unique_ptr<Context> hctx;
+
+  HeldSetup()
+  {
+    g_calls.clear();
+    Runtime &rt = w.rt;
+    test_assert(addNativeCommand<HeldSet>(rt, CommandDef("test.heldSet")).ok());
+    ApiRegistry &reg = rt.ext<ApiRegistry>();
+    ApiStruct inner("test.HeldInner");
+    inner.addField(PropertyDef::floatProp("depth"), &HeldInner::depth);
+    test_assert(reg.add(std::move(inner)).ok());
+    ApiStruct st("test.Held");
+    st.addField(PropertyDef::floatProp("value"), &HeldData::value)
+        .undoHandler(heldHandler("member"));
+    st.addField(PropertyDef::floatProp("plain"), &HeldData::plain);
+    st.addField(PropertyDef::floatProp("quiet").access(PropAccess::NoUndo),
+                &HeldData::quiet);
+    PointerAccessor in;
+    in.get = [](const PointerRef &self, Context &) {
+      return PointerRef{&static_cast<HeldData *>(self.data)->inner,
+                        StructId::of("test.HeldInner"),
+                        OwnerKey()};
+    };
+    st.addPointer(PropertyDef::pointerProp("inner", StructId::of("test.HeldInner")),
+                  std::move(in));
+    test_assert(reg.add(std::move(st)).ok());
+    held = addHeld("test.Held", heldHandler("block"));
+    bare = addHeld("test.Bare", SetUndoFn());
+
+    ApiStruct root("test.HeldRoot");
+    for (const char *name : {"held", "bare"}) {
+      const BlockHandle h = std::string(name) == "held" ? held : bare;
+      PointerAccessor p;
+      p.get = [h](const PointerRef &, Context &ctx) {
+        return blockRef(*ctx.library(), h, StructId::of("test.Held"));
+      };
+      root.addPointer(PropertyDef::pointerProp(name, StructId::of("test.Held")),
+                      std::move(p));
+    }
+    test_assert(reg.add(std::move(root)).ok());
+    static int unused = 0;
+    test_assert(reg.addRuntimeOwner("heldRoot",
+                                    StructId::of("test.HeldRoot"),
+                                    []() { return static_cast<void *>(&unused); })
+                    .ok());
+    hctx = std::make_unique<Context>(&rt, &w.lib, reg.runtimeOwner("heldRoot"));
+    hctx->setExecutor(&ex);
+  }
+  BlockHandle addHeld(const char *type, SetUndoFn setUndo)
+  {
+    Runtime &rt = w.rt;
+    const std::string impl = std::string(type) + "#provider";
+    test_assert((registerImpl<BlockProvider, HeldProvider>(rt, impl).ok()));
+    Result<Owned<BlockProvider>> p =
+        own<BlockProvider>(rt, impl, litestl::alloc::New<HeldProvider>("provider"));
+    test_assert(p.ok());
+    BlockTypeInfo info;
+    info.name = type;
+    info.client = ClientId::of(kCoredccClient);
+    info.dataStruct = StructId::of("test.Held");
+    info.setUndo = std::move(setUndo);
+    test_assert(rt.ext<BlockTypeRegistry>().add(info, std::move(p).value()).ok());
+    Result<BlockHandle> h =
+        w.lib.create(TypeId::of(type), type, litestl::alloc::New<HeldData>("HeldData"));
+    test_assert(h.ok());
+    return *h;
+  }
+  HeldData &data(BlockHandle h)
+  {
+    return *static_cast<HeldData *>(w.lib.data(h));
+  }
+  Status set(const char *path, double v, uint64_t gesture = 0)
+  {
+    return setValueUndo(*hctx, path, PropValue::ofFloat(v), gesture);
+  }
+  const char *headName()
+  {
+    CommandRecord *h = history.head();
+    return h ? h->def().name().c_str() : "";
+  }
+};
+
+static void test_undo_handlers()
+{
+  HeldSetup s;
+  /* A member's handler replaces core.property.set, under a block type without one. */
+  test_assert(s.set("bare.value", 2).ok() && s.data(s.bare).value == 2);
+  test_assert(g_calls.size() == 1 && g_calls[0].which == "member" &&
+              g_calls[0].path == "bare.value" && g_calls[0].gesture == 0);
+  test_assert(s.history.size() == 1 && strcmp(s.headName(), "test.heldSet") == 0);
+  /* A block type's, for a member without one, through nested structs too. */
+  test_assert(s.set("held.plain", 3).ok() && s.data(s.held).plain == 3);
+  test_assert(s.set("held.inner.depth", 4).ok() && s.data(s.held).inner.depth == 4);
+  test_assert(g_calls.size() == 3 && g_calls[1].which == "block" &&
+              g_calls[2].which == "block" && g_calls[2].path == "held.inner.depth");
+  test_assert(s.history.size() == 3 && strcmp(s.headName(), "test.heldSet") == 0);
+  /* Neither: core.property.set. */
+  test_assert(s.set("bare.plain", 5).ok() && s.data(s.bare).plain == 5);
+  test_assert(s.set("bare.inner.depth", 5).ok());
+  test_assert(g_calls.size() == 3 && strcmp(s.headName(), kSetPropertyCommand) == 0);
+  /* The member's handler wins over its block type's. */
+  test_assert(s.set("held.value", 6).ok() && g_calls.back().which == "member");
+  /* So does a member's NoUndo: set directly, with no handler and no record. */
+  const int size = s.history.size();
+  test_assert(s.set("held.quiet", 7).ok() && s.data(s.held).quiet == 7);
+  test_assert(g_calls.size() == 4 && s.history.size() == size);
+  /* The handler gets the gesture, and runUndoable gives it to the record. */
+  const uint64_t g = beginGesture(s.w.rt);
+  test_assert(s.set("held.plain", 8, g).ok() && g_calls.back().gesture == g);
+  test_assert(s.history.head() && s.history.head()->gesture() == g);
+  /* Undone and redone by the handler's commands. */
+  test_assert(s.ex.undo(*s.hctx).ok() && s.data(s.held).plain == 3);
+  test_assert(s.ex.redo(*s.hctx).ok() && s.data(s.held).plain == 8);
+  while (s.history.canUndo()) {
+    test_assert(s.ex.undo(*s.hctx).ok());
+  }
+  test_assert(s.data(s.bare).value == 0 && s.data(s.held).plain == 0 &&
+              s.data(s.held).inner.depth == 0 && s.data(s.bare).plain == 0);
+  test_assert(s.data(s.held).quiet == 7); /* NoUndo */
+  /* What doesn't resolve never reaches a handler. */
+  test_assert(s.set("held.nope", 1).code() == StatusCode::NotFound &&
+              g_calls.size() == 5);
+  /* Inside a command's exec, the handler's command is its sub-command. */
+  const CommandDef *parent = addBodyCommand(s.w.rt, "test.body", true);
+  g_bodies[0] = [](Context &ctx) {
+    return setValueUndo(ctx, "held.plain", PropValue::ofFloat(9));
+  };
+  PropertyBag in = parent->newInputs();
+  test_assert(in.set("body", PropValue::ofInt(0)).ok());
+  test_assert(s.ex.run(*s.hctx, *parent, std::move(in)).ok());
+  test_assert(s.history.head()->subCount() == 1 &&
+              strcmp(s.history.head()->sub(0).def().name().c_str(), "test.heldSet") == 0);
+}
+
+/* cancelGesture follows records' gesture, which any runUndoable command has. */
+static void test_cancel_gesture_records()
+{
+  HeldSetup s;
+  Runtime &rt = s.w.rt;
+  const uint64_t g = beginGesture(rt);
+  test_assert(s.set("held.plain", 1).ok()); /* not the gesture's: stays */
+  for (int i = 1; i <= 3; i++) {
+    test_assert(s.set("held.plain", 10 * i, g).ok() && s.set("bare.value", i, g).ok());
+  }
+  test_assert(s.history.size() == 7 && strcmp(s.headName(), "test.heldSet") == 0);
+  test_assert(cancelGesture(*s.hctx, g).ok());
+  test_assert(s.data(s.held).plain == 1 && s.data(s.bare).value == 0);
+  test_assert(s.history.size() == 1 && !s.history.canRedo());
+
+  /* A record holding the gesture's records as sub-commands: refused, nothing changed. */
+  const CommandDef *parent = addBodyCommand(rt, "test.body", true);
+  const uint64_t h = beginGesture(rt);
+  g_bodies[0] = [h](Context &ctx) {
+    return setValueUndo(ctx, "held.plain", PropValue::ofFloat(5), h);
+  };
+  PropertyBag in = parent->newInputs();
+  test_assert(in.set("body", PropValue::ofInt(0)).ok());
+  test_assert(s.ex.run(*s.hctx, *parent, std::move(in)).ok());
+  test_assert(s.history.head()->gesture() == 0 &&
+              s.history.head()->sub(0).gesture() == h);
+  const Status inside = cancelGesture(*s.hctx, h);
+  test_assert(inside.code() == StatusCode::FailedPrecondition &&
+              hasMsg(inside, "inside 'test.body'"));
+  test_assert(s.data(s.held).plain == 5 && s.history.size() == 2);
+  /* One with neither is left alone. */
+  test_assert(cancelGesture(*s.hctx, g).ok() && s.history.size() == 2);
+}
+
 int main()
 {
   test_set_value_undo();
@@ -441,5 +731,7 @@ int main()
   test_command_defaults_path();
   test_literals();
   test_registration();
+  test_undo_handlers();
+  test_cancel_gesture_records();
   return test_end();
 }

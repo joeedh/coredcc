@@ -134,7 +134,9 @@ export function beginInteractive(
 export function interactiveId(ctx: Context): string | undefined {
   return take(cd.interactiveId(ctx), (id) => id) || undefined
 }
-/** An unrecorded write as if from the open command, so under its prefix. */
+/** A write as if from the open command, so under its prefix. A script command with a
+ * `writeInteractive` slot makes the write itself, so its undo covers it; for any other,
+ * this is a raw write that the command's undo doesn't know about. */
 export function writeInteractive(ctx: Context, path: string, value: Writable) {
   withValue(ctx, value, (v) => check(cd.writeInteractive(ctx, path, v)))
 }

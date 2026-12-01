@@ -854,22 +854,27 @@ Status detail::registerMembershipCommands(Runtime &rt)
 
   CommandDef link(kLinkSceneCommand);
   link.uiName("Link to Scene")
+      .flags(CommandFlags::RerunSafe)
       .input(blockInputDef("object"))
       .input(detail::objectsInput());
   CDCC_TRY(addCommandOnce<Link>(rt, std::move(link)));
 
   CommandDef unlink(kUnlinkSceneCommand);
   unlink.uiName("Unlink from Scene")
+      .flags(CommandFlags::RerunSafe)
       .input(detail::objectsInput())
       .output(PropertyDef::intProp("count"));
   CDCC_TRY(addCommandOnce<Unlink>(rt, std::move(unlink)));
 
   CommandDef active(kSetSceneActiveCommand);
-  active.uiName("Set Active Object").input(blockInputDef("object"));
+  active.uiName("Set Active Object")
+      .flags(CommandFlags::RerunSafe)
+      .input(blockInputDef("object"));
   CDCC_TRY(addCommandOnce<SetActive>(rt, std::move(active)));
 
   CommandDef select(kSelectSceneCommand);
   select.uiName("Select")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::enumProp("mode")
                  .item("SET", int64_t(SelectMode::Set))
                  .item("ADD", int64_t(SelectMode::Add))

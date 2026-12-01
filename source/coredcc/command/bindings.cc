@@ -18,6 +18,7 @@ litestl::binding::Binder<coredcc::CommandFlags>::bind()
     e->addItem("NoUndo", CommandFlags::NoUndo);
     e->addItem("UndoBarrier", CommandFlags::UndoBarrier);
     e->addItem("Interactive", CommandFlags::Interactive);
+    e->addItem("RerunSafe", CommandFlags::RerunSafe);
   }
   return e;
 }

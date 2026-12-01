@@ -455,6 +455,11 @@ void testCommandSlots()
       return true;
     };
     command.methods["undo"] = [](void **, void *, string *) { return true; };
+    /* A command without redo may not run core.scene.new (the re-run rule). */
+    command.methods["redo"] = [](void **, void *ret, string *) {
+      new (ret) Status();
+      return true;
+    };
     command.methods["discard"] = [](void **, void *, string *) { return true; };
     command.methods["byteSize"] = [](void **, void *ret, string *) {
       *static_cast<uint64_t *>(ret) = 0;
@@ -467,7 +472,7 @@ void testCommandSlots()
     };
     CommandDef *def = sc::newCommandDef("js.cmd");
     must(sc::registerForeignCommand(
-        ctx, *def, host.add(factory), "canRun exec undo byteSize discard"));
+        ctx, *def, host.add(factory), "canRun exec undo redo byteSize discard"));
     litestl::alloc::Delete(def);
     const std::string before = CommandDoc::liveOnly(d.describe());
     const sc::BagResult ran = sc::invoke(ctx, "js.cmd");
