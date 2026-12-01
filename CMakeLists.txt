@@ -73,15 +73,11 @@ if(NOT TARGET util)
     target_compile_options(binding PRIVATE -Wno-invalid-offsetof -Wno-deprecated-declarations)
   endif()
 endif()
-# When a host supplied litestl non-SYSTEM, its header warnings would hit coredcc's /WX.
+# Marks a host-supplied litestl's targets SYSTEM, which is for the host's targets: coredcc's
+# own take litestl's headers as system headers either way (coredcc_target_flags).
 # A host whose own include root is litestl's parent (ubertopo's source/) turns this off:
 # SYSTEM on those targets would hide warnings in every one of the host's headers.
 option(COREDCC_LITESTL_SYSTEM "Mark a host-supplied litestl's targets SYSTEM" ON)
-# The UberTopo spike measured it: litestl's headers fail coredcc's /WX (P6b step 6).
-if(_coredcc_host_litestl AND NOT COREDCC_LITESTL_SYSTEM AND COREDCC_WERROR)
-  message(FATAL_ERROR "COREDCC_LITESTL_SYSTEM=OFF with COREDCC_WERROR=ON: litestl's header "
-    "warnings would be errors in coredcc's targets. Turn COREDCC_WERROR off (docs/embedding.md).")
-endif()
 if(COREDCC_LITESTL_SYSTEM)
   foreach(_lt util platform math binding binding_napi io lz4)
     if(TARGET ${_lt})
@@ -89,6 +85,11 @@ if(COREDCC_LITESTL_SYSTEM)
     endif()
   endforeach()
 endif()
+
+# The litestl this build uses, the host's or extern/litestl: the tests that need its sources
+# (its TS runtime, tests/host) take it from here.
+get_target_property(_coredcc_util_dir util SOURCE_DIR)
+cmake_path(GET _coredcc_util_dir PARENT_PATH COREDCC_LITESTL_DIR)
 
 if(COREDCC_NAPI AND NOT TARGET binding_napi)
   message(FATAL_ERROR "COREDCC_NAPI needs litestl's binding_napi, which this litestl didn't configure")

@@ -27,15 +27,25 @@ coredcc adds one global of its own, in N-API addons only:
 - coredcc builds with exceptions and RTTI off. When coredcc is the top-level project it
   turns them off for litestl too, so `_HAS_EXCEPTIONS` agrees in every translation unit.
   A host project decides its own flags.
-- `/WX` is on only when coredcc is the top-level project (`COREDCC_WERROR`). coredcc
-  marks the litestl targets it links as `SYSTEM`, so litestl's header warnings don't
-  reach coredcc's own warnings-as-errors when a host supplies litestl.
-  - A host whose own include root is litestl's parent sets `COREDCC_LITESTL_SYSTEM=OFF`.
-    ubertopo is one: its litestl targets export ubertopo's `source/`, so `SYSTEM` on them
-    would hide warnings in every ubertopo header. litestl's header warnings then show in
-    coredcc's translation units, so `COREDCC_WERROR` must stay off: configuring refuses
-    the two together. The UberTopo spike measured 26 such errors in `coredcc_command`
-    alone (P6b step 6).
+- `/WX` is on by default only when coredcc is the top-level project (`COREDCC_WERROR`). A host
+  may turn it on in any layout.
+  - coredcc's own targets take litestl's include roots as system include directories, whoever
+    added litestl (`coredcc_target_flags`). litestl's headers warn at `/W4`: built without
+    this, `coredcc_command` and what it links fail with 998 errors (the `host_litestl_werror`
+    test builds that layout).
+  - A host whose litestl sits beside coredcc's sources under one include root would lose
+    coredcc's own warnings that way. The `warning_probe` test catches it.
+  - `COREDCC_LITESTL_SYSTEM` (default on) is for the host's targets: it marks a host-supplied
+    litestl's targets `SYSTEM`. A host whose own include root is litestl's parent turns it
+    off. ubertopo is one: its litestl targets export ubertopo's `source/`, so `SYSTEM` on
+    them would hide warnings in every ubertopo header.
+- **N-API when the host adds litestl first:** coredcc points litestl's `binding_napi` at the
+  node-api headers (`LITESTL_NODE_API_HEADERS`) before it adds litestl. A host that adds
+  litestl itself, as ubertopo does, must set that cache variable before it does, or litestl
+  configures no `binding_napi` and `COREDCC_NAPI` is refused.
+- **Tests that read litestl's sources** (`host_litestl_werror`, `spike_napi`, `testapp_napi`)
+  take them from the litestl the build uses, so coredcc's `extern/litestl` can stay
+  uninitialized in a host that supplies its own.
 - coredcc's benchmarks are configured only when coredcc is the top-level project. A host
   has its own targets, and ubertopo has a `bench_bvh` too.
 - coredcc's public headers use `__VA_OPT__`. An MSVC host that includes them needs
@@ -289,8 +299,9 @@ its DEC-023, which builds on DEC-020.
 `apps/ubertopo-spike/` (`node tools/ubertopo-spike.mjs`; P6b steps 6 and 7) builds coredcc inside UberTopo's
 host layout and runs coredcc commands over UberTopo's `Editor<double>` journal.
 - **The build:** UberTopo is added first and supplies litestl and its flags (`/fp:precise` on its TUs, none on
-  coredcc's, no `/arch:`, `-mfma` or `-march` anywhere); coredcc is added after it with `COREDCC_LITESTL_SYSTEM=OFF`
-  and `COREDCC_WERROR` off. coredcc's command, lib and scene-evaluation tests pass under those flags.
+  coredcc's, no `/arch:`, `-mfma` or `-march` anywhere); coredcc is added after it with `COREDCC_LITESTL_SYSTEM=OFF`.
+  coredcc's command, lib and scene-evaluation tests pass under those flags, and `coredcc_command` builds there
+  with `COREDCC_WERROR` on.
 - **The adapter, on today's UberTopo API:** a block type holding a `Complex<double>`, its journal and its editor,
   and commands that undo and redo through the journal. Each transaction is labelled with its command's token, and
   an undo checks that the journal's top is its own before undoing it.

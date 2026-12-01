@@ -20,11 +20,11 @@ set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(UT_LITESTL_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${UT_SPIKE_SOURCE}" ubertopo EXCLUDE_FROM_ALL)
 
-# coredcc: its tests can be built by name (a subset runs under UberTopo's flags). Its /WX
-# stays off: with COREDCC_LITESTL_SYSTEM off, litestl's header warnings reach it.
+# coredcc: its tests can be built by name (a subset runs under UberTopo's flags).
 set(COREDCC_BUILD_TESTS ON CACHE BOOL "" FORCE)
 set(COREDCC_NAPI OFF CACHE BOOL "" FORCE)
-# Off unless the tool asks (UT_SPIKE_WERROR), to see what COREDCC_LITESTL_SYSTEM off does to /WX.
+# Off unless the tool asks (UT_SPIKE_WERROR): coredcc's /WX with UberTopo's litestl, which is
+# not SYSTEM when COREDCC_LITESTL_SYSTEM is off.
 option(UT_SPIKE_WERROR "Build coredcc's targets with /WX" OFF)
 set(COREDCC_WERROR ${UT_SPIKE_WERROR} CACHE BOOL "" FORCE)
 add_subdirectory("${COREDCC_SOURCE}" coredcc EXCLUDE_FROM_ALL)

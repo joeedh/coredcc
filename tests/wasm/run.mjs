@@ -20,7 +20,9 @@ import {parseArgs} from 'node:util'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
-const runtime = join(root, 'extern/litestl/binding/typescriptRuntime/index.ts')
+/* COREDCC_LITESTL_DIR: the litestl of the build under test, when a host supplied it. */
+const litestl = process.env.COREDCC_LITESTL_DIR || join(root, 'extern/litestl')
+const runtime = join(litestl, 'binding/typescriptRuntime/index.ts')
 const script = join(root, 'source/coredcc/bind/ts/index.ts')
 const genPaths = join(root, 'source/coredcc/bind/ts/gen_paths.ts')
 const genScript = join(root, 'source/coredcc/bind/ts/gen.ts')

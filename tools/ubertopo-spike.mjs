@@ -152,13 +152,13 @@ if (!opts['skip-build']) {
   configure(off, ['-DCOREDCC_LITESTL_SYSTEM=OFF'], 'configure-off.log')
   const p = build(off, ['ubertopo_spike_probe'], 'build-off.log')
   note(`S0 probe, COREDCC_LITESTL_SYSTEM OFF: ${probeWarnings(p.text)} warnings from the probe header`)
-  /* Before coredcc refused it, this built coredcc_command with 26 errors in litestl's headers. */
-  const w = run('cmake', ['-S', project, '-B', path.join(out, 'off-werror'), '-G', 'Ninja',
-    '-DCMAKE_C_COMPILER=clang-cl', '-DCMAKE_CXX_COMPILER=clang-cl', `-DUT_SPIKE_SOURCE=${src}`,
-    `-DCOREDCC_SOURCE=${root}`, '-DCOREDCC_LITESTL_SYSTEM=OFF', '-DUT_SPIKE_WERROR=ON'],
-  {devshell: true, log: 'configure-off-werror.log', allowFail: true})
-  const refused = w.status !== 0 && /COREDCC_LITESTL_SYSTEM=OFF with COREDCC_WERROR=ON/.test(w.text)
-  note(`COREDCC_LITESTL_SYSTEM OFF with COREDCC_WERROR ON: ${refused ? 'refused at configure' : 'NOT refused'}`)
+  /* coredcc's /WX in UberTopo's layout: its targets take litestl's headers as system headers
+     themselves. Before that, this built coredcc_command with 26 errors in those headers. */
+  const offWerror = path.join(out, 'off-werror')
+  configure(offWerror, ['-DCOREDCC_LITESTL_SYSTEM=OFF', '-DUT_SPIKE_WERROR=ON'], 'configure-off-werror.log')
+  const w = run('cmake', ['--build', offWerror, '--target', 'coredcc_command', '-j', opts.jobs],
+    {devshell: true, log: 'build-off-werror.log', allowFail: true})
+  note(`COREDCC_LITESTL_SYSTEM OFF with COREDCC_WERROR ON: coredcc_command ${w.status === 0 ? 'builds' : 'FAILS'}`)
 }
 fpReport(on)
 /* ctest beside the cmake that configured the build, run directly: through cmd.exe the regex's | is a pipe. */

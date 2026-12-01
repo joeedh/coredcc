@@ -209,8 +209,8 @@ In Unreal the host half is replaced, and the lower half is the same code:
   - **The root's flags reach everything added under it,** third-party code included. Slang uses exceptions
     internally, so it and Dawn come in prebuilt, or as subdirectories with their own flags. S2 decides.
   - **coredcc's warnings-as-errors did not hold in this layout,** because UberTopo's litestl is not a system
-    include and its headers warn at `/W4`. coredcc is changing its build so that its own targets treat litestl's
-    headers as system headers in any layout.
+    include and its headers warn at `/W4`. coredcc's own targets now treat litestl's headers as system headers
+    in any layout (`docs/embedding.md`, "Host build flags"), so a host can turn `COREDCC_WERROR` on.
 
 ### Ways to run it
 | Mode | Process | Renders with | Used by |

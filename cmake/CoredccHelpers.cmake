@@ -12,8 +12,27 @@ macro(coredcc_disable_exceptions_and_rtti)
   endif()
 endmacro()
 
+# litestl's include roots become system include directories of `target` alone. A host may
+# have added litestl without SYSTEM (ubertopo's layout), and its headers warn at /W4.
+function(_coredcc_litestl_system_includes target)
+  set(_dirs)
+  foreach(_lt util platform math binding binding_napi io lz4)
+    if(TARGET ${_lt})
+      get_target_property(_inc ${_lt} INTERFACE_INCLUDE_DIRECTORIES)
+      if(_inc)
+        list(APPEND _dirs ${_inc})
+      endif()
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES _dirs)
+  if(_dirs)
+    target_include_directories(${target} SYSTEM PRIVATE ${_dirs})
+  endif()
+endfunction()
+
 # Warning and conformance flags for coredcc's own targets (never litestl's).
 function(coredcc_target_flags target)
+  _coredcc_litestl_system_includes(${target})
   if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     target_compile_options(${target} PRIVATE /W4 /utf-8)
     if(COREDCC_WERROR)

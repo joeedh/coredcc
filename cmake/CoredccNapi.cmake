@@ -30,10 +30,11 @@ set(LITESTL_NODE_API_HEADERS "${COREDCC_NODE_API_HEADERS}" CACHE PATH "node-api-
 # coredcc_napi_addon(target OUTPUT_NAME name SOURCES... [DEPS targets...])
 # A loadable <name>.node over coredcc_bind_napi. It imports N-API through a delay-load hook
 # (source/coredcc/bind/napi/delay_load.cc), so one binary loads in Node and in NW.js.
+# A host calls it from its own project, so the path is relative to this file.
 function(coredcc_napi_addon target)
   cmake_parse_arguments(ARG "" "OUTPUT_NAME" "SOURCES;DEPS" ${ARGN})
   lt_add_napi_addon(${target} ${ARG_SOURCES}
-    "${PROJECT_SOURCE_DIR}/source/coredcc/bind/napi/delay_load.cc")
+    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../source/coredcc/bind/napi/delay_load.cc")
   target_link_libraries(${target} PRIVATE coredcc_bind_napi ${ARG_DEPS})
   set_target_properties(${target} PROPERTIES OUTPUT_NAME "${ARG_OUTPUT_NAME}")
   coredcc_target_flags(${target})

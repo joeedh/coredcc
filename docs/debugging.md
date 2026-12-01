@@ -441,6 +441,18 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - An edit of a source file during the run, even of a comment, fails it after the tests pass. Work in another
   checkout while it runs, and run it again.
 
+### coredcc's targets fail on warnings in litestl's headers, in a host's build
+- **Symptom:** with `COREDCC_WERROR` on in a host that added litestl itself, `coredcc_command` and what it links
+  fail with about 1000 errors in `litestl/util/vector.h`, `string.h` and the binding headers (`-Wsign-compare`,
+  `-Wunused-parameter`, `-Wreorder-ctor`).
+- **Cause:** litestl's headers aren't clean at `/W4`. In coredcc's own build they are system headers, because
+  coredcc adds litestl with `SYSTEM`. A host that adds litestl without it passes them with `-I`.
+- **Fix:** `coredcc_target_flags` adds litestl's include roots to each coredcc target as `SYSTEM PRIVATE`, which
+  turns `-I` into `-imsvc` (clang-cl) or `-external:I` (MSVC) for that target only. The host's targets are
+  untouched.
+- **How to spot it next time:** the `host_litestl_werror` test builds that layout. In a compile command of a
+  coredcc file, look for litestl's directory after `-I`.
+
 ### "runSub(X): 'Y' has no redo slot ... and 'X' has a redo slot and isn't RerunSafe"
 - **Symptom:** a script command (or a native one) that ran fine before now fails at the
   first sub-command that makes a block, a node or a journal step. Or its redo fails with

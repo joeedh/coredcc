@@ -32,6 +32,8 @@ add_test(NAME spike_napi
     --addon $<TARGET_FILE:coredcc_testapp_napi>
     --out "${CMAKE_CURRENT_BINARY_DIR}/spike")
 set_tests_properties(spike_napi PROPERTIES LABELS napi-node SKIP_RETURN_CODE 77 TIMEOUT 600)
+# litestl's TS runtime comes from the litestl this build uses, which may be a host's.
+set_property(TEST spike_napi PROPERTY ENVIRONMENT "COREDCC_LITESTL_DIR=${COREDCC_LITESTL_DIR}")
 
 # The NW.js test app on the native backend (TA4, apps/testapp/ctest.mjs). Serial, as
 # testapp is: both build into apps/testapp/dist.
@@ -39,3 +41,4 @@ add_test(NAME testapp_napi
   COMMAND "${COREDCC_NODE}" "${PROJECT_SOURCE_DIR}/apps/testapp/ctest.mjs"
     --addon $<TARGET_FILE:coredcc_testapp_napi>)
 set_tests_properties(testapp_napi PROPERTIES LABELS napi-nw SKIP_RETURN_CODE 77 TIMEOUT 600 RUN_SERIAL TRUE)
+set_property(TEST testapp_napi PROPERTY ENVIRONMENT "COREDCC_LITESTL_DIR=${COREDCC_LITESTL_DIR}")

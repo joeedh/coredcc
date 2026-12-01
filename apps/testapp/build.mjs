@@ -30,6 +30,8 @@ import * as esbuild from 'esbuild'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
+/* COREDCC_LITESTL_DIR: the litestl of the build under test, when a host supplied it. */
+const litestl = process.env.COREDCC_LITESTL_DIR || join(root, 'extern/litestl')
 const dist = join(here, 'dist')
 const gen = join(here, 'gen')
 const tmpSuffix = `.${process.pid}.tmp`
@@ -91,7 +93,7 @@ const genTmp = gen + tmpSuffix
 rmSync(genTmp, {recursive: true, force: true})
 mkdirSync(genTmp, {recursive: true})
 const alias = (genDir) => ({
-  '@litestl/typescript-runtime': join(root, 'extern/litestl/binding/typescriptRuntime/index.ts'),
+  '@litestl/typescript-runtime': join(litestl, 'binding/typescriptRuntime/index.ts'),
   'coredcc-script': join(root, 'source/coredcc/bind/ts/index.ts'),
   'coredcc-gen': genDir,
 })

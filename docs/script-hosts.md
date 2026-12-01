@@ -10,7 +10,8 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
 (P6a, [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)).
 - **Build your own addon** with `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)`
   (`cmake/CoredccNapi.cmake`), and register your types in it, so that they share coredcc's image (see
-  embedding.md, "Interfaces across binary images"). Its init calls
+  embedding.md, "Interfaces across binary images"). It can be called from the host's own project. A host that
+  adds litestl before coredcc sets `LITESTL_NODE_API_HEADERS` itself (embedding.md, "Host build flags"). Its init calls
   `coredcc::script::napi::install(env, exports, manager)` (`bind/napi/addon.h`). `coredcc.node` is coredcc's
   bindings alone; a host with no native types of its own uses it as it is (see "A document of coredcc's own").
 - **Loading:** `require()` the `.node` file, then `load(require(path))`. The same binary loads in Node and in
