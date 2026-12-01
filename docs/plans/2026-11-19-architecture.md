@@ -474,6 +474,22 @@ list of `ApiMember`s.
 - Its fold key is `canonicalPath + gestureId`.
 - Widgets call `setValueUndo(ctx, path, value, gestureId)`.
 
+**Undo modes** (ubertopo plan `2026-11-30-datapath-undo` §3.2.1, its stage D0). After
+resolving the path for writing, `setValueUndo` picks one, the most specific first:
+- the member: its NoUndo flag sets the value directly; an `ApiMember::undoHandler` makes the
+  write instead;
+- the block type of the path's canonical owner: `BlockTypeInfo::setUndo`, for every member
+  under such a block, through nested structs;
+- otherwise `core.property.set`.
+- A handler (`SetUndoFn`) gets the resolved path, the path as given, the value and the
+  gesture id. It runs its own command through `runUndoable`, which runs it as a sub-command
+  inside an exec (so the re-run rule of §6 applies) and gives the record the gesture. Or it
+  calls `setValue` when an open undo step already covers the write (ubertopo's complexes,
+  inside an `EditCommand` transaction).
+- `cancelGesture` undoes the head records whose `CommandRecord::gesture()` is the gesture,
+  whatever their command. If the head record has the gesture only in a sub-command, it
+  refuses with nothing changed.
+
 ## 6. Commands and undo (`command/`)
 
 ### CommandDef and Command
@@ -493,6 +509,19 @@ list of `ApiMember`s.
     correct for deterministic, input-driven commands.
   - An interactive command must fill the `redo` slot, either by replaying recorded samples
     or through a journal. Registration fails with a Status if the slot is null.
+  - **The re-run rule** (ubertopo plan `2026-11-30-datapath-undo` §3.2.7). Redoing a
+    command without `redo` discards its sub-commands and runs its exec again, so a
+    sub-command whose `redo` restores saved state would be thrown away and made anew
+    (a journal's transactions released, a new block id). So under such a command, at any
+    depth, `runSub` allows only commands without `redo`, or those flagged
+    `CommandFlags::RerunSafe`: undone, discarded and run again the same way, they give the
+    same state with the same identities. Others are refused before their `canRun`.
+    - Not checked when nothing of the run can be redone: no history, or a top-level command
+      that is NoUndo or an UndoBarrier.
+    - `core.property.set` is RerunSafe, so a script command without `redo` may call
+      `cdcc.set`. Commands that make blocks or ids aren't, until ids are deterministic
+      (ubertopo plan's OQ-D10). Each native built-in's decision is in
+      `tests/scene/test_scene_rerun.cc`, which tests it.
 - **Sub-commands:** `ctx.runSub(cmd)` inside `exec` runs `cmd` and appends it to an
   implicit group owned by the current command.
   - The group is undone in reverse before the parent's own `undo`.
@@ -548,6 +577,9 @@ separate.
 - **`finishInteractive`** is an optional slot that `commit()` calls before it pushes, to
   finish the live edit; ubertopo's `EditCommand` commits its open transaction there. If it
   fails or leaves a sticky error, `commit()` cancels the command and returns the error.
+- **`writeInteractive(ctx, path, value)`** is an optional slot for writes during the live
+  phase (`coredcc::writeInteractive`, the TS `writeInteractive`): the open command makes the
+  write, so its own undo covers it. Without it, the write is a raw `setValue`.
 - **While an interactive command is open:**
   - Every other `exec` returns `Status::Busy`. This covers panel edits and hotkeys.
   - Undo and redo requests first cancel the open command.
