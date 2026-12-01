@@ -200,7 +200,7 @@ if(NOT EMSCRIPTEN)
       "${CMAKE_CURRENT_SOURCE_DIR}/host" "${CMAKE_CURRENT_BINARY_DIR}/host_litestl_werror"
       --build-generator "${CMAKE_GENERATOR}" --build-target host_probe
       --build-options "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}" "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
-        "-DCOREDCC_HOST_LITESTL=${COREDCC_LITESTL_DIR}")
+        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" "-DCOREDCC_HOST_LITESTL=${COREDCC_LITESTL_DIR}")
   set_tests_properties(host_litestl_werror PROPERTIES TIMEOUT 600)
 endif()
 
