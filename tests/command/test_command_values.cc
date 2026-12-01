@@ -586,8 +586,8 @@ struct HeldSetup : Setup {
     for (const char *name : {"held", "bare"}) {
       const BlockHandle h = std::string(name) == "held" ? held : bare;
       PointerAccessor p;
-      p.get = [h](const PointerRef &, Context &ctx) {
-        return blockRef(*ctx.library(), h, StructId::of("test.Held"));
+      p.get = [h](const PointerRef &, Context &c) {
+        return blockRef(*c.library(), h, StructId::of("test.Held"));
       };
       root.addPointer(PropertyDef::pointerProp(name, StructId::of("test.Held")),
                       std::move(p));
