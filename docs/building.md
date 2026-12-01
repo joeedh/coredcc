@@ -82,6 +82,18 @@ Design: [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)
 - There is no build cache there, so every job compiles everything.
 - The actions are pinned by commit. Node's and pnpm's versions are at the top of the file.
 
+### Claude review
+`.github/workflows/claude-review.yml` has Claude review a pull request and comment on it, through
+`anthropics/claude-code-action`.
+- **When:** once when a pull request is opened, reopened or marked ready. Not drafts, not later pushes, and not
+  pull requests from forks, whose runs get no secrets.
+- **Another review:** add the label `claude-review` (remove it first if it is already there).
+- **Needs** the Claude GitHub app installed on the repository (https://github.com/apps/claude) and the
+  repository secret `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`. To bill an API key instead, set
+  `ANTHROPIC_API_KEY` and change the workflow's `claude_code_oauth_token` input to `anthropic_api_key`.
+- **What it looks for** is in the workflow's prompt; it also reads `CLAUDE.md`, from the base branch.
+- It doesn't block merging: nothing requires it to pass.
+
 ## Formatting
 `.clang-format` is litestl's, and all of `source/` and `tests/` is formatted with it (2026-11-25). Nothing checks
 it. `tools\devshell.cmd clang-format -i <file>` formats a file.
