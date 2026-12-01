@@ -2,6 +2,7 @@
 
 - Status: draft 3. Draft 2 was revised after one pressure test (see "Pressure test record" at the end), and
   draft 3 applies the owner's decisions of 2026-12-01 (§16). Neither revision has been tested again.
+  - Spike S3 has run (2026-12-01) and passed. What it found is in §5, §13 and §14.
 - Date: 2026-12-01.
 - Scope: strategy only. It says what is built where and in what order. Every step below gets its own plan,
   pressure-tested, in the repository that owns it.
@@ -192,10 +193,24 @@ In Unreal the host half is replaced, and the lower half is the same code:
 - coredcc, UberTopo, the renderer and every native addon are linked into one binary, `forgedcc.node`.
   - Interfaces don't cross binary images, so they can't be separate DLLs.
   - This settles UberTopo's open question in DEC-005 (its own addon or a combined one): combined.
-- One litestl, and UberTopo's floating-point rules (`/fp:precise`, no fast-math). In the layout that P6b
-  built, UberTopo supplies litestl and coredcc is added after it.
-- **What P6b did not show:** it built that layout with the N-API target off, linked two coredcc modules, and
-  ran 32 tests. Spike S3 builds all of it as a `.node` and runs coredcc's whole suite under UberTopo's flags.
+- One litestl, and UberTopo's floating-point rules (`/fp:precise`, no fast-math).
+- **Spike S3 built it** (forgedcc, `docs/plans/2026-12-01-s3-one-native-image.md`, 2026-12-01, clang-cl):
+  - The layout: forgedcc's root adds UberTopo, which adds its litestl and then coredcc from forgedcc's submodule
+    (`UBERTOPO_COREDCC_DIR`). coredcc's own `extern/litestl` stays uninitialized.
+  - `forgedcc.node` loads under plain Node. A script builds a box with UberTopo, edits it through a datapath,
+    and undoes it.
+  - coredcc's suite and UberTopo's both pass under UberTopo's flags: 259 of 259 tests in RelWithDebInfo.
+  - Exceptions and RTTI are off for the whole image. UberTopo had never been built that way, and nothing broke.
+  - MSVC has not been run yet.
+- **Rules for the image that S3 found:**
+  - **No translation unit of coredcc or UberTopo may target FMA** (`/arch:AVX2`, `-mfma`, `-march`). clang-cl's
+    `/fp:precise` allows contraction, so UberTopo's "no contraction" rule holds only while nothing targets FMA.
+    The renderer's own files may, if they are compiled apart. forgedcc's build checks this on every run.
+  - **The root's flags reach everything added under it,** third-party code included. Slang uses exceptions
+    internally, so it and Dawn come in prebuilt, or as subdirectories with their own flags. S2 decides.
+  - **coredcc's warnings-as-errors did not hold in this layout,** because UberTopo's litestl is not a system
+    include and its headers warn at `/W4`. coredcc is changing its build so that its own targets treat litestl's
+    headers as system headers in any layout.
 
 ### Ways to run it
 | Mode | Process | Renders with | Used by |
@@ -538,6 +553,14 @@ neither word. One of them needs settling before the new module is written.
   browser build, and forgedcc has none while UberTopo rules WASM out. Replacing it there means either a WASM
   build of UberTopo or dropping the browser product. Nothing needs deciding until forgedcc has a window.
 - **Submodules of forgedcc:** UberTopo (which supplies litestl, as in P6b), coredcc, path.ux, Dawn, Slang.
+  - Never initialized recursively: coredcc's own litestl checkout must stay empty, so that nothing builds from
+    a second litestl.
+- **forgedcc's coredcc must contain the commit UberTopo names** (`UBERTOPO_COREDCC_TAG`); its configure refuses
+  one that doesn't.
+  - S3 first required the two to be equal, which made every coredcc change wait on a commit in UberTopo. The
+    UberTopo session agreed to "contains" on 2026-12-01.
+  - UberTopo's adapter tests run in forgedcc's build, and they decide whether a newer coredcc works with it.
+    When one breaks, the forgedcc session tells the UberTopo session.
 - **litestl and path.ux may be changed** as this work needs. path.ux's own submodule too.
 - **sculptcore** is not in the first scope. Later it is a candidate sculpting addon, and it would move to the
   new serializer then.
@@ -576,6 +599,9 @@ Each is short, and each can change this strategy.
 | S4 | What of sculptcore's `gpu/` interface is worth keeping? | §8 |
 
 S1 no longer blocks anything: the window has the page backend to fall back on.
+
+**S3 is answered: yes** (2026-12-01; §5 has the result and the rules it found). It changed neither the order of
+work nor a decision in §16. It found a coupling between the pins, since loosened (§13).
 
 ### Four tracks
 They run in parallel, in their own repositories, one session each (§13, "Sessions").
@@ -633,6 +659,10 @@ vocabulary. That is the honest size of "agents build models".
 - **Linked-in native addons** make every product a build.
 - **Five repositories and one litestl.** A litestl change that forgedcc needs goes through litestl's PRs and then
   two or three pin bumps.
+- **A coredcc change can break UberTopo's adapter in forgedcc first** (§13), since forgedcc may run a newer
+  coredcc than UberTopo has built against.
+- **The floating-point rule is easy to break by accident:** one `/arch:` flag on the wrong target changes
+  UberTopo's results without failing a build (§5). Only forgedcc's check guards it.
 - **Crashes.** An abort in the kernel takes the window's document with it.
 
 ## 16. Decisions
@@ -711,6 +741,11 @@ kinds.
 - The agent's catalog filtered by profile.
 - path.ux's deeper coupling, and Track D.
 - forgedcc not replacing faberforge's browser build.
+
+### Checked by spike S3
+- "One combined native image" holds: one litestl, UberTopo's flags on coredcc's whole suite, loaded under Node.
+- Not predicted here: the pin coupling through UberTopo's tag (loosened the same day), the loss of coredcc's
+  warnings-as-errors in UberTopo's layout, and that `/fp:precise` under clang-cl allows contraction.
 
 ### Still unverified
 - Electron's shared-texture import, and whether Dawn's native output can feed it.
