@@ -1,11 +1,12 @@
 # DCC host integration strategy
 
-- Status: draft 2, revised after one pressure test (see "Pressure test record" at the end). The revision
-  itself has not been tested again. Waiting on the owner's decisions (§16).
+- Status: draft 3. Draft 2 was revised after one pressure test (see "Pressure test record" at the end), and
+  draft 3 applies the owner's decisions of 2026-12-01 (§16). Neither revision has been tested again.
 - Date: 2026-12-01.
 - Scope: strategy only. It says what is built where and in what order. Every step below gets its own plan,
   pressure-tested, in the repository that owns it.
-- Working name for the new application: **forge**. It is a placeholder.
+- The new application is **forgedcc**, in `C:\dev\forgedcc` (github.com/joeedh/forgedcc). It is meant to
+  replace faberforge eventually.
 
 ## 1. The request
 A basic DCC application that agents use to build 3D models, with:
@@ -113,12 +114,12 @@ From its documentation and issue tracker, not tested here.
 - The Windows release package is about 64 MB.
 
 ## 3. The strategy in brief
-1. **One rule decides where code goes:** what a workflow needs in both forge and Unreal lives below the host,
+1. **One rule decides where code goes:** what a workflow needs in both forgedcc and Unreal lives below the host,
    in coredcc, UberTopo or a portable addon. What Unreal already has (a renderer, a material system, a UI,
    asset files) lives in the host.
-2. **forge does not get its own datablock.** coredcc's blocks are the datablocks. Schemas in files, custom
-   properties, animation and the addon registry are added to coredcc.
-3. **forge is a new repository:** a C++ host that links coredcc, UberTopo and its renderer into one native
+2. **forgedcc does not get its own datablock.** coredcc's blocks are the datablocks. Schemas in library files,
+   custom properties, animation and the addon registry are added to coredcc, on a serializer in litestl.
+3. **forgedcc is its own repository:** a C++ host that links coredcc, UberTopo and its renderer into one native
    image, with a TypeScript shell on path.ux.
 4. **It runs headless first.** A script edits a model, asks questions about it, renders it to an image and
    saves it. The window comes after that works.
@@ -139,7 +140,8 @@ From its documentation and issue tracker, not tested here.
 | Containers, bindings, attribute columns, byte IO | litestl | exists |
 | Blocks, references, files, placeholders | coredcc `lib/` | exists |
 | List, struct and bytes values | coredcc `props/` | to build (§6) |
-| Schemas in files, migration | coredcc `lib/io` | to build (§6) |
+| Schema serializer: field types, encoding, migration | litestl `io/` | a prototype; to extend or rewrite (§6) |
+| Schemas in library files: references, chunks, placeholders | coredcc `lib/io` | to build (§6) |
 | Custom properties on any block | coredcc | to build (§6) |
 | Properties, datapaths, commands, undo | coredcc | exists |
 | Dependency graph, graph definitions | coredcc `graph/` | exists; gaps for shading (§8) |
@@ -157,36 +159,37 @@ From its documentation and issue tracker, not tested here.
 | Modeling operators and queries | UberTopo | mostly to build (§7) |
 | Render tessellation of a complex | UberTopo | to build (§7) |
 | Procedural authoring | UberTopo, on coredcc's graph | research only |
-| GPU backends, renderer, PBR | forge | to build (§8) |
-| Shading networks: node types, compiler | forge | to build (§8) |
-| Project file: the library, large data, host sections | forge | to build |
-| Import and export (glTF and others) | forge | to build |
-| Window, panels, editors | forge, in TS on path.ux | to build (§12) |
+| GPU backends, renderer, PBR | forgedcc | to build (§8) |
+| Shading networks: node types, compiler | forgedcc | to build (§8) |
+| Project file: the library, large data, host sections | forgedcc | to build |
+| Import and export (glTF and others) | forgedcc | to build |
+| Window, panels, editors | forgedcc, in TS on path.ux | to build (§12) |
 | Loading addons, distributions | each host | to build |
-| The agent harness and its tasks | forge | to build (§10) |
+| The agent harness and its tasks | forgedcc | to build (§10) |
 
 ### Checking the rule against Unreal
 In Unreal the host half is replaced, and the lower half is the same code:
 - Unreal renders, owns materials, owns undo (`UnrealHistory`) and draws the UI.
 - A workflow addon's portable part (block types, commands, graph nodes, tools, property sheets) runs unchanged.
-- This is why the datablock, its serialization and the addon registry can't be forge's: an addon that defines
-  a block type in forge terms could not load in Unreal.
-- **It also applies to materials, lights and cameras.** If they were forge's block types, a level made in
-  forge would open in Unreal with placeholders where its material slots point. So their identity and plain
-  parameters are neutral blocks in a portable addon. forge attaches a shading network to a material; the
+- This is why the datablock, its serialization and the addon registry can't be forgedcc's: an addon that defines
+  a block type in forgedcc terms could not load in Unreal.
+- **It also applies to materials, lights and cameras.** If they were forgedcc's block types, a level made in
+  forgedcc would open in Unreal with placeholders where its material slots point. So their identity and plain
+  parameters are neutral blocks in a portable addon. forgedcc attaches a shading network to a material; the
   Unreal host maps the same block to a `UMaterial`.
 
 ### Two points where this differs from the request
 - **"Faberforge would provide a datablock type."** It should not. coredcc's `lib/` is already that type, with
   a file format and tests, and the alternative in the request ("blocks support custom data and coredcc stores
   animation and drivers there") is what exists: attachments, and the `DriverList` block.
-- **"The schema serializer lives in litestl."** It does, but it is not a base to build on (§2). The schema
-  layer belongs in coredcc, on the file format that already handles references, renames and unknown types.
+- **"The schema serializer lives in litestl."** It does, as a prototype (§2). Draft 2 proposed building the
+  schema layer in coredcc instead. The owner decided otherwise: litestl's serializer is extended, or rewritten
+  there if that is cleaner, and coredcc builds on it (§6).
 
 ## 5. Process architecture
 
 ### One native image
-- coredcc, UberTopo, the renderer and every native addon are linked into one binary, `forge.node`.
+- coredcc, UberTopo, the renderer and every native addon are linked into one binary, `forgedcc.node`.
   - Interfaces don't cross binary images, so they can't be separate DLLs.
   - This settles UberTopo's open question in DEC-005 (its own addon or a combined one): combined.
 - One litestl, and UberTopo's floating-point rules (`/fp:precise`, no fast-math). In the layout that P6b
@@ -197,12 +200,12 @@ In Unreal the host half is replaced, and the lower half is the same code:
 ### Ways to run it
 | Mode | Process | Renders with | Used by |
 |---|---|---|---|
-| Headless | Node + `forge.node` | the native backend, to image files | agents, tests, CI |
-| Interactive | NW.js (or Electron) + `forge.node` | see "The window" | people, and agents being watched |
+| Headless | Node + `forgedcc.node` | the native backend, to image files | agents, tests, CI |
+| Interactive | NW.js (or Electron) + `forgedcc.node` | see "The window" | people, and agents being watched |
 | Embedded | Unreal + coredcc + portable addons | Unreal's renderer | workflows inside Unreal |
 
 - Headless needs a GPU or a software adapter. CI uses the software one.
-- WASM is not a target for forge, because UberTopo rules it out. So forge can replace faberforge's desktop
+- WASM is not a target for forgedcc, because UberTopo rules it out. So forgedcc can replace faberforge's desktop
   application at most, not its browser build.
 
 ### Why a C++ renderer, stated honestly
@@ -216,7 +219,7 @@ is not the reason. The reasons that remain:
 
 The cheaper alternative is to keep rendering in TypeScript (write PBR there, on faberforge's render graph) and
 run agents in headless NW.js, which P6b showed can draw and take a screenshot. It saves the GPU layer and
-spike S1, and costs a browser in every agent run. This is decision 1 in §16.
+spike S1, and costs a browser in every agent run. The owner chose C++ (§16).
 
 ### The window
 The renderer decides what is drawn, and talks to the GPU through a backend interface with two implementations:
@@ -255,7 +258,7 @@ uses. That, and Slang testing its WGSL against Dawn's compiler only, is why Dawn
   that an object references as its data.
 - **Materials, lights and cameras** are neutral blocks in a portable addon (§4).
 - **Large data stays out of the library section.** A save is one buffer, and a load is bounded. Images and
-  other large blobs are sections of the project file, or external files, that a block refers to. forge's
+  other large blobs are sections of the project file, or external files, that a block refers to. forgedcc's
   project file is a container around the library section.
 
 ### Values: lists, structs and bytes
@@ -264,9 +267,9 @@ uses. That, and Slang testing its WGSL against Dawn's compiler only, is why Dawn
 - custom properties and node parameters that are lists (a color ramp's stops);
 - schema fields that are arrays, nested structs or blobs.
 
-So the first coredcc step is to give `props/` list, struct and bytes values, through `coerce`, the wire tags
-and the TS conversion. It is a change to the core, and it is small next to building a second value system for
-files. Until it lands, a command works on the current selection, and a query returns text.
+So an early coredcc step is to give `props/` list, struct and bytes values, through `coerce`, the wire tags
+and the TS conversion. It is a change to the core. Until it lands, a command works on the current selection,
+and a query returns text.
 
 ### Schemas in files
 What exists already: bag payloads load by name and keep unknown entries. What a schema in the file adds:
@@ -274,24 +277,48 @@ What exists already: bag payloads load by name and keep unknown entries. What a 
 - a block whose addon is missing can be read and listed by tools and agents, not only round-tripped;
 - migrators can rewrite a generic tree of values before the type sees it.
 
-The shape:
-- **A schema is a table of property definitions** (name, kind, list or struct or blob, reference kind), written
-  once per type in a schema chunk. With list, struct and bytes values, it uses the value system that exists.
-  `CDCCLIB` moves to version 2, and version 1 files still load.
+**Two layers** (owner's decision, 2026-12-01):
+
+*litestl `io/`: the general serializer.* It knows nothing of blocks.
+- Field types, the schema's own encoding, the packed data, and the generic tree of values that `binfile.h`
+  already sketches (`StructData`).
+- What the prototype lacks and coredcc needs:
+  - dynamic arrays, which abort today, and blob fields;
+  - names of any length, in place of 508 bytes each;
+  - a hook for references. A pointer field is written as a raw address today. The client must say what a
+    reference becomes in the file, since for coredcc it is an index into the payload's reference table;
+  - comparing a file's schema with the program's, and the migration levels below;
+  - errors returned, not `abort()`, and a budget for hostile input. coredcc's loader takes damaged files and
+    bounds what they may allocate;
+  - its own namespace. It is in `sculptcore::io` now.
+- **Extend or rewrite** is decided in that step's plan. sculptcore calls only the header and primitive half
+  of `BinFile`, and nothing but a test uses the schema half, so the schema half can be replaced without
+  touching sculptcore. A wholly new system, with sculptcore migrated later, is allowed.
+- The work is a litestl PR, made from the submodule checkout of the session that needs it (§14).
+
+*coredcc `lib/io`: schemas in library files.*
+- A schema chunk in `CDCCLIB`, which moves to version 2. Version 1 files still load.
+- Block and attachment types declare a schema. A property bag maps onto one, so bag payloads get schemas with
+  no change to their providers.
 - **It is opt-in, a third payload shape** beside free bytes and bags. New types use it. Existing providers
   (`GraphDef` among them) keep their format until someone moves them; their payloads stay opaque to tools.
+- References, type aliases and placeholders stay coredcc's.
+
+**Two type systems result, and that is accepted:** litestl's field types for storage, and coredcc's
+`PropValue` for the API. coredcc maps one onto the other in one place. Draft 2 tried to avoid this by
+making a schema a table of property definitions, which would have kept the serializer out of litestl.
+
+**Shared by both layers:**
 - **A blob field** (a UTCX complex, a CSG tree) carries its own format tag and versioning. UberTopo keeps
   migrating its own formats.
 - **Migration, tried in order:**
-  1. By name, with no code: a new field takes its default, an unknown one is kept, a changed numeric kind goes
-     through `coerce`.
-  2. Aliases for renamed fields, next to `TypeAliases` for renamed types.
-  3. Migrators registered per type and version. Addons register their own.
-  4. A missing type becomes a placeholder that keeps its schema and bytes.
+  1. By name, with no code: a new field takes its default, an unknown one is kept, a changed numeric type is
+     converted when nothing is lost.
+  2. Aliases for renamed fields, next to coredcc's `TypeAliases` for renamed types.
+  3. Migrators registered per type and version, over the generic tree. Addons register their own.
+  4. A missing type becomes a coredcc placeholder that keeps its schema and bytes.
 - **The schema is declared separately from the datapath struct.** Datapath members are an API, with computed
   members and setters with side effects, and reshaping the API must not change files.
-
-litestl's `binfile.h` contributes the idea and no code.
 
 ### Custom data, drivers, animation
 - **Custom properties:** a built-in attachment type that holds a property bag, reached by a datapath. A bag's
@@ -366,7 +393,7 @@ UI uses.
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
   pointer parameters as references, canonical bytes to hash, and the TS graph API.
-- forge registers shader node types and a compiler that walks the definition and emits shader code.
+- forgedcc registers shader node types and a compiler that walks the definition and emits shader code.
 - **`graph/` refuses several things a shading network needs.** These are coredcc changes, on Track A:
   - a node type with no outputs (a material output);
   - a node type with no kernel, since these are compiled and never evaluated;
@@ -374,7 +401,7 @@ UI uses.
   - a literal socket type of the host's own (color);
   - a kind on a definition, so a shading network can't be put in the driver list;
   - a hook to upgrade a node when its type's version changes. Today the version is only stored.
-- None of forge's node types is registered in Unreal.
+- None of forgedcc's node types is registered in Unreal.
 
 ## 9. Slang
 
@@ -430,7 +457,7 @@ renderer starts on WGSL and the node library is written to be portable.
 ## 11. Addons
 
 ### The problem
-Unrelated workflows share a great deal of code and must not share a frontend. Some run in forge and in Unreal.
+Unrelated workflows share a great deal of code and must not share a frontend. Some run in forgedcc and in Unreal.
 
 ### Three separate ideas
 1. **An addon is code that registers things.** It has a manifest (id, version, what it depends on, what it
@@ -439,10 +466,10 @@ Unrelated workflows share a great deal of code and must not share a frontend. So
      structs, property sheets, schemas and migrators.
    - Each registration is tagged with its addon's id. Files record which addons their blocks came from, so a
      load can name the addon that is missing.
-2. **An addon has parts.** A portable part, and parts for a host: for forge (render passes, shader nodes,
+2. **An addon has parts.** A portable part, and parts for a host: for forgedcc (render passes, shader nodes,
    editors in TS), for Unreal (actor adapters, panels). A host loads the parts it can serve.
    - What a part needs from the host is declared, a GPU device for example. sculptcore's brushes run as GPU
-     compute, so that part of a sculpting addon is a forge part.
+     compute, so that part of a sculpting addon is a forgedcc part.
 3. **A profile is what a workflow's frontend shows.** It names the addons it uses and which commands, tools and
    property sheets appear. The catalog an agent sees is filtered by it too.
 
@@ -464,7 +491,7 @@ Unrelated workflows share a great deal of code and must not share a frontend. So
   - Moving menus and keymaps into coredcc, so that they are portable too, is a design question of its own.
     `menu` is a reserved layout node, and nothing is planned for keymaps.
   - Until then a profile has a portable half and a host half, and a workflow in Unreal brings its own menus.
-- **Each host:** finding and loading addons. forge maps a profile to path.ux screens; Unreal maps it to an
+- **Each host:** finding and loading addons. forgedcc maps a profile to path.ux screens; Unreal maps it to an
   editor mode.
 
 ### Limits to accept at the start
@@ -477,7 +504,7 @@ Unrelated workflows share a great deal of code and must not share a frontend. So
 
 ### When
 The registration function, the manifest and the ownership tag are the first thing built, before UberTopo's
-adapter or forge register anything. They are small. Retrofitting ownership onto registries that are already
+adapter or forgedcc register anything. They are small. Retrofitting ownership onto registries that are already
 full is the expensive order. Profiles come with the window.
 
 ### Naming
@@ -503,13 +530,38 @@ neither word. One of them needs settling before the new module is written.
 - Editors to write: viewport, property sheet, outliner, node editor. faberforge's are references, not ports.
 
 ## 13. Repositories
-- **A new repository for forge** is recommended, over a branch of faberforge.
+- **forgedcc is its own repository,** `C:\dev\forgedcc` (github.com/joeedh/forgedcc), not a branch of
+  faberforge (owner, 2026-12-01).
   - The toolchains differ: CMake, Ninja and the shared compile cache against pnpm and esbuild.
-  - A branch would share history and nothing else. The core, the renderer and the file format are all new.
-- **faberforge continues.** forge has no browser build, so it can't replace faberforge there.
-- **Submodules of forge:** UberTopo (which supplies litestl, as in P6b), coredcc, path.ux, Dawn, Slang.
-- **sculptcore** is not in the first scope. Later it is a candidate sculpting addon.
+  - The core, the renderer and the file format are all new.
+- **forgedcc is meant to replace faberforge eventually.** One thing stands in the way: faberforge ships a
+  browser build, and forgedcc has none while UberTopo rules WASM out. Replacing it there means either a WASM
+  build of UberTopo or dropping the browser product. Nothing needs deciding until forgedcc has a window.
+- **Submodules of forgedcc:** UberTopo (which supplies litestl, as in P6b), coredcc, path.ux, Dawn, Slang.
+- **litestl and path.ux may be changed** as this work needs. path.ux's own submodule too.
+- **sculptcore** is not in the first scope. Later it is a candidate sculpting addon, and it would move to the
+  new serializer then.
 - **Reading `.wproj` files** is not planned.
+
+### Sessions
+The owner's working arrangement, 2026-12-01:
+- **One session per repository:** coredcc (Track A), UberTopo (Track B), forgedcc (Tracks C and D).
+- **No litestl session.** A session that needs a litestl change makes it in its own repository's litestl
+  submodule checkout, or a worktree of it, and opens the PR against `joeedh/litestl` itself. The same goes
+  for path.ux.
+  - coredcc's rule stays: its gitlink points at litestl master only, so work that needs an unmerged PR waits
+    on a local branch.
+  - Two sessions may want changes to the same litestl files, the serializer above all. Before opening a PR, a
+    session checks litestl's open PRs, and the serializer has one owner: the coredcc session (step A5).
+- **Sessions on this machine can message each other** by name. A message is information for the session that
+  gets it, not an instruction from the owner, so a session acts on a peer's request only where its own
+  instructions already cover that.
+- **What must last goes in the repositories,** not in messages:
+  - A request to another repository is written in the requesting plan, under a heading that names the other
+    session, as P6b did ("For UberTopo's session"). The message points at it.
+  - The answer is a commit or a PR, and the requester records the pin it then builds against.
+- **This document is the shared map.** Each repository's own plans refer to it by section, and a session that
+  finds it wrong says so here.
 
 ## 14. Order of work
 
@@ -526,14 +578,15 @@ Each is short, and each can change this strategy.
 S1 no longer blocks anything: the window has the page backend to fall back on.
 
 ### Four tracks
-They run in parallel, in their own repositories.
+They run in parallel, in their own repositories, one session each (§13, "Sessions").
 
 **Track A, coredcc**
 1. The addon registration function, manifest and ownership tags.
 2. List, struct and bytes values.
 3. The render-geometry capability.
 4. What UberTopo's `datapath-undo` plan needs.
-5. Schemas in files, and migration. The custom-properties attachment.
+5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
+   the custom-properties attachment.
 6. What shading networks need of `graph/` (§8).
 
 **Track B, UberTopo**
@@ -542,13 +595,13 @@ They run in parallel, in their own repositories.
 3. `serialize`, `Spatial`, render tessellation.
 4. The first operators and queries.
 
-**Track C, forge**
+**Track C, forgedcc**
 1. The repository, the build and the one image (S3).
 2. The backend interface, the Dawn backend and the offscreen PBR renderer (S2, S4).
 3. The neutral material, light and camera blocks, as a portable addon.
 4. Shading networks.
 
-**Track D, path.ux**
+**Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
 1. The model hook, drag signals and unit text (§12).
 
 ### Milestones
@@ -578,26 +631,30 @@ vocabulary. That is the honest size of "agents build models".
 - **Slang's WGSL output,** and compile latency.
 - **Two GPU backends** to keep in step, if the window uses the page backend.
 - **Linked-in native addons** make every product a build.
-- **Five repositories and one litestl.** A litestl change that forge needs goes through litestl's PRs and then
+- **Five repositories and one litestl.** A litestl change that forgedcc needs goes through litestl's PRs and then
   two or three pin bumps.
 - **Crashes.** An abort in the kernel takes the window's document with it.
 
-## 16. Decisions for the owner
+## 16. Decisions
+
+### Decided (owner, 2026-12-01)
+1. **The renderer is C++** (§5).
+2. **Blocks, schemas in library files and the addon registry are coredcc's.** The serializer under them is
+   litestl's, extended or rewritten there, with sculptcore migrated later if needed (§6).
+3. **List, struct and bytes values go into coredcc's `props/`** (§6).
+4. **A new repository, named forgedcc,** which is to replace faberforge eventually (§13).
+5. **One session per repository, and no litestl session** (§13).
+
+### Open
 Each has a recommendation, and the strategy above assumes it.
 
-1. **Is the renderer C++, given that faberforge's viewport cost is already fixed in TypeScript?** The
-   alternative is PBR in TypeScript and agents in headless NW.js (§5). Recommended: C++, for browser-free
-   headless runs. It is the closest call here.
-2. **Do blocks, schemas and the addon registry go in coredcc, not in forge?** Recommended: yes (§4).
-3. **Do materials, lights and cameras become neutral blocks below the host?** Recommended: yes (§4).
-4. **List, struct and bytes values in coredcc's `props/`?** Recommended: yes; three parts of this need them (§6).
-5. **A new repository, or a branch of faberforge?** Recommended: a new repository (§13). Its name.
-6. **Slang and Dawn from the renderer's first day, if S2 passes?** Recommended: yes (§9).
-7. **Headless before the window?** Recommended: yes (§14).
-8. **One combined native image, UberTopo included?** Recommended: yes; it answers UberTopo's DEC-005 (§5).
-9. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
-10. **Is animation after the window acceptable?** Recommended: yes (§6).
-11. **Which word is the addon's** (§11)?
+1. **Do materials, lights and cameras become neutral blocks below the host?** Recommended: yes (§4).
+2. **Slang and Dawn from the renderer's first day, if S2 passes?** Recommended: yes (§9).
+3. **Headless before the window?** Recommended: yes (§14).
+4. **One combined native image, UberTopo included?** Recommended: yes; it answers UberTopo's DEC-005 (§5).
+5. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
+6. **Is animation after the window acceptable?** Recommended: yes (§6).
+7. **Which word is the addon's** (§11)?
 
 ## Pressure test record
 One test, 2026-12-01, by a fresh agent that had the first draft and the five repositories, and not the
@@ -637,7 +694,7 @@ kinds.
 - **"Node type versions"** are a stored number with no hook. §8 lists it with five other `graph/` gaps.
 - **Slang:** the package is 64 MB, not 30; the C++ target is preliminary and was dropped as a use; WGSL is
   tested against Tint only, which is now a reason for Dawn.
-- **Materials in the host** fail the strategy's own rule when a forge file is opened in Unreal. They are now
+- **Materials in the host** fail the strategy's own rule when a forgedcc file is opened in Unreal. They are now
   neutral blocks in a portable addon.
 - **Geometry as UberTopo only** left no place for an imported scan. The renderer now reads a capability.
 - **Milestone order:** milestone 1 needed a light and a camera, the window needed path.ux changes that no
@@ -653,7 +710,7 @@ kinds.
 - How a watched agent reaches the window's document.
 - The agent's catalog filtered by profile.
 - path.ux's deeper coupling, and Track D.
-- forge not replacing faberforge's browser build.
+- forgedcc not replacing faberforge's browser build.
 
 ### Still unverified
 - Electron's shared-texture import, and whether Dawn's native output can feed it.
@@ -665,3 +722,5 @@ kinds.
 - The claims about Unreal, which rest on its documentation and the P4 and P6b spikes.
 - The revision itself: the backend interface, list values in `props/` and neutral material blocks are new in
   draft 2 and have not been tested.
+- Draft 3's two-layer serializer: that litestl's serializer can take a reference hook, budgets and returned
+  errors without coredcc's concepts leaking into it. The plan for step A5 tests this.
