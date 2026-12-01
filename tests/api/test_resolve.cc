@@ -506,8 +506,99 @@ static void test_bad_key_of()
   test_assert(v.status().code() == StatusCode::Internal && hasMsg(v.status(), "keyOf"));
 }
 
+/* A collection with `find` and no `lookup`: its errors come back as given, through a path
+ * and through a StableRef; an ok null is NotFound. */
+static void test_find_errors()
+{
+  Runtime rt;
+  ApiRegistry &reg = rt.ext<ApiRegistry>();
+  struct Item {
+    int v = 3;
+  } item;
+  ApiStruct it("Item");
+  it.add(PropertyDef::intProp("v"),
+         ValueAccessor{[](const PointerRef &s, Context &) {
+                         return PropValue::ofInt(static_cast<Item *>(s.data)->v);
+                       },
+                       {}});
+  test_assert(reg.add(std::move(it)).ok());
+  ApiStruct root("Root");
+  CollectionAccessor c;
+  c.length = [](const PointerRef &, Context &) { return int64_t(1); };
+  c.at = [&item](const PointerRef &, Context &, int64_t) {
+    return PointerRef{&item, StructId::of("Item"), OwnerKey()};
+  };
+  c.find =
+      [&item](const PointerRef &, Context &, const KeySegment &k) -> Result<PointerRef> {
+    const std::string_view key = k.text.c_str();
+    if (k.kind == KeySegment::Kind::Handle || key == "BAD") {
+      return Status::error(StatusCode::InvalidArgument, "keys are lowercase");
+    }
+    if (key == "twice") {
+      return Status::error(StatusCode::FailedPrecondition, "'twice' names two items");
+    }
+    return key == "one" ? PointerRef{&item, StructId::of("Item"), OwnerKey()}
+                        : PointerRef();
+  };
+  c.keyOf = [](const PointerRef &, Context &, const PointerRef &) {
+    return KeySegment::stringKey("one");
+  };
+  c.itemStruct = StructId::of("Item");
+  root.addCollection(PropertyDef::collectionProp("items", StructId::of("Item")),
+                     std::move(c));
+  test_assert(reg.add(std::move(root)).ok());
+  int r = 0;
+  test_assert(
+      reg.addRuntimeOwner("root", StructId::of("Root"), [&r]() { return (void *)&r; })
+          .ok());
+  Context ctx(&rt, nullptr, reg.runtimeOwner("root"));
+
+  /* Through a path: the error as given, at the key's position. */
+  test_assert(getValue(ctx, "items[\"one\"].v")->asInt() == 3);
+  Result<PropValue> bad = getValue(ctx, "items[\"BAD\"].v");
+  test_assert(bad.status().code() == StatusCode::InvalidArgument &&
+              hasMsg(bad.status(), "keys are lowercase") &&
+              hasMsg(bad.status(), "(at offset "));
+  test_assert(getValue(ctx, "items[#4].v").status().code() ==
+              StatusCode::InvalidArgument);
+  Result<PropValue> twice = getValue(ctx, "items[\"twice\"].v");
+  test_assert(twice.status().code() == StatusCode::FailedPrecondition &&
+              hasMsg(twice.status(), "names two items"));
+  test_assert(getValue(ctx, "items[\"none\"].v").status().code() == StatusCode::NotFound);
+
+  /* Through a StableRef. */
+  Result<StableRef> one = canonicalize(ctx, P("items[\"one\"].v"));
+  test_assert(one.ok() && one->key.size() == 3);
+  test_assert(resolve(ctx, *one).ok());
+  StableRef ref = *one;
+  const auto with = [&](const char *key) {
+    ref.key[1] = KeySegment::stringKey(key);
+    return resolve(ctx, ref).status();
+  };
+  Status s = with("BAD");
+  test_assert(s.code() == StatusCode::InvalidArgument &&
+              hasMsg(s, "keys are lowercase") && hasMsg(s, "'items'"));
+  s = with("twice");
+  test_assert(s.code() == StatusCode::FailedPrecondition && hasMsg(s, "names two items"));
+  test_assert(with("none").code() == StatusCode::NotFound);
+
+  /* A collection needs one of lookup and find. */
+  ApiStruct neither("Neither");
+  CollectionAccessor n;
+  n.length = [](const PointerRef &, Context &) { return int64_t(0); };
+  n.at = [](const PointerRef &, Context &, int64_t) { return PointerRef(); };
+  n.keyOf = [](const PointerRef &, Context &, const PointerRef &) {
+    return KeySegment();
+  };
+  n.itemStruct = StructId::of("Item");
+  neither.addCollection(PropertyDef::collectionProp("items", StructId::of("Item")),
+                        std::move(n));
+  test_assert(hasMsg(reg.add(std::move(neither)).status(), "lookup (or find)"));
+}
+
 int main()
 {
+  test_find_errors();
   test_owner_crossings();
   test_review_fixes();
   test_bad_key_of();

@@ -385,6 +385,16 @@ public:
   {
     return int(stack_.size()) > 0;
   }
+  /**
+   * The record whose exec runs now: the innermost when sub-commands nest, and the record
+   * itself during a redo that runs its exec again. Null when no exec runs (also in the
+   * other slots of a record, unless an exec runs around them). For code that must know
+   * which command a write comes from, such as an undo handler.
+   */
+  const CommandRecord *innermost() const
+  {
+    return running() ? stack_[int(stack_.size()) - 1] : nullptr;
+  }
 
   /** How deep commands may nest through runSub: a command that runs itself (directly or
    * through others) fails with OutOfRange here instead of overflowing the stack. Debug
