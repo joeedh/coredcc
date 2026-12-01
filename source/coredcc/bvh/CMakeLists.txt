@@ -13,6 +13,11 @@ if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
   set(_kernel_flags -fno-fast-math -ffp-contract=off)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   set(_kernel_flags /clang:-ffp-contract=off)
+  # A host's /fp:precise (ubertopo's) implies contraction on, and clang warns that this
+  # flag overrides it. The override is the point.
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 18)
+    list(APPEND _kernel_flags -Wno-overriding-option)
+  endif()
 else()
   set(_kernel_flags /fp:precise)
 endif()

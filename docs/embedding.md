@@ -51,8 +51,12 @@ coredcc adds one global of its own, in N-API addons only:
 - coredcc's public headers use `__VA_OPT__`. An MSVC host that includes them needs
   `/Zc:preprocessor` on its own targets. coredcc sets it only on its own targets, and
   clang-cl rejects it.
-- coredcc sets one floating-point flag, on one file: `bvh/kernels.cc` is built with`n  `-ffp-contract=off` (`/fp:precise` under cl), because its triangle test needs unfused
-  products. It is a source property, so it doesn't reach the host. litestl's `attr` target
+- coredcc sets one floating-point flag, on one file: `bvh/kernels.cc` is built with
+  `-ffp-contract=off` (`/fp:precise` under cl), because its triangle test needs unfused
+  products. It is a source property, so it doesn't reach the host.
+  - A host's `/fp:precise` means contraction on to clang-cl, and clang warns that the file's
+    flag overrides it. coredcc turns that one warning off on that file
+    (`-Wno-overriding-option`), since overriding the host there is the purpose. litestl's `attr` target
   has a PUBLIC `/fp:precise`, so linking `attr` would pass that to coredcc; coredcc
   doesn't link it.
 - When the host already has litestl (ubertopo does, at `source/litestl`), coredcc uses
