@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {after, before, test} from 'node:test'
 import {root} from './checkout.mjs'
-import {GATES, judge, labelFilter, matrix} from './gate.mjs'
+import {GATES, childEnv, judge, labelFilter, matrix} from './gate.mjs'
 
 const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'coredcc-gate-test-')))
 let all = ''
@@ -108,4 +108,10 @@ test('a step that runs NW.js tests has the script dependencies', () => {
     const runsNode = !(step.exclude && new RegExp(step.exclude).test('napi-node'))
     if (step.preset.startsWith('native-') && runsNode) assert.ok(step.scripts, step.preset)
   }
+})
+
+test("the gate's commands get the caller's SCCACHE_ variables only under GitHub Actions", () => {
+  const env = {PATH: 'p', SCCACHE_DIR: 'd', sccache_log: 'l'}
+  assert.deepEqual(childEnv(env), {PATH: 'p'})
+  assert.deepEqual(childEnv({...env, GITHUB_ACTIONS: 'true'}), {...env, GITHUB_ACTIONS: 'true'})
 })

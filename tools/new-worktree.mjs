@@ -16,7 +16,7 @@ import path from 'node:path'
 import {parseArgs} from 'node:util'
 import {checkouts, git, mainCheckout} from './checkout.mjs'
 
-const MAX_WORKTREES = 3
+const MAX_WORKTREES = 4
 
 function fail(message) {
   console.error(`new-worktree: ${message}`)

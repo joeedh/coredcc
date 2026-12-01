@@ -81,12 +81,21 @@ export function judge(junit, required = []) {
   return {count: names.size, problems}
 }
 
+/**
+ * The environment of the gate's commands. coredcc's build cache launcher sets the `SCCACHE_`
+ * variables itself, and the caller's would be for another server, so they go. Under GitHub
+ * Actions they stay: there sccache is the plain launcher that ci.yml sets up.
+ */
+export function childEnv(env) {
+  if (env.GITHUB_ACTIONS === 'true') return {...env}
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !/^SCCACHE_/i.test(name)))
+}
+
 /** Runs it in the Visual Studio environment, its output appended to `log`. Null, or what failed. */
 function sh(log, args) {
   const devshell = path.join(root, 'tools', 'devshell.cmd')
   const [cmd, list] = process.platform === 'win32' ? ['cmd.exe', ['/c', devshell, ...args]] : [args[0], args.slice(1)]
-  // The build cache's launcher sets these itself; the caller's would be for another server.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^SCCACHE_/i.test(name)))
+  const env = childEnv(process.env)
   const fd = fs.openSync(log, 'a')
   fs.writeSync(fd, `\n> ${args.join(' ')}\n`)
   const r = spawnSync(cmd, list, {cwd: root, env, stdio: ['ignore', fd, fd]})

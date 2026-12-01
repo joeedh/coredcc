@@ -31,8 +31,12 @@ Only Windows is built and tested so far.
 - **Build:** `tools\devshell.cmd cmake --build --preset native-clang-debug -j 5`. Without `-j`, a machine with
   many cores may run out of memory.
 - **Test:** `tools\devshell.cmd ctest --preset native-clang-debug`. One test: add `-R test_base_signal`.
-  - Four tests run at a time (`jobs` in `CMakePresets.json`; `-j 1` for one). Those that are `SERIAL` in
-    `tests/CMakeLists.txt`, and `testapp`, run alone: their time limits are relative or tight.
+  - Four tests run at a time (`jobs` in `CMakePresets.json`; `-j 1` for one).
+  - Tests that time themselves are `SERIAL` in `tests/CMakeLists.txt`.
+    - No two of them run at once.
+    - Each takes two of the four slots, so at most two other tests run beside it.
+  - `host_litestl_werror` runs alone, because its build uses every core.
+  - `testapp` and `testapp_napi` also run alone.
 - WASM tests run in node.
 - `wasm-mt` needs COOP and COEP headers in a browser. `wasm-st` doesn't.
 
@@ -79,8 +83,17 @@ Design: [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)
 - **If a job fails,** its log has the end of the gate's log. The whole logs, and the test app's artifacts, are
   an artifact of the run: `gh run download <run> -n logs-<preset>`.
 - **To reproduce it:** `node tools/gate.mjs ci --only <preset>`.
-- There is no build cache there, so every job compiles everything.
-- The actions are pinned by commit. Node's and pnpm's versions are at the top of the file.
+- **The build cache:** mozilla's sccache, as the compiler launcher, on a local folder per preset.
+  - `actions/cache` keeps the folder between runs, together with ctest's timing data
+    (`Testing/Temporary/CTestCostData.txt`), so that ctest starts the long tests first.
+  - Runs on master write the cache, and a pull request reads master's: GitHub's caches are scoped by branch.
+  - The first run after a change to a widely included header compiles most things again.
+  - A job's log shows the cache's hits and misses in the step "Build cache statistics".
+  - A new cache starts when `SCCACHE_VERSION` (at the top of the file) changes, or when `tools/emsdk.json`
+    does.
+  - `tools/gate.mjs` passes `SCCACHE_*` variables through only under GitHub Actions. Locally, coredcc's
+    own cache launcher sets them.
+- The actions are pinned by commit. Node's, pnpm's and sccache's versions are at the top of the file.
 
 ### Claude review
 `.github/workflows/claude-review.yml` has Claude review a pull request and comment on it, through
