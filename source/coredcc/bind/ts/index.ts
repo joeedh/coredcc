@@ -21,6 +21,7 @@ import {getBindingBackend} from '@litestl/typescript-runtime'
 import type {CommandDef} from 'coredcc-gen/coredcc/CommandDef'
 import {CommandFlags} from 'coredcc-gen/coredcc/CommandFlags'
 import type {Context} from 'coredcc-gen/coredcc/Context'
+import type {PropValue} from 'coredcc-gen/coredcc/PropValue'
 import * as cd from 'coredcc-gen/coredcc/functions'
 import type {Status} from 'coredcc-gen/coredcc/Status'
 import {StatusCode} from 'coredcc-gen/coredcc/StatusCode'
@@ -164,7 +165,7 @@ export function beginGesture(ctx: Context): number {
 export function cancelGesture(ctx: Context, gesture: number) {
   check(cd.cancelGesture(ctx, BigInt(gesture)))
 }
-/** The raw, unrecorded write, for a command's exec, undo and redo. */
+/** The raw, unrecorded write, for a command's exec, undo, redo and writeInteractive. */
 export function write(ctx: Context, path: string, value: Writable) {
   withValue(ctx, value, (v) => check(cd.writeValue(ctx, path, v)))
 }
@@ -236,6 +237,13 @@ export function setCommandOutput(ctx: Context, name: string, value: Writable) {
  *   before the command is recorded, to finish the live edit. A throw cancels the command
  *   (`undo`, then `discard`), and `commitInteractive` throws (Internal, or a ScriptError's
  *   code).
+ * - `writeInteractive` is optional, for Interactive commands: while the command is open,
+ *   `cdcc.writeInteractive(ctx, path, value)` calls it instead of writing the path itself,
+ *   so the command's own undo covers the write. A throw makes that call throw (Internal,
+ *   or a ScriptError's code).
+ * - A command without `redo` is redone by running `exec` again, after its sub-commands are
+ *   discarded. So its `exec` may only run commands without `redo`, or those flagged
+ *   `CommandFlags.RerunSafe` (`cdcc.set` is); others are refused.
  * - `byteSize` (bytes held for undo) and `discard` are optional; a throw from either is
  *   ignored (reported with console.warn).
  */
@@ -245,6 +253,7 @@ export interface ScriptCommand {
   undo(ctx: Context): void
   redo?(ctx: Context): void
   finishInteractive?(ctx: Context): void
+  writeInteractive?(ctx: Context, path: string, value: Value): void
   byteSize?(): number
   discard?(): void
 }
@@ -269,7 +278,8 @@ class Adapter {
     private cmd: ScriptCommand,
     private id: string,
     hasRedoSlot: boolean,
-    hasFinishSlot: boolean
+    hasFinishSlot: boolean,
+    hasWriteSlot: boolean
   ) {
     const own = (cmd as {redo?: unknown}).redo
     if (!hasRedoSlot && typeof own === 'function') {
@@ -278,6 +288,10 @@ class Adapter {
     const finish = (cmd as {finishInteractive?: unknown}).finishInteractive
     if (!hasFinishSlot && typeof finish === 'function') {
       throw new TypeError(`${id}: finishInteractive must be a method, not a field (commit wouldn't call it)`)
+    }
+    const write = (cmd as {writeInteractive?: unknown}).writeInteractive
+    if (!hasWriteSlot && typeof write === 'function') {
+      throw new TypeError(`${id}: writeInteractive must be a method, not a field (writes would bypass it)`)
     }
   }
   canRun(ctx: Context): Status | undefined {
@@ -319,6 +333,16 @@ class Adapter {
     return inSlot(() => {
       try {
         sync('finishInteractive', this.cmd.finishInteractive?.(ctx))
+        return undefined
+      } catch (e) {
+        return statusOf(StatusCode.Internal, e)
+      }
+    })
+  }
+  writeInteractive(ctx: Context, path: string, value: PropValue): Status | undefined {
+    return inSlot(() => {
+      try {
+        sync('writeInteractive', this.cmd.writeInteractive?.(ctx, path, toJs(ctx, value)))
         return undefined
       } catch (e) {
         return statusOf(StatusCode.Internal, e)
@@ -378,11 +402,13 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sc
      * a class without it keeps redo-by-exec, and finishInteractive likewise. */
     const hasRedo = typeof Cls.prototype.redo === 'function'
     const hasFinish = typeof Cls.prototype.finishInteractive === 'function'
+    const hasWrite = typeof Cls.prototype.writeInteractive === 'function'
     const slots = ['canRun', 'exec', 'undo', 'byteSize', 'discard']
     if (hasRedo) slots.push('redo')
     if (hasFinish) slots.push('finishInteractive')
+    if (hasWrite) slots.push('writeInteractive')
     const id = spec.id
-    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, hasRedo, hasFinish))}
+    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, hasRedo, hasFinish, hasWrite))}
     /* checkCtx above: a stale ctx refused while packing the arguments would leave the
      * handle's count with nobody to release it. */
     check(cd.registerForeignCommand(ctx, def as CommandDef, backend.foreignHandle(factory), slots.join(' ')))

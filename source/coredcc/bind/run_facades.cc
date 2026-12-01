@@ -5,6 +5,7 @@
 #include "coredcc/bind/detail.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/last_used.h"
+#include "coredcc/command/set_property.h"
 #include "coredcc/parse/invocation.h"
 
 #include <optional>
@@ -276,10 +277,7 @@ Status writeInteractive(Context &ctx, const string &path, const PropValue &value
 {
   CDCC_TRY(slotGate(ctx, "writeInteractive", {}));
   CDCC_TRY(executorOf(ctx, "writeInteractive").status());
-  auto write = [&](Context &c, Command &) {
-    return coredcc::setValue(c, view(path), value);
-  };
-  return ctx.executor()->updateInteractive(ctx, write);
+  return coredcc::writeInteractive(ctx, view(path), value);
 }
 
 Status commitInteractive(Context &ctx)

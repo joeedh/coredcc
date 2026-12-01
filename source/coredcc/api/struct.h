@@ -8,6 +8,7 @@
 
 #include "coredcc/api/context.h"
 #include "coredcc/lib/block.h"
+#include "coredcc/lib/registry.h"
 #include "coredcc/props/def.h"
 
 #include "litestl/util/function.h"
@@ -131,6 +132,14 @@ public:
     dynamic_ = std::move(fn);
     return *this;
   }
+  /** How setValueUndo makes a write to this member undoable, in place of a
+   * `core.property.set` command. It wins over the owner block type's
+   * `BlockTypeInfo::setUndo`; so does the member's NoUndo flag. */
+  ApiMember &undoHandler(SetUndoFn fn)
+  {
+    undoHandler_ = std::move(fn);
+    return *this;
+  }
 
   const PropertyDef &def() const
   {
@@ -165,6 +174,10 @@ public:
   {
     return update_;
   }
+  const SetUndoFn &undoHandlerFn() const
+  {
+    return undoHandler_;
+  }
   /** Whether a hook patches its def: items, range and access then depend on the instance.
    */
   bool isDynamic() const
@@ -184,6 +197,7 @@ private:
   CollectionAccessor collection_;
   MemberUpdateFn update_;
   MemberDynamicFn dynamic_;
+  SetUndoFn undoHandler_;
 };
 
 namespace detail {

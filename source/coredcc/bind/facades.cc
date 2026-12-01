@@ -489,8 +489,9 @@ setValueGesture(Context &ctx, const string &path, const PropValue &value, int64_
 }
 Status writeValue(Context &ctx, const string &path, const PropValue &value)
 {
-  /* Elsewhere (canRun, discard, make) no record would own the change. */
-  CDCC_TRY(slotGate(ctx, "writeValue", {"exec", "undo", "redo"}));
+  /* Elsewhere (canRun, discard, make) no record would own the change. writeInteractive
+   * writes into the open command, which owns it. */
+  CDCC_TRY(slotGate(ctx, "writeValue", {"exec", "undo", "redo", "writeInteractive"}));
   return coredcc::setValue(ctx, view(path), value);
 }
 BagResult invoke(Context &ctx, const string &invocation)

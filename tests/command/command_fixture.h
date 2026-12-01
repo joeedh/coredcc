@@ -13,6 +13,7 @@
 #include "coredcc/command/undo_strategies.h"
 
 #include <cmath>
+#include <functional>
 #include <string>
 
 using namespace fixture;
@@ -322,6 +323,82 @@ struct RigProvider {
   }
 };
 inline const TypeId kRigType = TypeId::of("test.Rig");
+
+/* Commands whose exec runs a test's function, g_bodies[input `body`]: parents for
+ * sub-command tests. Body has no redo slot (it is redone by running exec again), BodyRedo
+ * has a no-op one (its sub-commands are redone in order). */
+inline std::function<Status(Context &)> g_bodies[4];
+inline int g_bodyExecs[4] = {};
+
+struct Body {
+  Status canRun(Context &) const
+  {
+    return Status();
+  }
+  Status exec(Context &ctx)
+  {
+    const int64_t i = inputInt(ctx, "body");
+    g_bodyExecs[i]++;
+    return g_bodies[i] ? g_bodies[i](ctx) : Status();
+  }
+  void undo(Context &)
+  {
+  }
+  uint64_t byteSize() const
+  {
+    return 0;
+  }
+  void discard()
+  {
+  }
+  static lbt::Struct<Body> *defineBindings()
+  {
+    auto *st = new lbt::Struct<Body>("test::Body", sizeof(Body));
+    BIND_COMMAND_CORE(st);
+    return st;
+  }
+};
+
+struct BodyRedo : Body {
+  Status redo(Context &)
+  {
+    return Status();
+  }
+  static lbt::Struct<BodyRedo> *defineBindings()
+  {
+    auto *st = new lbt::Struct<BodyRedo>("test::BodyRedo", sizeof(BodyRedo));
+    BIND_COMMAND_CORE(st);
+    BIND_STRUCT_METHOD(st, redo, MARGS("ctx"));
+    return st;
+  }
+};
+
+/* Registers a Body (or, with `redo`, a BodyRedo) command, and clears the bodies. */
+inline const CommandDef *
+addBodyCommand(Runtime &rt, const char *id, bool redo, CommandFlags flags = {})
+{
+  for (int i = 0; i < 4; i++) {
+    g_bodies[i] = nullptr;
+    g_bodyExecs[i] = 0;
+  }
+  CommandDef def(id);
+  def.flags(flags).input(PropertyDef::intProp("body"));
+  Result<const CommandDef *> d = redo ? addNativeCommand<BodyRedo>(rt, std::move(def))
+                                      : addNativeCommand<Body>(rt, std::move(def));
+  test_assert(d.ok());
+  return d.ok() ? *d : nullptr;
+}
+
+/* Runs `def` as a sub-command of the running command; `body` is its input if it has one.
+ */
+inline Status runSubOf(Context &ctx, const CommandDef &def, int64_t body = -1)
+{
+  PropertyBag in = def.newInputs();
+  if (body >= 0) {
+    test_assert(in.set("body", PropValue::ofInt(body)).ok());
+  }
+  return ctx.executor()->runSub(ctx, def, std::move(in)).status();
+}
 
 struct Setup {
   World w;

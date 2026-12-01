@@ -5,6 +5,7 @@
 #include "coredcc/command/executor.h"
 #include "coredcc/command/history_block.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/registry.h"
 #include "coredcc/parse/path.h"
 #include "coredcc/parse/path_cache.h"
 
@@ -254,8 +255,33 @@ Result<const CommandDef *> setPropertyDef(Runtime &rt)
     return d;
   }
   CommandDef def(kSetPropertyCommand);
-  def.uiName("Set Property").flags(CommandFlags::Private);
+  def.uiName("Set Property").flags(CommandFlags::Private | CommandFlags::RerunSafe);
   return addNativeCommand<SetProperty>(rt, std::move(def));
+}
+
+/* The undo handler of the path's owner block's type, or null. */
+const SetUndoFn *blockTypeHandler(Context &ctx, const ResolvedPath &rp)
+{
+  const OwnerKey &owner = rp.canonical.owner;
+  const Library *lib = ctx.library();
+  if (owner.kind != OwnerKey::Kind::Block || !lib) {
+    return nullptr;
+  }
+  const Datablock *b = lib->get(lib->find(owner.block));
+  const BlockTypeRegistry::Entry *e =
+      b ? ctx.runtime().ext<BlockTypeRegistry>().find(b->type()) : nullptr;
+  return e && e->info.setUndo ? &e->info.setUndo : nullptr;
+}
+
+/* Whether a sub-command of `rec`, at any depth, was run with the gesture. */
+bool subHasGesture(const CommandRecord &rec, uint64_t gestureId)
+{
+  for (int i = 0; i < rec.subCount(); i++) {
+    if (rec.sub(i).gesture() == gestureId || subHasGesture(rec.sub(i), gestureId)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 } // namespace
@@ -269,6 +295,12 @@ setValueUndo(Context &ctx, const Path &path, const PropValue &value, uint64_t ge
   }
   if (rp->member && rp->member->def().hasAccess(PropAccess::NoUndo)) {
     return setValue(ctx, *rp, value);
+  }
+  if (rp->member && rp->member->undoHandlerFn()) {
+    return rp->member->undoHandlerFn()(ctx, *rp, path, value, gestureId);
+  }
+  if (const SetUndoFn *handler = blockTypeHandler(ctx, *rp)) {
+    return (*handler)(ctx, *rp, path, value, gestureId);
   }
   CommandExecutor *ex = ctx.executor();
   if (!ex) {
@@ -287,12 +319,38 @@ setValueUndo(Context &ctx, const Path &path, const PropValue &value, uint64_t ge
   if (!cmd.ok()) {
     return cmd.status();
   }
-  /* Inside a command's exec it is one of that command's sub-commands. */
   Result<PropertyBag> out =
-      ex->running()
-          ? ex->runSub(ctx, std::move(cmd).value(), **def)
-          : ex->runInstance(ctx, **def, std::move(cmd).value(), (*def)->newInputs());
+      ex->runUndoable(ctx, **def, std::move(cmd).value(), gestureId, (*def)->newInputs());
   return out.ok() ? Status() : out.status();
+}
+
+Result<PropertyBag> runUndoable(Context &ctx,
+                                const CommandDef &def,
+                                Owned<Command> cmd,
+                                uint64_t gestureId,
+                                PropertyBag inputs)
+{
+  CommandExecutor *ex = ctx.executor();
+  if (!ex) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         "runUndoable: the Context has no executor");
+  }
+  return ex->runUndoable(ctx, def, std::move(cmd), gestureId, std::move(inputs));
+}
+
+Status writeInteractive(Context &ctx, std::string_view path, const PropValue &value)
+{
+  CommandExecutor *ex = ctx.executor();
+  if (!ex) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         "writeInteractive: the Context has no executor");
+  }
+  return ex->updateInteractive(ctx, [&](Context &c, Command &cmd) {
+    if (cmd.hasWriteInteractive()) {
+      return cmd.writeInteractive(c, litestl::util::string(std::string(path)), value);
+    }
+    return setValue(c, path, value);
+  });
 }
 
 uint64_t beginGesture(Runtime &rt)
@@ -316,10 +374,17 @@ Status cancelGesture(Context &ctx, uint64_t gestureId)
     return Status::error(StatusCode::FailedPrecondition,
                          "cancelGesture: the Context has no executor");
   }
-  return ctx.executor()->revertHead(ctx, [gestureId](CommandRecord &rec) {
-    const SetProperty *set = rec.command().as<SetProperty>();
-    return set && set->gesture == gestureId;
-  });
+  UndoHistory *history = ctx.executor()->history();
+  if (const CommandRecord *head = history ? history->head() : nullptr) {
+    if (head->gesture() != gestureId && subHasGesture(*head, gestureId)) {
+      return Status::error(StatusCode::FailedPrecondition,
+                           ("cancelGesture: the gesture's records are inside '" +
+                            std::string(head->def().name().c_str()) + "'")
+                               .c_str());
+    }
+  }
+  return ctx.executor()->revertHead(
+      ctx, [gestureId](CommandRecord &rec) { return rec.gesture() == gestureId; });
 }
 
 Status setValueUndo(Context &ctx,

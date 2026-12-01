@@ -58,6 +58,16 @@ public:
   {
     return int(subs_.size());
   }
+  /** Sub-command `i`, in the order they ran. */
+  const CommandRecord &sub(int i) const
+  {
+    return *subs_[i];
+  }
+  /** The gesture it was run under (`runUndoable`), for cancelGesture; 0 for none. */
+  uint64_t gesture() const
+  {
+    return gesture_;
+  }
 
   /** Bytes held for undo, sub-commands included. */
   uint64_t byteSize() const;
@@ -104,6 +114,9 @@ private:
   /** The executor's. */
   Runtime *rt_ = nullptr;
   bool fromFactory_ = false;
+  /** It was started as another command's sub-command. */
+  bool sub_ = false;
+  uint64_t gesture_ = 0;
   uint64_t historyId_ = 0;
   std::optional<StableRef> prefix_;
   /** byteSize() when the history took it, for the budget's running total. */
@@ -286,9 +299,28 @@ public:
    * a button: canRun slots should be cheap.
    */
   Status canRun(Context &ctx, const CommandDef &def, PropertyBag inputs);
-  /** From inside exec: runs a command into the running command's group. */
+  /**
+   * From inside exec: runs a command into the running command's group.
+   *
+   * The re-run rule: redoing a command without a `redo` slot discards its sub-commands
+   * and runs its exec again, so under such a command (at any depth) only commands without
+   * a `redo` slot, or RerunSafe ones, may run. Any other is refused with
+   * FailedPrecondition before its canRun, naming both. Not checked when nothing of the
+   * run can be redone: no history, or a top-level command that is NoUndo or an
+   * UndoBarrier.
+   */
   Result<PropertyBag> runSub(Context &ctx, const CommandDef &def, PropertyBag inputs);
   Result<PropertyBag> runSub(Context &ctx, Owned<Command> cmd, const CommandDef &def);
+  /**
+   * runSub inside a command's exec, else runInstance (a null `cmd` makes one from the
+   * def's factory). The record gets `gestureId` (CommandRecord::gesture), which
+   * cancelGesture matches. setValueUndo and undo handlers run their commands with it.
+   */
+  Result<PropertyBag> runUndoable(Context &ctx,
+                                  const CommandDef &def,
+                                  Owned<Command> cmd,
+                                  uint64_t gestureId,
+                                  PropertyBag inputs);
 
   /** Undo or redo; while an interactive command is open, only cancels it. */
   Status undo(Context &ctx);
@@ -360,8 +392,18 @@ public:
   static constexpr int kMaxNesting = 32;
 
 private:
-  Result<RecordPtr>
-  start(Context &ctx, const CommandDef &def, Owned<Command> cmd, PropertyBag inputs);
+  Result<RecordPtr> start(Context &ctx,
+                          const CommandDef &def,
+                          Owned<Command> cmd,
+                          PropertyBag inputs,
+                          uint64_t gesture = 0);
+  /** The re-run rule (runSub) for a command about to run under the stack. */
+  Status checkRerun(const CommandDef &def, Command &cmd) const;
+  Result<PropertyBag> runTop(Context &ctx,
+                             const CommandDef &def,
+                             Owned<Command> cmd,
+                             PropertyBag inputs,
+                             uint64_t gesture);
   Status execRecord(Context &ctx, CommandRecord &rec);
   /** exec with `rec` on the sub-command stack, where runSub is allowed. */
   Status execFrame(Context &ctx, CommandRecord &rec);
@@ -372,8 +414,11 @@ private:
   /** `s`, with a pending sticky error taken and folded in. */
   Status collect(Status s);
   void discardRecord(CommandRecord &rec);
-  Result<PropertyBag>
-  subRun(Context &ctx, const CommandDef &def, Owned<Command> cmd, PropertyBag inputs);
+  Result<PropertyBag> subRun(Context &ctx,
+                             const CommandDef &def,
+                             Owned<Command> cmd,
+                             PropertyBag inputs,
+                             uint64_t gesture = 0);
 
   /* A record's redo-by-exec pushes itself so the exec's runSub calls land in it. */
   friend class CommandRecord;

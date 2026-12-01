@@ -548,6 +548,78 @@ describe('coredcc wasm-st UI', () => {
     )
   })
 
+  test('interactive commands: writeInteractive goes to the command when it has the slot', () => {
+    const seen: [string, unknown][] = []
+    let fail = false
+    class WriteDrag extends Drag {
+      writeInteractive(c: Context, path: string, value: cdcc.Value) {
+        seen.push([path, value])
+        if (fail) throw new ScriptError(StatusCode.OutOfRange, 'not that one')
+        cdcc.write(c, path, (value as number) * 2)
+      }
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.drag', inputs: {note: ''}, flags: CommandFlags.Interactive}, WriteDrag)
+    weigh()
+    cdcc.beginInteractive(ctx, 'ts.drag', {note: 'x'}, {prefix: '/items["Ball"]'})
+    cdcc.writeInteractive(ctx, 'weight', 3)
+    assert.deepEqual(seen, [['weight', 3]])
+    assert.equal(cdcc.get(ctx, ball), 6, 'the command wrote it')
+    fail = true
+    assert.throws(() => cdcc.writeInteractive(ctx, 'weight', 4), fails(StatusCode.OutOfRange, /not that one/))
+    assert.equal(cdcc.get(ctx, ball), 6)
+    fail = false
+    cdcc.commitInteractive(ctx)
+    cdcc.undo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 1)
+    cdcc.redo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 6)
+
+    class Field extends Drag {
+      writeInteractive = () => {}
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.field', inputs: {note: ''}, flags: CommandFlags.Interactive}, Field)
+    assert.throws(
+      () => cdcc.beginInteractive(ctx, 'ts.field', {note: 'x'}, {prefix: '/items["Ball"]'}),
+      fails(StatusCode.Internal, /writeInteractive must be a method/)
+    )
+  })
+
+  test('a command without redo may run cdcc.set, and only RerunSafe commands with redo', () => {
+    weigh()
+    assert.equal(typeof CommandFlags.RerunSafe, 'number')
+    class Sets implements ScriptCommand {
+      exec(c: Context) {
+        cdcc.set(c, 'weight', 4)
+      }
+      undo() {}
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.sets'}, Sets)
+    class WeighRedo extends Weigh {
+      redo(c: Context) {
+        cdcc.write(c, 'weight', this.before + (cdcc.commandInput(c, 'by') as number))
+      }
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.weighRedo', inputs: {by: cdcc.float(1)}}, WeighRedo)
+    class Weighs implements ScriptCommand {
+      exec(c: Context) {
+        cdcc.run(c, 'ts.weighRedo', {by: 2})
+      }
+      undo() {}
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.weighs'}, Weighs)
+    cdcc.run(ctx, 'ts.sets', {}, {prefix: '/items["Ball"]'})
+    assert.equal(cdcc.get(ctx, ball), 4)
+    cdcc.undo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 1)
+    cdcc.redo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 4)
+    assert.throws(
+      () => cdcc.run(ctx, 'ts.weighs', {}, {prefix: '/items["Ball"]'}),
+      fails(StatusCode.FailedPrecondition, /'ts.weighs' has no redo slot.*isn't RerunSafe/)
+    )
+    assert.equal(cdcc.get(ctx, ball), 4)
+  })
+
   test('the last command, again with other inputs', () => {
     weigh()
     assert.equal(cdcc.lastCommand(ctx), undefined)

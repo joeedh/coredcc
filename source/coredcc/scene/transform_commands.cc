@@ -569,6 +569,7 @@ Status detail::registerTransformCommands(Runtime &rt)
 
   CommandDef parent(kSetObjectParentCommand);
   parent.uiName("Set Parent")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::pointerProp("parent", StructId()))
       .input(keepWorld())
       .input(detail::objectsInput())
@@ -578,6 +579,7 @@ Status detail::registerTransformCommands(Runtime &rt)
 
   CommandDef type(kSetObjectTransformTypeCommand);
   type.uiName("Set Transform Type")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::stringProp("type").defaultValue(
           PropValue::ofString(kTrsTransform)))
       .input(keepWorld())
@@ -588,6 +590,7 @@ Status detail::registerTransformCommands(Runtime &rt)
 
   CommandDef mode(kSetObjectRotationModeCommand);
   mode.uiName("Set Rotation Mode")
+      .flags(CommandFlags::RerunSafe)
       .input(models::orderEnum("mode").item("QUATERNION", trs::kQuaternionMode))
       .input(detail::objectsInput())
       .output(skipped());
@@ -598,6 +601,7 @@ Status detail::registerTransformCommands(Runtime &rt)
 
   CommandDef del(kDeleteObjectCommand);
   del.uiName("Delete Objects")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::boolProp("keepChildrenWorld")
                  .defaultValue(PropValue::ofBool(true)))
       .input(detail::objectsInput())

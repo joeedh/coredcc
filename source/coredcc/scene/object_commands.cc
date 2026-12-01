@@ -275,6 +275,7 @@ Status detail::registerObjectCommands(Runtime &rt)
   };
   CommandDef flags(kSetObjectFlagsCommand);
   flags.uiName("Set Object Flags")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::flagsProp("flags")
                  .item("HIDDEN", int64_t(ObjectFlags::Hidden))
                  .item("UNSELECTABLE", int64_t(ObjectFlags::Unselectable)))
@@ -285,6 +286,7 @@ Status detail::registerObjectCommands(Runtime &rt)
 
   CommandDef locks(kSetObjectLocksCommand);
   locks.uiName("Lock Channels")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::stringProp("channels"))
       .input(on())
       .input(objectsInput())
@@ -293,6 +295,7 @@ Status detail::registerObjectCommands(Runtime &rt)
 
   CommandDef world(kSetObjectWorldCommand);
   world.uiName("Set World Matrix")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::stringProp("objects").access(PropAccess::NotRemembered))
       .input(PropertyDef::stringProp("matrices").access(PropAccess::NotRemembered))
       .input(PropertyDef::enumProp("mode")

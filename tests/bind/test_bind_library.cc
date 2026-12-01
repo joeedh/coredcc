@@ -278,6 +278,12 @@ static void test_slots()
     return true;
   };
   cmd.methods["undo"] = [](void **, void *, litestl::util::string *) { return true; };
+  /* With a redo slot: a command without one may not run core.library.append (the re-run
+   * rule of runSub). */
+  cmd.methods["redo"] = [](void **, void *ret, litestl::util::string *) {
+    new (ret) Status();
+    return true;
+  };
   cmd.methods["discard"] = [](void **, void *, litestl::util::string *err) {
     *err = "discard: Error: not today";
     return false;
@@ -292,9 +298,10 @@ static void test_slots()
     return true;
   };
   CommandDef *def = sc::newCommandDef("js.append");
-  test_assert(sc::registerForeignCommand(
-                  c.ctx, *def, host.add(factory), "canRun exec undo byteSize discard")
-                  .ok());
+  test_assert(
+      sc::registerForeignCommand(
+          c.ctx, *def, host.add(factory), "canRun exec undo redo byteSize discard")
+          .ok());
   litestl::alloc::Delete(def);
   test_assert(sc::invoke(c.ctx, "js.append()").status.ok());
   if (log != "busy;busy;busy;busy;busy;appended;") {

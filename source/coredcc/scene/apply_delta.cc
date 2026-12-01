@@ -249,8 +249,9 @@ lbt::Struct<ApplyDelta> *ApplyDelta::defineBindings()
 
 Status detail::registerDeltaCommands(Runtime &rt)
 {
-  CDCC_TRY(
-      addCommandOnce<ApplyDelta>(rt, deltaDef(kApplyObjectDeltaCommand, "Transform")));
+  CommandDef apply = deltaDef(kApplyObjectDeltaCommand, "Transform");
+  apply.flags(CommandFlags::RerunSafe); /* the delta repeats from the restored state */
+  CDCC_TRY(addCommandOnce<ApplyDelta>(rt, std::move(apply)));
   CommandDef drag = deltaDef(kDragObjectDeltaCommand, "Transform (Drag)");
   drag.flags(CommandFlags::Interactive | CommandFlags::Private);
   return addCommandOnce<ApplyDelta>(rt, std::move(drag));

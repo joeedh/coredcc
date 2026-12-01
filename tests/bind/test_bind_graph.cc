@@ -491,6 +491,11 @@ void registerHooks(Doc &d, Host &host, Hooks *hooks)
       hooks->undo(*static_cast<Context *>(args[0]));
       return true;
     };
+    /* A command without redo may not run commands that make nodes or blocks. */
+    o.methods["redo"] = [](void **, void *r, string *) {
+      new (r) Status();
+      return true;
+    };
     o.methods["byteSize"] = [](void **, void *r, string *) {
       *static_cast<uint64_t *>(r) = 0;
       return true;
@@ -500,9 +505,10 @@ void registerHooks(Doc &d, Host &host, Hooks *hooks)
     return true;
   };
   CommandDef *def = sc::newCommandDef("js.cmd");
-  test_assert(sc::registerForeignCommand(
-                  d.ctx, *def, host.add(factory), "canRun exec undo byteSize discard")
-                  .ok());
+  test_assert(
+      sc::registerForeignCommand(
+          d.ctx, *def, host.add(factory), "canRun exec undo redo byteSize discard")
+          .ok());
   litestl::alloc::Delete(def);
 }
 

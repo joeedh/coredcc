@@ -8,6 +8,7 @@
 #include "coredcc/base/runtime.h"
 #include "coredcc/lib/provider.h"
 
+#include "litestl/util/function.h"
 #include "litestl/util/map.h"
 #include "litestl/util/string.h"
 #include "litestl/util/vector.h"
@@ -71,6 +72,25 @@ enum class BlockStorage : uint8_t {
   Transient,
 };
 
+class Context;
+class PropValue;
+struct Path;
+struct ResolvedPath;
+
+/**
+ * How `setValueUndo` makes a datapath write undoable, in place of a `core.property.set`
+ * command (a member's or a block type's undo handler; see `ApiMember::undoHandler`). It
+ * is called after the path is resolved for writing, with the path as given and the
+ * gesture id (0 for none). It runs its own command, normally through `runUndoable`, or
+ * calls `setValue` itself when it knows the write is already covered by an open undo
+ * step.
+ */
+using SetUndoFn = litestl::util::function<Status(Context &ctx,
+                                                 const ResolvedPath &rp,
+                                                 const Path &path,
+                                                 const PropValue &value,
+                                                 uint64_t gestureId)>;
+
 /** A block type, as a client registers it. */
 struct BlockTypeInfo {
   /** The full type name, e.g. "coredcc.Mesh"; its TypeId is the registry key. */
@@ -81,6 +101,9 @@ struct BlockTypeInfo {
   /** The payload version serialize writes; deserialize reads it and older ones. */
   uint32_t payloadVersion = 1;
   BlockStorage storage = BlockStorage::Unspecified;
+  /** Optional: how `setValueUndo` undoes writes to members under blocks of this type, at
+   * any depth of nested structs. A member's own handler or NoUndo flag wins over it. */
+  SetUndoFn setUndo;
 };
 
 /**

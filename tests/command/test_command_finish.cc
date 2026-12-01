@@ -1,5 +1,7 @@
 /* The optional finishInteractive slot: commit calls it before pushing, and a failure
- * cancels the command (ubertopo plan 2026-11-29-delegated-undo §3.5). */
+ * cancels the command (ubertopo plan 2026-11-29-delegated-undo §3.5). The optional
+ * writeInteractive slot, which writeInteractive calls (2026-11-30-datapath-undo §3.2.3).
+ */
 #include "command_fixture.h"
 
 #include <cstring>
@@ -167,6 +169,64 @@ static void test_without_slot()
   test_assert(g_finish.calls == 0);
 }
 
+/* Drag, with writeInteractive: writes twice the value, and logs the call. */
+struct WriteDrag : Drag {
+  Status writeInteractive(Context &ctx,
+                          const litestl::util::string &path,
+                          const PropValue &value)
+  {
+    g_log += std::string("write ") + path.c_str() + " " +
+             std::to_string(value.asFloat()) + ";";
+    if (value.asFloat() < 0) {
+      return Status::error(StatusCode::OutOfRange, "no negative strength");
+    }
+    return setValue(ctx, path.c_str(), PropValue::ofFloat(2 * value.asFloat()));
+  }
+  static lbt::Struct<WriteDrag> *defineBindings()
+  {
+    auto *st = new lbt::Struct<WriteDrag>("test::WriteDrag", sizeof(WriteDrag));
+    BIND_COMMAND_CORE(st);
+    BIND_STRUCT_METHOD(st, redo, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, writeInteractive, MARGS("ctx", "path", "value"));
+    return st;
+  }
+};
+
+/* writeInteractive reaches the open command's slot when it has one, else setValue. */
+static void test_write_interactive()
+{
+  Setup s;
+  const CommandDef *writeDrag = *addNativeCommand<WriteDrag>(
+      s.w.rt, CommandDef("test.writeDrag").flags(CommandFlags::Interactive));
+  const PropValue v = PropValue::ofFloat(0.25);
+  /* No open command. */
+  test_assert(writeInteractive(s.ctx, "tool.strength", v).code() ==
+              StatusCode::FailedPrecondition);
+  /* With the slot: the command writes, and gets the path as given. */
+  test_assert(s.ex.beginInteractive(s.ctx, *writeDrag, writeDrag->newInputs()).ok());
+  test_assert(s.ex.interactiveCommand()->hasWriteInteractive());
+  g_log.clear();
+  test_assert(writeInteractive(s.ctx, "tool.strength", v).ok());
+  test_assert(g_log == "write tool.strength 0.250000;" && s.w.tool.strength == 0.5);
+  test_assert(writeInteractive(s.ctx, "tool.strength", PropValue::ofFloat(0.375)).ok() &&
+              s.w.tool.strength == 0.75);
+  /* Its error comes back, and the drag stays open. */
+  test_assert(writeInteractive(s.ctx, "tool.strength", PropValue::ofFloat(-1)).code() ==
+              StatusCode::OutOfRange);
+  test_assert(s.ex.interactiveOpen() && s.w.tool.strength == 0.75);
+  test_assert(s.ex.commit(s.ctx).ok() && s.history.size() == 1);
+  test_assert(s.ex.undo(s.ctx).ok() && s.w.tool.strength == 0.5);
+  test_assert(s.ex.redo(s.ctx).ok() && s.w.tool.strength == 0.75);
+  /* Without it: setValue, as before. */
+  test_assert(s.ex.beginInteractive(s.ctx, *s.drag, s.drag->newInputs()).ok());
+  test_assert(!s.ex.interactiveCommand()->hasWriteInteractive());
+  g_log.clear();
+  test_assert(writeInteractive(s.ctx, "tool.strength", v).ok());
+  test_assert(g_log.empty() && s.w.tool.strength == 0.25);
+  test_assert(writeInteractive(s.ctx, "tool.nope", v).code() == StatusCode::NotFound);
+  test_assert(s.ex.cancel(s.ctx).ok() && s.w.tool.strength == 0.75);
+}
+
 int main()
 {
   test_called_before_push();
@@ -174,5 +234,6 @@ int main()
   test_not_called_on_cancel();
   test_no_commands_inside();
   test_without_slot();
+  test_write_interactive();
   return test_end();
 }

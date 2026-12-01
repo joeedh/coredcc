@@ -283,8 +283,9 @@ Status commandDefIcon(CommandDef &def, const string &s)
 
 Status commandDefFlags(CommandDef &def, uint32_t flags)
 {
-  const uint32_t known = uint32_t(CommandFlags::Private | CommandFlags::NoUndo |
-                                  CommandFlags::UndoBarrier | CommandFlags::Interactive);
+  const uint32_t known =
+      uint32_t(CommandFlags::Private | CommandFlags::NoUndo | CommandFlags::UndoBarrier |
+               CommandFlags::Interactive | CommandFlags::RerunSafe);
   if ((flags & ~known) != 0) {
     return error(StatusCode::InvalidArgument,
                  "commandDefFlags: unknown flag bits " + std::to_string(flags & ~known));

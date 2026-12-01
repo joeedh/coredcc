@@ -39,6 +39,10 @@ namespace coredcc {
  *   fails, or leaves a sticky error, the executor cancels the command (`undo`, then
  *   `discard`) and returns the error, and nothing is pushed. Only `commit` calls it, and
  *   only for an interactive command.
+ * - `writeInteractive` (optional): a write to `path` during the open interactive
+ *   command's live phase (`coredcc::writeInteractive`, a slider drag). The command writes
+ *   the value so that its own undo covers it. Without the slot the write is a raw
+ *   `setValue`, which the command's undo doesn't know about.
  * - `byteSize`: bytes held for undo, for the history's budget.
  * - `discard`: the command leaves the history for good (redo truncation, the budget);
  *   release journal steps and the like. The object is destroyed after.
@@ -75,6 +79,16 @@ struct Command : IfaceRef {
   {
     return CDCC_CALL(finishInteractive, ctx);
   }
+  bool hasWriteInteractive() const
+  {
+    return CDCC_HAS(writeInteractive);
+  }
+  Status writeInteractive(Context &ctx,
+                          const litestl::util::string &path,
+                          const PropValue &value)
+  {
+    return CDCC_CALL(writeInteractive, ctx, path, value);
+  }
   uint64_t byteSize() const
   {
     return CDCC_CALL(byteSize);
@@ -103,6 +117,7 @@ struct Command : IfaceRef {
     BIND_STRUCT_METHOD(st, undo, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, redo, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, finishInteractive, MARGS("ctx"));
+    BIND_OPTIONAL_METHOD(st, writeInteractive, MARGS("ctx", "path", "value"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS());
     BIND_STRUCT_METHOD(st, discard, MARGS());
     BIND_OPTIONAL_METHOD(st, foldKey, MARGS());
@@ -120,6 +135,16 @@ enum class CommandFlags : uint32_t {
   UndoBarrier = 1 << 2,
   /** Runs through beginInteractive/commit/cancel; needs a `redo` slot. */
   Interactive = 1 << 3,
+  /**
+   * Safe to discard and run again: undone, discarded, then made again the same way (by
+   * its parent's exec, from the same inputs and document state) and run, it gives the
+   * same state with the same identities. Only such commands, and commands without a
+   * `redo` slot, may run as sub-commands of a command without one, because redoing that
+   * command discards its sub-commands and runs its exec again (CommandExecutor::runSub).
+   * A command that makes blocks or ids, or whose discard of an undone run destroys
+   * anything, doesn't qualify, and neither does an Interactive one.
+   */
+  RerunSafe = 1 << 4,
 };
 CDCC_FLAG_OPERATORS(CommandFlags)
 
