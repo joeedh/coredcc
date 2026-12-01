@@ -148,8 +148,9 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
       break;
     case MemberKind::Collection: {
       const CollectionAccessor &c = m.collection();
-      if (!c.length || !c.at || !c.lookup || !c.keyOf) {
-        return fail("collection '" + mname + "' needs length, at, lookup and keyOf");
+      if (!c.length || !c.at || !(c.lookup || c.find) || !c.keyOf) {
+        return fail("collection '" + mname +
+                    "' needs length, at, lookup (or find) and keyOf");
       }
       if (!c.itemStruct) {
         return fail("collection '" + mname + "' has no item struct");

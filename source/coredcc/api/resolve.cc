@@ -36,6 +36,19 @@ Status err(StatusCode code, const std::string &msg)
   return Status::error(code, msg.c_str());
 }
 
+/* An item by key: through `find` when the collection has it, which may fail, else
+ * `lookup`. Null is no such item. */
+Result<PointerRef> findItem(const CollectionAccessor &c,
+                            const PointerRef &self,
+                            Context &ctx,
+                            const KeySegment &key)
+{
+  if (c.find) {
+    return c.find(self, ctx, key);
+  }
+  return c.lookup(self, ctx, key);
+}
+
 PointerRef blockPointer(Context &ctx, const OwnerKey &owner);
 
 /* The struct an owner's keys start from: a block's data, or a runtime owner. */
@@ -288,10 +301,16 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
                             m->name() + "' (length " + std::to_string(len) + ")"));
         }
         item = c.at(w.cur, w.ctx, sub.index);
-      } else if (sub.kind == SegmentKind::StringKey) {
-        item = c.lookup(w.cur, w.ctx, KeySegment::stringKey(sub.text.c_str()));
-      } else if (sub.kind == SegmentKind::HandleKey) {
-        item = c.lookup(w.cur, w.ctx, KeySegment::ofHandle(sub.index));
+      } else if (sub.kind == SegmentKind::StringKey || sub.kind == SegmentKind::HandleKey)
+      {
+        const KeySegment key = sub.kind == SegmentKind::StringKey
+                                   ? KeySegment::stringKey(sub.text.c_str())
+                                   : KeySegment::ofHandle(sub.index);
+        Result<PointerRef> found = findItem(c, w.cur, w.ctx, key);
+        if (!found.ok()) {
+          return at(sub, found.status());
+        }
+        item = *found;
       } else if (sub.kind == SegmentKind::Member) {
         Status s = err(StatusCode::NotFound,
                        std::string("collection '") + m->name() + "' has no member '" +
@@ -478,7 +497,14 @@ Result<ResolvedPath> resolve(Context &ctx, const StableRef &ref)
                      "' needs an item key");
     }
     const KeySegment &k = ref.key[j + 1];
-    PointerRef item = m->collection().lookup(w.cur, ctx, k);
+    Result<PointerRef> found = findItem(m->collection(), w.cur, ctx, k);
+    if (!found.ok()) {
+      return Status::error(
+          found.status().code(),
+          (std::string("resolve: '") + m->name() + "': " + found.status().message())
+              .c_str());
+    }
+    PointerRef item = *found;
     if (item.isNull()) {
       return err(StatusCode::NotFound,
                  std::string("resolve: no item with that key in '") + m->name() + "'");

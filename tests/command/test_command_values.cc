@@ -721,6 +721,65 @@ static void test_cancel_gesture_records()
   test_assert(cancelGesture(*s.hctx, g).ok() && s.history.size() == 2);
 }
 
+/* Records innermost() in its exec, and runs itself as a sub-command while `depth` > 0. */
+static std::vector<const CommandRecord *> g_innermost;
+struct Probe {
+  Status canRun(Context &) const
+  {
+    return Status();
+  }
+  Status exec(Context &ctx)
+  {
+    g_innermost.push_back(ctx.executor()->innermost());
+    const int64_t depth = inputInt(ctx, "depth");
+    if (depth == 0) {
+      return Status();
+    }
+    const CommandDef *self = ctx.runtime().ext<CommandRegistry>().find("test.probe");
+    PropertyBag in = self->newInputs();
+    test_assert(in.set("depth", PropValue::ofInt(depth - 1)).ok());
+    return ctx.executor()->runSub(ctx, *self, std::move(in)).status();
+  }
+  void undo(Context &)
+  {
+  }
+  uint64_t byteSize() const
+  {
+    return 0;
+  }
+  void discard()
+  {
+  }
+  static lbt::Struct<Probe> *defineBindings()
+  {
+    auto *st = new lbt::Struct<Probe>("test::Probe", sizeof(Probe));
+    BIND_COMMAND_CORE(st);
+    return st;
+  }
+};
+
+/* innermost(): the record whose exec runs, the sub-command's inside it. */
+static void test_innermost()
+{
+  Setup s;
+  const CommandDef *probe = *addNativeCommand<Probe>(
+      s.w.rt, CommandDef("test.probe").input(PropertyDef::intProp("depth")));
+  g_innermost.clear();
+  test_assert(s.ex.innermost() == nullptr);
+  PropertyBag in = probe->newInputs();
+  test_assert(in.set("depth", PropValue::ofInt(1)).ok());
+  test_assert(s.ex.run(s.ctx, *probe, std::move(in)).ok());
+  test_assert(s.ex.innermost() == nullptr && g_innermost.size() == 2);
+  const CommandRecord *top = &s.history.at(0);
+  test_assert(g_innermost[0] == top && g_innermost[1] != top &&
+              g_innermost[1] != nullptr);
+  test_assert(top->subCount() == 1);
+  /* Redo runs the exec again (Probe has no redo slot): the record itself is innermost. */
+  test_assert(s.ex.undo(s.ctx).ok() && s.ex.redo(s.ctx).ok());
+  test_assert(g_innermost.size() == 4 && g_innermost[2] == top);
+  test_assert(g_innermost[3] != top && g_innermost[3] != nullptr);
+}
+
 int main()
 {
   test_set_value_undo();
@@ -733,5 +792,6 @@ int main()
   test_registration();
   test_undo_handlers();
   test_cancel_gesture_records();
+  test_innermost();
   return test_end();
 }
