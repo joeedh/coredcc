@@ -87,7 +87,12 @@ Design: [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)
 `anthropics/claude-code-action`.
 - **When:** once when a pull request is opened, reopened or marked ready. Not drafts, not later pushes, and not
   pull requests from forks, whose runs get no secrets.
-- **Another review:** add the label `claude-review` (remove it first if it is already there).
+- **Another review:** add the label `claude-review` (remove it first if it is already there). This only works once
+  the pull request's branch contains the workflow, because a `pull_request` event uses the workflow files of the
+  branch merged into master; rebase an older branch first.
+- **Asking Claude:** a comment that mentions `@claude`, on a pull request or an issue, gets an answer from
+  `.github/workflows/claude.yml` ("@claude review this"). Comment events use master's workflow, so this works on
+  any pull request. It can comment but not push.
 - **Needs** the Claude GitHub app installed on the repository (https://github.com/apps/claude) and the
   repository secret `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`. To bill an API key instead, set
   `ANTHROPIC_API_KEY` and change the workflow's `claude_code_oauth_token` input to `anthropic_api_key`.
