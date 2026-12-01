@@ -32,6 +32,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   `UnrealHistory`, with what coredcc needs for them; [risks and research](plans/2026-11-29-p6b-integration-spikes-risks.md).
 - [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md): a C++ host for agents (forgedcc),
   with UberTopo, a renderer and kits, and what of it belongs in coredcc. Strategy only; each step gets a plan.
+- [A1: kits](plans/2026-12-01-a1-kits.md): the first step of the host strategy's Track A. Which kit registered
+  what, a kit's manifest, and loading one.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 
