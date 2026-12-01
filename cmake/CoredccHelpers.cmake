@@ -72,7 +72,8 @@ endfunction()
 # One executable per test, registered with CTest. LITESTL_TEST_NO_BREAK stops a failing
 # test_assert from calling __debugbreak (6.5 s per failure under ctest otherwise).
 # Tests run at the same time (CMakePresets.json). SERIAL is for those whose time limits are
-# relative, or near what they take: they run alone.
+# relative, or near what they take: no two of them run at once, and each takes two of
+# ctest's four slots, so at most two other tests run beside it.
 function(coredcc_test name)
   cmake_parse_arguments(ARG "SERIAL" "" "SOURCES;DEPS" ${ARGN})
   add_executable(${name} ${ARG_SOURCES})
@@ -83,7 +84,7 @@ function(coredcc_test name)
   add_test(NAME ${name} COMMAND ${name})
   set_tests_properties(${name} PROPERTIES ENVIRONMENT "LITESTL_TEST_NO_BREAK=1")
   if(ARG_SERIAL)
-    set_tests_properties(${name} PROPERTIES RUN_SERIAL TRUE)
+    set_tests_properties(${name} PROPERTIES RESOURCE_LOCK coredcc_timing PROCESSORS 2)
   endif()
 endfunction()
 

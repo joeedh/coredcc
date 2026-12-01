@@ -62,8 +62,9 @@ foreach(_lang C CXX)
   if(DEFINED CACHE{CMAKE_${_lang}_COMPILER_LAUNCHER})
     set(_own "$CACHE{CMAKE_${_lang}_COMPILER_LAUNCHER}")
     message(STATUS "coredcc: CMAKE_${_lang}_COMPILER_LAUNCHER is given: '${_own}'")
+    # Under GitHub Actions (ci.yml) a plain sccache on TCP is what's meant.
     if(_own MATCHES "sccache" AND NOT _own MATCHES "SCCACHE_SERVER_PIPE="
-       AND NOT DEFINED ENV{SCCACHE_SERVER_PIPE})
+       AND NOT DEFINED ENV{SCCACHE_SERVER_PIPE} AND NOT "$ENV{GITHUB_ACTIONS}" STREQUAL "true")
       message(WARNING "This sccache launcher sets no SCCACHE_SERVER_PIPE, so it starts a "
         "TCP server. Clear CMAKE_${_lang}_COMPILER_LAUNCHER to use coredcc's build cache.")
     endif()

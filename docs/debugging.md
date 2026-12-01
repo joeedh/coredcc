@@ -527,6 +527,14 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   another checkout would get the wrong string.
 - **wasm in a worktree** uses the main checkout's emsdk (`cmake/Emscripten.cmake`). Build
   folders from before 2026-11-24 need `cmake --fresh --preset wasm-st`.
+- **CI's cache** is mozilla's sccache, not the fork (`docs/building.md`, "CI").
+  - For cl and clang-cl it keys on preprocessed text that has no line markers. A change that only moves code
+    lines can therefore hit, and the object's debug info then has old line numbers. The fork fixes this
+    (d64d0f07).
+  - A CI crash stack whose lines look off by a few: rerun the job with the cache off (delete the preset's
+    `build-<preset>-...` caches under Actions, Caches).
+  - For wasm it keys on `em++.bat`, which doesn't change between emsdk versions. So the cache's key includes
+    `tools/emsdk.json`.
 - **Line endings:** `git ls-files --eol` shows files that differ from a fresh checkout
   (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.

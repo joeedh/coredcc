@@ -195,15 +195,18 @@ coredcc_compile_fail(iface_wrong_arg_type
   DEPS coredcc_base)
 
 # A host that supplies litestl without SYSTEM (tests/host/), as UberTopo does: coredcc's
-# targets build there with warnings as errors.
+# targets build there with warnings as errors. Debug info goes in the objects so that CI's
+# build cache can keep them (a shared PDB can't be cached). Its build uses every core, so it
+# takes all four of ctest's slots and runs alone.
 if(NOT EMSCRIPTEN)
   add_test(NAME host_litestl_werror
     COMMAND "${CMAKE_CTEST_COMMAND}" -C $<CONFIG> --build-and-test
       "${CMAKE_CURRENT_SOURCE_DIR}/host" "${CMAKE_CURRENT_BINARY_DIR}/host_litestl_werror"
       --build-generator "${CMAKE_GENERATOR}" --build-target host_probe
       --build-options "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}" "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
-        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" "-DCOREDCC_HOST_LITESTL=${COREDCC_LITESTL_DIR}")
-  set_tests_properties(host_litestl_werror PROPERTIES TIMEOUT 600)
+        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" "-DCOREDCC_HOST_LITESTL=${COREDCC_LITESTL_DIR}"
+        "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded")
+  set_tests_properties(host_litestl_werror PROPERTIES TIMEOUT 600 PROCESSORS 4)
 endif()
 
 # The P1f TS spike, against the wasm-st module (tests/wasm/).
