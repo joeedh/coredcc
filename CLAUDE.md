@@ -95,3 +95,7 @@ Manual: `pnpm run launch`, then `node apps/testapp/cdp.mjs --port <port> call in
   `foo2.ts`.
 - Generated files, vendored code, lockfiles, and data files are exempt.
 <!-- default-rules:end -->
+
+## Notes
+- Be careful when compiling/running debug builds to disable the assert popup dialog.
+
