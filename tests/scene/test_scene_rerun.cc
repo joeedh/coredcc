@@ -148,8 +148,8 @@ struct AllDoc : CommandDoc {
   /* Runs the parent, whose exec runs `command` with `inputs` as its sub-command. */
   Result<PropertyBag> runUnder(const CommandDef &def, PropertyBag inputs)
   {
-    g_body = [&def, inputs](Context &ctx) {
-      return ctx.executor()->runSub(ctx, def, inputs).status();
+    g_body = [&def, inputs](Context &c) {
+      return c.executor()->runSub(c, def, inputs).status();
     };
     return ex->run(*ctx, *parent, parent->newInputs());
   }
