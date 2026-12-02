@@ -269,6 +269,9 @@ wgpu-native.
 ### Threads
 - coredcc's API is single-threaded, on the JavaScript thread, and scripts can't be called from another.
 - The renderer draws an extracted copy of the scene (§8), so a render thread never touches the Library.
+  - **The copy is taken on the thread that owns the data.** Sharing UberTopo's columns
+    (`PagedStore::share`) writes to the source: reference counts, and page checksums in builds with
+    `LITESTL_ATTR_CHECKS`. Once taken, the copy can be read from another thread (found by C2's plan).
 - Long kernel operations block the UI thread at first. Moving them off it is later work.
 
 ### What crosses the TS boundary
@@ -405,6 +408,15 @@ UI uses.
   attribute layers a material asks for, with a report of what changed. coredcc's architecture plan defers this
   as `Triangles` and `Attributes`; this strategy needs it early.
 - It sits below the host because UberTopo implements it, and a portable kit may too.
+- **What the renderer needs of it** (forgedcc's C2 plan, "For forge-planner"; step A3 starts from this list):
+  - triangles as `uint32` indices into per-corner or per-point arrays;
+  - positions and normals in the block's own space;
+  - attribute layers asked for by name, with a default fill where a block has no such layer;
+  - local bounds;
+  - a version per block, and the ranges that changed since a given version, or "all";
+  - callable on the JavaScript thread. The renderer copies what it needs.
+- **Until A3 and B3 exist, the renderer does not use it.** C2 triangulates UberTopo's complex itself, with
+  `FaceTess`, behind a source that has the capability's shape, so the swap stays local to it.
 
 ### Renderer
 - **The GPU interface is webgpu.h,** with Dawn under it (§5, "The window"). There is no interface of our own
@@ -417,7 +429,8 @@ UI uses.
 - **Offscreen first.** The first target is an image file.
 - **A render world:** the renderer draws an extracted copy of the scene (evaluated transforms, render
   geometry, materials, lights). UberTopo's copy-on-write columns are atomically reference-counted, so the
-  mesh side of that copy is cheap and safe across threads.
+  mesh side of that copy is cheap, and safe to read across threads once it is taken. Taking it is the owning
+  thread's job (§5, "Threads").
 - **Basic PBR:** metallic-roughness with GGX, sun and point lights, one shadowed sun, image-based lighting,
   tone mapping.
 - **Extra outputs:** depth, normals and ids, for picking and for agents (§10).
@@ -654,7 +667,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 **Track A, coredcc**
 1. The kit registration function, manifest and ownership tags.
 2. List, struct and bytes values.
-3. The render-geometry capability.
+3. The render-geometry capability (§8 lists what the renderer needs of it).
 4. What UberTopo's `datapath-undo` plan needs.
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
@@ -757,6 +770,8 @@ kinds.
 - `GraphDef` for shading: groups, pointer parameters as references, unknown node types kept, undoable edits,
   canonical bytes to hash, closure sockets as payload types.
 - The render-world copy across threads: litestl's copy-on-write pages are atomically reference-counted.
+  - Narrowed later by forgedcc's C2 plan: that covers reading the copy, and taking it writes to the source
+    (§5, "Threads").
 - UberTopo: three `Editor` instantiations, UTCX format 5, the `face_tess.h` quote, "WASM is not a target",
   DEC-005's open question, the ±2^26 range.
 - litestl's `binfile.h` as described.
