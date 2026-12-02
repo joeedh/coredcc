@@ -67,6 +67,8 @@ coredcc_test(test_layout_xml SOURCES layout/test_xml.cc DEPS coredcc_layout)
 coredcc_test(test_layout_xml_versions SOURCES layout/test_xml_versions.cc DEPS coredcc_layout)
 coredcc_test(test_layout_builder SOURCES layout/test_builder.cc DEPS coredcc_layout)
 coredcc_test(test_layout_validate SERIAL SOURCES layout/test_validate.cc DEPS coredcc_layout)
+# Its 20 s limit failed on CI's native-msvc-debug with the BVH tests beside it, so it runs alone.
+set_tests_properties(test_layout_validate PROPERTIES RUN_SERIAL TRUE)
 coredcc_test(test_layout_hostile SERIAL SOURCES layout/test_hostile.cc DEPS coredcc_layout)
 coredcc_test(test_lib_library SOURCES lib/test_library.cc DEPS coredcc_lib)
 coredcc_test(test_lib_lifetime SOURCES lib/test_lifetime.cc DEPS coredcc_lib)

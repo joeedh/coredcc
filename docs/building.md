@@ -36,7 +36,8 @@ Only Windows is built and tested so far.
     - No two of them run at once.
     - Each takes two of the four slots, so at most two other tests run beside it.
   - `host_litestl_werror` runs alone, because its build uses every core.
-  - `testapp` and `testapp_napi` also run alone.
+  - `testapp`, `testapp_napi` and `test_layout_validate` also run alone. The last one's 20 s limit failed on
+    CI's `native-msvc-debug` with the BVH tests beside it.
 - WASM tests run in node.
 - `wasm-mt` needs COOP and COEP headers in a browser. `wasm-st` doesn't.
 
