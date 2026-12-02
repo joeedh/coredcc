@@ -596,6 +596,34 @@ what exists: loading, owners, strict mode and kits in scripts. Profiles and a fi
   shading network editor would use.
 - Editors to write: viewport, property sheet, outliner, node editor. faberforge's are references, not ports.
 
+### Visual design
+What the window looks like is designed with the `frontend-design` skill (the plugin of that name, enabled in
+forgedcc's and coredcc's `.claude/settings.json`; owner, 2026-12-02). The session that does the work invokes
+it at these points, and not at others:
+- **Once, when milestone 4 starts, before any UI code:** the application's design plan.
+  - The brief first: who uses forgedcc, for what, and what the window's main job is. The session proposes it
+    and the owner confirms it.
+  - Then the skill's plan: a palette, typefaces and their roles, a layout concept for the shell, and the
+    principles. The skill has the session check the plan for defaults it would give any application and
+    revise those.
+  - It is written in a forgedcc plan and shown to the owner before anything is built on it.
+  - It becomes a path.ux theme (`scripts/core/theme.ts`), so the editors take their colors and type from one
+    place. What path.ux's theme can't express is a Track D change.
+- **For each editor, before its layout is written:** viewport chrome, property sheet, outliner, node editor.
+  Each follows the application's plan and adds only its own layout.
+- **While an editor is built:** the skill's critique, from screenshots of the running window.
+- **For each workflow profile** (milestone 5): its screens, menus and what it leaves out. Two workflows are
+  meant to look like different frontends of one application, and this is where that is decided.
+- **For text a person reads, from the start:** UI names, descriptions and error messages follow the skill's
+  writing section (name things as the user knows them; an error says what went wrong and what to do).
+  - This applies before the window exists. Commands, properties and property sheets registered now, C3's
+    blocks among them, are what the window will show.
+  - `apiCatalog` gives an agent the same names and descriptions.
+- **Not for:** Track D's step 1 (the model hook, drag signals and unit text), the recording webgpu.h and its
+  player, spike S1, or the renderer. None of them decides how anything looks.
+- The skill is written for web pages. Its advice on a page's opening section doesn't apply to an
+  application window; its process, its restraint and its writing section do.
+
 ## 13. Repositories
 - **forgedcc is its own repository,** `C:\dev\forgedcc` (github.com/joeedh/forgedcc), not a branch of
   faberforge (owner, 2026-12-01).
@@ -683,7 +711,8 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 **Track C, forgedcc**
 1. The repository, the build and the one image (S3).
 2. The offscreen PBR renderer on webgpu.h, with Dawn (S2, S4).
-3. The neutral material, light and camera blocks, as a portable kit.
+3. The neutral material, light and camera blocks, as a portable kit. Their UI names and descriptions follow
+   §12, "Visual design".
 4. Shading networks.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
@@ -697,9 +726,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
    documents to keep.
 3. **Shading networks.** A6 and C4, edited from scripts.
 4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
-   picture), the first editors, coredcc's tools and gizmos.
+   picture), the first editors, coredcc's tools and gizmos. It starts with the application's design plan
+   (§12, "Visual design").
 5. **Profiles and a second workflow.** Proven by two workflows that share a library kit and show different
-   frontends and different agent catalogs.
+   frontends and different agent catalogs. Each profile's frontend is designed as §12 says.
 6. **Animation,** and drivers for any property.
 7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
 
