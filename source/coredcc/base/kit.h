@@ -283,7 +283,8 @@ public:
   /** The kit that owns what is registered now: the innermost scope's, or null. */
   const Kit *current() const
   {
-    return scopes_.size() > 0 ? scopes_[scopes_.size() - 1].kit : nullptr;
+    const Scope *top = innermost();
+    return top ? top->kit : nullptr;
   }
 
   /** For registries, before adding `name`: FailedPrecondition in strict mode when no
@@ -322,6 +323,12 @@ private:
     /** For an entry that follows another's owner; strict mode allows it without a kit. */
     bool derived = false;
   };
+  /** The innermost open scope, or null. */
+  const Scope *innermost() const
+  {
+    const int count = int(scopes_.size());
+    return count > 0 ? &scopes_[count - 1] : nullptr;
+  }
   Status checkAvailable(const KitDef &def) const;
   void refuse(const KitDef &def, const Status &reason);
   const Kit *loadingKit() const;

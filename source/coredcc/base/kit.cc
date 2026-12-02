@@ -286,17 +286,17 @@ Result<const Kit *> KitRegistry::begin(KitDef def)
 
 Status KitRegistry::end(const Kit *kit, Status status)
 {
-  if (!kit || scopes_.size() == 0) {
+  const Scope *top = innermost();
+  if (!kit || !top) {
     return Status::error(StatusCode::FailedPrecondition, "no kit is loading");
   }
-  const Scope &top = scopes_[scopes_.size() - 1];
-  if (top.kit != kit || !top.loading) {
+  if (top->kit != kit || !top->loading) {
     return error(StatusCode::FailedPrecondition,
                  "kit '" + sv(kit->name()) +
                      "' can't end here: it is not loading, or a scope opened after it "
                      "began is still open");
   }
-  Kit *mine = top.kit;
+  Kit *mine = top->kit;
   scopes_.pop_back();
   mine->state_ = status.ok() ? KitState::Loaded : KitState::Failed;
   mine->error_ = status;
@@ -362,7 +362,7 @@ Status KitRegistry::closeScope(int scope)
                          "kit scopes close innermost first: this one is not the "
                          "innermost open scope");
   }
-  if (scopes_[scopes_.size() - 1].loading) {
+  if (innermost()->loading) {
     return Status::error(StatusCode::FailedPrecondition,
                          "a loading kit's scope is closed by ending the kit");
   }
@@ -372,8 +372,8 @@ Status KitRegistry::closeScope(int scope)
 
 Status KitRegistry::checkOwner(std::string_view registry, std::string_view name) const
 {
-  const bool derived = scopes_.size() > 0 && scopes_[scopes_.size() - 1].derived;
-  if (!strict_ || current() || derived) {
+  const Scope *top = innermost();
+  if (!strict_ || (top && (top->kit || top->derived))) {
     return Status();
   }
   return error(StatusCode::FailedPrecondition,
@@ -388,7 +388,8 @@ void KitRegistry::recordOwner(std::string_view registry, std::string_view name)
   if (owners_.contains(key)) {
     return;
   }
-  Kit *kit = scopes_.size() > 0 ? scopes_[scopes_.size() - 1].kit : nullptr;
+  const Scope *top = innermost();
+  Kit *kit = top ? top->kit : nullptr;
   owners_.add(key, kit);
   Kit::OwnedEntry entry{std::string(registry), std::string(name)};
   (kit ? kit->owned_ : unowned_).push_back(std::move(entry));
