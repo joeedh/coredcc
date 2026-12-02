@@ -2,6 +2,7 @@
 
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/base/iface/registry.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/graph/def_io.h"
 #include "coredcc/lib/provider.h"
 
@@ -65,6 +66,7 @@ struct GraphProvider {
 
 Status registerGraphBlocks(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   BlockTypeRegistry &types = rt.ext<BlockTypeRegistry>();
   if (types.find(TypeId::of(kGraphDefType))) {
     return Status();

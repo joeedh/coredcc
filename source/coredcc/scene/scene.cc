@@ -1,6 +1,7 @@
 #include "coredcc/scene/scene.h"
 
 #include "coredcc/api/format.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/lib/provider.h"
 #include "coredcc/scene/evaluator.h"
 
@@ -635,6 +636,7 @@ ApiStruct sceneStruct()
 
 Status registerSceneType(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(registerUnitSettings(rt));
   CDCC_TRY(rt.ext<ApiRegistry>().add(sceneStruct()).status());
   const std::string impl = std::string(kSceneType) + "#provider";

@@ -1,5 +1,6 @@
 /* ToolDef and ToolRegistry. */
 #include "coredcc/api/struct.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 #include "coredcc/layout/validate.h"
 #include "coredcc/layout/xml.h"
@@ -119,6 +120,7 @@ StructId scratchStruct(Runtime &rt, const ToolDef &def)
 Status ToolRegistry::checkDef(const ToolDef &def) const
 {
   const std::string name = def.name().c_str();
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, name));
   for (size_t start = 0;;) {
     const size_t dot = name.find('.', start);
     if (!isIdentifier(std::string_view(name).substr(start, dot - start))) {
@@ -177,6 +179,7 @@ Result<const ToolDef *> ToolRegistry::add(ToolDef def)
   ToolDef *d = litestl::alloc::New<ToolDef>("coredcc::ToolDef", std::move(def));
   defs_.append(d);
   byId_.add(d->key(), d);
+  rt_.kits().recordOwner(kExtName, d->name().c_str());
   return static_cast<const ToolDef *>(d);
 }
 

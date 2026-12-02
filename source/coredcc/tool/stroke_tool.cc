@@ -1,5 +1,6 @@
 /* core.tool.stroke: a press begins core.stroke.apply on the active object, moves feed it,
  * a release commits it. */
+#include "coredcc/base/kit.h"
 #include "coredcc/command/command.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/scene/commands.h"
@@ -222,6 +223,7 @@ struct StrokeTool {
 
 Status registerStrokeBuiltins(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(registerStrokeCommand(rt));
   ToolRegistry &reg = rt.ext<ToolRegistry>();
   if (reg.find(kStrokeTool)) {

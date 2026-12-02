@@ -26,7 +26,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 11 | [P6a N-API addon](plans/2026-11-28-p6a-napi-addon.md) (risks: [appendix](plans/2026-11-28-p6a-napi-addon-risks.md)) | P6a, TA4 | 8, 10, 10b | reviewed | [N-API addon](reports/feature-report-napi-2026-11-28.md) |
 | 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
 | 12 | [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md) | after P6 | 11b | planned | — |
-| 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | planned | — |
+| 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
 
 Each plan file is created in `docs/plans/` when its phase starts, and its row is linked
 then.

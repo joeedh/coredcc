@@ -5,6 +5,7 @@ import type {Context} from 'coredcc-gen/coredcc/Context'
 import * as cd from 'coredcc-gen/coredcc/functions'
 
 import {take} from './core.ts'
+import type {KitInfo} from './kit.ts'
 
 /** A member, an input or an output: bind/catalog.h, with the fields of `meta` (PathMeta). */
 export interface CatalogMember {
@@ -25,6 +26,8 @@ export interface CatalogMember {
 }
 export interface CatalogStruct {
   name: string
+  /** The id of the kit that registered it; absent when none did. */
+  kit?: string
   uiName: string
   description?: string
   parent?: string
@@ -33,6 +36,8 @@ export interface CatalogStruct {
 }
 export interface CatalogCommand {
   id: string
+  /** The id of the kit that registered it; absent when none did. */
+  kit?: string
   uiName: string
   description?: string
   icon?: string
@@ -43,11 +48,13 @@ export interface CatalogCommand {
 export interface Catalog {
   /** The struct of the context's root. */
   root?: string
+  /** The kits; the first is coredcc's own, `core`. */
+  kits: KitInfo[]
   structs: CatalogStruct[]
   commands: CatalogCommand[]
 }
 
-/** The structs and commands that are registered. */
+/** The kits, structs and commands that are registered. */
 export function apiCatalog(ctx: Context): Catalog {
   return JSON.parse(take(cd.apiCatalog(ctx), (json) => json)) as Catalog
 }

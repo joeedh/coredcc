@@ -1,5 +1,6 @@
 #include "coredcc/api/struct.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 
 #include <cstring>
@@ -108,6 +109,7 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
     return Status::error(StatusCode::InvalidArgument,
                          ("struct '" + sname + "': " + why).c_str());
   };
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, sname));
   Result<StructId> id = rt_.registerId<IdDomain::Struct>(sname);
   if (!id.ok()) {
     return id.status();
@@ -162,6 +164,7 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
   ApiStruct *stored = litestl::alloc::New<ApiStruct>("coredcc::ApiStruct", std::move(st));
   structs_.append(stored);
   byId_.add(id->value, stored);
+  rt_.kits().recordOwner(kExtName, sname);
   return static_cast<const ApiStruct *>(stored);
 }
 

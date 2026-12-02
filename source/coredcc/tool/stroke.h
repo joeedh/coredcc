@@ -257,7 +257,7 @@ using StrokeBrushFactory = litestl::util::function<Result<Owned<StrokeBrush>>(Ru
 class StrokeBrushRegistry {
 public:
   static constexpr const char *kExtName = "coredcc.StrokeBrushRegistry";
-  explicit StrokeBrushRegistry(Runtime *)
+  explicit StrokeBrushRegistry(Runtime *rt) : rt_(*rt)
   {
   }
   /** AlreadyExists for a name that is taken; InvalidArgument for an empty one. */
@@ -267,6 +267,7 @@ public:
   bool has(std::string_view name) const;
 
 private:
+  Runtime &rt_;
   litestl::util::Vector<litestl::util::string> names_;
   litestl::util::Vector<StrokeBrushFactory> factories_;
 };

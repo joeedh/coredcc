@@ -1,5 +1,6 @@
 /* core.object.duplicate and core.scene.duplicate. They run other commands. */
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/library_commands.h"
@@ -257,6 +258,7 @@ struct DuplicateScene : Composite {
 
 Status detail::registerDuplicateCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   const auto flag = [](const char *name, bool value) {
     return PropertyDef::boolProp(name).defaultValue(PropValue::ofBool(value));
   };

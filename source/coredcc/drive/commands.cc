@@ -1,6 +1,7 @@
 /* core.driver.add and core.driver.remove: the document's list of drivers. */
 #include "coredcc/drive/commands.h"
 #include "coredcc/api/change_bus.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/history_block.h"
@@ -310,6 +311,7 @@ struct RemoveGraph {
 
 Status registerCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CommandDef add(kAddDriverCommand);
   add.uiName("Add Driver Graph")
       .description("The graph drives the document's objects.")

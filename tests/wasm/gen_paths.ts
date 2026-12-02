@@ -29,6 +29,7 @@ cdcc.defineCommand(
 const int = (name: string) => ({kind: 'Int', name, uiName: name})
 const odd: cdcc.Catalog = {
   root: 'string',
+  kits: [],
   structs: [
     {name: 'string', uiName: '', description: 'ends */ here\u2028export const x = 1', members: [int('x')]},
     {name: 'a b', uiName: 'A', parent: 'string', members: [{...int('x'), kind: 'String'}, int('__proto__')]},

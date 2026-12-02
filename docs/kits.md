@@ -1,0 +1,81 @@
+# Kits
+
+A kit is a unit of code that registers things with a Runtime under one id (`base/kit.h`). coredcc records
+which kit registered each block type, attachment type, transform type, node type, socket type, struct,
+command, tool and stroke brush, so that a product can later show one kit's things and not another's. The plan
+is [A1: kits](plans/2026-12-01-a1-kits.md).
+
+## Loading
+- **A host loads a kit** with `rt.kits().add(def)`. The `KitDef` is the kit's manifest: an id, a version, a
+  name to show, the kits it depends on, the host features it needs, and a function that registers everything.
+  ```cpp
+  KitDef def("forgedcc.scene");
+  def.version(2)
+      .uiName("Scene")
+      .dependency("ubertopo", 1) // id, least version
+      .needs("forgedcc.gpu")     // a host feature
+      .registerFn([](Runtime &rt) { return registerSceneKit(rt); });
+  Result<const Kit *> kit = rt.kits().add(std::move(def));
+  ```
+- **The id** is dotted lower case, each part `[a-z][a-z0-9_]*`. `core` and ids under `core.` are coredcc's.
+- **The version** is one number that only grows. A dependency names the least version it works with.
+- **Order is the host's.** `add` doesn't sort: add a kit's dependencies before it.
+- **A library hands out its `KitDef`,** and the host adds it. A kit doesn't call another kit's registration
+  function: the other's things would become its own.
+- **What `add` returns:**
+  - `InvalidArgument` or `AlreadyExists` for a manifest that is malformed, or whose id is taken;
+  - `FailedPrecondition` when a dependency is missing, failed, or too old;
+  - `Unsupported` when the host lacks a feature the kit needs;
+  - the function's own error when it fails.
+- **A kit that can't load here registers nothing.** The last two refusals above are kept in
+  `rt.kits().refusedAt(i)` with their reasons, and the id stays free. This is how a host goes on without a
+  part it can't serve: a sculpting kit's renderer part is the kit `sculpt.forgedcc`, which depends on `sculpt`
+  and needs `forgedcc.gpu`, and a host without a GPU never runs it.
+- **Declare host features first:** `rt.kits().addHostFeature("forgedcc.gpu")`, before loading kits.
+- **A kit whose function fails stays, as `Failed`,** with what it had registered, because registries can't
+  remove. Its id stays taken, a kit that depends on it is refused, and `validateAll()` fails. Stop the host.
+
+## Who owns what
+- **While a kit's function runs, a scope is open,** and whatever is added to a registry belongs to the kit.
+  Registration functions and defs don't name the kit.
+- **For a registration made later,** open the kit's scope again: `KitScope scope(rt, kit);`.
+- **Outside every scope a registration has no owner.** That is allowed, unless the host is strict.
+- **Ask with** `rt.kits().ownerOf<CommandRegistry>("mesh.extrude")`, which is null for an entry with no owner,
+  and `forEachOwned(kit, fn)` for everything a kit has. Entries are named by the registry's `kExtName` and
+  the name they were registered with (a node type's without the `node:` of its id).
+- **The first registration decides, for good.** A payload socket type that two kits add belongs to the first;
+  put a shared type in a kit both depend on. Replacing a node type's kernel doesn't change its owner.
+- **coredcc's own things belong to the kit `core`,** which every Runtime has. That includes what coredcc
+  registers late: `core.property.set` on the first property edit, `core.graph.edit` on the first graph edit,
+  and `coredcc.CommandDefaults` when a host puts the last-used collection on its root.
+- **What coredcc derives from an entry belongs to that entry's owner:** a command's
+  `coredcc.CommandDefaults:<id>` struct, a tool's `coredcc.ToolSettings:<id>` struct, and the
+  `scene.transform.<type>` node type of a transform type, with its structs.
+- **Not recorded:** interface implementations, names, clients, aliases, snapshot providers, runtime owners
+  and socket conversions.
+
+## Strict mode
+For a host that ships. `rt.kits().setStrict()` turns it on, for good.
+- **A registration with no kit in scope is refused where it is made,** with `FailedPrecondition` naming the
+  registry and the entry.
+- **Before turning it on,** `rt.kits().forEachUnowned(fn)` lists what the host registers outside a kit.
+- A host registers its own root struct, block types and commands as a kit of its own, as the test app does
+  (`testapp/host.cc`, the kit `testapp`).
+- `validateAll()` also fails, strict or not, while a kit scope is open or a kit is loading or failed.
+
+## From scripts
+`bind/ts/kit.ts`, over the facades in `bind/kit_facades.h`:
+- **`defineKit(ctx, spec, body)`** loads a kit whose body is a function: what the body defines is the kit's.
+  The body is synchronous. One that throws, or returns a promise, fails the kit.
+- **`withKit(ctx, id, body)`** opens a loaded kit's scope for what it defines later. A script that is run
+  again uses it, because a second `defineKit` of a loaded id is refused with its body not run.
+- **`kits(ctx)`** lists the kits, the refused ones with their reasons, the host's features, and whether the
+  host is strict.
+- **`addHostFeature(ctx, name)` and `setStrictKits(ctx)`** are for a host that is only a script.
+- **`apiCatalog(ctx)`** has `kits`, and `kit` on each struct and command: the owner's id, absent when there is
+  none.
+
+## Not there yet
+- A file doesn't record which kits its blocks came from. That comes with the serializer step (A5).
+- Nothing filters by kit: profiles are a later step, and will read the owners.
+- A kit can't be unloaded.

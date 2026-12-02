@@ -1,6 +1,7 @@
 /* core.stroke.apply: a brush's stroke as one Interactive command that replays its samples
  * on redo. */
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/object.h"
@@ -279,6 +280,7 @@ PropertyDef strokeMethodProp()
 
 Status registerStrokeCommand(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   const StrokeSettings d;
   CommandDef def(kApplyStrokeCommand);
   def.uiName("Stroke")

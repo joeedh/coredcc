@@ -1,6 +1,7 @@
 #include "coredcc/drive/driver_list.h"
 
 #include "coredcc/api/struct.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/lib/provider.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/scene/object.h"
@@ -390,6 +391,7 @@ namespace detail {
 
 Status registerDriverListType(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   if (rt.ext<BlockTypeRegistry>().find(TypeId::of(kDriverListType))) {
     return Status();
   }

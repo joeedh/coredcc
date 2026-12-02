@@ -15,14 +15,15 @@
 namespace coredcc {
 
 class IfaceRegistry;
+class KitRegistry;
 
 /**
  * The root of one coredcc instance. Every registry belongs to a Runtime; there is no
  * process-global one. Several Runtimes may coexist in a process (e.g. two hosts).
  *
- * It holds the name registry (hashed ids back to names, rejecting collisions) and the
- * interface registry. Later modules' registries (block types, the API, commands) are
- * extensions: see ext().
+ * It holds the name registry (hashed ids back to names, rejecting collisions), the
+ * interface registry and the kit registry. Later modules' registries (block types, the
+ * API, commands) are extensions: see ext().
  */
 class Runtime {
 public:
@@ -41,6 +42,16 @@ public:
     return *ifaces_;
   }
 
+  /** The kits, and who registered what (coredcc/base/kit.h). */
+  KitRegistry &kits()
+  {
+    return *kits_;
+  }
+  const KitRegistry &kits() const
+  {
+    return *kits_;
+  }
+
   /** Re-checks every registry's invariants. Run at startup in debug builds and in
    * every test binary. */
   Status validateAll() const;
@@ -54,6 +65,9 @@ public:
    *
    * Extensions are destroyed in reverse order of creation, before the interface
    * registry, so an extension may use any extension it created in its constructor.
+   *
+   * What the constructor of one of coredcc's extensions registers belongs to the kit
+   * `core`. Another extension is constructed in whatever kit scope asked for it.
    */
   template <class T> T &ext()
   {
@@ -64,7 +78,9 @@ public:
       CDCC_CHECK(pending != T::kExtName, "an extension's constructor asked for itself");
     }
     constructing_.append(T::kExtName);
+    const int scope = openExtScope(T::kExtName);
     T *obj = litestl::alloc::New<T>(T::kExtName, this);
+    closeExtScope(scope);
     constructing_.pop_back();
     ExtSlot slot;
     slot.key = hashId(IdDomain::Type, T::kExtName);
@@ -194,11 +210,16 @@ private:
     void (*destroy)(void *) = nullptr;
     Status (*validate)(const void *) = nullptr;
   };
+  /* A `core` kit scope around the constructor of an extension named "coredcc.*"; 0,
+   * and no scope, for any other. */
+  int openExtScope(const char *extName);
+  void closeExtScope(int scope);
 
   litestl::util::Map<uint64_t, litestl::util::string> names_[kIdDomainCount];
   litestl::util::Vector<ExtSlot> exts_;
   litestl::util::Vector<const char *> constructing_;
   IfaceRegistry *ifaces_;
+  KitRegistry *kits_;
   Status stickyError_;
   GuidSource guidSource_;
   uint64_t version_ = 0;

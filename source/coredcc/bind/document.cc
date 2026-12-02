@@ -1,6 +1,7 @@
 #include "coredcc/bind/document.h"
 
 #include "coredcc/api/struct.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/last_used.h"
 #include "coredcc/drive/drive.h"
@@ -31,6 +32,7 @@ struct Root {
 
 Context makeContext(Runtime &rt, Library &lib, Root &root)
 {
+  CoreKitScope scope(rt); /* a script may open its document inside a kit's body */
   CDCC_CHECK(registerSceneCommands(rt).ok(), "Document: registering scenes");
   CDCC_CHECK(registerGraphCommands(rt).ok(), "Document: registering graphs");
   CDCC_CHECK(registerDriveTypes(rt).ok(), "Document: registering drivers");

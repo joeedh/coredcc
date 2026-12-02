@@ -2,6 +2,7 @@
  * compile slowly (architecture §2a, build time). */
 #include "coredcc/base/block_id.h"
 #include "coredcc/base/id.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/base/status.h"
 
 #include "litestl/binding/binding.h"
@@ -73,6 +74,16 @@ const lbt::Struct<Status> *Status::defineBindings()
     BIND_STRUCT_METHOD(st, ok, MARGS());
     BIND_STRUCT_METHOD(st, code, MARGS());
     BIND_STRUCT_METHOD(st, message, MARGS());
+  }
+  return st;
+}
+
+const lbt::Struct<KitDef> *KitDef::defineBindings()
+{
+  static lbt::Struct<KitDef> *st = nullptr;
+  if (!st) {
+    PermanentGuard guard;
+    st = new lbt::Struct<KitDef>("coredcc::KitDef", sizeof(KitDef));
   }
   return st;
 }

@@ -9,7 +9,7 @@ A module uses those above it, and no others.
 
 | Module | Target | Uses | What it is | § |
 |---|---|---|---|---|
-| `base/` | `coredcc_base` | litestl | `Status` and `Result`, ids, handles, signals, interfaces, `Runtime` | 2a |
+| `base/` | `coredcc_base` | litestl | `Status` and `Result`, ids, handles, signals, interfaces, `Runtime`, kits | 2a |
 | `props/` | `coredcc_props` | `base` | properties: definitions, values, bags, units | 4 |
 | `parse/` | `coredcc_parse` | `base` | the parsers of datapaths and of command invocations | 5, 6 |
 | `bvh/` | `coredcc_bvh` | `base` | BVHs: building, refitting, queries | 9 |
@@ -39,6 +39,8 @@ A module uses those above it, and no others.
 
 ### `base/`
 - `runtime.h`: `Runtime`, and extensions of it (`rt.ext<T>()`).
+- `kit.h`: kits (`rt.kits()`): units of code that register things under one id, and the owner of each
+  registry entry.
 - `status.h`: there are no exceptions. Everything that can fail returns a `Status` or a `Result<T>`.
 - `iface/iface.h`: how interfaces are declared, implemented and called.
 - `invalidate.h`: the kinds of changes to geometry.

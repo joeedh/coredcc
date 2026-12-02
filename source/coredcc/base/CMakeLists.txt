@@ -4,6 +4,7 @@ coredcc_library(coredcc_base
     bindings.cc
     bytes.cc
     json_writer.cc
+    kit.cc
     name_table.cc
     runtime.cc
     status.cc

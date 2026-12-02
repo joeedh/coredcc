@@ -1,6 +1,7 @@
 #include "coredcc/scene/transform_registry.h"
 
 #include "coredcc/api/change_bus.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/channel_io.h"
 #include "coredcc/scene/host_channels.h"
@@ -127,6 +128,7 @@ Status TransformRegistry::checkInfo(const TransformTypeInfo &info) const
 Result<const TransformType *> TransformRegistry::add(TransformTypeInfo info,
                                                      Owned<TransformModel> model)
 {
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, info.name.c_str()));
   if (!model) {
     return bad(info.name, "it has no model");
   }
@@ -168,6 +170,7 @@ Result<const TransformType *> TransformRegistry::add(TransformTypeInfo info,
   evaluateMany_ = evaluateMany_ || type->model_.get().hasEvaluateMany();
   types_.append(type);
   byId_.add(id->value, type);
+  rt_.kits().recordOwner(kExtName, type->name_.c_str());
   rt_.ext<ChangeBus>().notifyAll(); /* objects that waited for it answer otherwise now */
   return static_cast<const TransformType *>(type);
 }

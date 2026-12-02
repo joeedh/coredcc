@@ -1,5 +1,6 @@
 #include "coredcc/tool/stroke.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 #include "coredcc/tool/stroke_curve.h"
 
@@ -347,6 +348,7 @@ Status StrokeBrushRegistry::add(std::string_view name, StrokeBrushFactory factor
     return Status::error(StatusCode::InvalidArgument,
                          "a stroke brush needs a name and a factory");
   }
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, name));
   if (has(name)) {
     return Status::error(
         StatusCode::AlreadyExists,
@@ -354,6 +356,7 @@ Status StrokeBrushRegistry::add(std::string_view name, StrokeBrushFactory factor
   }
   names_.append(litestl::util::string(std::string(name).c_str()));
   factories_.append(std::move(factory));
+  rt_.kits().recordOwner(kExtName, name);
   return Status();
 }
 

@@ -1,6 +1,7 @@
 #include "coredcc/tool/settings.h"
 
 #include "coredcc/api/change_bus.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/literal.h"
 #include "coredcc/parse/invocation.h"
 
@@ -196,6 +197,8 @@ StructId ToolSettingsStore::itemStruct(const ToolDef &def)
     d.access(PropAccess::NoUndo);
     st.add(std::move(d), std::move(a));
   }
+  /* The struct is the tool's owner's. */
+  DerivedKitScope scope(rt_, rt_.kits().ownerOf<ToolRegistry>(def.name().c_str()));
   Result<const ApiStruct *> added = reg.add(std::move(st));
   CDCC_CHECK(added.ok(), "ToolSettingsStore: registering a toolSettings struct failed");
   return id;

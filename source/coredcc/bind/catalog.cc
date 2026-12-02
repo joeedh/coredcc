@@ -2,7 +2,9 @@
 
 #include "coredcc/api/struct.h"
 #include "coredcc/base/json_writer.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/bind/detail.h"
+#include "coredcc/bind/kit_facades.h"
 #include "coredcc/bind/meta.h"
 #include "coredcc/command/command.h"
 #include "coredcc/command/last_used.h"
@@ -42,10 +44,20 @@ void writeMember(JsonWriter &out, const Runtime &rt, const ApiMember &m)
   out.endObject();
 }
 
+/* `kit`: the id of the kit that owns the entry `name` of `Registry`, if one does. */
+template <class Registry>
+void writeKit(JsonWriter &out, const Runtime &rt, const litestl::util::string &name)
+{
+  if (const Kit *kit = rt.kits().ownerOf<Registry>(name.c_str())) {
+    out.key("kit").string(kit->name().c_str());
+  }
+}
+
 void writeStruct(JsonWriter &out, const Runtime &rt, const ApiStruct &s)
 {
   out.beginObject();
   out.key("name").string(s.name().c_str());
+  writeKit<ApiRegistry>(out, rt, s.name());
   out.key("uiName").string(s.uiNameText().c_str());
   text(out, "description", s.descriptionText());
   if (const char *parent = s.parentId() ? rt.nameOf(s.parentId()) : nullptr) {
@@ -85,6 +97,7 @@ void writeCommand(JsonWriter &out, const Runtime &rt, const CommandDef &def)
   };
   out.beginObject();
   out.key("id").string(def.name().c_str());
+  writeKit<CommandRegistry>(out, rt, def.name());
   out.key("uiName").string(def.uiNameText().c_str());
   text(out, "description", def.descriptionText());
   text(out, "icon", def.iconText());
@@ -118,6 +131,8 @@ std::string apiCatalog(Context &ctx)
   if (const ApiStruct *root = reg.find(ctx.root().type)) {
     out.key("root").string(root->name().c_str());
   }
+  out.key("kits");
+  writeKits(out, rt.kits());
   out.key("structs").beginArray();
   const StructId defaults = LastUsedStore::baseStruct();
   for (int i = 0; i < reg.structCount(); i++) {

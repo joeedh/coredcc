@@ -4,11 +4,13 @@
 #include "coredcc/base/runtime.h"
 
 #include "coredcc/base/iface/registry.h"
+#include "coredcc/base/kit.h"
 
 #include "litestl/util/alloc.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #ifndef _WIN32
 #include <unistd.h> /* getentropy */
 #endif
@@ -20,7 +22,8 @@ namespace coredcc {
 using litestl::util::string;
 
 Runtime::Runtime()
-    : ifaces_(litestl::alloc::New<IfaceRegistry>("coredcc::IfaceRegistry", this))
+    : ifaces_(litestl::alloc::New<IfaceRegistry>("coredcc::IfaceRegistry", this)),
+      kits_(litestl::alloc::New<KitRegistry>("coredcc::KitRegistry", this))
 {
 }
 
@@ -31,12 +34,30 @@ Runtime::~Runtime()
     ExtSlot slot = exts_.pop_back();
     slot.destroy(slot.obj);
   }
+  litestl::alloc::Delete(kits_);
   litestl::alloc::Delete(ifaces_);
+}
+
+int Runtime::openExtScope(const char *extName)
+{
+  if (strncmp(extName, "coredcc.", 8) != 0) {
+    return 0;
+  }
+  return kits_->openScope(kits_->core());
+}
+
+void Runtime::closeExtScope(int scope)
+{
+  if (scope != 0) {
+    const Status closed = kits_->closeScope(scope);
+    CDCC_CHECK(closed.ok(), "an extension's constructor left a kit scope open");
+  }
 }
 
 Status Runtime::validateAll() const
 {
   CDCC_TRY(ifaces_->validateAll());
+  CDCC_TRY(kits_->validate());
   for (const ExtSlot &slot : exts_) {
     if (slot.validate) {
       CDCC_TRY(slot.validate(slot.obj));

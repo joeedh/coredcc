@@ -1,3 +1,4 @@
+#include "coredcc/base/kit.h"
 #include "coredcc/drive/commands.h"
 #include "coredcc/drive/drive.h"
 #include "coredcc/drive/driver_list.h"
@@ -7,6 +8,7 @@ namespace coredcc {
 
 Status registerDriveTypes(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   if (!rt.ext<NodeTypeRegistry>().find(drive::kTimeNode)) {
     CDCC_TRY(drive::registerNodeTypes(rt));
   }

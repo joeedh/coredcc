@@ -1,6 +1,7 @@
 #include "coredcc/scene/object.h"
 
 #include "coredcc/api/change_bus.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/lib/provider.h"
 #include "coredcc/scene/builtins.h"
 
@@ -576,6 +577,7 @@ Status addObjectBlock(Runtime &rt)
 
 Status registerObjectType(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(registerInterface<Spatial>(rt));
   CDCC_TRY(registerInterface<Invalidation>(rt));
   CDCC_TRY(registerInterface<ElementAccess>(rt));
@@ -592,6 +594,7 @@ Status registerObjectType(Runtime &rt)
 
 Status registerSceneTypes(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(registerTransformTypes(rt));
   if (detail::evaluatedRegistered(rt)) {
     return Status();

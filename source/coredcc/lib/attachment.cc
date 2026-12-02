@@ -1,5 +1,6 @@
 #include "coredcc/lib/attachment.h"
 
+#include "coredcc/base/kit.h"
 #include <string>
 #include <utility>
 
@@ -16,6 +17,7 @@ Result<TypeId> AttachmentTypeRegistry::add(AttachmentTypeInfo info,
                                            Owned<AttachmentProvider> provider)
 {
   const std::string what = "attachment type '" + std::string(info.name.c_str()) + "'";
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, info.name.c_str()));
   if (!provider) {
     return Status::error(StatusCode::InvalidArgument,
                          (what + " has no provider").c_str());
@@ -59,6 +61,7 @@ Result<TypeId> AttachmentTypeRegistry::add(AttachmentTypeInfo info,
   e->provider = std::move(provider);
   entries_.append(e);
   byId_.add(id->value, e);
+  rt_.kits().recordOwner(kExtName, e->info.name.c_str());
   return *id;
 }
 

@@ -2,6 +2,7 @@
 #include "coredcc/tool/builtins.h"
 
 #include "coredcc/base/iface/registry.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/tool/elements.h"
 #include "coredcc/tool/gizmos/transform_gizmo.h"
 #include "coredcc/tool/stroke.h"
@@ -69,6 +70,7 @@ ToolDef transformDef()
 
 Status registerToolBuiltins(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   ToolRegistry &reg = rt.ext<ToolRegistry>();
   if (reg.find(kSelectTool) && reg.find(kTransformTool) && reg.find(kStrokeTool)) {
     return Status(); /* registered already */

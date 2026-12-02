@@ -1,5 +1,6 @@
 #include "coredcc/graph/ops.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/graph/interior.h"
@@ -672,6 +673,7 @@ Result<const CommandDef *> editDef(Runtime &rt)
   def.uiName("Edit Graph")
       .flags(CommandFlags::Private)
       .input(PropertyDef::stringProp("name"));
+  CoreKitScope scope(rt); /* registered on the first edit, in whatever scope that is */
   return addNativeCommand<RunGraphEdit>(rt, std::move(def));
 }
 

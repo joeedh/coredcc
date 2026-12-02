@@ -1,5 +1,6 @@
 #include "coredcc/scene/builtins.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/bvh/box.h"
 #include "coredcc/scene/models.h"
 
@@ -213,6 +214,7 @@ template <class Model> Status addBuiltin(Runtime &rt, TransformTypeInfo info)
 
 Status registerTransformTypes(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(models::addBuiltin<models::Trs>(rt, models::trsInfo()));
   CDCC_TRY(models::addBuiltin<models::Fbx>(rt, models::fbxInfo()));
   return models::addBuiltin<models::Matrix>(rt, models::matrixInfo());

@@ -1,5 +1,6 @@
 #include "coredcc/command/block_commands.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/command/attachment_commands.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
@@ -430,6 +431,7 @@ struct Purge {
 
 Status registerBlockCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CommandRegistry &reg = rt.ext<CommandRegistry>();
   if (!reg.find(kDeleteBlockCommand)) {
     CommandDef del(kDeleteBlockCommand);

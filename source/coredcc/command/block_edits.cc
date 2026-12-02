@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/history_block.h"
 #include "coredcc/lib/type_names.h"
@@ -228,6 +229,7 @@ struct UnlinkRef {
 
 Status detail::registerBlockEdits(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CommandDef rename(kRenameBlockCommand);
   rename.uiName("Rename Block")
       .flags(CommandFlags::RerunSafe)

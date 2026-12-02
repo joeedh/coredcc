@@ -1,5 +1,6 @@
 #include "coredcc/graph/commands.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/graph/provider.h"
 
@@ -231,6 +232,7 @@ template <class Cmd> Status addOnce(Runtime &rt, CommandDef &def)
 
 Status registerGraphCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(registerGraphBlocks(rt));
 
   CommandDef create(kNewGraphCommand);

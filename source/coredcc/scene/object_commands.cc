@@ -1,5 +1,6 @@
 /* Commands that write what an object has: flags, locks, and world matrices. */
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/scene/channel_io.h"
 #include "coredcc/scene/object_command.h"
@@ -270,6 +271,7 @@ struct SetWorld : ChangesCommand {
 
 Status detail::registerObjectCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   const auto on = [] {
     return PropertyDef::boolProp("on").defaultValue(PropValue::ofBool(true));
   };

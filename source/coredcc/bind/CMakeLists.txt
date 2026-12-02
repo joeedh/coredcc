@@ -9,6 +9,7 @@ coredcc_library(coredcc_bind
     foreign_transform.cc
     graph_facades.cc
     graph_instance_facades.cc
+    kit_facades.cc
     layout_facades.cc
     library_facades.cc
     manager.cc

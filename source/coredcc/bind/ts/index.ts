@@ -51,6 +51,7 @@ export type {Context}
 export {float, FloatValue, fromJs, load, quat, QuatValue, Ref, ScriptError, Session, toJs, type LoadOptions, type NamedValue, type Value, type Writable} from './core.ts'
 export * from './catalog.ts'
 export * from './graph.ts'
+export * from './kit.ts'
 export * from './layout.ts'
 export * from './library.ts'
 export * from './object.ts'

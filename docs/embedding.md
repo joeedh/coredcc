@@ -376,6 +376,11 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
 - **Symmetry** of the object's data block (or of the object) mirrors the samples when the `symmetry` setting
   is on. Each copy has `mirror` set.
 
+## Kits
+A kit is a unit of code that registers things with a Runtime under one id, and coredcc records which kit
+registered each thing. A host loads its kits with `rt.kits().add(def)`, registers its own things as a kit, and
+can refuse whatever is registered outside one. [kits.md](kits.md) has the rules.
+
 ## Script hosts
 A host that drives coredcc from TypeScript (a WASM page, Node or NW.js) has rules of its own in
 [script-hosts.md](script-hosts.md): loading an N-API addon, a document made by `openDocument`, watching

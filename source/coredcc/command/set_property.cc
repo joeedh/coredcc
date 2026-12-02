@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/resolve.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/history_block.h"
 #include "coredcc/lib/library.h"
@@ -256,6 +257,7 @@ Result<const CommandDef *> setPropertyDef(Runtime &rt)
   }
   CommandDef def(kSetPropertyCommand);
   def.uiName("Set Property").flags(CommandFlags::Private | CommandFlags::RerunSafe);
+  CoreKitScope scope(rt); /* registered on the first edit, in whatever scope that is */
   return addNativeCommand<SetProperty>(rt, std::move(def));
 }
 

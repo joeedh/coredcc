@@ -13,12 +13,14 @@
 namespace coredcc {
 
 /**
- * The structs and commands of `ctx`'s Runtime, as a JSON object:
+ * The kits, structs and commands of `ctx`'s Runtime, as a JSON object:
  * - `root`: the name of the struct of `ctx`'s root, if it is registered;
- * - `structs`: each with `name`, `uiName`, `description` if any, `parent` (a name) if
- * any, and `members`, its own ones;
- * - `commands`: each with `id`, `uiName`, `description` and `icon` if any, `flags`
- * (names), and `inputs` and `outputs`.
+ * - `kits`: the kits (writeKits, bind/kit_facades.h);
+ * - `structs`: each with `name`, `kit` (the id of the kit that registered it) if one
+ * did, `uiName`, `description` if any, `parent` (a name) if any, and `members`, its own
+ * ones;
+ * - `commands`: each with `id`, `kit` if any, `uiName`, `description` and `icon` if any,
+ * `flags` (names), and `inputs` and `outputs`.
  *
  * Members, inputs and outputs have `kind` (a PropKind's name) and what writePropertyMeta
  * writes; members also `readOnly`. `dynamic` is true if that is only what is known

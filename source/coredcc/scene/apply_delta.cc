@@ -1,4 +1,5 @@
 /* core.object.applyDelta and dragDelta. */
+#include "coredcc/base/kit.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/scene/object_command.h"
 #include "coredcc/scene/state_cache.h"
@@ -249,6 +250,7 @@ lbt::Struct<ApplyDelta> *ApplyDelta::defineBindings()
 
 Status detail::registerDeltaCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CommandDef apply = deltaDef(kApplyObjectDeltaCommand, "Transform");
   apply.flags(CommandFlags::RerunSafe); /* the delta repeats from the restored state */
   CDCC_TRY(addCommandOnce<ApplyDelta>(rt, std::move(apply)));

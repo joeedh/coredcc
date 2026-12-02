@@ -4,6 +4,8 @@
 - [Building and testing](building.md): prerequisites, presets, the gates, the test app, benchmarks.
 - [Modules](modules.md): what is where, what depends on what, and where to start reading.
 - [Embedding](embedding.md): the rules for a host: files, graphs, layouts, threads, objects, scenes, picking.
+- [Kits](kits.md): units of code that register things under one id: loading them, who owns what, strict mode,
+  and kits in scripts.
 - [Script hosts](script-hosts.md): the rules for a TS host: Node and NW.js, `openDocument`, watching paths, a
   script's object types, following coredcc's history.
 - [Debugging](debugging.md): problems that took effort to find, techniques, the build cache.

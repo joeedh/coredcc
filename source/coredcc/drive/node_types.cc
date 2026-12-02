@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/object.h"
 #include "coredcc/scene/overrides.h"
@@ -336,6 +337,7 @@ bool flatten(const GraphValue &v, DriveKind kind, double *out)
 
 Status registerNodeTypes(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(rt.ext<SocketTypeRegistry>().addPayloadType<TransformState>().status());
 
   NodeTypeDef time(kTimeNode);
@@ -412,6 +414,11 @@ Result<const NodeType *> transformNodeType(Runtime &rt, const TransformType *typ
       makeKernel<FnKernel<transformKernel>>(rt, kTransformKernel);
   CDCC_TRY(k.status());
   d.kernel(std::move(k).value());
+  /* Made during an evaluation: the node type and its structs are the transform
+   * type's owner's, and the placeholder for a missing type is coredcc's. */
+  const KitRegistry &kits = rt.kits();
+  DerivedKitScope scope(
+      rt, type ? kits.ownerOf<TransformRegistry>(type->name().c_str()) : kits.core());
   Result<const NodeType *> added = reg.add(std::move(d));
   if (added.ok()) {
     rt.ext<OwnTypes>().types.push_back(*added);

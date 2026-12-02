@@ -1,6 +1,7 @@
 #include "coredcc/api/format.h"
 
 #include "coredcc/api/resolve.h"
+#include "coredcc/base/kit.h"
 
 #include <charconv>
 #include <cmath>
@@ -301,6 +302,7 @@ void addUnit(ApiStruct &st, const char *name, UnitFamily family)
 
 Status registerUnitSettings(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   ApiRegistry &reg = rt.ext<ApiRegistry>();
   if (reg.find(StructId::of(kUnitSettingsStruct))) {
     return Status();

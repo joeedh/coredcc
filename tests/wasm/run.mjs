@@ -1,4 +1,4 @@
-// Runs the TS suites (spike.test.ts, the P1f TS spike, ui.test.ts, scene.test.ts, drive.test.ts, tool.test.ts and object.test.ts) against the test app's wasm-st module, node
+// Runs the TS suites (spike.test.ts, the P1f TS spike, ui.test.ts, scene.test.ts, drive.test.ts, tool.test.ts, object.test.ts and kit.test.ts) against the test app's wasm-st module, node
 // variant, or against its N-API addon (source/coredcc/testapp):
 //
 //   node run.mjs (--module <coredcc_testapp_node.mjs> | --addon <coredcc_testapp.node>) [--out <scratch dir>]
@@ -27,7 +27,7 @@ const script = join(root, 'source/coredcc/bind/ts/index.ts')
 const genPaths = join(root, 'source/coredcc/bind/ts/gen_paths.ts')
 const genScript = join(root, 'source/coredcc/bind/ts/gen.ts')
 
-const suites = ['spike.test.ts', 'ui.test.ts', 'scene.test.ts', 'drive.test.ts', 'tool.test.ts', 'object.test.ts']
+const suites = ['spike.test.ts', 'ui.test.ts', 'scene.test.ts', 'drive.test.ts', 'tool.test.ts', 'object.test.ts', 'kit.test.ts']
 /* Not a suite: the child process of spike.test.ts's teardown test. */
 const helpers = ['teardown.ts']
 

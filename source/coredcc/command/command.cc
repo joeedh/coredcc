@@ -1,5 +1,6 @@
 #include "coredcc/command/command.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 #include "coredcc/parse/invocation.h"
 
@@ -118,6 +119,7 @@ Status CommandRegistry::checkDef(const CommandDef &def) const
   if (name.empty()) {
     return Status::error(StatusCode::InvalidArgument, "command '': an empty id");
   }
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, name));
   /* Ids the invocation parser can't read could never be invoked. */
   for (size_t start = 0;;) {
     const size_t dot = name.find('.', start);
@@ -202,6 +204,7 @@ Result<const CommandDef *> CommandRegistry::add(CommandDef def)
       litestl::alloc::New<CommandDef>("coredcc::CommandDef", std::move(def));
   defs_.append(stored);
   byId_.add(id->value, stored);
+  rt_.kits().recordOwner(kExtName, name);
   return static_cast<const CommandDef *>(stored);
 }
 

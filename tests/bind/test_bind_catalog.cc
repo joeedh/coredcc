@@ -40,6 +40,12 @@ struct Nothing {
   }
 };
 
+/* What every catalog has before its structs: coredcc's own kit. */
+const std::string kKits =
+    "\"kits\":[{\"id\":\"core\",\"version\":1,\"uiName\":\"coredcc\",\"description\":"
+    "\"What coredcc itself registers.\",\"dependencies\":[],\"needs\":[],\"state\":"
+    "\"Loaded\"}],";
+
 bool shows(const std::string &json, const std::string &want)
 {
   const bool found = json.find(want) != std::string::npos;
@@ -109,7 +115,8 @@ void test_small()
           .ok());
   Context ctx(&rt, nullptr, reg.runtimeOwner("root"));
   const std::string want =
-      "{\"root\":\"Root\",\"structs\":["
+      "{\"root\":\"Root\"," + kKits +
+      "\"structs\":["
       "{\"name\":\"Base\",\"uiName\":\"Base\",\"description\":\"a "
       "\\\"base\\\"\",\"members\":["
       "{\"kind\":\"Int\",\"readOnly\":true,\"dynamic\":true,\"name\":\"n\",\"uiName\":"
@@ -142,7 +149,7 @@ void test_small()
   }
   test_assert(got == want);
   Context bare(&rt, nullptr, PointerRef());
-  test_assert(apiCatalog(bare).rfind("{\"structs\":[", 0) == 0);
+  test_assert(apiCatalog(bare).rfind("{" + kKits + "\"structs\":[", 0) == 0);
 }
 
 void test_scene()
@@ -151,7 +158,11 @@ void test_scene()
   sc::StringResult r = sc::apiCatalog(s.ctx);
   test_assert(r.status.ok());
   const std::string json = r.value.c_str();
-  test_assert(shows(json, "{\"root\":\"Scene\",\"structs\":["));
+  test_assert(shows(json, "{\"root\":\"Scene\"," + kKits + "\"structs\":["));
+  /* coredcc's commands name their kit, and the fixture's, which no kit registered,
+   * don't. */
+  test_assert(shows(json, "{\"id\":\"core.block.delete\",\"kit\":\"core\","));
+  test_assert(shows(json, "{\"id\":\"test.add\",\"uiName\":"));
   test_assert(shows(json, "\"id\":\"test.add\""));
   test_assert(shows(json, "\"name\":\"location\""));
 }

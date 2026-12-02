@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/scene/builtins.h"
@@ -846,6 +847,7 @@ PropertyDef stringInput(const char *name, const char *value)
 
 Status detail::registerMembershipCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CommandDef scene(kNewSceneCommand);
   scene.uiName("New Scene")
       .input(stringInput("name", "Scene"))
@@ -907,6 +909,7 @@ Status detail::registerMembershipCommands(Runtime &rt)
 
 Status registerSceneCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(registerSceneTypes(rt));
   CDCC_TRY(registerBlockCommands(rt));
   CDCC_TRY(detail::registerMembershipCommands(rt));

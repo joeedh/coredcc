@@ -572,7 +572,8 @@ full is the expensive order. Profiles come with the window.
 
 ### Naming
 The unit is a **kit** (owner, 2026-12-01): `Kit`, `KitDef` for its manifest, a kit id. The request called it an
-addon. The plan is [A1: kits](2026-12-01-a1-kits.md).
+addon. The plan is [A1: kits](2026-12-01-a1-kits.md), built on 2026-12-01; [kits.md](../kits.md) describes
+what exists: loading, owners, strict mode and kits in scripts. Profiles and a file's list of kits don't yet.
 - "Addon" stays what coredcc's documents already use it for: the N-API `.node` file.
 - "Extension" stays the Runtime's (`Runtime::ext`).
 - `docs/naming.md` records all three.
@@ -665,7 +666,7 @@ work nor a decision in §16. It found a coupling between the pins, since loosene
 They run in parallel, in their own repositories, one session each (§13, "Sessions").
 
 **Track A, coredcc**
-1. The kit registration function, manifest and ownership tags.
+1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
 2. List, struct and bytes values.
 3. The render-geometry capability (§8 lists what the renderer needs of it).
 4. What UberTopo's `datapath-undo` plan needs.

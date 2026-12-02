@@ -1,6 +1,7 @@
 #include "coredcc/command/last_used.h"
 
 #include "coredcc/api/change_bus.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/literal.h"
@@ -318,6 +319,8 @@ StructId LastUsedStore::itemStruct(const CommandDef &def)
     d.access(PropAccess::NoUndo); /* preferences, not document edits */
     st.add(std::move(d), std::move(a));
   }
+  /* The struct is the command's owner's. */
+  DerivedKitScope scope(rt_, rt_.kits().ownerOf<CommandRegistry>(def.name().c_str()));
   Result<const ApiStruct *> added = reg.add(std::move(st));
   CDCC_CHECK(added.ok(), "LastUsedStore: registering a commandDefaults struct failed");
   return id;
@@ -327,6 +330,7 @@ void LastUsedStore::addCollectionTo(ApiStruct &root, std::string_view memberName
 {
   ApiRegistry &reg = rt_.ext<ApiRegistry>();
   if (!reg.find(baseStruct())) {
+    CoreKitScope scope(rt_); /* a host calls this while it builds its own root */
     CDCC_CHECK(reg.add(ApiStruct(kItemBase)).ok(), "LastUsedStore: base struct");
   }
   CollectionAccessor c;

@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/assert.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 #include "coredcc/graph/api.h"
 #include "coredcc/graph/builtin_nodes.h"
@@ -252,6 +253,10 @@ NodeTypeDef NodeTypeDef::copy() const
 
 Result<const NodeType *> NodeTypeRegistry::store(NodeType *type)
 {
+  if (Status s = rt_.kits().checkOwner(kExtName, type->name.c_str()); !s.ok()) {
+    litestl::alloc::Delete(type);
+    return s;
+  }
   Result<TypeId> id = rt_.registerId<IdDomain::Type>(idName(type->name.c_str()));
   if (!id.ok()) {
     litestl::alloc::Delete(type);
@@ -266,6 +271,7 @@ Result<const NodeType *> NodeTypeRegistry::store(NodeType *type)
   type->stamp = type->kernelStamp = stamp_;
   types_.append(type);
   byId_.add(id->value, type);
+  rt_.kits().recordOwner(kExtName, type->name.c_str());
   for (GraphDef *d = defs_; d; d = d->nextDef_) {
     d->typeAdded(*type);
   }
@@ -362,6 +368,7 @@ Status NodeTypeRegistry::replaceKernel(NodeTypeDef def)
 Status NodeTypeRegistry::checkDef(const NodeTypeDef &def) const
 {
   CDCC_TRY(rt_.busyIfEvaluating("adding a node type"));
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, def.name_.c_str()));
   Result<NodeType *> type = build(def);
   if (type.ok()) {
     litestl::alloc::Delete(*type);

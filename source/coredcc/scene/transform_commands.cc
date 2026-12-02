@@ -1,6 +1,7 @@
 #include "coredcc/scene/commands.h"
 
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
@@ -561,6 +562,7 @@ struct DeleteObjects : ChangesCommand {
 
 Status detail::registerTransformCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   const auto keepWorld = [] {
     return PropertyDef::boolProp("keepWorld").defaultValue(PropValue::ofBool(true));
   };

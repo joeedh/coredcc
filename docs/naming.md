@@ -47,6 +47,8 @@ How coredcc names things that scripts and hosts see. New code follows these rule
   `sendToolEvent`, `sceneChildren`.
 - **Declarations are `define<Thing>`** (`defineCommand`, `defineNodeType`), the TS face of
   `registerForeign<Thing>`.
+  - `defineKit` is the exception: it is over `beginKit` and `endKit`, because a kit's body runs in the script
+    between the two.
 - **Short forms** for the datapath functions on a Context: `get`, `set`, `write`, `resolve`, `meta`, `format`
   and `parse`.
 - **Methods follow the same rule:** `NodeExecContext`'s `setOutput`, `reportProgress` and `inputTable`.
@@ -99,7 +101,8 @@ How coredcc names things that scripts and hosts see. New code follows these rule
   (`valid`, `frozen`, `alive`, `busy`).
 - **Kit, addon, extension:**
   - a **kit** is a unit of code that registers things with a Runtime under one id (block types, commands,
-    tools, node types), with a manifest. Not yet built: the host strategy, §11;
+    tools, node types), with a manifest, the `KitDef` (`base/kit.h`; [kits.md](kits.md)).
+    A script's plain-object manifest is a `KitSpec`, as a tool's is a `ToolSpec`;
   - an **addon** is an N-API `.node` file (`coredcc_napi_addon`, `bind/napi/addon.h`), and nothing else;
   - an **extension** is a Runtime's per-module state (`Runtime::ext`).
 - **Spelling is US English:** `center`, `color`.

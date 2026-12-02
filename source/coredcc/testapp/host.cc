@@ -5,6 +5,7 @@
 #include "coredcc/testapp/host.h"
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/struct.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/bind/foreign_command.h"
 #include "coredcc/bind/graph_facades.h"
 #include "coredcc/bind/manager.h"
@@ -156,7 +157,19 @@ public:
   }
 
 private:
+  /* The test app's own registrations are the kit `testapp`, as a host's should be. */
   Context makeContext(bool items)
+  {
+    KitDef def("testapp");
+    def.uiName("Test App").registerFn([this, items](Runtime &) {
+      registerAll(items);
+      return Status();
+    });
+    CDCC_CHECK(rt_.kits().add(std::move(def)).ok(), "testapp: loading its kit");
+    return Context(&rt_, &lib_, rt_.ext<ApiRegistry>().runtimeOwner("testapp"));
+  }
+
+  void registerAll(bool items)
   {
     registerItems(rt_);
     if (items) {
@@ -215,7 +228,6 @@ private:
     CDCC_CHECK(
         reg.addRuntimeOwner("testapp", kData, [data]() { return (void *)data; }).ok(),
         "testapp: registering the root owner");
-    return Context(&rt_, &lib_, reg.runtimeOwner("testapp"));
   }
 
   Runtime rt_;

@@ -56,6 +56,9 @@ A host with only scripts has no C++ of its own to make a Runtime, a Library and 
   first: `setScene(ctx, newScene(ctx, 'Scene'))`.
 - **Closing:** `session[Symbol.dispose]()` closes it, as any Session, and at Node exit the TS layer does.
 - A host that needs members of its own in the root, or block types in C++, builds its own addon instead.
+- **Kits:** everything this document registers is the kit `core`'s. A script host defines its own things in
+  `defineKit` bodies, declares what it provides with `addHostFeature`, and turns strict mode on with
+  `setStrictKits` ([kits.md](kits.md)).
 
 ## Watching paths from scripts
 - **A `PathReader` that watches holds the Context.** Dispose of it, or `unwatch`, before the Context

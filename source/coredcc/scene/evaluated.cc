@@ -1,6 +1,7 @@
 #include "coredcc/scene/evaluated.h"
 
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/scene/scene.h"
 
 #include "litestl/util/alloc.h"
@@ -175,6 +176,7 @@ OwnerKey evaluatedOwner(Runtime &rt)
 
 Status registerEvaluated(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   ApiRegistry &api = rt.ext<ApiRegistry>();
   CDCC_TRY(api.add(resultStruct()).status());
   CDCC_TRY(api.add(sceneStruct()).status());

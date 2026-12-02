@@ -1,6 +1,7 @@
 #include "coredcc/graph/socket_type.h"
 
 #include "coredcc/base/assert.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 
 #include <cmath>
@@ -155,6 +156,7 @@ static std::string idName(std::string_view name)
 
 Result<SocketTypeRegistry::Entry *> SocketTypeRegistry::addEntry(SocketType type)
 {
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, type.name.c_str()));
   Result<TypeId> id = rt_.registerId<IdDomain::Type>(idName(type.name.c_str()));
   if (!id.ok()) {
     return id.status();
@@ -164,6 +166,7 @@ Result<SocketTypeRegistry::Entry *> SocketTypeRegistry::addEntry(SocketType type
   e->type = std::move(type);
   types_.append(e);
   byId_.add(e->type.id.value, e);
+  rt_.kits().recordOwner(kExtName, e->type.name.c_str());
   stamp_ = rt_.touch();
   return e;
 }

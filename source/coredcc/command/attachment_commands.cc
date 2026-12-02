@@ -1,6 +1,7 @@
 #include "coredcc/command/attachment_commands.h"
 
 #include "coredcc/api/change_bus.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/history_block.h"
@@ -338,6 +339,7 @@ Status attachUndo(Context &ctx, BlockHandle h, TypeId type, void *data)
 
 Status detail::registerAttachmentCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   const auto def = [](const char *name, const char *ui) {
     CommandDef d(name);
     d.uiName(ui)

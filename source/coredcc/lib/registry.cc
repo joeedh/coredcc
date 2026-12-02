@@ -1,5 +1,6 @@
 #include "coredcc/lib/registry.h"
 
+#include "coredcc/base/kit.h"
 #include "coredcc/lib/attachment.h"
 
 #include <string>
@@ -84,6 +85,7 @@ BlockTypeRegistry::~BlockTypeRegistry()
 Result<TypeId> BlockTypeRegistry::add(BlockTypeInfo info, Owned<BlockProvider> provider)
 {
   const std::string name = info.name.c_str();
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, name));
   if (!provider) {
     return Status::error(StatusCode::InvalidArgument,
                          ("block type '" + name + "' has no provider").c_str());
@@ -133,6 +135,7 @@ Result<TypeId> BlockTypeRegistry::add(BlockTypeInfo info, Owned<BlockProvider> p
   e->provider = std::move(provider);
   entries_.append(e);
   byId_.add(id->value, e);
+  rt_.kits().recordOwner(kExtName, name);
   return *id;
 }
 

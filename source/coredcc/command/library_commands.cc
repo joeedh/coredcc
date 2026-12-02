@@ -1,6 +1,7 @@
 #include "coredcc/command/library_commands.h"
 
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
@@ -216,6 +217,7 @@ appendUndo(Context &ctx, std::span<const uint8_t> bytes, const AppendOptions &op
 
 Status detail::registerLibraryCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CommandDef duplicate(kDuplicateBlockCommand);
   duplicate.uiName("Duplicate Block")
       .input(PropertyDef::pointerProp("block", StructId()))

@@ -1,6 +1,7 @@
 #include "coredcc/tool/elements.h"
 
 #include "coredcc/base/invalidate.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/object.h"
@@ -498,6 +499,7 @@ CommandDef elementsDef(const char *name, const char *uiName)
 
 Status registerElementCommands(Runtime &rt)
 {
+  CoreKitScope kitScope(rt);
   CDCC_TRY(detail::addCommandOnce<ElementsDelta>(
       rt, elementsDef(kApplyElementDeltaCommand, "Transform Elements")));
   CommandDef drag = elementsDef(kDragElementDeltaCommand, "Transform Elements (Drag)");
