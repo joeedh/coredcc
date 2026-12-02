@@ -175,6 +175,63 @@ static void test_finish_interactive()
   test_assert(k.discards == k.makes && host.live() == 0 && host.allReleasedOnce());
 }
 
+/* checkUndo and checkRedo are resolved by name, and only a script that has them is
+ * asked. A script's HistoryLost comes through newErrorStatus, and historyNotice reports
+ * the barrier it makes. */
+static void test_check_slots()
+{
+  Host host;
+  Script k;
+  {
+    Setup s;
+    test_assert(
+        registerScript(s,
+                       host,
+                       &k,
+                       "js.checked",
+                       "canRun exec undo redo byteSize discard checkUndo checkRedo")
+            .ok());
+    const int64_t c0 = count(s.ctx);
+    test_assert(sc::invoke(s.ctx, "js.checked(amount=2)").status.ok());
+    k.undoAnswer = sc::newErrorStatus(StatusCode::FailedPrecondition, "not now");
+    Status u = sc::undo(s.ctx);
+    test_assert(u.code() == StatusCode::FailedPrecondition &&
+                strstr(u.message(), "'js.checked' can't be undone: not now") != nullptr);
+    test_assert(count(s.ctx) == c0 + 2 && k.checks == 1 && k.undos == 0);
+    k.failCheck = true;
+    u = sc::undo(s.ctx);
+    test_assert(!u.ok() && strstr(u.message(), "no journal") != nullptr);
+    test_assert(count(s.ctx) == c0 + 2 && !s.w.rt.hasStickyError());
+    k.failCheck = false;
+    k.undoAnswer = Status();
+    test_assert(sc::undo(s.ctx).ok() && count(s.ctx) == c0);
+    k.redoAnswer = sc::newErrorStatus(StatusCode::FailedPrecondition, "later");
+    test_assert(sc::redo(s.ctx).code() == StatusCode::FailedPrecondition);
+    test_assert(count(s.ctx) == c0 && s.history.canRedo());
+    k.redoAnswer = Status();
+    test_assert(sc::redo(s.ctx).ok() && count(s.ctx) == c0 + 2);
+
+    sc::StringResult notice = sc::historyNotice(s.ctx);
+    test_assert(notice.status.ok() && notice.value.size() == 0);
+    k.undoAnswer = sc::newErrorStatus(StatusCode::HistoryLost, "the journal was cleared");
+    test_assert(k.undoAnswer.code() == StatusCode::HistoryLost);
+    test_assert(sc::undo(s.ctx).ok() && count(s.ctx) == c0 + 2);
+    test_assert(!s.history.canUndo() && s.history.size() == 0);
+    notice = sc::historyNotice(s.ctx);
+    test_assert(strstr(notice.value.c_str(), "the journal was cleared") != nullptr);
+
+    /* A script without the slots isn't asked. */
+    test_assert(
+        registerScript(s, host, &k, "js.plain", "canRun exec undo redo byteSize discard")
+            .ok());
+    const int checks = k.checks;
+    test_assert(sc::invoke(s.ctx, "js.plain(amount=1)").status.ok());
+    test_assert(sc::undo(s.ctx).ok() && sc::redo(s.ctx).ok() && k.checks == checks);
+    test_assert(s.history.validate().ok() && !s.w.rt.hasStickyError());
+  }
+  test_assert(k.discards == k.makes && host.live() == 0 && host.allReleasedOnce());
+}
+
 static void test_failing_slots()
 {
   Host host;
@@ -457,6 +514,7 @@ int main()
   test_def_facades();
   test_run_undo_redo();
   test_finish_interactive();
+  test_check_slots();
   test_failing_slots();
   test_factory_failures();
   test_reentrancy_guard();

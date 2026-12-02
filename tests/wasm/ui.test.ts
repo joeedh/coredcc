@@ -620,6 +620,60 @@ describe('coredcc wasm-st UI', () => {
     assert.equal(cdcc.get(ctx, ball), 4)
   })
 
+  test('checkUndo and checkRedo: a refusal changes nothing, and HistoryLost stops undo', () => {
+    weigh()
+    let undoAnswer: string | undefined
+    let lost = false
+    let redoAnswer: string | undefined
+    class Checked extends Weigh {
+      redo(c: Context) {
+        cdcc.write(c, 'weight', this.before + (cdcc.commandInput(c, 'by') as number))
+      }
+      checkUndo() {
+        if (lost) throw new ScriptError(StatusCode.HistoryLost, 'the journal was cleared')
+        return undoAnswer
+      }
+      checkRedo() {
+        return redoAnswer
+      }
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.checked', inputs: {by: cdcc.float(1)}, outputs: {weight: cdcc.float(0)}}, Checked)
+    cdcc.run(ctx, 'ts.weigh', {by: 1}, {prefix: '/items["Ball"]'})
+    cdcc.run(ctx, 'ts.checked', {by: 2}, {prefix: '/items["Ball"]'})
+    assert.equal(cdcc.get(ctx, ball), 4)
+    undoAnswer = 'not now'
+    const before = cdcc.historyState(ctx)
+    assert.throws(() => cdcc.undo(ctx), fails(StatusCode.FailedPrecondition, /'ts.checked' can't be undone: not now/))
+    assert.equal(cdcc.get(ctx, ball), 4)
+    assert.deepEqual(cdcc.historyState(ctx), before)
+    undoAnswer = undefined
+    cdcc.undo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 2)
+    redoAnswer = 'later'
+    assert.throws(() => cdcc.redo(ctx), fails(StatusCode.FailedPrecondition, /later/))
+    redoAnswer = undefined
+    cdcc.redo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 4)
+
+    assert.equal(cdcc.historyNotice(ctx), null)
+    lost = true
+    cdcc.undo(ctx)
+    assert.equal(cdcc.get(ctx, ball), 4, 'nothing undone')
+    assert.match(cdcc.historyNotice(ctx) ?? '', /nothing more to undo: .*the journal was cleared/)
+    assert.equal(cdcc.canUndo(ctx), false, 'the record and the one before are gone')
+    assert.throws(() => cdcc.undo(ctx), fails(StatusCode.FailedPrecondition, /nothing to undo/))
+    assert.equal(cdcc.historyNotice(ctx), null)
+
+    class Field extends Weigh {
+      checkUndo = () => {}
+    }
+    cdcc.defineCommand(ctx, {id: 'ts.checkField', inputs: {by: cdcc.float(1)}, outputs: {weight: cdcc.float(0)}}, Field)
+    assert.throws(
+      () => cdcc.run(ctx, 'ts.checkField', {by: 1}, {prefix: '/items["Ball"]'}),
+      fails(StatusCode.Internal, /checkUndo must be a method/)
+    )
+  })
+
   test('the last command, again with other inputs', () => {
     weigh()
     assert.equal(cdcc.lastCommand(ctx), undefined)

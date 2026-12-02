@@ -32,7 +32,16 @@ enum class StatusCode : uint8_t {
   Cancelled,
   Unsupported,
   Internal,
+  /**
+   * From a preflight (Command::checkUndo, checkRedo): what the record needs is gone for
+   * good, so it can never be undone (or redone) again. LinearHistory then stops undo
+   * there as at a barrier, and never returns this code; other callers return it as an
+   * error.
+   */
+  HistoryLost,
 };
+/** The last code, for loops over every code. */
+inline constexpr StatusCode kLastStatusCode = StatusCode::HistoryLost;
 
 /** Stable name of a code, e.g. "NotFound". */
 const char *statusCodeName(StatusCode code);

@@ -43,6 +43,16 @@ namespace coredcc {
  *   command's live phase (`coredcc::writeInteractive`, a slider drag). The command writes
  *   the value so that its own undo covers it. Without the slot the write is a raw
  *   `setValue`, which the command's undo doesn't know about.
+ * - `checkUndo` and `checkRedo` (optional), the preflight: whether `undo` (or `redo`)
+ *   would succeed now, without changing anything. A history asks every command of a
+ *   record before acting on any of them, so a refusal leaves the whole record as it was
+ *   (CommandRecord::preflightUndo). Ok, a refusal (FailedPrecondition or the like, for a
+ *   cause that can pass), or HistoryLost: what the command needs is gone for good, and
+ *   undo stops there as at a barrier. A check must not read state an earlier step of the
+ *   same undo or redo changes, such as whether a block is Live: in a group that deletes
+ *   a block after setting it, the block comes back before the set is undone. Checks
+ *   whose answer depends on earlier steps keep it in `ctx.preflight()`. A foreign slot
+ *   may answer by setting the sticky error. Without the slot, the answer is Ok.
  * - `byteSize`: bytes held for undo, for the history's budget.
  * - `discard`: the command leaves the history for good (redo truncation, the budget);
  *   release journal steps and the like. The object is destroyed after.
@@ -70,6 +80,22 @@ struct Command : IfaceRef {
   Status redo(Context &ctx)
   {
     return CDCC_CALL(redo, ctx);
+  }
+  bool hasCheckUndo() const
+  {
+    return CDCC_HAS(checkUndo);
+  }
+  Status checkUndo(Context &ctx) const
+  {
+    return CDCC_CALL(checkUndo, ctx);
+  }
+  bool hasCheckRedo() const
+  {
+    return CDCC_HAS(checkRedo);
+  }
+  Status checkRedo(Context &ctx) const
+  {
+    return CDCC_CALL(checkRedo, ctx);
   }
   bool hasFinishInteractive() const
   {
@@ -116,6 +142,8 @@ struct Command : IfaceRef {
     BIND_STRUCT_METHOD(st, exec, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, undo, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, redo, MARGS("ctx"));
+    BIND_OPTIONAL_METHOD(st, checkUndo, MARGS("ctx"));
+    BIND_OPTIONAL_METHOD(st, checkRedo, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, finishInteractive, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, writeInteractive, MARGS("ctx", "path", "value"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS());

@@ -118,6 +118,63 @@ struct SetProperty {
   {
     return writeStatus(ctx, newValue, newTarget, newStored.restore);
   }
+  /* The preflight (Command::checkUndo): HistoryLost when the Library is gone, or the path
+   * no longer resolves while its owner block is Live (a NoUndo rename of a keyed item);
+   * a refusal for a Context of another Library, or a member read-only now (a dynamic
+   * hook can change that); Ok when the owner isn't Live, since an earlier step of the
+   * same undo may bring it back. */
+  Status checkUndo(Context &ctx) const
+  {
+    return check(ctx, oldValue, oldTarget, oldStored.restore);
+  }
+  Status checkRedo(Context &ctx) const
+  {
+    return check(ctx, newValue, newTarget, newStored.restore);
+  }
+  Status check(Context &ctx,
+               const PropValue &v,
+               const BlockId &target,
+               const ValueAccessor::RestoreFn &restore) const
+  {
+    if (Status s = sameLibrary(ctx); !s.ok()) {
+      /* Gone for good, or only a Context of another document: that one can pass. */
+      return inLibrary && !lib.get() ? Status::error(StatusCode::HistoryLost, s.message())
+                                     : s;
+    }
+    if (!ownerLive(ctx)) {
+      return Status();
+    }
+    Result<ResolvedPath> rp = resolve(ctx, ref);
+    if (!rp.ok()) {
+      if (rp.status().code() != StatusCode::NotFound) {
+        return rp.status();
+      }
+      return Status::error(
+          StatusCode::HistoryLost,
+          (std::string("its path no longer resolves: ") + rp.status().message()).c_str());
+    }
+    /* What writeStatus would write through: only setValue checks read-only. */
+    RefCell *cell = hasCell && !target.isNull() ? cellOf(ctx, *rp) : nullptr;
+    if (restore || (cell && !isLiveTarget(*ctx.library(), v, target))) {
+      return Status();
+    }
+    Result<PropertyDef> meta = getMeta(ctx, *rp);
+    if (meta.ok() && meta->hasAccess(PropAccess::ReadOnly)) {
+      return Status::error(
+          StatusCode::FailedPrecondition,
+          ("'" + std::string(rp->member->name()) + "' is read-only now").c_str());
+    }
+    return Status();
+  }
+  bool ownerLive(Context &ctx) const
+  {
+    if (ref.owner.kind != OwnerKey::Kind::Block) {
+      return true;
+    }
+    const Library *l = ctx.library();
+    const Datablock *b = l ? l->get(l->find(ref.owner.block)) : nullptr;
+    return b && b->state() == BlockState::Live;
+  }
   uint64_t byteSize() const
   {
     uint64_t n = sizeof(*this) + uint64_t(ref.key.size()) * 32 +
@@ -227,6 +284,8 @@ struct SetProperty {
     BIND_STRUCT_METHOD(st, exec, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, undo, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, redo, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, checkUndo, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, checkRedo, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS());
     BIND_STRUCT_METHOD(st, discard, MARGS());
     BIND_STRUCT_METHOD(st, foldKey, MARGS());
