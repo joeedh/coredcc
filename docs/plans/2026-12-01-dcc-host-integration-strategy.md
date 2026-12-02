@@ -207,7 +207,10 @@ In Unreal the host half is replaced, and the lower half is the same code:
     `/fp:precise` allows contraction, so UberTopo's "no contraction" rule holds only while nothing targets FMA.
     The renderer's own files may, if they are compiled apart. forgedcc's build checks this on every run.
   - **The root's flags reach everything added under it,** third-party code included. Slang uses exceptions
-    internally, so it and Dawn come in prebuilt, or as subdirectories with their own flags. S2 decides.
+    internally, so it and Dawn come in prebuilt, or as subdirectories with their own flags.
+  - **S2 chose prebuilt DLLs with C interfaces:** Dawn in `forgedcc_dawn.dll`, behind webgpu.h, and Slang's
+    compiler, with DXC beside them, all loaded by full path. The one-image rule is about C++ interfaces, and
+    these are C. Dawn's DLL uses the release runtime, so a Debug build of the image needs no Debug Dawn.
   - **coredcc's warnings-as-errors did not hold in this layout,** because UberTopo's litestl is not a system
     include and its headers warn at `/W4`. coredcc's own targets now treat litestl's headers as system headers
     in any layout (`docs/embedding.md`, "Host build flags"), so a host can turn `COREDCC_WERROR` on.
@@ -458,6 +461,23 @@ preliminary and compute-only, so it is not counted.
 Useful, and early integration is right, behind spike S2 and together with Dawn. If the spike fails, the
 renderer starts on WGSL and the node library is written to be portable.
 
+### Spike S2's result
+**It passed** (forgedcc, `docs/plans/2026-12-01-s2-slang-wgsl-dawn.md`, "Outcome", 2026-12-01).
+- A PBR shader and generated network modules compile to WGSL that Dawn accepts: 17 programs, on a software
+  adapter and on a GPU. CI can run it, since GitHub's runner has the software adapter.
+- Slang's reflection agrees with the WGSL it emits, and a test checks that, so an upgrade of Slang that changes
+  bindings fails a test.
+- Numbers match C++: bit for bit on the software adapter, within 4.7e-7 on the GPU.
+- **Times:** an edited network is ready to draw in 84 ms, and a cold start takes 110 ms. The owner has not
+  judged these yet.
+- **The WGSL target's limits, as rules the shader generator follows** (the plan's "Shader rules"):
+  - a generated network samples textures only in uniform control flow: it evaluates every node and selects at
+    the end, and never returns early before a sample;
+  - no `bool` or `half` in uniform data;
+  - shadows use `DepthTexture2D` with comparison samplers;
+  - layouts are made per pipeline, not per program.
+- Not checked: the same WGSL on the page's own WebGPU, under NW.js.
+
 ## 10. Agents
 - **Same surface as the UI.** An agent calls commands and reads datapaths. Nothing is agent-only, so everything
   an agent does is undoable, saved and visible in the UI.
@@ -615,6 +635,9 @@ Each is short, and each can change this strategy.
 
 S1 no longer blocks anything: the window has the page backend to fall back on.
 
+**S2 is answered: yes** (2026-12-01; §9 has the result). Track C's step 2 needs no further spike. Whether to
+use Slang and Dawn from the first day is still the owner's (§16, open decision 2).
+
 **S4 has a recommendation** (forgedcc, `docs/plans/2026-12-01-s4-sculptcore-gpu.md`, pressure-tested,
 2026-12-01), which waits for the owner: §8 has the finding, and §16 the decision it asks for. If accepted,
 Track C's step 2 needs only Dawn, and the page layer moves to milestone 4.
@@ -673,7 +696,9 @@ vocabulary. That is the honest size of "agents build models".
 - **Exact coordinates have a range,** and conversions between coordinate types are per point only.
 - **Schema design can drift from use.** A5 should be tested against the block types of tracks B and C.
 - **path.ux coupling** is deeper than the P6b sheet exercised (§12).
-- **Slang's WGSL output,** and compile latency.
+- **Slang's WGSL output,** and compile latency. S2 made this concrete: the ways it fails are known, and each
+  is avoided by a rule the generator follows (§9). A new Slang can add a way.
+- **Dawn's binaries are unofficial nightly builds.** forgedcc pins one by hash.
 - **Two GPU backends** to keep in step, if the window uses the page backend. Under S4's proposal this becomes
   one renderer on one API and a generated recording layer, with a test that compares native and recorded
   images. The recording layer is then the unbuilt part, and it is milestone 4's.
@@ -701,7 +726,8 @@ vocabulary. That is the honest size of "agents build models".
 Each has a recommendation, and the strategy above assumes it.
 
 1. **Do materials, lights and cameras become neutral blocks below the host?** Recommended: yes (§4).
-2. **Slang and Dawn from the renderer's first day, if S2 passes?** Recommended: yes (§9).
+2. **Slang and Dawn from the renderer's first day?** S2 passed (§9). Recommended: yes. What is left to judge
+   is the compile time while editing a network: 84 ms.
 3. **Headless before the window?** Recommended: yes (§14).
 4. **One combined native image, UberTopo included?** Recommended: yes; it answers UberTopo's DEC-005 (§5).
 5. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
@@ -776,8 +802,8 @@ kinds.
 - Electron's shared-texture import, and whether Dawn's native output can feed it.
 - Whether NW.js forbids external ArrayBuffers. faberforge's document reports the error; NW.js's V8 build file
   turns the sandbox off. It decides how many copies a readback costs.
-- That one WGSL source serves the native Dawn backend and the page with no differences.
-- Slang's compile latency.
+- That one WGSL source serves the native Dawn backend and the page with no differences. S2 did not reach
+  this step.
 - Whether a derived CSG solid can be copied into an editable complex.
 - The claims about Unreal, which rest on its documentation and the P4 and P6b spikes.
 - The revision itself: the backend interface, list values in `props/` and neutral material blocks are new in
