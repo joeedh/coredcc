@@ -1,0 +1,257 @@
+#include "coredcc/command/executor/internal.h"
+
+#include "coredcc/command/block_commands.h"
+
+#include <string>
+
+namespace coredcc {
+
+using detail::combine;
+
+namespace {
+
+/* Marks the history as inside a record's slot; nested calls are refused. */
+class HistoryCall {
+public:
+  explicit HistoryCall(bool &flag) : flag_(flag)
+  {
+    CDCC_CHECK(!flag_, "LinearHistory called from inside one of its records' slots");
+    flag_ = true;
+  }
+  ~HistoryCall()
+  {
+    flag_ = false;
+  }
+
+private:
+  bool &flag_;
+};
+
+} // namespace
+
+LinearHistory::~LinearHistory()
+{
+  clear();
+}
+
+void LinearHistory::drop(CommandRecord *r)
+{
+  used_ -= r->cachedSize_;
+  r->discard();
+  litestl::alloc::Delete(r);
+}
+
+void LinearHistory::truncateRedo()
+{
+  if (int(entries_.size()) == cursor_) {
+    return;
+  }
+  const detail::HistoryDestroysScope together(*entries_.last()->rt_);
+  while (int(entries_.size()) > cursor_) {
+    CommandRecord *r = entries_.last();
+    entries_.pop_back();
+    drop(r);
+  }
+}
+
+void LinearHistory::push(RecordPtr rec)
+{
+  HistoryCall call(inCall_);
+  truncateRedo();
+  if (headFoldable_ && cursor_ > floor_ && rec->command().hasFold() &&
+      rec->subCount() == 0)
+  {
+    CommandRecord *head = entries_[cursor_ - 1];
+    const uint64_t key = rec->command().foldKey();
+    if (key != 0 && head->subCount() == 0 && head->command().hasFold() &&
+        head->command().foldKey() == key && head->prefix_ == rec->prefix_ &&
+        head->command().foldFrom(rec->command()))
+    {
+      head->adoptBags(*rec);
+      rec->discard();
+      used_ -= head->cachedSize_;
+      head->cachedSize_ = head->byteSize();
+      used_ += head->cachedSize_;
+      serial_++;
+      enforceBudget();
+      return;
+    }
+  }
+  rec->cachedSize_ = rec->byteSize();
+  used_ += rec->cachedSize_;
+  if (rec->historyId_ == 0) {
+    rec->historyId_ = ++lastId_; /* a popped record pushed back keeps its id */
+  }
+  serial_++;
+  entries_.append(rec.release());
+  cursor_ = int(entries_.size());
+  headValid_ = headFoldable_ = true;
+  enforceBudget();
+}
+
+void LinearHistory::pushBarrier()
+{
+  HistoryCall call(inCall_);
+  truncateRedo();
+  floor_ = cursor_;
+  headFoldable_ = false;
+  serial_++;
+}
+
+void LinearHistory::enforceBudget()
+{
+  if (used_ <= budget_) {
+    return;
+  }
+  const detail::HistoryDestroysScope together(*entries_.last()->rt_);
+  /* Drop the oldest, never the newest. */
+  while (used_ > budget_ && entries_.size() > 1 && cursor_ > 1) {
+    CommandRecord *oldest = entries_[0];
+    entries_.remove_at(0);
+    drop(oldest);
+    cursor_--;
+    floor_ = floor_ > 0 ? floor_ - 1 : 0;
+    serial_++;
+  }
+}
+
+void LinearHistory::measure(CommandRecord &rec)
+{
+  used_ -= rec.cachedSize_;
+  rec.cachedSize_ = rec.byteSize();
+  used_ += rec.cachedSize_;
+}
+
+bool LinearHistory::canUndo() const
+{
+  return cursor_ > floor_;
+}
+
+bool LinearHistory::canRedo() const
+{
+  return cursor_ < int(entries_.size());
+}
+
+Status LinearHistory::undo(Context &ctx)
+{
+  CDCC_TRY(ctx.runtime().busyIfEvaluating("LinearHistory::undo"));
+  if (inCall_) {
+    return Status::error(StatusCode::Busy, "LinearHistory::undo from inside a slot");
+  }
+  if (!canUndo()) {
+    return Status::error(StatusCode::FailedPrecondition, "nothing to undo");
+  }
+  HistoryCall call(inCall_);
+  headValid_ = headFoldable_ = false;
+  serial_++;
+  Runtime &rt = ctx.runtime();
+  const bool stray = rt.hasStickyError();
+  CommandRecord *rec = entries_[--cursor_];
+  rec->undo(ctx);
+  if (!stray && rt.hasStickyError()) {
+    /* Undo can't be rolled back, and what it left is unknown: redoing over it isn't safe.
+     */
+    const std::string note = "undo of '" + std::string(rec->def().name().c_str()) +
+                             "' failed, so it and the commands after it were dropped";
+    truncateRedo();
+    Status s = rt.takeStickyError();
+    return combine(s, "; ", Status::error(s.code(), note.c_str()));
+  }
+  measure(*rec);
+  return Status();
+}
+
+Status LinearHistory::redo(Context &ctx)
+{
+  CDCC_TRY(ctx.runtime().busyIfEvaluating("LinearHistory::redo"));
+  if (inCall_) {
+    return Status::error(StatusCode::Busy, "LinearHistory::redo from inside a slot");
+  }
+  if (!canRedo()) {
+    return Status::error(StatusCode::FailedPrecondition, "nothing to redo");
+  }
+  HistoryCall call(inCall_);
+  headValid_ = headFoldable_ = false;
+  serial_++;
+  Status s = entries_[cursor_]->redo(ctx);
+  if (!s.ok()) {
+    truncateRedo(); /* the failed command (already rolled back) and what depends on it */
+    return s;
+  }
+  measure(*entries_[cursor_]);
+  cursor_++;
+  return Status();
+}
+
+CommandRecord *LinearHistory::head()
+{
+  return headValid_ && cursor_ > floor_ ? entries_[cursor_ - 1] : nullptr;
+}
+
+RecordPtr LinearHistory::popHead()
+{
+  CommandRecord *h = head();
+  if (!h) {
+    return RecordPtr();
+  }
+  entries_.pop_back();
+  used_ -= h->cachedSize_;
+  h->cachedSize_ = 0;
+  cursor_--;
+  headFoldable_ = false;
+  serial_++;
+  return RecordPtr(h);
+}
+
+void LinearHistory::clear()
+{
+  HistoryCall call(inCall_);
+  cursor_ = 0;
+  truncateRedo();
+  floor_ = 0;
+  headValid_ = headFoldable_ = false;
+  serial_++;
+}
+
+HistoryState LinearHistory::state() const
+{
+  HistoryState s;
+  s.serial = serial_;
+  s.undoId = canUndo() ? entries_[cursor_ - 1]->historyId_ : 0;
+  s.redoId = canRedo() ? entries_[cursor_]->historyId_ : 0;
+  s.oldestId = floor_ < int(entries_.size()) ? entries_[floor_]->historyId_ : 0;
+  return s;
+}
+
+void LinearHistory::setMemoryBudget(uint64_t bytes)
+{
+  HistoryCall call(inCall_);
+  budget_ = bytes;
+  enforceBudget();
+}
+
+uint64_t LinearHistory::memoryUsed() const
+{
+  return used_;
+}
+
+Status LinearHistory::validate() const
+{
+  if (cursor_ < 0 || cursor_ > int(entries_.size()) || floor_ < 0 || floor_ > cursor_) {
+    return Status::error(StatusCode::Internal,
+                         "LinearHistory: cursor or floor out of range");
+  }
+  uint64_t total = 0;
+  for (const CommandRecord *r : entries_) {
+    if (!r) {
+      return Status::error(StatusCode::Internal, "LinearHistory: a null entry");
+    }
+    total += r->cachedSize_;
+  }
+  if (total != used_) {
+    return Status::error(StatusCode::Internal, "LinearHistory: the memory total drifted");
+  }
+  return Status();
+}
+
+} // namespace coredcc
