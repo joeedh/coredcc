@@ -194,5 +194,7 @@ struct HistoryStateResult {
 /** The history's state, for a host that follows it. All 0 without a history, or for one
  * that gives no ids. FailedPrecondition without an executor. */
 HistoryStateResult historyState(Context &ctx);
+/** UndoHistory::lastNotice: empty when there is none. */
+StringResult historyNotice(Context &ctx);
 
 } // namespace coredcc::script

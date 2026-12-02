@@ -162,7 +162,7 @@ detail::runCommand(Context &ctx, const CommandDef &def, PropertyBag inputs)
 Status newErrorStatus(StatusCode code, const string &message)
 {
   const bool valid =
-      code != StatusCode::Ok && uint32_t(code) <= uint32_t(StatusCode::Internal);
+      code != StatusCode::Ok && uint32_t(code) <= uint32_t(kLastStatusCode);
   return Status::error(valid ? code : StatusCode::InvalidArgument, message.c_str());
 }
 
@@ -575,6 +575,20 @@ HistoryStateResult historyState(Context &ctx)
   r.value.redoId = double(s.redoId);
   r.value.oldestId = double(s.oldestId);
   return r;
+}
+StringResult historyNotice(Context &ctx)
+{
+  if (Status s = detail::kernelGate(ctx, "historyNotice"); !s.ok()) {
+    return failed<StringResult>(std::move(s));
+  }
+  CommandExecutor *ex = ctx.executor();
+  if (!ex) {
+    return failed<StringResult>(error(StatusCode::FailedPrecondition,
+                                      "historyNotice: the context has no executor"));
+  }
+  const std::string notice(ex->history() ? ex->history()->lastNotice()
+                                         : std::string_view());
+  return ok<StringResult>(string(notice.c_str()));
 }
 
 const litestl::binding::types::Struct<HistoryIds> *HistoryIds::defineBindings()

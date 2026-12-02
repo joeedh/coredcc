@@ -57,6 +57,7 @@ void LinearHistory::truncateRedo()
 void LinearHistory::push(RecordPtr rec)
 {
   HistoryCall call(inCall_);
+  notice_.clear();
   truncateRedo();
   if (headFoldable_ && cursor_ > floor_) {
     CommandRecord *head = entries_[cursor_ - 1];
@@ -84,6 +85,7 @@ void LinearHistory::push(RecordPtr rec)
 void LinearHistory::pushBarrier()
 {
   HistoryCall call(inCall_);
+  notice_.clear();
   truncateRedo();
   floor_ = cursor_;
   headFoldable_ = false;
@@ -130,10 +132,18 @@ Status LinearHistory::undo(Context &ctx)
   if (inCall_) {
     return Status::error(StatusCode::Busy, "LinearHistory::undo from inside a slot");
   }
+  notice_.clear();
   if (!canUndo()) {
     return Status::error(StatusCode::FailedPrecondition, "nothing to undo");
   }
   HistoryCall call(inCall_);
+  if (Status pre = entries_[cursor_ - 1]->preflightUndo(ctx); !pre.ok()) {
+    if (pre.code() != StatusCode::HistoryLost) {
+      return pre; /* nothing changed */
+    }
+    loseBelowCursor(pre);
+    return Status();
+  }
   headValid_ = headFoldable_ = false;
   serial_++;
   Runtime &rt = ctx.runtime();
@@ -159,10 +169,22 @@ Status LinearHistory::redo(Context &ctx)
   if (inCall_) {
     return Status::error(StatusCode::Busy, "LinearHistory::redo from inside a slot");
   }
+  notice_.clear();
   if (!canRedo()) {
     return Status::error(StatusCode::FailedPrecondition, "nothing to redo");
   }
   HistoryCall call(inCall_);
+  if (Status pre = entries_[cursor_]->preflightRedo(ctx); !pre.ok()) {
+    if (pre.code() != StatusCode::HistoryLost) {
+      return pre; /* nothing changed */
+    }
+    /* It can never be redone, nor can what depends on it: drop them, as a failed redo
+     * does. */
+    notice_ = std::string("nothing more to redo: ") + pre.message();
+    truncateRedo();
+    serial_++;
+    return Status();
+  }
   headValid_ = headFoldable_ = false;
   serial_++;
   Status s = entries_[cursor_]->redo(ctx);
@@ -173,6 +195,30 @@ Status LinearHistory::redo(Context &ctx)
   measure(*entries_[cursor_]);
   cursor_++;
   return Status();
+}
+
+void LinearHistory::loseBelowCursor(const Status &why)
+{
+  notice_ = std::string("nothing more to undo: ") + why.message();
+  const int lost = cursor_;
+  {
+    /* Released now, oldest first as eviction does, so their pins and journal steps
+     * don't wait for the budget. */
+    const detail::HistoryDestroysScope together(*entries_[0]->rt_);
+    for (int i = 0; i < lost; i++) {
+      drop(entries_[i]);
+    }
+  }
+  const int keep = int(entries_.size()) - lost;
+  for (int i = 0; i < keep; i++) {
+    entries_[i] = entries_[i + lost];
+  }
+  for (int i = 0; i < lost; i++) {
+    entries_.pop_back();
+  }
+  cursor_ = floor_ = 0;
+  headValid_ = headFoldable_ = false;
+  serial_++;
 }
 
 CommandRecord *LinearHistory::head()
@@ -198,6 +244,7 @@ RecordPtr LinearHistory::popHead()
 void LinearHistory::clear()
 {
   HistoryCall call(inCall_);
+  notice_.clear();
   cursor_ = 0;
   truncateRedo();
   floor_ = 0;

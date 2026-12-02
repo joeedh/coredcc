@@ -25,6 +25,7 @@ class Library;
 class PropertyBag;
 class CommandExecutor;
 class ToolManager;
+class UndoPreflight;
 
 /**
  * A struct instance during one call: its data, its ApiStruct, and the owner (block or
@@ -157,6 +158,17 @@ public:
     outputs_ = outputs;
   }
 
+  /** The undo preflight pass running now (Command::checkUndo, checkRedo), set by
+   * CommandRecord::preflightUndo and preflightRedo around it; null outside one. */
+  UndoPreflight *preflight() const
+  {
+    return preflight_;
+  }
+  void setPreflight(UndoPreflight *p)
+  {
+    preflight_ = p;
+  }
+
   /** Bound without members, so interface slots can take a Context&. */
   static const litestl::binding::types::Struct<Context> *defineBindings();
 
@@ -180,6 +192,7 @@ private:
   Prefix prefix_;
   const PropertyBag *inputs_ = nullptr;
   PropertyBag *outputs_ = nullptr;
+  UndoPreflight *preflight_ = nullptr;
 };
 
 /**

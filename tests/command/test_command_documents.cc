@@ -387,7 +387,15 @@ static void test_gone()
       d.drop();
       Context gone(&d.s.w.rt, nullptr, d.s.ctx.root());
       gone.setExecutor(&d.s.ex);
-      if (when < 2) {
+      if (when < 2 && std::string(c.name) == "property") {
+        /* core.property.set's preflight answers HistoryLost: undo stops there as at a
+         * barrier, and redo drops the record, each with a notice. */
+        Status s = when ? d.s.ex.redo(gone) : d.s.ex.undo(gone);
+        test_assert(s.ok());
+        const std::string notice(d.s.history.lastNotice());
+        test_assert(notice.find("Library is gone") != std::string::npos);
+        test_assert(!d.s.history.canUndo() && !d.s.history.canRedo());
+      } else if (when < 2) {
         Status s = when ? d.s.ex.redo(gone) : d.s.ex.undo(gone);
         if (s.code() != StatusCode::FailedPrecondition) {
           fprintf(stderr, "%s, %d: %s\n", c.name, when, s.message());

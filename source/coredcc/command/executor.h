@@ -12,11 +12,30 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace coredcc {
 
 class LastUsedStore;
+
+/**
+ * One undo or redo preflight pass (Command::checkUndo, checkRedo), which the slots reach
+ * through `ctx.preflight()`. Scratch state for checks whose answer depends on what
+ * earlier steps of the same undo or redo would do, such as how many transactions of one
+ * journal the steps before have taken off its top. One pass covers one record, or a span
+ * of them.
+ */
+class UndoPreflight {
+public:
+  /** An integer per key, 0 until set. EditCommand keys it by its journal. */
+  int64_t &counter(const void *key);
+
+private:
+  std::vector<std::pair<const void *, int64_t>> counters_;
+};
 
 /**
  * One run of a command: the instance, its bags, and the sub-commands its exec ran
@@ -71,6 +90,21 @@ public:
 
   /** Bytes held for undo, sub-commands included. */
   uint64_t byteSize() const;
+  /**
+   * The undo preflight: asks each command of the record whether its undo would succeed
+   * now (Command::checkUndo), in undo order (the sub-commands newest first, each with its
+   * own sub-commands, then this one), with `ctx.preflight()` set to the pass. Stops at
+   * the first answer that isn't Ok (a refusal, or HistoryLost) and returns it, naming the
+   * command. Changes nothing. A sticky error a check leaves counts as its answer.
+   */
+  Status preflightUndo(Context &ctx);
+  /** As preflightUndo, in a pass that also covers other records (`pass`). */
+  Status preflightUndo(Context &ctx, UndoPreflight &pass);
+  /** The redo preflight (Command::checkRedo), in redo order: the sub-commands oldest
+   * first, then this one. Without a `redo` slot, only this one: its redo drops the
+   * sub-commands and runs exec again. */
+  Status preflightRedo(Context &ctx);
+  Status preflightRedo(Context &ctx, UndoPreflight &pass);
   Status exec(Context &ctx);
   /** Sub-commands in reverse, then the command. */
   void undo(Context &ctx);
@@ -117,6 +151,8 @@ public:
 private:
   friend class CommandExecutor;
   friend class LinearHistory;
+  Status checkUndoPass(Context &ctx);
+  Status checkRedoPass(Context &ctx);
   const CommandDef *def_;
   Owned<Command> cmd_;
   PropertyBag inputs_;
@@ -194,6 +230,12 @@ public:
   {
     return HistoryState();
   }
+  /** Why the last undo or redo did less than asked though it returned ok (LinearHistory:
+   * a lost history became a barrier); empty when it didn't. */
+  virtual std::string_view lastNotice() const
+  {
+    return {};
+  }
 };
 
 /**
@@ -206,6 +248,15 @@ public:
  *   A record's byteSize is read when it is pushed or folded into, and after its undo and
  * redo (what it holds changes); the budget is applied at the next push.
  * - Barriers stop undo.
+ * - Undo and redo first run the record's preflight (CommandRecord::preflightUndo,
+ *   preflightRedo). A refusal returns the error with nothing changed: the cursor, the
+ *   redo side and state() stay as they were.
+ * - A preflight answer of HistoryLost on undo: the record can never be undone, so undo
+ *   stops there as at a barrier. Nothing is undone, the record and everything older are
+ *   released at once, canUndo() is false, the redo side stays, and undo returns ok with
+ *   the reason in lastNotice(). On redo, the record and the redo side above it are
+ *   dropped, and redo returns ok with a notice too. The next undo, redo, push or clear
+ *   clears the notice.
  * - A failed redo has undone its own partial work; that command and everything after it
  *   are dropped.
  * - A failed undo (one that leaves a sticky error) drops that command and everything
@@ -227,6 +278,10 @@ public:
   RecordPtr popHead() override;
   void clear() override;
   HistoryState state() const override;
+  std::string_view lastNotice() const override
+  {
+    return notice_;
+  }
 
   void setMemoryBudget(uint64_t bytes);
   uint64_t memoryUsed() const;
@@ -250,6 +305,8 @@ private:
   /** An undone command may hold more, or less. */
   void measure(CommandRecord &rec);
   void drop(CommandRecord *r);
+  /** HistoryLost on undo: a barrier above the record at the cursor's left. */
+  void loseBelowCursor(const Status &why);
 
   litestl::util::Vector<CommandRecord *> entries_;
   int cursor_ = 0;
@@ -264,6 +321,7 @@ private:
   /* From 1, so that 0 means "can't follow". */
   uint64_t serial_ = 1;
   uint64_t lastId_ = 0;
+  std::string notice_;
 };
 
 /**
@@ -350,13 +408,16 @@ public:
    *
    * Refused before anything is undone for Interactive commands (their values come from
    * the drag) and for commands made by runInstance (setValueUndo: their state isn't in
-   * the inputs).
+   * the inputs), and when the old run's undo preflight refuses (a HistoryLost answer is
+   * returned as an error, with no barrier set).
    */
   Status rerunHead(Context &ctx, PropertyBag newInputs);
 
   /**
    * Undoes and drops the commands at the history's head that `which` is true for, the
-   * newest first, until one isn't: a drag that is cancelled. They can't be redone. If
+   * newest first, until one isn't: a drag that is cancelled. They can't be redone. Each
+   * one's undo preflight runs first: a refusal (or HistoryLost, with no barrier set)
+   * stops there and is returned, leaving that one and those older as they were. If
    * undoing one leaves an error, it is dropped, and that is the end.
    */
   Status revertHead(Context &ctx,

@@ -38,6 +38,106 @@ uint64_t CommandRecord::byteSize() const
   return n;
 }
 
+int64_t &UndoPreflight::counter(const void *key)
+{
+  for (std::pair<const void *, int64_t> &c : counters_) {
+    if (c.first == key) {
+      return c.second;
+    }
+  }
+  counters_.emplace_back(key, 0);
+  return counters_.back().second;
+}
+
+namespace {
+
+/* Points ctx.preflight() at a pass for its length. */
+class PreflightScope {
+public:
+  PreflightScope(Context &ctx, UndoPreflight &pass) : ctx_(ctx), outer_(ctx.preflight())
+  {
+    ctx.setPreflight(&pass);
+  }
+  ~PreflightScope()
+  {
+    ctx_.setPreflight(outer_);
+  }
+
+private:
+  Context &ctx_;
+  UndoPreflight *outer_;
+};
+
+/* A check's answer, naming the command. */
+Status named(const CommandRecord &rec, const Status &s, const char *what)
+{
+  return Status::error(s.code(),
+                       ("'" + std::string(rec.def().name().c_str()) + "' can't be " +
+                        what + ": " + s.message())
+                           .c_str());
+}
+
+} // namespace
+
+Status CommandRecord::preflightUndo(Context &ctx)
+{
+  UndoPreflight pass;
+  return preflightUndo(ctx, pass);
+}
+
+Status CommandRecord::preflightUndo(Context &ctx, UndoPreflight &pass)
+{
+  PreflightScope scope(ctx, pass);
+  return checkUndoPass(ctx);
+}
+
+Status CommandRecord::preflightRedo(Context &ctx)
+{
+  UndoPreflight pass;
+  return preflightRedo(ctx, pass);
+}
+
+Status CommandRecord::preflightRedo(Context &ctx, UndoPreflight &pass)
+{
+  PreflightScope scope(ctx, pass);
+  return checkRedoPass(ctx);
+}
+
+Status CommandRecord::checkUndoPass(Context &ctx)
+{
+  for (int i = int(subs_.size()) - 1; i >= 0; i--) {
+    CDCC_TRY(subs_[i]->checkUndoPass(ctx));
+  }
+  if (!cmd_.get().hasCheckUndo()) {
+    return Status();
+  }
+  Status s;
+  {
+    BagScope scope(ctx, *this);
+    s = withSticky(ctx, cmd_.get().checkUndo(ctx));
+  }
+  return s.ok() ? s : named(*this, s, "undone");
+}
+
+Status CommandRecord::checkRedoPass(Context &ctx)
+{
+  Command &cmd = cmd_.get();
+  if (cmd.hasRedo()) { /* else redo drops the sub-commands and runs exec again */
+    for (CommandRecord *s : subs_) {
+      CDCC_TRY(s->checkRedoPass(ctx));
+    }
+  }
+  if (!cmd.hasCheckRedo()) {
+    return Status();
+  }
+  Status s;
+  {
+    BagScope scope(ctx, *this);
+    s = withSticky(ctx, cmd.checkRedo(ctx));
+  }
+  return s.ok() ? s : named(*this, s, "redone");
+}
+
 Status CommandRecord::exec(Context &ctx)
 {
   BagScope scope(ctx, *this);

@@ -506,6 +506,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `CommandExecutor::groupDepth()` is not 0 between UI
   actions, and `openGroup()` shows what went into it.
 
+### Undo does nothing and reports no error, and `canUndo` is false after it
+- **Symptom:** undo returns ok but nothing changes, and nothing older can be undone. Or redo
+  returns ok, nothing is redone, and the redo side is gone.
+- **Cause:** the preflight found a lost history: a command's `checkUndo` (or `checkRedo`)
+  answered `HistoryLost`. For `core.property.set` that is a Library that is gone, or a path
+  that no longer resolves while its owner block exists (a NoUndo rename of a keyed item).
+  `LinearHistory` then stops undo there as at a barrier and releases the records below it.
+- **Fix:** read `LinearHistory::lastNotice()` (TS: `cdcc.historyNotice(ctx)`), which names
+  the command and the cause. Find what lost the history (a journal cleared by an outside
+  write, a rename with NoUndo) and route it through a command.
+- **How to spot it next time:** `historyState().undoId` drops to 0 after an undo that
+  returned ok. A refusal that can pass ("'X' can't be undone: ...") returns an error
+  instead and changes nothing.
+
 ## Techniques
 
 ### Checking that a regression test can fail

@@ -486,6 +486,15 @@ Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
   }
   Binding bind(ctx, this);
   CDCC_TRY(bind.status());
+  Status pre;
+  {
+    SlotScope slot(slotDepth_);
+    pre = head->preflightUndo(ctx);
+  }
+  if (!pre.ok()) {
+    return Status::error(pre.code(),
+                         ("rerunHead: " + std::string(pre.message())).c_str());
+  }
 
   RecordPtr old = history_->popHead();
   {
@@ -543,6 +552,15 @@ CommandExecutor::revertHead(Context &ctx,
   while (CommandRecord *head = revertTarget()) {
     if (!which(*head)) {
       break;
+    }
+    Status pre;
+    {
+      SlotScope slot(slotDepth_);
+      pre = head->preflightUndo(ctx);
+    }
+    if (!pre.ok()) {
+      return Status::error(pre.code(),
+                           ("revertHead: " + std::string(pre.message())).c_str());
     }
     RecordPtr rec;
     if (group_ && group_->subCount() > 0) {

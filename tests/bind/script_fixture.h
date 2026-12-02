@@ -25,6 +25,9 @@ struct Script {
   int failExecAt = 0; /* the n-th exec (1-based) throws */
   bool failRedo = false;
   bool failFinish = false; /* finishInteractive throws */
+  int checks = 0;
+  Status undoAnswer, redoAnswer; /* what checkUndo and checkRedo return */
+  bool failCheck = false;        /* checkUndo throws */
   bool failMake = false;
   bool makeZero = false;
   bool useSetValue = false; /* exec sets through setValue (a sub-command) */
@@ -104,6 +107,18 @@ inline Obj commandObj(Script *s)
     }
     const int64_t amount = *sc::commandInput(ctx, "amount").value.tryInt();
     return ok(ret, sc::writeValue(ctx, "tool.count", sc::makeInt(*before + amount)));
+  };
+  o.methods["checkUndo"] = [s](void **, void *ret, string *err) {
+    s->checks++;
+    if (s->failCheck) {
+      *err = "checkUndo: Error: no journal";
+      return false;
+    }
+    return ok(ret, s->undoAnswer);
+  };
+  o.methods["checkRedo"] = [s](void **, void *ret, string *) {
+    s->checks++;
+    return ok(ret, s->redoAnswer);
   };
   o.methods["finishInteractive"] = [s](void **, void *ret, string *err) {
     s->finishes++;

@@ -174,6 +174,7 @@ void addFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::canUndo", script::canUndo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canRedo", script::canRedo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::historyState", script::historyState, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::historyNotice", script::historyNotice, MARGS("ctx"));
   BIND_FUNCTION(mgr, "coredcc::newScriptDocument", script::newScriptDocument, MARGS())
       .returnsOwned();
   BIND_FUNCTION(

@@ -155,6 +155,9 @@ Every transition, what `historyState` shows after it, and what the host does:
 | A command folds into the head (the sets of one gesture, a fold) | the same `undoId`, a new serial | nothing |
 | `undo` | `undoId` is the record before; `redoId` the one undone | nothing (its entry's undo made the call) |
 | `redo` | the reverse | nothing |
+| An `undo` or `redo` that a command's `checkUndo` or `checkRedo` refuses | nothing changes, the serial included | nothing: the error says which command refused and why |
+| An `undo` that finds a lost history (a `checkUndo` threw `StatusCode.HistoryLost`, or a `cdcc.set`'s Library is gone) | returns without an error; that record and every older one are dropped: `undoId` and `oldestId` 0 if nothing is left to redo, else `oldestId` is `redoId`; `historyNotice` says why | drops every entry up to the old `undoId` |
+| A `redo` that finds a lost history | the record and the redo side above it are dropped: `redoId` 0; `historyNotice` says why | drops the entries of its redo side |
 | A failed `undo` | the record and those after it are dropped: `undoId` is the one before, `redoId` 0 | drops that entry and those after it |
 | A failed `redo` | the redo side is dropped: `redoId` 0 | drops the entries of its redo side |
 | `rerunLast` that works | the same `undoId`, a new serial | nothing: the entry stands for the new run |

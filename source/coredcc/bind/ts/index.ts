@@ -209,6 +209,16 @@ export interface HistoryState {
   redoId: number
   oldestId: number
 }
+/**
+ * Why the last undo or redo did less than asked though it returned: undo reached a record whose
+ * history was lost for good (a command's `checkUndo` threw `StatusCode.HistoryLost`, or the Library of
+ * a `cdcc.set` is gone) and stopped there, as at a barrier; or redo dropped such a record. Null when
+ * it didn't, and for a history that gives no notices. The next undo, redo or command clears it.
+ */
+export function historyNotice(ctx: Context): string | null {
+  const s = take(cd.historyNotice(ctx), String)
+  return s === '' ? null : s
+}
 export function historyState(ctx: Context): HistoryState {
   return take(cd.historyState(ctx), (v) => ({serial: v.serial, undoId: v.undoId, redoId: v.redoId, oldestId: v.oldestId}))
 }
@@ -245,6 +255,12 @@ export function setCommandOutput(ctx: Context, name: string, value: Writable) {
  * - A command without `redo` is redone by running `exec` again, after its sub-commands are
  *   discarded. So its `exec` may only run commands without `redo`, or those flagged
  *   `CommandFlags.RerunSafe` (`cdcc.set` is); others are refused.
+ * - `checkUndo` and `checkRedo` are optional: whether `undo` (or `redo`) would succeed now,
+ *   changing nothing. coredcc asks every command of a record before undoing any of them, so a
+ *   refusal leaves the whole record as it was. Answer as `canRun` does. Throw a ScriptError with
+ *   `StatusCode.HistoryLost` when what the command needs is gone for good: undo then stops there as
+ *   at a barrier, and `cdcc.historyNotice` says why. Don't check state that an earlier step of the
+ *   same undo changes, such as whether a block exists: it may not yet.
  * - `byteSize` (bytes held for undo) and `discard` are optional; a throw from either is
  *   ignored (reported with console.warn).
  */
@@ -253,6 +269,8 @@ export interface ScriptCommand {
   exec(ctx: Context): void
   undo(ctx: Context): void
   redo?(ctx: Context): void
+  checkUndo?(ctx: Context): void | boolean | string
+  checkRedo?(ctx: Context): void | boolean | string
   finishInteractive?(ctx: Context): void
   writeInteractive?(ctx: Context, path: string, value: Value): void
   byteSize?(): number
@@ -273,32 +291,34 @@ export interface CommandSpec {
   outputs?: Record<string, Writable>
 }
 
+/** The optional slots, registered only when the class has them as methods; and what goes wrong
+ * when an instance has one as a field instead. */
+const optionalSlots: Record<string, string> = {
+  redo: 'redo would run exec instead',
+  checkUndo: "undo wouldn't check it",
+  checkRedo: "redo wouldn't check it",
+  finishInteractive: "commit wouldn't call it",
+  writeInteractive: 'writes would bypass it',
+}
+
 /** What C++ calls: the user's command with defaults for the slots it left out. */
 class Adapter {
   constructor(
     private cmd: ScriptCommand,
     private id: string,
-    hasRedoSlot: boolean,
-    hasFinishSlot: boolean,
-    hasWriteSlot: boolean
+    slots: ReadonlySet<string>
   ) {
-    const own = (cmd as {redo?: unknown}).redo
-    if (!hasRedoSlot && typeof own === 'function') {
-      throw new TypeError(`${id}: redo must be a method, not a field (redo would run exec instead)`)
-    }
-    const finish = (cmd as {finishInteractive?: unknown}).finishInteractive
-    if (!hasFinishSlot && typeof finish === 'function') {
-      throw new TypeError(`${id}: finishInteractive must be a method, not a field (commit wouldn't call it)`)
-    }
-    const write = (cmd as {writeInteractive?: unknown}).writeInteractive
-    if (!hasWriteSlot && typeof write === 'function') {
-      throw new TypeError(`${id}: writeInteractive must be a method, not a field (writes would bypass it)`)
+    for (const [slot, why] of Object.entries(optionalSlots)) {
+      if (!slots.has(slot) && typeof (cmd as unknown as Record<string, unknown>)[slot] === 'function') {
+        throw new TypeError(`${id}: ${slot} must be a method, not a field (${why})`)
+      }
     }
   }
-  canRun(ctx: Context): Status | undefined {
+  /** A yes-or-no slot (canRun, checkUndo, checkRedo): nothing or true is yes, a string or false no. */
+  private answer(slot: string, call: () => void | boolean | string | undefined): Status | undefined {
     return inSlot(() => {
       try {
-        const r = sync('canRun', this.cmd.canRun?.(ctx))
+        const r = sync(slot, call())
         if (typeof r === 'string') return newErrorStatus(StatusCode.FailedPrecondition, r)
         if (r === false) return newErrorStatus(StatusCode.FailedPrecondition, 'refused')
         return undefined
@@ -306,6 +326,15 @@ class Adapter {
         return statusOf(StatusCode.FailedPrecondition, e)
       }
     })
+  }
+  canRun(ctx: Context): Status | undefined {
+    return this.answer('canRun', () => this.cmd.canRun?.(ctx))
+  }
+  checkUndo(ctx: Context): Status | undefined {
+    return this.answer('checkUndo', () => this.cmd.checkUndo?.(ctx))
+  }
+  checkRedo(ctx: Context): Status | undefined {
+    return this.answer('checkRedo', () => this.cmd.checkRedo?.(ctx))
   }
   exec(ctx: Context): Status | undefined {
     return inSlot(() => {
@@ -399,17 +428,15 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sc
     for (const [name, v] of Object.entries(spec.outputs ?? {})) {
       withValue(ctx, v, (pv) => check(cd.commandDefOutput(def, name, pv)))
     }
-    /* The adapter supplies every required slot; redo only when the class has one, so
-     * a class without it keeps redo-by-exec, and finishInteractive likewise. */
-    const hasRedo = typeof Cls.prototype.redo === 'function'
-    const hasFinish = typeof Cls.prototype.finishInteractive === 'function'
-    const hasWrite = typeof Cls.prototype.writeInteractive === 'function'
+    /* The adapter supplies every required slot; an optional one only when the class has
+     * it, so a class without redo keeps redo-by-exec, and so on. */
     const slots = ['canRun', 'exec', 'undo', 'byteSize', 'discard']
-    if (hasRedo) slots.push('redo')
-    if (hasFinish) slots.push('finishInteractive')
-    if (hasWrite) slots.push('writeInteractive')
+    for (const slot of Object.keys(optionalSlots)) {
+      if (typeof (Cls.prototype as Record<string, unknown>)[slot] === 'function') slots.push(slot)
+    }
+    const has: ReadonlySet<string> = new Set(slots)
     const id = spec.id
-    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, hasRedo, hasFinish, hasWrite))}
+    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, has))}
     /* checkCtx above: a stale ctx refused while packing the arguments would leave the
      * handle's count with nobody to release it. */
     check(cd.registerForeignCommand(ctx, def as CommandDef, backend.foreignHandle(factory), slots.join(' ')))

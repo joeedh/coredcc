@@ -15,7 +15,7 @@ const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::StatusCod
   if (!e) {
     alloc::PermanentGuard guard;
     e = new types::Enum("coredcc::StatusCode", sizeof(StatusCode));
-    for (int i = 0; i <= int(StatusCode::Internal); i++) {
+    for (int i = 0; i <= int(coredcc::kLastStatusCode); i++) {
       e->addItem(coredcc::statusCodeName(StatusCode(i)), i);
     }
   }

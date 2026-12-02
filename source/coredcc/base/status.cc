@@ -37,6 +37,8 @@ const char *statusCodeName(StatusCode code)
     return "Cancelled";
   case StatusCode::Unsupported:
     return "Unsupported";
+  case StatusCode::HistoryLost:
+    return "HistoryLost";
   case StatusCode::Internal:
     return "Internal";
   }
