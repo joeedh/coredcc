@@ -121,11 +121,11 @@ struct Pre : Setup {
   {
     return ex.run(ctx, *checked, inputs(*checked, id, amount)).status();
   }
-  Status runBody(const CommandDef *parent)
+  Status runBody(const CommandDef *body)
   {
-    PropertyBag in = parent->newInputs();
+    PropertyBag in = body->newInputs();
     test_assert(in.set("body", PropValue::ofInt(0)).ok());
-    return ex.run(ctx, *parent, std::move(in)).status();
+    return ex.run(ctx, *body, std::move(in)).status();
   }
 };
 
