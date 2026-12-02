@@ -441,6 +441,29 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - An edit of a source file during the run, even of a comment, fails it after the tests pass. Work in another
   checkout while it runs, and run it again.
 
+### A native test dies of an access violation now and then
+- **Symptom:** `test_lib_library_hostile` exits with 0xC0000005 (ctest: "SegFault", Git Bash: 139) after all
+  of its output, about once in 20 runs on a busy machine and never on an idle one. Seen in forgedcc's Debug
+  CI and in loops while other builds ran. No assert fails first.
+- **Cause, as far as it is known:** the machine was out of memory to commit.
+  - With memory free, about 750 runs passed. Under a per-process memory limit (a job object) the test fails
+    cleanly at most limits: the loader's 160 MB probe is refused and an assert reports it. At a limit where that
+    allocation just fits, about one run in a hundred dies as in the symptom.
+  - What fails after the big allocation is not known. No "allocation error" line from litestl's allocator
+    comes first, which points at the stack failing to grow: when Windows can't commit the next stack page,
+    the thread loses its guard page and a deeper call faults.
+- **Fix:** none in the loader. Every native test now reports a crash on stderr (`tests/support/no_dialogs.cc`),
+  and forgedcc runs this test alone.
+- **How to spot it next time:** read the report.
+  - "in the part of the stack that is reserved and not committed" and a small "left to commit" mean out of
+    memory. A test that dies of 0xC0000005 with no report at all had no stack left to run the report on, which
+    means the same.
+  - "a null pointer" with memory left is a bug. Symbolize the frames:
+    `llvm-symbolizer --relative-address --obj=<exe> 0x<offset>`.
+  - Git Bash's exit codes: 139 is 0xC0000005, 127 is a stack overflow (0xC00000FD) or a fail-fast, and 3 is a
+    breakpoint from a failed `test_assert` or an abort.
+  - To make a test run out of memory on purpose, run it in a job object with `JOB_OBJECT_LIMIT_PROCESS_MEMORY`.
+
 ### coredcc's targets fail on warnings in litestl's headers, in a host's build
 - **Symptom:** with `COREDCC_WERROR` on in a host that added litestl itself, `coredcc_command` and what it links
   fail with about 1000 errors in `litestl/util/vector.h`, `string.h` and the binding headers (`-Wsign-compare`,
