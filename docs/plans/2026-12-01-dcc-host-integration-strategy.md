@@ -468,8 +468,8 @@ renderer starts on WGSL and the node library is written to be portable.
 - Slang's reflection agrees with the WGSL it emits, and a test checks that, so an upgrade of Slang that changes
   bindings fails a test.
 - Numbers match C++: bit for bit on the software adapter, within 4.7e-7 on the GPU.
-- **Times:** an edited network is ready to draw in 84 ms, and a cold start takes 110 ms. The owner has not
-  judged these yet.
+- **Times:** an edited network is ready to draw in 84 ms, and a cold start takes 110 ms. The owner accepted
+  both, 2026-12-01.
 - **The WGSL target's limits, as rules the shader generator follows** (the plan's "Shader rules"):
   - a generated network samples textures only in uniform control flow: it evaluates every node and selects at
     the end, and never returns early before a sample;
@@ -635,8 +635,8 @@ Each is short, and each can change this strategy.
 
 S1 no longer blocks anything: the window has the page backend to fall back on.
 
-**S2 is answered: yes** (2026-12-01; §9 has the result). Track C's step 2 needs no further spike. Whether to
-use Slang and Dawn from the first day is still the owner's (§16, open decision 2).
+**S2 is answered: yes** (2026-12-01; §9 has the result). Track C's step 2 needs no further spike. The owner
+accepted its times, which settled the use of Slang and Dawn from the first day (§16, decided 7).
 
 **S4 has a recommendation** (forgedcc, `docs/plans/2026-12-01-s4-sculptcore-gpu.md`, pressure-tested,
 2026-12-01), which waits for the owner: §8 has the finding, and §16 the decision it asks for. If accepted,
@@ -721,13 +721,16 @@ vocabulary. That is the honest size of "agents build models".
 4. **A new repository, named forgedcc,** which is to replace faberforge eventually (§13).
 5. **One session per repository, and no litestl session** (§13).
 6. **The unit that registers things is a "kit",** not an addon (§11).
+7. **Slang and Dawn from the renderer's first day** (§9). S2 passed, and the one thing left to judge was its
+   times: 84 ms for an edited network, 110 ms from a cold start. The owner accepted them in forgedcc's
+   session, which recorded it in its S2 plan. This was open decision 2.
 
 ### Open
-Each has a recommendation, and the strategy above assumes it.
+Each has a recommendation, and the strategy above assumes it. The numbers stay as they were, so that
+references from other documents still point at the right one.
 
 1. **Do materials, lights and cameras become neutral blocks below the host?** Recommended: yes (§4).
-2. **Slang and Dawn from the renderer's first day?** S2 passed (§9). Recommended: yes. What is left to judge
-   is the compile time while editing a network: 84 ms.
+2. Decided: see 7 above.
 3. **Headless before the window?** Recommended: yes (§14).
 4. **One combined native image, UberTopo included?** Recommended: yes; it answers UberTopo's DEC-005 (§5).
 5. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
