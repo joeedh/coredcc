@@ -96,6 +96,17 @@ public:
   }
   /** After a fold: the head shows the folded run's inputs and outputs. */
   void adoptBags(CommandRecord &from);
+  /**
+   * Folds `next` into this record if they agree: neither has sub-commands, both have the
+   * fold slots, their fold keys are equal and not 0, they ran with the same path prefix,
+   * and this record's `foldFrom` accepts. Then this record shows `next`'s bags, and
+   * `next` is discarded (the caller destroys it). Whether anything was undone since this
+   * record was recorded is the caller's to check: LinearHistory and undo groups fold only
+   * when nothing was.
+   */
+  bool tryFold(CommandRecord &next);
+  /** A `core.group` record (CommandExecutor::beginGroup). */
+  bool isGroup() const;
   /** Given by a history at the first push (LinearHistory), and kept through folds, undo,
    * redo and a pop and push again; 0 before, or in a history that gives none. */
   uint64_t historyId() const
@@ -122,6 +133,9 @@ private:
   /** byteSize() when the history took it, for the budget's running total. */
   uint64_t cachedSize_ = 0;
 };
+
+/** The command of an undo group's record (CommandExecutor::beginGroup). */
+inline constexpr const char *kGroupCommand = "core.group";
 
 struct RecordDeleter {
   void operator()(CommandRecord *r) const;
@@ -276,6 +290,8 @@ private:
  * - A Context with no executor is bound to this one for the length of each call, then
  *   unbound. One bound to another executor is FailedPrecondition. `invoke` and
  *   `setValueUndo` need `ctx.setExecutor` first.
+ * - While an undo group is open (beginGroup), finished commands go into the group, and
+ *   undo, redo and rerunHead are refused.
  */
 class CommandExecutor {
 public:
@@ -345,6 +361,62 @@ public:
    */
   Status revertHead(Context &ctx,
                     litestl::util::function_ref<bool(CommandRecord &rec)> which);
+
+  /**
+   * Undo groups: the top-level commands recorded between beginGroup and the matching
+   * endGroup become one undo step, a `core.group` record (kGroupCommand) with them as its
+   * sub-commands. Prefer UndoGroup, which ends the group at the end of a scope.
+   * - Groups nest. Only the outermost endGroup records the group, under the outermost
+   *   label. A group of no commands records nothing; a group of one records that command
+   *   alone, so it can still fold into the history's head, and rerunHead works on it.
+   *   rerunHead refuses a group record, as it refuses any record made from an instance.
+   * - While a group is open, undo, redo and rerunHead refuse with FailedPrecondition ("a
+   *   group is open") and change nothing, except that undo and redo still cancel an open
+   *   interactive command first. Running an UndoBarrier command is refused before its
+   *   canRun. revertHead (and so cancelGesture) works on the group's newest commands
+   *   first.
+   * - A command recorded while a group is open folds into the group's newest command
+   *   under the history's rules (CommandRecord::tryFold), but never into one recorded
+   *   before the innermost level began, nor into one older than a command revertHead
+   *   took out.
+   * - An interactive command may begin inside a group; its commit lands in the group.
+   * - beginGroup and endGroup are Busy while a graph evaluates or an interactive command
+   *   is open, and refused from inside a command's slots. endGroup with no group open is
+   *   FailedPrecondition.
+   * - An open group isn't counted against the history's memory budget until endGroup
+   *   records it. Groups are for one UI action.
+   * - Destroying the executor discards an open group, as clearHistory does, so destroy
+   *   it (or call clearHistory) before the Library, as the history.
+   */
+  Status beginGroup(Context &ctx, std::string_view label);
+  Status endGroup(Context &ctx);
+  /** How many groups are open, nested; 0 when none is. */
+  int groupDepth() const
+  {
+    return int(groupMarks_.size());
+  }
+  /** The open group's record, whose sub-commands are the commands recorded in it so far;
+   * null when no group is open. */
+  const CommandRecord *openGroup() const
+  {
+    return group_.get();
+  }
+  /**
+   * Discards an open group, then clears the history. The group's commands leave without
+   * being undone: their edits stay applied. Busy while a graph evaluates or an
+   * interactive command is open. Hosts clear through this: UndoHistory::clear can't see
+   * the group, which would be recorded later, holding state the clear released.
+   */
+  Status clearHistory(Context &ctx);
+  /** The record revertHead would undo next: the open group's newest command if it has
+   * one, else the history's head(). Null when there is none. */
+  CommandRecord *revertTarget();
+  /** For tests: called with the message, in place of the debug assertion or the release
+   * build's warning, when an UndoGroup can't end its group (UndoGroup). */
+  void setGroupMisuseHook(litestl::util::function<void(const char *msg)> hook)
+  {
+    groupMisuseHook_ = std::move(hook);
+  }
 
   /** Starts an Interactive command: exec captures state, then the tool edits live.
    * `ctx` must outlive the open command: destroying the executor cancels through it. */
@@ -432,6 +504,19 @@ private:
 
   /* A record's redo-by-exec pushes itself so the exec's runSub calls land in it. */
   friend class CommandRecord;
+  friend class UndoGroup;
+
+  /** Adds a finished top-level record to the open group, folding it if it can. */
+  void addToGroup(RecordPtr rec);
+  /** Ends the innermost level; the outermost records the group. */
+  Status popGroupLevel();
+  /** Destroys an open group without undoing it. */
+  void discardGroup();
+  /** Ends the levels UndoGroup left pending, after an interactive command ended; `s` is
+   * its result, with any failure added. */
+  Status runPendingEnds(Status s);
+  /** An UndoGroup couldn't end its level: asserts, warns, or calls the hook. */
+  void groupMisuse(const char *msg);
 
   Runtime &rt_;
   UndoHistory *history_;
@@ -444,6 +529,50 @@ private:
   uint64_t keepId_ = 0;
   Context *openCtx_ = nullptr;
   class Library *openLib_ = nullptr;
+  /** The open group's record; null when no group is open. */
+  RecordPtr group_;
+  /** Per open level, outermost first: the group's sub-command count when it began. */
+  litestl::util::Vector<int> groupMarks_;
+  /** The group's newest command may take a fold: nothing was taken out since. */
+  bool groupFoldable_ = false;
+  /** Levels an UndoGroup ended during an interactive command: they end when it does. */
+  int pendingEnds_ = 0;
+  litestl::util::function<void(const char *msg)> groupMisuseHook_;
+};
+
+/**
+ * An undo group for the length of a scope (CommandExecutor::beginGroup on `ctx`'s
+ * executor); the destructor ends it.
+ *
+ * endGroup is Busy while an interactive command is open, so a destructor that runs during
+ * a drag can't end the group. Debug builds then assert, release builds print a warning,
+ * and the executor ends the level when the interactive command is committed or cancelled.
+ * Until then the group is open, and undo and redo refuse without cancelling the drag (as
+ * they otherwise would): the user cancels the drag first, which ends the group. Any other
+ * failure to end the group asserts or warns the same way, and leaves the group open.
+ */
+class UndoGroup {
+public:
+  UndoGroup(Context &ctx, std::string_view label);
+  ~UndoGroup();
+  UndoGroup(const UndoGroup &) = delete;
+  UndoGroup &operator=(const UndoGroup &) = delete;
+
+  /** beginGroup's result: when it failed, there is no group and the destructor does
+   * nothing. */
+  const Status &status() const
+  {
+    return began_;
+  }
+  /** Ends the group now (endGroup) and returns its result. Once it succeeds, the
+   * destructor does nothing. */
+  Status end();
+
+private:
+  Context &ctx_;
+  CommandExecutor *ex_;
+  Status began_;
+  bool open_ = false;
 };
 
 /**

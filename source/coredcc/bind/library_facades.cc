@@ -301,9 +301,7 @@ Status clearHistory(Context &ctx)
   if (!ex || !ex->history()) {
     return error(StatusCode::FailedPrecondition, "clearHistory: there is no history");
   }
-  ex->history()->clear();
-  Runtime &rt = ctx.runtime(); /* a script's discard may have thrown */
-  return rt.hasStickyError() ? rt.takeStickyError() : Status();
+  return ex->clearHistory(ctx); /* an open group too; a throwing discard is its error */
 }
 
 } // namespace coredcc::script

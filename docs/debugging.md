@@ -492,6 +492,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the message names both commands. In tests, a fake script
   command registered with the slots "canRun exec undo byteSize discard" has no redo.
 
+### Undo fails with "undo: a group is open"
+- **Symptom:** every undo and redo fails with "a group is open" (or "a group is open until
+  the interactive command ends"), and nothing changes.
+- **Cause:** a `beginGroup` without its `endGroup`. Undo, redo and rerunHead refuse while a
+  group is open, so that a group is never half recorded. The second message means an
+  `UndoGroup` went out of scope during a drag: its group ends when the drag is committed or
+  cancelled, and debug builds assert where it happened.
+- **Fix:** end every group on every path: use `UndoGroup` rather than the bare calls, and
+  don't let one go out of scope while an interactive command it began is still open. A host
+  that clears the history calls `CommandExecutor::clearHistory`, which discards an open
+  group; `UndoHistory::clear` can't see it.
+- **How to spot it next time:** `CommandExecutor::groupDepth()` is not 0 between UI
+  actions, and `openGroup()` shows what went into it.
+
 ## Techniques
 
 ### Checking that a regression test can fail

@@ -72,12 +72,14 @@ bool isGesture(const Runtime &rt, uint64_t gestureId);
  * Undoes what the gesture's sets did, and drops them, so that they can't be redone
  * (Escape): the records at the history's head run with that gesture (runUndoable gives
  * it, so a handler's commands count too), the newest first, until one without it. Not
- * those under another command run, or one undone, since. Members with the NoUndo flag
- * stay as they are.
+ * those under another command run, or one undone, since. While an undo group is open,
+ * the group's newest records come first (CommandExecutor::revertHead). Members with the
+ * NoUndo flag stay as they are.
  *
  * FailedPrecondition, with nothing changed, when the head record wasn't run with the
  * gesture but has a sub-command (at any depth) that was: the gesture's sets are inside
- * it, and cancelling would undo more than the gesture.
+ * it, and cancelling would undo more than the gesture. After endGroup that is the group's
+ * record ("inside a group").
  */
 Status cancelGesture(Context &ctx, uint64_t gestureId);
 

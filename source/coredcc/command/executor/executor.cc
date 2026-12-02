@@ -66,6 +66,7 @@ CommandExecutor::~CommandExecutor()
       openLib_->endNoCollect();
     }
   }
+  discardGroup();
 }
 
 Status CommandExecutor::busy(const char *what) const
@@ -187,6 +188,13 @@ Result<RecordPtr> CommandExecutor::start(Context &ctx,
     discardRecord(*rec);
     return collect(r);
   }
+  if (group_ && !rec->sub_ && def.has(CommandFlags::UndoBarrier)) {
+    discardRecord(*rec);
+    return collect(Status::error(StatusCode::FailedPrecondition,
+                                 ("'" + std::string(def.name().c_str()) +
+                                  "' is an UndoBarrier, and a group is open")
+                                     .c_str()));
+  }
   Status ok;
   {
     SlotScope slot(slotDepth_);
@@ -238,6 +246,8 @@ Result<PropertyBag> CommandExecutor::finish(Context &, RecordPtr rec)
     } else if (def.has(CommandFlags::UndoBarrier)) {
       rec->discard();
       history_->pushBarrier();
+    } else if (group_) {
+      addToGroup(std::move(rec));
     } else {
       rec->historyId_ = std::exchange(keepId_, 0); /* 0: the history gives one */
       history_->push(std::move(rec));
@@ -386,11 +396,19 @@ Result<PropertyBag> CommandExecutor::subRun(Context &ctx,
 Status CommandExecutor::undo(Context &ctx)
 {
   CDCC_TRY(rt_.busyIfEvaluating("undo"));
+  if (pendingEnds_ > 0) {
+    /* The drag stays open: cancelling or committing it ends the group. */
+    return Status::error(StatusCode::FailedPrecondition,
+                         "undo: a group is open until the interactive command ends");
+  }
   if (open_ && !running() && slotDepth_ == 0) {
     return cancel(
         ctx); /* before the stray-error check: cancel collects the live phase's */
   }
   CDCC_TRY(refuseNested("undo"));
+  if (group_) {
+    return Status::error(StatusCode::FailedPrecondition, "undo: a group is open");
+  }
   if (!history_) {
     return Status::error(StatusCode::FailedPrecondition, "no undo history");
   }
@@ -407,11 +425,19 @@ Status CommandExecutor::undo(Context &ctx)
 Status CommandExecutor::redo(Context &ctx)
 {
   CDCC_TRY(rt_.busyIfEvaluating("redo"));
+  if (pendingEnds_ > 0) {
+    /* The drag stays open: cancelling or committing it ends the group. */
+    return Status::error(StatusCode::FailedPrecondition,
+                         "redo: a group is open until the interactive command ends");
+  }
   if (open_ && !running() && slotDepth_ == 0) {
     return cancel(
         ctx); /* before the stray-error check: cancel collects the live phase's */
   }
   CDCC_TRY(refuseNested("redo"));
+  if (group_) {
+    return Status::error(StatusCode::FailedPrecondition, "redo: a group is open");
+  }
   if (!history_) {
     return Status::error(StatusCode::FailedPrecondition, "no undo history");
   }
@@ -431,6 +457,9 @@ Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
   CDCC_TRY(refuseNested("rerunHead"));
   if (open_) {
     return busy("rerunHead");
+  }
+  if (group_) {
+    return Status::error(StatusCode::FailedPrecondition, "rerunHead: a group is open");
   }
   CommandRecord *head = history_ ? history_->head() : nullptr;
   if (!head) {
@@ -511,11 +540,21 @@ CommandExecutor::revertHead(Context &ctx,
   }
   Binding bind(ctx, this);
   CDCC_TRY(bind.status());
-  while (CommandRecord *head = history_ ? history_->head() : nullptr) {
+  while (CommandRecord *head = revertTarget()) {
     if (!which(*head)) {
       break;
     }
-    RecordPtr rec = history_->popHead();
+    RecordPtr rec;
+    if (group_ && group_->subCount() > 0) {
+      rec.reset(group_->subs_.last());
+      group_->subs_.pop_back();
+      for (int &mark : groupMarks_) {
+        mark = mark < group_->subCount() ? mark : group_->subCount();
+      }
+      groupFoldable_ = false;
+    } else {
+      rec = history_->popHead();
+    }
     {
       SlotScope slot(slotDepth_);
       rec->undo(ctx);
@@ -635,7 +674,7 @@ Status CommandExecutor::commit(Context &ctx)
   RecordPtr rec = std::move(open_);
   interactiveSerial_++;
   Result<PropertyBag> out = finish(ctx, std::move(rec));
-  return out.ok() ? Status() : out.status();
+  return runPendingEnds(out.ok() ? Status() : out.status());
 }
 
 Status CommandExecutor::cancel(Context &ctx)
@@ -662,7 +701,7 @@ Status CommandExecutor::cancel(Context &ctx)
   }
   openLib_ = nullptr;
   openCtx_ = nullptr;
-  return collect(Status());
+  return runPendingEnds(collect(Status()));
 }
 
 } // namespace coredcc

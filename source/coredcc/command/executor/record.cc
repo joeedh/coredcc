@@ -1,5 +1,6 @@
 #include "coredcc/command/executor/internal.h"
 
+#include <cstring>
 #include <utility>
 
 namespace coredcc {
@@ -120,6 +121,29 @@ void CommandRecord::adoptBags(CommandRecord &from)
 {
   std::swap(inputs_, from.inputs_);
   std::swap(outputs_, from.outputs_);
+}
+
+bool CommandRecord::tryFold(CommandRecord &next)
+{
+  Command &mine = cmd_.get();
+  Command &theirs = next.command();
+  if (subs_.size() > 0 || next.subCount() > 0 || !mine.hasFold() || !theirs.hasFold()) {
+    return false;
+  }
+  const uint64_t key = theirs.foldKey();
+  if (key == 0 || mine.foldKey() != key || prefix_ != next.prefix_ ||
+      !mine.foldFrom(theirs))
+  {
+    return false;
+  }
+  adoptBags(next);
+  next.discard();
+  return true;
+}
+
+bool CommandRecord::isGroup() const
+{
+  return strcmp(def_->name().c_str(), kGroupCommand) == 0;
 }
 
 } // namespace coredcc

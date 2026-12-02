@@ -376,13 +376,14 @@ Status cancelGesture(Context &ctx, uint64_t gestureId)
     return Status::error(StatusCode::FailedPrecondition,
                          "cancelGesture: the Context has no executor");
   }
-  UndoHistory *history = ctx.executor()->history();
-  if (const CommandRecord *head = history ? history->head() : nullptr) {
+  if (const CommandRecord *head = ctx.executor()->revertTarget()) {
     if (head->gesture() != gestureId && subHasGesture(*head, gestureId)) {
-      return Status::error(StatusCode::FailedPrecondition,
-                           ("cancelGesture: the gesture's records are inside '" +
-                            std::string(head->def().name().c_str()) + "'")
-                               .c_str());
+      const std::string where = head->isGroup()
+                                    ? std::string("a group")
+                                    : "'" + std::string(head->def().name().c_str()) + "'";
+      return Status::error(
+          StatusCode::FailedPrecondition,
+          ("cancelGesture: the gesture's records are inside " + where).c_str());
     }
   }
   return ctx.executor()->revertHead(
