@@ -53,6 +53,8 @@ is [A1: kits](plans/2026-12-01-a1-kits.md).
   `scene.transform.<type>` node type of a transform type, with its structs.
 - **Not recorded:** interface implementations, names, clients, aliases, snapshot providers, runtime owners
   and socket conversions.
+- **Only a Runtime's registries are covered.** A registry that a library keeps for the whole process is
+  outside kits: UberTopo's column types (`topo::register_column_types`) are one.
 
 ## Strict mode
 For a host that ships. `rt.kits().setStrict()` turns it on, for good.
