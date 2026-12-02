@@ -124,9 +124,9 @@ From its documentation and issue tracker, not tested here.
    image, with a TypeScript shell on path.ux.
 4. **It runs headless first.** A script edits a model, asks questions about it, renders it to an image and
    saves it. The window comes after that works.
-5. **The renderer is written in C++ behind a small GPU backend interface.** A native backend serves headless
-   use. In the window, the proven way is for the page to execute the frame C++ describes, so the window does
-   not depend on getting a native picture into NW.js.
+5. **The renderer is written in C++ against webgpu.h.** Natively that is Dawn, which serves headless use. In
+   the window, the page replays the WebGPU calls that C++ recorded, so the window does not depend on getting
+   a native picture into NW.js. The recording layer is not built until the window is (§5).
 6. **The first step in each repository is a small one that this draft's pressure test showed is missing:**
    list values in coredcc, and a modeling vocabulary that fits UberTopo's actual Boolean model.
 7. **Slang is adopted early as the shader language** if a short spike passes. Its autodiff is not built on yet.
@@ -160,7 +160,7 @@ From its documentation and issue tracker, not tested here.
 | Modeling operators and queries | UberTopo | mostly to build (§7) |
 | Render tessellation of a complex | UberTopo | to build (§7) |
 | Procedural authoring | UberTopo, on coredcc's graph | research only |
-| GPU backends, renderer, PBR | forgedcc | to build (§8) |
+| Renderer on webgpu.h, PBR, the page's player | forgedcc | to build (§8) |
 | Shading networks: node types, compiler | forgedcc | to build (§8) |
 | Project file: the library, large data, host sections | forgedcc | to build |
 | Import and export (glTF and others) | forgedcc | to build |
@@ -240,20 +240,21 @@ run agents in headless NW.js, which P6b showed can draw and take a screenshot. I
 spike S1, and costs a browser in every agent run. The owner chose C++ (§16).
 
 ### The window
-The renderer decides what is drawn, and talks to the GPU through a backend interface with two implementations:
-- **Native:** a device in the process. Used headless.
-- **Page:** C++ encodes the frame, and a small TypeScript executor issues it on the page's WebGPU device.
-  - Nothing does exactly this yet (corrected by spike S4). faberforge's TypeScript reads sculptcore's C++
-    objects through bindings and caches what it read; no frame is encoded.
+The renderer decides what is drawn, and talks to the GPU through webgpu.h and nothing of our own (spike S4;
+the owner accepted it, §16). That header has two implementations:
+- **Native:** Dawn, called directly, with a device in the process. Used headless.
+- **Page:** a generated implementation of webgpu.h that records the calls, and a TypeScript player that
+  replays them on the page's WebGPU device. It is built with the window, in milestone 4.
+  - Nothing does this yet. faberforge's TypeScript reads sculptcore's C++ objects through bindings and
+    caches what it read; no call is recorded.
   - Its 2 ms of main-thread time a frame came from four fixes together: that cache, uniforms written once per
-    pipeline, render bundles and culling. It shows a page-side executor can be cheap, not that an encoded
+    pipeline, render bundles and culling. It shows a page-side player can be cheap, not that a recorded
     stream is.
   - sculptcore's C++ backend does drive a browser's WebGPU, but as WASM, through emdawnwebgpu.
-- **Spike S4 proposes a different shape for these two** (§16, open decision 7): the renderer calls webgpu.h,
-  which is Dawn natively, and for the page a generated implementation of webgpu.h records the calls for a
-  TypeScript player. The page half would then come with the window, in milestone 4.
+  - The page side is more than a thin executor: the asynchronous parts of WebGPU (mapping a buffer, errors,
+    a lost device) have to behave on it as they do on Dawn.
 
-So the window works with the page backend, and showing a natively rendered picture is an optimization to
+So the window works with the page path, and showing a natively rendered picture is an optimization to
 evaluate, not a requirement. The ways to do that, for spike S1:
 - **Electron's shared-texture import** of a native texture into the page. Found by the pressure test's search,
   not checked here. It would mean Electron in place of NW.js; UberTopo's DEC-006 keeps Electron as a fallback.
@@ -261,8 +262,9 @@ evaluate, not a requirement. The ways to do that, for spike S1:
 - **A native window under or inside the NW.js window.** Unpromising: NW.js windows belong to the browser
   process, it has no API for the native handle, and transparent windows have open defects.
 
-Both backends take the same shaders if the native one is Dawn, which is the WebGPU implementation Chromium
-uses. That, and Slang testing its WGSL against Dawn's compiler only, is why Dawn is preferred to wgpu-native.
+Both paths take the same shaders, because the native one is Dawn, which is the WebGPU implementation
+Chromium uses. That, and Slang testing its WGSL against Dawn's compiler only, is why Dawn was chosen over
+wgpu-native.
 
 ### Threads
 - coredcc's API is single-threaded, on the JavaScript thread, and scripts can't be called from another.
@@ -273,7 +275,7 @@ uses. That, and Slang testing its WGSL against Dawn's compiler only, is why Dawn
 - UI reads and writes of properties, through datapaths, with one `flushChanges` a frame to learn what changed.
 - Input events, one call each.
 - Commands and queries from scripts and agents.
-- With the page backend: the encoded frame, and buffer contents when geometry changes.
+- In the window: a frame's recorded calls, and buffer contents when geometry changes.
 
 ## 6. Data model
 
@@ -405,12 +407,13 @@ UI uses.
 - It sits below the host because UberTopo implements it, and a portable kit may too.
 
 ### Renderer
-- **The backend interface and the native Dawn backend first.** sculptcore's `gpu/` layer is the model for the
-  interface. Its own backend is wgpu-native, with no texture layer yet, so little of it carries over (S4).
-  - **Spike S4's finding:** none of its code carries over, and its ideas do: retained draw lists with an id and
-    a version, bundles built from them, dirty-range uploads, bindings grouped by how often they change, and
-    attribute requests by name. They belong in the renderer, above the GPU interface.
-  - **Its proposal** is that the interface be webgpu.h itself (§16, open decision 7).
+- **The GPU interface is webgpu.h,** with Dawn under it (§5, "The window"). There is no interface of our own
+  to design first.
+- **sculptcore's `gpu/` layer gives ideas and no code** (spike S4; the owner accepted it, §16). Its backend
+  is wgpu-native and has no texture layer yet.
+  - The ideas: retained draw lists with an id and a version, bundles built from them, dirty-range uploads,
+    bindings grouped by how often they change, and attribute requests by name.
+  - They are rewritten in the renderer, above webgpu.h.
 - **Offscreen first.** The first target is an image file.
 - **A render world:** the renderer draws an extracted copy of the scene (evaluated transforms, render
   geometry, materials, lights). UberTopo's copy-on-write columns are atomically reference-counted, so the
@@ -628,19 +631,19 @@ Each is short, and each can change this strategy.
 
 | # | Question | Decides |
 |---|---|---|
-| S1 | NW.js or Electron? Can a native picture be shown in the page, and is it worth it over the page backend? | §5 |
+| S1 | NW.js or Electron? Can a native picture be shown in the page, and is it worth it over the page path? | §5 |
 | S2 | Does Slang produce WGSL that Dawn accepts, for a PBR shader and a generated network module? How long does a compile take? | §9 |
 | S3 | Does one image with all of coredcc, UberTopo and one litestl build as a `.node`, load under Node, and pass coredcc's suite under UberTopo's flags? | §5 |
 | S4 | What of sculptcore's `gpu/` interface is worth keeping? | §8 |
 
-S1 no longer blocks anything: the window has the page backend to fall back on.
+S1 no longer blocks anything: the window has the page path to fall back on.
 
 **S2 is answered: yes** (2026-12-01; §9 has the result). Track C's step 2 needs no further spike. The owner
 accepted its times, which settled the use of Slang and Dawn from the first day (§16, decided 7).
 
-**S4 has a recommendation** (forgedcc, `docs/plans/2026-12-01-s4-sculptcore-gpu.md`, pressure-tested,
-2026-12-01), which waits for the owner: §8 has the finding, and §16 the decision it asks for. If accepted,
-Track C's step 2 needs only Dawn, and the page layer moves to milestone 4.
+**S4 is answered, and the owner accepted its recommendation** (2026-12-01; forgedcc,
+`docs/plans/2026-12-01-s4-sculptcore-gpu.md`, pressure-tested; §8 has the finding, §16 the decision). Track
+C's step 2 needs only Dawn, and the page's recording layer is milestone 4's.
 
 **S3 is answered: yes** (2026-12-01; §5 has the result and the rules it found). It changed neither the order of
 work nor a decision in §16. It found a coupling between the pins, since loosened (§13).
@@ -665,7 +668,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 
 **Track C, forgedcc**
 1. The repository, the build and the one image (S3).
-2. The backend interface, the Dawn backend and the offscreen PBR renderer (S2, S4).
+2. The offscreen PBR renderer on webgpu.h, with Dawn (S2, S4).
 3. The neutral material, light and camera blocks, as a portable kit.
 4. Shading networks.
 
@@ -679,8 +682,8 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 2. **Durable files.** A5 lands, and files carry schemas. Files saved in milestone 1 are test data, not
    documents to keep.
 3. **Shading networks.** A6 and C4, edited from scripts.
-4. **The window.** The shell (S1), path.ux with Track D, the page backend or a native picture, the first
-   editors, coredcc's tools and gizmos.
+4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
+   picture), the first editors, coredcc's tools and gizmos.
 5. **Profiles and a second workflow.** Proven by two workflows that share a library kit and show different
    frontends and different agent catalogs.
 6. **Animation,** and drivers for any property.
@@ -699,9 +702,9 @@ vocabulary. That is the honest size of "agents build models".
 - **Slang's WGSL output,** and compile latency. S2 made this concrete: the ways it fails are known, and each
   is avoided by a rule the generator follows (§9). A new Slang can add a way.
 - **Dawn's binaries are unofficial nightly builds.** forgedcc pins one by hash.
-- **Two GPU backends** to keep in step, if the window uses the page backend. Under S4's proposal this becomes
-  one renderer on one API and a generated recording layer, with a test that compares native and recorded
-  images. The recording layer is then the unbuilt part, and it is milestone 4's.
+- **The page's recording layer is unbuilt and unproven until milestone 4.** There is one renderer on one
+  API, and the layer is generated, with a test that compares native and recorded images. The asynchronous
+  parts of WebGPU are where it can differ from Dawn.
 - **Linked-in native kits** make every product a build.
 - **Five repositories and one litestl.** A litestl change that forgedcc needs goes through litestl's PRs and then
   two or three pin bumps.
@@ -724,6 +727,10 @@ vocabulary. That is the honest size of "agents build models".
 7. **Slang and Dawn from the renderer's first day** (§9). S2 passed, and the one thing left to judge was its
    times: 84 ms for an edited network, 110 ms from a cold start. The owner accepted them in forgedcc's
    session, which recorded it in its S2 plan. This was open decision 2.
+8. **The renderer's GPU interface is webgpu.h itself** (§5, §8; spike S4). Natively it calls Dawn directly.
+   For the page, a generated webgpu.h records the calls and a TypeScript player replays them, in milestone
+   4. sculptcore's ideas move into the renderer, rewritten, and none of its code is copied. The owner
+   accepted this in forgedcc's session, which recorded it in its S4 plan. This was open decision 7.
 
 ### Open
 Each has a recommendation, and the strategy above assumes it. The numbers stay as they were, so that
@@ -735,10 +742,7 @@ references from other documents still point at the right one.
 4. **One combined native image, UberTopo included?** Recommended: yes; it answers UberTopo's DEC-005 (§5).
 5. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
 6. **Is animation after the window acceptable?** Recommended: yes (§6).
-7. **Is the renderer's GPU interface webgpu.h itself,** with Dawn under it natively and a generated recording
-   implementation for the page later (spike S4)? Recommended: yes. It removes an interface of our own, it
-   makes the asynchronous parts behave the same on both paths, and milestone 1 then needs only Dawn. The
-   cost is that the page path is not a thin executor any more, and is unproven until milestone 4 (§5, §8).
+7. Decided: see 8 above.
 
 ## Pressure test record
 One test, 2026-12-01, by a fresh agent that had the first draft and the five repositories, and not the
