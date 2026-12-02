@@ -58,17 +58,9 @@ void LinearHistory::push(RecordPtr rec)
 {
   HistoryCall call(inCall_);
   truncateRedo();
-  if (headFoldable_ && cursor_ > floor_ && rec->command().hasFold() &&
-      rec->subCount() == 0)
-  {
+  if (headFoldable_ && cursor_ > floor_) {
     CommandRecord *head = entries_[cursor_ - 1];
-    const uint64_t key = rec->command().foldKey();
-    if (key != 0 && head->subCount() == 0 && head->command().hasFold() &&
-        head->command().foldKey() == key && head->prefix_ == rec->prefix_ &&
-        head->command().foldFrom(rec->command()))
-    {
-      head->adoptBags(*rec);
-      rec->discard();
+    if (head->tryFold(*rec)) {
       used_ -= head->cachedSize_;
       head->cachedSize_ = head->byteSize();
       used_ += head->cachedSize_;

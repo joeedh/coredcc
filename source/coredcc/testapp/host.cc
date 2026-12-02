@@ -117,7 +117,9 @@ public:
   {
     tools_.shutdown(ctx_);
     ctx_.setTools(nullptr);
-    history_.clear();
+    if (!ex_.clearHistory(ctx_).ok()) {
+      history_.clear(); /* an interactive command is open: Busy */
+    }
     rt_.takeStickyError().ignore(); /* a script discard that threw during clear() */
   }
   Host(const Host &) = delete;
