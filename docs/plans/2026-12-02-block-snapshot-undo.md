@@ -216,7 +216,7 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 ### 4.9 Scripts
 
 - TS commands get `cdcc.willChange(ctx, path)`, with a `BlockSnapshot` behind the facade. The rule about
-  calling it before sub-commands applies. (OQ-B3.)
+  calling it before sub-commands applies. It lands in S4 (OQ-B3, decided 2026-12-02).
 
 ## 5. Edge cases
 
@@ -238,7 +238,7 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 | S1 | `assign` (provider and attachment) for Object, Scene, graph and driver list, with each type's invalidation; `BlockSnapshot` (`willChange`, `end`, `undo`, `redo`, `rollback`, `discard`, `byteSize`); `Context::undoMode()`; `SnapshotStore` owned by `LinearHistory`, whole-image chunks | Round trips through `assign` keep the top-level address, a Scene's evaluator and change version, and an Object's file data; a graph restore is seen by the evaluator (the value and the topology), with no stale `GraphNode*`; `willChange`, change, undo and redo restore bytes and refs; an unchanged block is dropped; an image shared with the next step's is stored once; a restore that fails part-way puts back the state from before the call, including after a sub-command changed a listed block; a best-effort cancel restores what it can; `willChange` after a sub-command is refused; a restore into an InHistory block; a listed block survives a purge; notices on failure; `noteRefsChanged` after a `NoUndo` change of refs |
 | S2 | Preflight slots; folding that decides before moving keys; interactive use; the opt-in audit | HistoryLost for a destroyed block, another Library, a newer payload version, or another attachment set; refusal for a Detached block; a fold keeps the first before image, and a refused fold leaves `next` whole; `end` mid-drag, a return to start, and a later move are undone; the audit flags a change to an unlisted block, not a sub-command's, and skips a pending Object |
 | S3 | Content-defined chunking; the budget on the store's total | A large block with one changed range stores only the changed chunks; eviction brings the total under the budget; a custom history's records count chunks at full size |
-| S4 | The TS facade (per OQ-B3) | A script command calls `willChange` for a block, edits it with `cdcc.set`, and undoes |
+| S4 | The TS facade, `cdcc.willChange` | A script command calls `willChange` for a block, edits it with `cdcc.set`, and undoes |
 
 ## 7. Claims this design depends on
 
@@ -259,7 +259,7 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 - **OQ-B1:** should `end` drop blocks whose images are equal? (Proposed: yes.)
 - **OQ-B2 (proposed answer in v3):** budget on the store's total (§4.5), rather than re-measured per-record
   shares.
-- **OQ-B3:** expose `willChange` to TS in S4, or wait for a script that needs it?
+- **OQ-B3 (decided 2026-12-02):** `willChange` is exposed to TS in S4.
 - **OQ-B4:** can `SnapshotUndo` (the host-provider blob) later be built on `SnapshotStore` too?
 - **OQ-B5 (proposed answer in v3):** no creation serial. Blocks a sub-command makes are edited in a later
   sub-command (§4.2).
