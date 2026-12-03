@@ -296,10 +296,10 @@ A view of one `GeometryBuffers` and of what this call wants.
 - Each stage is gated and pushed on its own.
 - G1 and G2 are what forgedcc needs. G3 is what "a script may implement it" needs. G5 is needed when a
   shading network first reads a normal map (strategy step C4), and comes before G4.
-- **G5 has a point to settle when it starts:** MikkTSpace gives a tangent for each face corner, and two
+- **G5 had a point to settle when it started:** MikkTSpace gives a tangent for each face corner, and two
   corners of one vertex can differ where the UVs are mirrored across an edge. `GeometryBuffers` can't split a
-  vertex. A block that gives each corner its own vertex (UberTopo) is exact. For a shared vertex the choice is
-  between one corner's tangent, counted in `approximated`, and asking such blocks to split there.
+  vertex. A block that gives each corner its own vertex (UberTopo) is exact. §13 settles it: the first
+  corner's tangent is kept, and the vertices where another corner disagreed are counted.
 
 ## 6. Claims this design depends on
 The pressure test read the code for each (§11).
@@ -486,3 +486,73 @@ author's reasoning. It read code and ran nothing.
   - **The TS classes refuse plain arrays** (`TypeError`), so that one call has one cost on a backend.
   - **Not done:** a script data block type still can't implement an interface, so only object types give
     geometry from a script (§3.7).
+
+## 13. Stage G5 in detail: computed tangents (2026-12-03)
+Written when the stage started. Not built, and not yet pressure-tested.
+
+### The source
+- `extern/mikktspace/mikktspace.c` and `mikktspace.h`, unchanged, from `github.com/mmikk/MikkTSpace` at commit
+  `3e895b4`, with its zlib notice. A `README.md` beside them says where they are from.
+- A static library `mikktspace`, built without coredcc's warning flags: it is someone else's C.
+  `coredcc_scene` links it privately. C is a language of the project already, and Emscripten builds it too.
+- Its entry point takes callbacks and a context, keeps no state of its own, and so can run for two Libraries
+  at once.
+
+### What is computed, and from what
+- **For each wanted attribute of the role `tangent` that the block didn't write,** in finishing, after
+  normals.
+- **Its UV attribute** is `uv` for `tangent`, and `uv:<set>` for `tangent:<set>`. That attribute has to be
+  wanted too, and written by the block. Otherwise the tangent is the default, 1, 0, 0, 1.
+- **Its normals** are those of the first wanted attribute of the role `normal`, written by the block or
+  computed. When none is wanted they are computed into an array of the buffers' own that no one reads.
+- **Each triangle is a face, each of its three indices a corner.** A corner's position, normal and UV are its
+  vertex's.
+- **The value:** x, y, z of unit length, at a right angle to the normal, and w of 1 or -1. The bitangent is
+  `w * cross(normal, tangent)`, and points the way `v` grows.
+  - A vertex no triangle uses, and any value MikkTSpace leaves that isn't finite or has no length, is
+    1, 0, 0, 1.
+
+### One vertex, several corners
+- A vertex gets the tangent of its first corner, in index order.
+- **A later corner of that vertex whose tangent differs** (another sign, or a direction more than about two
+  degrees away) is counted, once for each vertex: `GeometryBuffers::tangentConflicts(attribute)`.
+  - Where the UVs split, the vertices are split already, since a vertex has one UV. What is left is a
+    mirror seam along which the UVs join, and vertices shared by triangles that touch at a point only.
+  - On a mirror seam the two sides want opposite tangents, so an average would be near nothing. Keeping one
+    side's is wrong for the triangles of the other side that touch the seam, and right everywhere else.
+  - A block that wants it exact gives the seam's vertices twice, or writes its own tangents.
+- It is a count of its own and not part of `approximated()`, which is the block's count of stand-in parts and
+  is replaced whole by each fill.
+
+### What a renderer can tell
+- **`GeometrySource attributeSource(attribute)`:** `Given` (the block wrote it), `Computed` (normals from the
+  triangles, tangents from MikkTSpace) or `Default`. `attributeGiven` stays, and is `Given`.
+  - A renderer warns for a `tangent` that is `Default`: its material reads a normal map with no basis.
+
+### Partial updates
+- Tangents are computed again, for every vertex, when the update changed any position, any index, the
+  normals used, or the UV attribute. The whole attribute is then marked changed, as computed normals are.
+- A change of another attribute alone leaves them.
+- A block that wants cheap edits writes its own.
+
+### Limits and failures
+- **More than 2^29 triangles:** MikkTSpace counts corners in an `int`. The tangent is then the default, and
+  its source `Default`.
+- **MikkTSpace refuses** (it returns false when it can't allocate): the update fails, as for any failure.
+- **Cost:** it runs only for a renderer that asks for a `tangent` the block doesn't write. It allocates
+  several arrays of the mesh's size and takes far longer than the fill. G4 measures it.
+
+### Tests
+- A plane with `uv` of x and y: every tangent is 1, 0, 0, 1. With `u` of -x: -1, 0, 0, -1.
+- A plane, a UV sphere with its seam's vertices given twice, and a pair of quads mirrored in `u`: equal to
+  what MikkTSpace gives the test for the same corners, called directly.
+- The mirrored pair with the seam's vertices shared: two conflicts, the first side's tangents on the seam.
+  With them given twice: none.
+- `attributeSource` for each of the three, for normals and tangents.
+- `tangent:lightmap` reads `uv:lightmap` and not `uv`. Without the UV attribute wanted, or without it from
+  the block: the default, and `Default`.
+- A block that writes its own tangents: left as written.
+- With `normal` not wanted: the same tangents as with it.
+- A moved vertex through `changes`: all tangents again, the whole attribute marked. A change of `color`
+  alone: tangents not marked.
+- No triangles; a degenerate triangle; a triangle with one UV for all three corners.
