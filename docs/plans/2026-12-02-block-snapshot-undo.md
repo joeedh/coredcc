@@ -1,7 +1,7 @@
 # Block snapshot undo: the blocks a command changed, shared between steps (2026-12-02)
 
 - **Status:** draft v3, after two fresh-context reviews (§9). The owner renamed `touch` to `willChange`
-  (2026-12-02); the review records in §9 keep the old name. Open questions in §8.
+  (2026-12-02); the review records in §9 keep the old name. The owner answered every open question (§8).
 - **Origin:** the owner's decision on OQ-R3 of `2026-12-02-rerun-determinism.md`: a command that makes blocks
   needs undo and redo handlers. `CreatedBlocks` covers the blocks it makes. This plan covers the blocks it
   changes but didn't make.
@@ -254,15 +254,15 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 6. Serializing a block's current state just before its `assign` is a faithful way to put it back if a later
    block's restore fails.
 
-## 8. Open questions
+## 8. Decisions (owner, 2026-12-02)
 
-- **OQ-B1:** should `end` drop blocks whose images are equal? (Proposed: yes.)
-- **OQ-B2 (proposed answer in v3):** budget on the store's total (§4.5), rather than re-measured per-record
-  shares.
-- **OQ-B3 (decided 2026-12-02):** `willChange` is exposed to TS in S4.
-- **OQ-B4:** can `SnapshotUndo` (the host-provider blob) later be built on `SnapshotStore` too?
-- **OQ-B5 (proposed answer in v3):** no creation serial. Blocks a sub-command makes are edited in a later
-  sub-command (§4.2).
+All of the plan's questions are answered.
+- **OQ-B1:** `end` drops blocks whose before and after images are equal.
+- **OQ-B2:** the budget counts the store's total (§4.5), not re-measured per-record shares.
+- **OQ-B3:** `willChange` is exposed to TS in S4.
+- **OQ-B4 (tentative):** `SnapshotUndo`, the host-provider blob, is later built on `SnapshotStore` too, unless
+  doing so turns up unexpected costs. It isn't one of this plan's stages.
+- **OQ-B5:** no creation serial. Blocks a sub-command makes are edited in a later sub-command (§4.2).
 
 ## 9. Pressure test record
 
