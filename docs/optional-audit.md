@@ -35,7 +35,8 @@ The method of the audit in `docs/plans/2026-12-02-optional-props.md` §4.4, and 
   compiles `testapp/host.cc`, `items.cc` and `boxes.cc` into itself, as the N-API addon does.
 - **It can't see** defs that scripts register, kits that aren't loaded, commands that `tests/` fixtures
   register (about 90 value inputs without a default, for example `tests/command/command_fixture.h:385`,
-  `:422-429`), or UberTopo's. The throwaway branch's prints find those.
+  `:422-429`, which tests run with `newInputs()`, `tests/command/test_command_review.cc:690-691`), or
+  UberTopo's. The throwaway branch's prints find those.
 
 ## Deciding
 

@@ -47,10 +47,13 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   redo deserialize them back in place through a new `assign` slot, and unchanged bytes are shared between
   steps, as in Blender's memfile undo.
 - [Optional properties](plans/2026-12-02-optional-props.md): one absence value, `Undefined`, in place of `None`
-  and the null pointer; any property can be Optional, and a non-Optional Pointer without a default is a required
-  input; an audit of the Pointer defs; script commands get Pointer, Optional and `fromContext` inputs, typed in TS.
+  and the null pointer; any property can be Optional, and an input without a default that isn't Optional is
+  required; an audit of the Pointer defs and of value inputs without a default.
   - [Optional audit](optional-audit.md): which Pointer defs may be empty, and the evidence. Preliminary until its
     stage O3.
+- [Script inputs](plans/2026-12-02-script-inputs.md): script commands get Pointer, Optional and required
+  inputs; `fromContext` binds an input to a context path, for C++ and scripts; typed in TS. Builds on Optional
+  properties.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.

@@ -129,7 +129,7 @@ The second run of `exec` sees two things the first run didn't control:
   Pointer input. When a run doesn't give that input, `start` resolves `path` in the run's context, stores the
   `StableRef`, and marks the input as set, so `conformInputs` and `rerunLast` keep it (`executor.cc:32`,
   `bind/run_facades.cc:338-345`). `exec` reads the input, not the context.
-  - **`2026-12-02-optional-props.md` owns `fromContext`** (its O6, the owner's OQ-O8): the capture, its
+  - **`2026-12-02-script-inputs.md` owns `fromContext`** (its O6, the owner's OQ-O8): the capture, its
     `captured` flag, required versus Optional inputs, and the script form (OQ-R5). This plan only hashes the
     captures.
   - For a sub-command, `start` runs again on every re-run, in the redo-time context. The drift check covers
@@ -214,7 +214,7 @@ The second run of `exec` sees two things the first run didn't control:
 | Stage | What | Tests |
 |---|---|---|
 | C1 | §4.1: the running record set by `BagScope`; the latch at `Library::addRecord` and `adopt`; the refusal after exec, for records without `redo` and for script records, with `checkRerun`'s exemptions and the two messages; the cleanup (own `undo`, destroy the latched blocks); the no-op `redo` pattern in `docs/script-hosts.md`; the hook rule in `docs/embedding.md` | A C++ command without `redo` that calls `Library::create` and edits another block fails with the message and leaves the document as before, also when its exec ignores the error; filling a MissingBlock is latched; a script command with a host binding that makes a block fails, with or without a `redo` slot; with a no-op `redo` slot, a script command that duplicates through sub-commands undoes and redoes with the same id; no refusal without a history or under `UndoBarrier`; a block made by a sub-command with `redo` isn't charged to the parent; a `CreatedBlocks` redo latches nothing |
-| C2 | §4.2–4.4: `SceneScope` with the epoch bump; the scene checks in `checkRedo`; the drift hash's entries for `fromContext` captures (made by the optional-props plan's O6); the per-record drift hash with sub-command entries, runtime-owner reads, and listener suspension; the undo after a failed re-run; folding and `rerunHead`'s fallback | A redo in another scene runs in the recorded one, and a listener's watcher reads again after; an exec's own `setScene` stands; a destroyed scene answers HistoryLost, and one in another state is refused; a `fromContext` input is stored and marked set; an `.active` change, a host root's mode change, a sub's `fromContext`, a LastUsed change, and a script branch that runs another sub-command each redo in the new context with a warning in `lastNotice()` and the log, in a release build too; a second redo of the same record compares with the first run; a re-run sub under a no-op `redo` parent is checked against its own first run, and its warning reaches the history; a listener reading during the exec doesn't warn; a latched block on redo rolls back and keeps the redo side |
+| C2 | §4.2–4.4: `SceneScope` with the epoch bump; the scene checks in `checkRedo`; the drift hash's entries for `fromContext` captures (made by the script-inputs plan's O6); the per-record drift hash with sub-command entries, runtime-owner reads, and listener suspension; the undo after a failed re-run; folding and `rerunHead`'s fallback | A redo in another scene runs in the recorded one, and a listener's watcher reads again after; an exec's own `setScene` stands; a destroyed scene answers HistoryLost, and one in another state is refused; a `fromContext` input is stored and marked set; an `.active` change, a host root's mode change, a sub's `fromContext`, a LastUsed change, and a script branch that runs another sub-command each redo in the new context with a warning in `lastNotice()` and the log, in a release build too; a second redo of the same record compares with the first run; a re-run sub under a no-op `redo` parent is checked against its own first run, and its warning reaches the history; a listener reading during the exec doesn't warn; a latched block on redo rolls back and keeps the redo side |
 | C3 | §4.5: `RerunSafe`'s doc comment; the decision recorded for each built-in in D0's table | Each built-in's existing `RerunSafe` test still passes |
 
 ## 7. Claims this design depends on
@@ -236,7 +236,7 @@ The second run of `exec` sees two things the first run didn't control:
 - **OQ-R1 and OQ-R4:** moot. Both were about id streams.
 - **OQ-R2 (decided 2026-12-02):** switch the scene around the re-run (§4.2).
 - **OQ-R3:** decided (§2).
-- **OQ-R5 (decided 2026-12-02):** scripts get `fromContext`, in `2026-12-02-optional-props.md` (O6).
+- **OQ-R5 (decided 2026-12-02):** scripts get `fromContext`, in `2026-12-02-script-inputs.md` (O6).
 - **OQ-R6 (decided 2026-12-02):** a drift warns and the redo proceeds in the new context (§4.3). A command that
   must act on what it first acted on takes that as a `fromContext` input.
 
