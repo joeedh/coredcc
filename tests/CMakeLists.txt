@@ -35,6 +35,7 @@ coredcc_test(test_scene_pick SOURCES scene/test_scene_pick.cc DEPS coredcc_bind 
 coredcc_test(test_scene_geometry
   SOURCES scene/test_scene_geometry.cc "${PROJECT_SOURCE_DIR}/source/coredcc/testapp/boxes.cc"
   DEPS coredcc_bind coredcc_scene)
+coredcc_test(test_scene_geometry_changes SOURCES scene/test_scene_geometry_changes.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_queries SOURCES scene/test_scene_queries.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_rank SOURCES scene/test_scene_rank.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_io SOURCES scene/test_scene_io.cc DEPS coredcc_scene)

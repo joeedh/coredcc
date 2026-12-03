@@ -48,6 +48,13 @@ struct GeometryAttribute {
   float fill[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 
+/** A run of vertices, or of indices. */
+struct GeometryRun {
+  uint32_t first = 0;
+  uint32_t count = 0;
+};
+using GeometryRuns = litestl::util::Vector<GeometryRun>;
+
 /**
  * What RenderGeometry::fill writes to: a view of one GeometryBuffers, and of what this
  * call wants.
@@ -55,6 +62,9 @@ struct GeometryAttribute {
  * The block calls `begin` once, with the sizes it has now, and then writes runs, in any
  * order and any number of calls. It may write more than was asked, up to everything, and
  * not less. An attribute it doesn't have it leaves alone.
+ *
+ * What is asked is everything (`wantsAll`), or runs of each array: sorted, apart, and
+ * inside the sizes the block last reported.
  *
  * Every write returns a Status. A failed one fails the caller's update whether or not the
  * block passes it on: a write before `begin`, a second `begin`, a run outside the arrays,
@@ -77,7 +87,18 @@ public:
   /** Whether everything is wanted: all positions, indices and attributes. */
   bool wantsAll() const
   {
-    return true;
+    return all_;
+  }
+  /** The runs wanted when not everything is: of positions, of one attribute, of indices.
+   * None for an attribute that doesn't exist. */
+  const GeometryRuns &positionRuns() const
+  {
+    return positionRuns_;
+  }
+  const GeometryRuns &attributeRuns(int attribute) const;
+  const GeometryRuns &indexRuns() const
+  {
+    return indexRuns_;
   }
 
   /** The sizes now: vertices, and indices (three per triangle). The arrays are resized,
@@ -114,7 +135,21 @@ private:
   /* Whether `count` elements from `first` fit in `size`; fails the sink if not. */
   bool fits(uint32_t first, size_t count, uint32_t size, const char *what);
 
+  /* Notes a write that isn't inside one wanted run. */
+  void noteWrite(const GeometryRuns &wanted, uint32_t first, uint32_t count);
+
   GeometryBuffers &buffers_;
+  bool all_ = true;
+  /* A write went outside what was wanted: everything is checked again. */
+  bool extra_ = false;
+  /* With runs: the sizes `begin` has to give. */
+  uint32_t wantVertices_ = 0;
+  uint32_t wantIndices_ = 0;
+  GeometryRuns positionRuns_;
+  GeometryRuns indexRuns_;
+  litestl::util::Vector<GeometryRuns> attributeRuns_;
+  bool hasSkipped_ = false;
+  bool hasApproximated_ = false;
   bool began_ = false;
   bool hasBounds_ = false;
   Box3d bounds_;
@@ -129,6 +164,58 @@ private:
 };
 
 /**
+ * What RenderGeometry::changes tells: what differs between an earlier version and now.
+ * Every run is in the numbering the block has now.
+ *
+ * - `all`: everything.
+ * - `resize`: the sizes now, before any run, when a size changed. What is past the old
+ * sizes counts as changed without being listed.
+ * - `vertices`: positions and every attribute of these vertices.
+ * - `attribute`: one attribute of these vertices. A name the caller didn't ask for is
+ * ignored.
+ * - `indices`.
+ * - Nothing at all: the version changed and the geometry didn't.
+ *
+ * A face that changed size moves all that follows it: the block lists from that face to
+ * the end, or says `all`. A run outside the sizes, or a `resize` after a run, fails the
+ * caller's update.
+ */
+class GeometryChangeSink {
+public:
+  explicit GeometryChangeSink(const GeometryBuffers &buffers);
+  GeometryChangeSink(const GeometryChangeSink &) = delete;
+  GeometryChangeSink &operator=(const GeometryChangeSink &) = delete;
+
+  void all()
+  {
+    all_ = true;
+  }
+  Status resize(uint32_t vertexCount, uint32_t indexCount);
+  Status vertices(uint32_t first, uint32_t count);
+  Status attribute(std::string_view name, uint32_t first, uint32_t count);
+  Status indices(uint32_t first, uint32_t count);
+
+  static litestl::binding::types::Struct<GeometryChangeSink> *defineBindings();
+
+private:
+  friend class GeometryBuffers;
+
+  Status fail(StatusCode code, const char *what);
+  Status add(GeometryRuns &runs, uint32_t first, uint32_t count, uint32_t size);
+
+  const GeometryBuffers &buffers_;
+  bool all_ = false;
+  bool resized_ = false;
+  bool anyRun_ = false;
+  uint32_t vertexCount_ = 0;
+  uint32_t indexCount_ = 0;
+  GeometryRuns vertexRuns_;
+  GeometryRuns indexRuns_;
+  litestl::util::Vector<GeometryRuns> attributeRuns_;
+  Status error_;
+};
+
+/**
  * Triangles for a renderer. All coordinates are the block's own. None of the slots may
  * change anything.
  *
@@ -136,6 +223,10 @@ private:
  * value never comes back for other content. A counter that only grows does that, and so
  * does a number made from the content.
  * - `fill`: writes what `sink` asks for.
+ * - `changes` (optional): says what changed since `since`, a value `version` gave
+ * earlier. Nothing orders two versions: a block that can't say what happened between
+ * `since` and now says `all`. Without the slot, every other version is a fill of
+ * everything.
  */
 struct RenderGeometry : IfaceRef {
   double version() const
@@ -146,11 +237,20 @@ struct RenderGeometry : IfaceRef {
   {
     return CDCC_CALL(fill, sink);
   }
+  bool hasChanges() const
+  {
+    return CDCC_HAS(changes);
+  }
+  void changes(double since, GeometryChangeSink &sink) const
+  {
+    CDCC_CALL(changes, since, sink);
+  }
 
   CDCC_INTERFACE(RenderGeometry, "coredcc::RenderGeometry")
   {
     BIND_STRUCT_METHOD(st, version, MARGS());
     BIND_STRUCT_METHOD(st, fill, MARGS("sink"));
+    BIND_OPTIONAL_METHOD(st, changes, MARGS("since", "sink"));
   }
 };
 

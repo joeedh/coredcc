@@ -72,6 +72,38 @@ int GeometrySink::attributeComponentCount(int attribute) const
              : buffers_.attributeInfo(attribute).componentCount;
 }
 
+const GeometryRuns &GeometrySink::attributeRuns(int attribute) const
+{
+  static const GeometryRuns none;
+  return attribute < 0 || size_t(attribute) >= attributeRuns_.size()
+             ? none
+             : attributeRuns_[attribute];
+}
+
+void GeometrySink::noteWrite(const GeometryRuns &wanted, uint32_t first, uint32_t count)
+{
+  if (all_ || count == 0 || extra_) {
+    return;
+  }
+  /* The last run that starts at or before `first`: the runs are sorted and apart. */
+  size_t lo = 0, hi = wanted.size();
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if (wanted[int(mid)].first <= first) {
+      lo = mid + 1;
+    }
+    else {
+      hi = mid;
+    }
+  }
+  if (lo == 0) {
+    extra_ = true;
+    return;
+  }
+  const GeometryRun &run = wanted[int(lo - 1)];
+  extra_ = uint64_t(first) + count > uint64_t(run.first) + run.count;
+}
+
 Status GeometrySink::fail(StatusCode code, const char *what)
 {
   Status s = Status::error(code, (std::string("GeometrySink: ") + what).c_str());
@@ -107,6 +139,10 @@ Status GeometrySink::begin(uint32_t vertexCount, uint32_t indexCount)
   if (vertexCount > kMost || indexCount > kMost) {
     return fail(StatusCode::OutOfRange, "more vertices or indices than the arrays hold");
   }
+  if (!all_ && (vertexCount != wantVertices_ || indexCount != wantIndices_)) {
+    return fail(StatusCode::FailedPrecondition,
+                "begin gave other sizes than changes did");
+  }
   began_ = true;
   buffers_.vertexCount_ = vertexCount;
   buffers_.indexCount_ = indexCount;
@@ -126,6 +162,7 @@ std::span<float> GeometrySink::positionsOut(uint32_t first, uint32_t count)
   if (!fits(first, count, buffers_.vertexCount_, "positions outside the vertices")) {
     return {};
   }
+  noteWrite(positionRuns_, first, count);
   positionsWritten_ += size_t(count) * 3;
   return {buffers_.positions_.data() + size_t(first) * 3, size_t(count) * 3};
 }
@@ -135,6 +172,7 @@ std::span<uint32_t> GeometrySink::indicesOut(uint32_t first, uint32_t count)
   if (!fits(first, count, buffers_.indexCount_, "indices outside the index array")) {
     return {};
   }
+  noteWrite(indexRuns_, first, count);
   indicesWritten_ += count;
   return {buffers_.indices_.data() + first, size_t(count)};
 }
@@ -151,6 +189,7 @@ GeometrySink::attributeOut(int attribute, uint32_t first, uint32_t count)
   }
   GeometryBuffers::Attribute &a = buffers_.attributes_[attribute];
   const size_t n = size_t(a.info.componentCount);
+  noteWrite(attributeRuns(attribute), first, count);
   attributesWritten_[attribute] += size_t(count) * n;
   return {a.values.data() + size_t(first) * n, size_t(count) * n};
 }
@@ -220,12 +259,86 @@ void GeometrySink::setBounds(const Box3d &box)
 
 void GeometrySink::setSkipped(uint32_t count)
 {
+  hasSkipped_ = true;
   skipped_ = count;
 }
 
 void GeometrySink::setApproximated(uint32_t count)
 {
+  hasApproximated_ = true;
   approximated_ = count;
+}
+
+GeometryChangeSink::GeometryChangeSink(const GeometryBuffers &buffers)
+    : buffers_(buffers),
+      vertexCount_(buffers.vertexCount()),
+      indexCount_(buffers.indexCount())
+{
+  attributeRuns_.resize(size_t(buffers.attributeCount()));
+}
+
+Status GeometryChangeSink::fail(StatusCode code, const char *what)
+{
+  Status s = Status::error(code, (std::string("GeometryChangeSink: ") + what).c_str());
+  if (error_.ok()) {
+    error_ = s;
+  }
+  return s;
+}
+
+Status GeometryChangeSink::resize(uint32_t vertexCount, uint32_t indexCount)
+{
+  if (anyRun_ || resized_) {
+    return fail(StatusCode::FailedPrecondition, "resize comes once, before any run");
+  }
+  if (indexCount % 3 != 0) {
+    return fail(StatusCode::InvalidArgument, "an index count that isn't whole triangles");
+  }
+  constexpr uint32_t kMost = uint32_t((std::numeric_limits<int32_t>::max)()) / 4;
+  if (vertexCount > kMost || indexCount > kMost) {
+    return fail(StatusCode::OutOfRange, "more vertices or indices than the arrays hold");
+  }
+  resized_ = true;
+  vertexCount_ = vertexCount;
+  indexCount_ = indexCount;
+  return Status();
+}
+
+Status
+GeometryChangeSink::add(GeometryRuns &runs, uint32_t first, uint32_t count, uint32_t size)
+{
+  anyRun_ = true;
+  if (first > size || count > size - first) {
+    return fail(StatusCode::OutOfRange, "a run outside the sizes");
+  }
+  if (count != 0) {
+    runs.append(GeometryRun{first, count});
+  }
+  return Status();
+}
+
+Status GeometryChangeSink::vertices(uint32_t first, uint32_t count)
+{
+  return add(vertexRuns_, first, count, vertexCount_);
+}
+
+Status GeometryChangeSink::indices(uint32_t first, uint32_t count)
+{
+  return add(indexRuns_, first, count, indexCount_);
+}
+
+Status
+GeometryChangeSink::attribute(std::string_view name, uint32_t first, uint32_t count)
+{
+  for (int i = 0; i < buffers_.attributeCount(); i++) {
+    const litestl::util::string &have = buffers_.attributeInfo(i).name;
+    if (std::string_view(have.c_str(), have.size()) == name) {
+      return add(attributeRuns_[i], first, count, vertexCount_);
+    }
+  }
+  /* Not asked for: nothing the caller holds changed. */
+  anyRun_ = true;
+  return Status();
 }
 
 lbt::Struct<GeometrySink> *GeometrySink::defineBindings()
@@ -240,6 +353,20 @@ lbt::Struct<GeometrySink> *GeometrySink::defineBindings()
     BIND_STRUCT_METHOD(st, begin, MARGS("vertexCount", "indexCount"));
     BIND_STRUCT_METHOD(st, setSkipped, MARGS("count"));
     BIND_STRUCT_METHOD(st, setApproximated, MARGS("count"));
+  }
+  return st;
+}
+
+lbt::Struct<GeometryChangeSink> *GeometryChangeSink::defineBindings()
+{
+  static lbt::Struct<GeometryChangeSink> *st = nullptr;
+  if (!st) {
+    st = new lbt::Struct<GeometryChangeSink>("coredcc::GeometryChangeSink",
+                                             sizeof(GeometryChangeSink));
+    BIND_STRUCT_METHOD(st, all, MARGS());
+    BIND_STRUCT_METHOD(st, resize, MARGS("vertexCount", "indexCount"));
+    BIND_STRUCT_METHOD(st, vertices, MARGS("first", "count"));
+    BIND_STRUCT_METHOD(st, indices, MARGS("first", "count"));
   }
   return st;
 }

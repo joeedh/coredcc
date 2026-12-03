@@ -2,6 +2,7 @@
 
 #include "coredcc/api/context.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -25,6 +26,57 @@ bool allFinite(const float *values, size_t count)
     sum += values[i] * 0.0f;
   }
   return sum == 0.0f;
+}
+
+bool runsFinite(const float *values, size_t components, const GeometryRuns &runs)
+{
+  for (const GeometryRun &r : runs) {
+    if (!allFinite(values + size_t(r.first) * components, size_t(r.count) * components)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* Sorts the runs and joins those that touch or overlap. */
+void joinRuns(GeometryRuns &runs)
+{
+  if (runs.size() < 2) {
+    return;
+  }
+  std::sort(runs.data(),
+            runs.data() + runs.size(),
+            [](const GeometryRun &a, const GeometryRun &b) { return a.first < b.first; });
+  size_t last = 0;
+  for (size_t i = 1; i < runs.size(); i++) {
+    GeometryRun &into = runs[int(last)];
+    const GeometryRun r = runs[int(i)];
+    const uint64_t end = uint64_t(into.first) + into.count;
+    if (r.first <= end) {
+      const uint64_t rend = uint64_t(r.first) + r.count;
+      into.count = uint32_t((rend > end ? rend : end) - into.first);
+    }
+    else {
+      runs[int(++last)] = r;
+    }
+  }
+  runs.resize(last + 1);
+}
+
+void addRuns(GeometryRuns &into, const GeometryRuns &from)
+{
+  for (const GeometryRun &r : from) {
+    into.append(r);
+  }
+}
+
+size_t totalOf(const GeometryRuns &runs)
+{
+  size_t total = 0;
+  for (const GeometryRun &r : runs) {
+    total += r.count;
+  }
+  return total;
 }
 
 Status bufferError(StatusCode code, const std::string &what)
@@ -83,6 +135,18 @@ Status GeometryBuffers::init(std::span<const GeometryAttribute> attributes)
   attributes_ = std::move(made);
   inited_ = true;
   return Status();
+}
+
+void GeometryBuffers::clearChanged()
+{
+  changed_ = false;
+  changedAll_ = false;
+  resized_ = false;
+  changedPositions_.resize(0);
+  changedIndices_.resize(0);
+  for (Attribute &a : attributes_) {
+    a.changed.resize(0);
+  }
 }
 
 void GeometryBuffers::clear()
@@ -161,6 +225,17 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
   if (same && !valid_ && failedVersion_ != 0.0 && version == failedVersion_) {
     return error_;
   }
+  if (same && valid_ && geometry.hasChanges()) {
+    bool refill = false;
+    Status changed = updateChanged(rt, geometry, refill);
+    if (!refill) {
+      if (!changed.ok()) {
+        return fail(std::move(changed), block, geometry.table(), version);
+      }
+      version_ = version;
+      return Status();
+    }
+  }
 
   for (Attribute &a : attributes_) {
     a.given = false;
@@ -190,39 +265,264 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
   return Status();
 }
 
-Status GeometryBuffers::checkIndices() const
+Status GeometryBuffers::updateChanged(Runtime &rt,
+                                      const RenderGeometry &geometry,
+                                      bool &refill)
 {
-  const uint32_t *ix = indices_.data();
-  uint32_t most = 0;
-  for (size_t i = 0; i < indexCount_; i++) {
-    most = ix[i] > most ? ix[i] : most;
+  GeometryChangeSink told(*this);
+  geometry.changes(version_, told);
+  if (rt.hasStickyError()) {
+    return rt.takeStickyError();
   }
-  if (indexCount_ != 0 && most >= vertexCount_) {
-    return bufferError(StatusCode::OutOfRange,
-                 "an index of " + std::to_string(most) + " with " +
-                     std::to_string(vertexCount_) + " vertices");
+  CDCC_TRY(told.error_);
+  if (told.all_) {
+    refill = true;
+    return Status();
+  }
+
+  const uint32_t oldVertices = vertexCount_, oldIndices = indexCount_;
+  const uint32_t vertices = told.vertexCount_, indices = told.indexCount_;
+  const bool sized = vertices != oldVertices || indices != oldIndices;
+  /* What to ask for: what was listed, and a tail that grew. */
+  GeometrySink sink(*this);
+  sink.all_ = false;
+  sink.wantVertices_ = vertices;
+  sink.wantIndices_ = indices;
+  GeometryRuns tail;
+  if (vertices > oldVertices) {
+    tail.append(GeometryRun{oldVertices, vertices - oldVertices});
+  }
+  addRuns(sink.positionRuns_, told.vertexRuns_);
+  addRuns(sink.positionRuns_, tail);
+  joinRuns(sink.positionRuns_);
+  addRuns(sink.indexRuns_, told.indexRuns_);
+  if (indices > oldIndices) {
+    sink.indexRuns_.append(GeometryRun{oldIndices, indices - oldIndices});
+  }
+  joinRuns(sink.indexRuns_);
+  bool any = sink.positionRuns_.size() != 0 || sink.indexRuns_.size() != 0;
+  sink.attributeRuns_.resize(size_t(attributeCount()));
+  for (int i = 0; i < attributeCount(); i++) {
+    /* An attribute the block doesn't have isn't asked for. */
+    if (!attributes_[i].given) {
+      continue;
+    }
+    GeometryRuns &runs = sink.attributeRuns_[i];
+    addRuns(runs, told.vertexRuns_);
+    addRuns(runs, told.attributeRuns_[i]);
+    addRuns(runs, tail);
+    joinRuns(runs);
+    any = any || runs.size() != 0;
+  }
+
+  if (any) {
+    Status status = geometry.fill(sink);
+    if (rt.hasStickyError()) {
+      status = rt.takeStickyError();
+    }
+    CDCC_TRY(status);
+    CDCC_TRY(sink.error_);
+  }
+  else if (sized) {
+    /* Smaller, and nothing else: there is nothing to ask the block for. */
+    CDCC_TRY(sink.begin(vertices, indices));
+  }
+  else {
+    /* Nothing the caller holds changed. */
+    return Status();
+  }
+  CDCC_TRY(finishChanged(sink, oldVertices, oldIndices));
+
+  changed_ = true;
+  resized_ = resized_ || sized;
+  addRuns(changedPositions_, sink.positionRuns_);
+  joinRuns(changedPositions_);
+  addRuns(changedIndices_, sink.indexRuns_);
+  joinRuns(changedIndices_);
+  for (int i = 0; i < attributeCount(); i++) {
+    addRuns(attributes_[i].changed, sink.attributeRuns_[i]);
+    joinRuns(attributes_[i].changed);
   }
   return Status();
 }
 
-void GeometryBuffers::fixNormals(Attribute &a)
+Status GeometryBuffers::finishChanged(const GeometrySink &sink,
+                                      uint32_t oldVertices,
+                                      uint32_t oldIndices)
 {
-  float *n = a.values.data();
-  for (size_t v = 0; v < vertexCount_; v++, n += 3) {
-    const float len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
-    if (len2 > 0.9998f && len2 < 1.0002f) {
-      continue;
+  if (!sink.began_) {
+    return bufferError(StatusCode::FailedPrecondition,
+                       "fill returned without calling begin");
+  }
+  if (sink.positionsWritten_ < totalOf(sink.positionRuns_) * 3 ||
+      sink.indicesWritten_ < totalOf(sink.indexRuns_))
+  {
+    return bufferError(StatusCode::FailedPrecondition,
+                       "fill wrote less than the runs it was asked for");
+  }
+  for (int i = 0; i < attributeCount(); i++) {
+    const Attribute &a = attributes_[i];
+    const std::string name(a.info.name.c_str(), a.info.name.size());
+    const size_t written = sink.attributesWritten_[i];
+    if (!a.given && written != 0) {
+      return bufferError(StatusCode::FailedPrecondition,
+                         "the attribute '" + name +
+                             "' appeared: changes has to say all for that");
     }
-    if (len2 < 1e-30f) {
-      n[0] = 0.0f;
-      n[1] = 0.0f;
-      n[2] = 1.0f;
-      continue;
+    if (a.given &&
+        written < totalOf(sink.attributeRuns_[i]) * size_t(a.info.componentCount))
+    {
+      return bufferError(StatusCode::FailedPrecondition,
+                         "fill wrote less of the attribute '" + name +
+                             "' than it was asked for");
     }
-    const float scale = 1.0f / std::sqrt(len2);
-    n[0] = n[0] * scale;
-    n[1] = n[1] * scale;
-    n[2] = n[2] * scale;
+  }
+
+  /* A write outside what was asked could be anything: look at everything then. */
+  const bool everything = sink.extra_;
+  const bool positionsChanged =
+      sink.positionRuns_.size() != 0 || vertexCount_ != oldVertices;
+  const bool indicesChanged = sink.indexRuns_.size() != 0 || indexCount_ != oldIndices;
+  /* Fewer vertices can leave any index pointing past the end. */
+  CDCC_TRY(checkIndices(everything || vertexCount_ < oldVertices ? nullptr
+                                                                 : &sink.indexRuns_));
+  if (everything ? !allFinite(positions_.data(), positions_.size())
+                 : !runsFinite(positions_.data(), 3, sink.positionRuns_))
+  {
+    return bufferError(StatusCode::InvalidArgument, "a position that isn't finite");
+  }
+  for (int i = 0; i < attributeCount(); i++) {
+    Attribute &a = attributes_[i];
+    const GeometryRuns &runs = sink.attributeRuns_[i];
+    if (a.given) {
+      const size_t n = size_t(a.info.componentCount);
+      if (everything ? !allFinite(a.values.data(), a.values.size())
+                     : !runsFinite(a.values.data(), n, runs))
+      {
+        const std::string name(a.info.name.c_str(), a.info.name.size());
+        return bufferError(StatusCode::InvalidArgument,
+                           "a value of the attribute '" + name + "' that isn't finite");
+      }
+      if (a.role == GeometryRole::Normal) {
+        fixNormals(a, everything ? nullptr : &runs);
+      }
+    }
+    else if (a.role == GeometryRole::Normal) {
+      /* A triangle's normal reaches all its vertices, so all are made again. */
+      if (positionsChanged || indicesChanged) {
+        computeNormals(a);
+        a.changed.resize(0);
+        if (vertexCount_ != 0) {
+          a.changed.append(GeometryRun{0, vertexCount_});
+        }
+      }
+    }
+    else if (vertexCount_ > oldVertices) {
+      fillDefault(a, oldVertices);
+      a.changed.append(GeometryRun{oldVertices, vertexCount_ - oldVertices});
+      joinRuns(a.changed);
+    }
+  }
+  if (positionsChanged) {
+    CDCC_TRY(takeBounds(sink, everything ? nullptr : &sink.positionRuns_));
+  }
+  if (sink.hasSkipped_) {
+    skipped_ = sink.skipped_;
+  }
+  if (sink.hasApproximated_) {
+    approximated_ = sink.approximated_;
+  }
+  return Status();
+}
+
+Status GeometryBuffers::takeBounds(const GeometrySink &sink, const GeometryRuns *written)
+{
+  const float *p = positions_.data();
+  if (!sink.hasBounds_ || vertexCount_ == 0) {
+    Box3d box;
+    for (size_t v = 0; v < vertexCount_; v++) {
+      box.include(double(p[v * 3]), double(p[v * 3 + 1]), double(p[v * 3 + 2]));
+    }
+    bounds_ = box;
+    return Status();
+  }
+  Box3d given;
+  for (int k = 0; k < 3; k++) {
+    given.min[k] = floatBelow(sink.bounds_.min[k]);
+    given.max[k] = floatAbove(sink.bounds_.max[k]);
+  }
+  /* The positions written with the box have to lie inside it. */
+  Box3d box;
+  const GeometryRun whole{0, vertexCount_};
+  const GeometryRun *runs = written ? written->data() : &whole;
+  const size_t runCount = written ? written->size() : 1;
+  for (size_t r = 0; r < runCount; r++) {
+    const size_t end = size_t(runs[r].first) + runs[r].count;
+    for (size_t v = runs[r].first; v < end; v++) {
+      box.include(double(p[v * 3]), double(p[v * 3 + 1]), double(p[v * 3 + 2]));
+    }
+  }
+  for (int k = 0; k < 3; k++) {
+    /* Written so that a NaN in the block's box fails too. */
+    if (!(given.min[k] <= given.max[k]) ||
+        (!box.empty() && !(given.min[k] <= box.min[k] && box.max[k] <= given.max[k])))
+    {
+      return bufferError(StatusCode::InvalidArgument,
+                         "a position outside the bounds the block gave");
+    }
+  }
+  bounds_ = given;
+  return Status();
+}
+
+Status GeometryBuffers::checkIndices(const GeometryRuns *runs) const
+{
+  const uint32_t *ix = indices_.data();
+  uint32_t most = 0;
+  if (runs) {
+    for (const GeometryRun &r : *runs) {
+      const size_t end = size_t(r.first) + r.count;
+      for (size_t i = r.first; i < end; i++) {
+        most = ix[i] > most ? ix[i] : most;
+      }
+    }
+  }
+  else {
+    for (size_t i = 0; i < indexCount_; i++) {
+      most = ix[i] > most ? ix[i] : most;
+    }
+  }
+  if (indexCount_ != 0 && most >= vertexCount_) {
+    return bufferError(StatusCode::OutOfRange,
+                       "an index of " + std::to_string(most) + " with " +
+                           std::to_string(vertexCount_) + " vertices");
+  }
+  return Status();
+}
+
+void GeometryBuffers::fixNormals(Attribute &a, const GeometryRuns *runs)
+{
+  const GeometryRun whole{0, vertexCount_};
+  const GeometryRun *list = runs ? runs->data() : &whole;
+  const size_t count = runs ? runs->size() : 1;
+  for (size_t r = 0; r < count; r++) {
+    float *n = a.values.data() + size_t(list[r].first) * 3;
+    for (size_t v = 0; v < list[r].count; v++, n += 3) {
+      const float len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+      if (len2 > 0.9998f && len2 < 1.0002f) {
+        continue;
+      }
+      if (len2 < 1e-30f) {
+        n[0] = 0.0f;
+        n[1] = 0.0f;
+        n[2] = 1.0f;
+        continue;
+      }
+      const float scale = 1.0f / std::sqrt(len2);
+      n[0] = n[0] * scale;
+      n[1] = n[1] * scale;
+      n[2] = n[2] * scale;
+    }
   }
 }
 
@@ -254,7 +554,7 @@ void GeometryBuffers::computeNormals(Attribute &a)
   fixNormals(a);
 }
 
-void GeometryBuffers::fillDefault(Attribute &a)
+void GeometryBuffers::fillDefault(Attribute &a, uint32_t first)
 {
   float fill[4] = {a.info.fill[0], a.info.fill[1], a.info.fill[2], a.info.fill[3]};
   switch (a.role) {
@@ -274,7 +574,7 @@ void GeometryBuffers::fillDefault(Attribute &a)
   }
   const size_t n = size_t(a.info.componentCount);
   float *out = a.values.data();
-  for (size_t v = 0; v < vertexCount_; v++) {
+  for (size_t v = first; v < vertexCount_; v++) {
     for (size_t k = 0; k < n; k++) {
       out[v * n + k] = fill[k];
     }
@@ -332,27 +632,7 @@ Status GeometryBuffers::finish(const GeometrySink &sink)
     }
   }
 
-  Box3d box;
-  const float *p = positions_.data();
-  for (size_t v = 0; v < vertexCount_; v++) {
-    box.include(double(p[v * 3]), double(p[v * 3 + 1]), double(p[v * 3 + 2]));
-  }
-  if (sink.hasBounds_ && vertexCount_ != 0) {
-    Box3d given;
-    for (int k = 0; k < 3; k++) {
-      given.min[k] = floatBelow(sink.bounds_.min[k]);
-      given.max[k] = floatAbove(sink.bounds_.max[k]);
-    }
-    for (int k = 0; k < 3; k++) {
-      /* Written so that a NaN in the block's box fails too. */
-      if (!(given.min[k] <= box.min[k] && box.max[k] <= given.max[k])) {
-        return bufferError(StatusCode::InvalidArgument,
-                     "a position outside the bounds the block gave");
-      }
-    }
-    box = given;
-  }
-  bounds_ = box;
+  CDCC_TRY(takeBounds(sink, nullptr));
   skipped_ = sink.skipped_;
   approximated_ = sink.approximated_;
   return Status();

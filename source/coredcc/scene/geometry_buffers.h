@@ -24,6 +24,8 @@ class Context;
  * scaled, and one of no length becomes 0, 0, 1.
  * - An attribute the block doesn't have is filled: with normals computed from the
  * triangles, or with its default. `attributeGiven` says which it was.
+ * - A block that can say what changed (RenderGeometry::changes) is asked for those runs
+ * only, and those are what `update` marks as changed.
  * - A failed update empties the buffers. The block isn't asked to fill again until its
  * version changes.
  *
@@ -119,18 +121,32 @@ public:
     return changed_;
   }
   /** Whether everything is to be taken as changed: sizes, positions, indices and every
-   * attribute. */
+   * attribute. The lists below are then to be ignored. */
   bool changedAll() const
   {
     return changedAll_;
   }
+  /** Whether a size changed. A tail that grew is in the lists too. */
+  bool resized() const
+  {
+    return resized_;
+  }
+  /** What changed, as runs: sorted and apart. Positions and each attribute in vertices. */
+  const GeometryRuns &changedPositions() const
+  {
+    return changedPositions_;
+  }
+  const GeometryRuns &changedAttribute(int attribute) const
+  {
+    return attributes_[attribute].changed;
+  }
+  const GeometryRuns &changedIndices() const
+  {
+    return changedIndices_;
+  }
   /** Changes add up over updates until this. One uploader reads them, and its owner
    * clears them. */
-  void clearChanged()
-  {
-    changed_ = false;
-    changedAll_ = false;
-  }
+  void clearChanged();
 
   /** Checks all that `update` leaves true, and that normals are unit length. For tests
    * and debug builds: it reads every value. */
@@ -143,6 +159,7 @@ private:
     GeometryAttribute info;
     GeometryRole role = GeometryRole::None;
     litestl::util::Vector<float> values;
+    GeometryRuns changed;
     bool given = false;
   };
 
@@ -152,15 +169,27 @@ private:
   Status fail(Status status, BlockHandle block, const IfaceTable *table, double version);
   /* After a fill of everything that returned ok. */
   Status finish(const GeometrySink &sink);
-  Status checkIndices() const;
-  void fixNormals(Attribute &a);
+  /* A fill of the runs `changes` listed, and what follows it. Sets `refill` when the
+   * block said all. */
+  Status updateChanged(Runtime &rt, const RenderGeometry &geometry, bool &refill);
+  Status finishChanged(const GeometrySink &sink,
+                       uint32_t oldVertices,
+                       uint32_t oldIndices);
+  /* The indices of these runs; all of them by default. */
+  Status checkIndices(const GeometryRuns *runs = nullptr) const;
+  void fixNormals(Attribute &a, const GeometryRuns *runs = nullptr);
   void computeNormals(Attribute &a);
-  void fillDefault(Attribute &a);
+  /* From vertex `first` on. */
+  void fillDefault(Attribute &a, uint32_t first = 0);
+  Status takeBounds(const GeometrySink &sink, const GeometryRuns *written);
 
   bool inited_ = false;
   bool valid_ = false;
   bool changed_ = false;
   bool changedAll_ = false;
+  bool resized_ = false;
+  GeometryRuns changedPositions_;
+  GeometryRuns changedIndices_;
   Status error_;
   /* What filled them, or failed to. */
   BlockHandle block_;

@@ -2,7 +2,7 @@
 
 How a block gives a renderer its triangles, and how a renderer takes them. The plan, with the reasons, is
 [A3](plans/2026-12-03-a3-render-geometry.md). What is described here is built; the plan says what comes next
-(changed ranges, scripts, computed tangents).
+(scripts, computed tangents).
 
 - `RenderGeometry` is a capability, like `Spatial`: an interface that any block type may implement
   (`scene/render_geometry.h`).
@@ -56,10 +56,34 @@ registerImpl<RenderGeometry, MyMesh>(rt, "acme.Mesh");
   - `positionsOut`, `indicesOut` and `attributeOut` give a span into the renderer's arrays, for converting
     in place.
   - An attribute the block doesn't have, it leaves alone.
-- **Neither slot may change anything,** and both are called on the thread that owns the Library.
+- **No slot may change anything,** and all are called on the thread that owns the Library.
 - **An implementation name is one C++ type.** A block type that already implements `Spatial` with a struct
   adds `version` and `fill` to that struct (as `testapp/boxes.cc` does); a second struct under the same name
   is refused.
+
+### Saying what changed
+Without this, every other version is a fill of everything. A block that can do better adds a third slot:
+```cpp
+  void changes(double since, GeometryChangeSink &sink) const
+  {
+    if (since != lastVersionIKnow) { sink.all(); return; }
+    sink.vertices(first, count).ignore();          /* positions and every attribute */
+    sink.attribute("uv", first, count).ignore();   /* one attribute */
+    sink.indices(first, count).ignore();
+  }
+```
+- **`since`** is a version the block gave earlier. Nothing orders two versions, so a block that can't say what
+  happened between `since` and now says `all()`.
+- **Runs are in the numbering the block has now.** When a size changed, `resize(vertexCount, indexCount)`
+  comes first; what is past the old sizes counts as changed without being listed.
+- **A face that changed size** moves all that follows it: list from that face to the end, or say `all()`.
+- **Nothing listed** means the version changed and the geometry didn't. The renderer uploads nothing.
+- **An attribute that appears or goes** needs `all()`.
+- **`fill` is then asked for those runs:** `sink.wantsAll()` is false, and `positionRuns()`,
+  `attributeRuns(a)` and `indexRuns()` say what to write. `begin` gives the sizes `changes` gave.
+  - A block may write more than was asked, up to everything. It costs a copy and no upload: what `changes`
+    listed is what gets marked.
+  - A block whose `changes` leaves something out gets a stale picture.
 
 ## Using it
 ```cpp
@@ -83,8 +107,14 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
   - `normal` is computed from the triangles, weighted by area;
   - `uv` is 0, 0; `color` 1, 1, 1, 1; `tangent` 1, 0, 0, 1;
   - a name of the block's own gets the fill the renderer stated.
-- **`changed()` and `changedAll()`** say what to upload. They add up over updates until `clearChanged()`. One
-  uploader reads them; two need two buffers.
+- **What to upload:**
+  - `changed()`: anything at all.
+  - `changedAll()`: everything, as after a first fill or a failed one. The lists are then to be ignored.
+  - `changedPositions()`, `changedAttribute(i)` and `changedIndices()`: runs, sorted and apart. A tail that
+    grew is in them. `resized()` says a size changed.
+  - They add up over updates until `clearChanged()`. One uploader reads them; two need two buffers.
+- **Normals that are computed** are computed for every vertex whenever a position or an index changed, and
+  the whole attribute is marked. A block that wants cheap edits gives its own.
 - **A failed update empties the buffers.** `valid()` is false and `error()` says why. The block isn't asked to
   fill again until its version changes. The renderer draws nothing for it and reports the error.
 - **`update` refuses while a sticky error is pending,** and touches nothing: take the error first.
@@ -94,5 +124,4 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
 - Triangles only: no lines or points.
 - One material for a block's triangles: no slots.
 - `float` attributes only.
-- Every version change is a fill of everything, until the block can say what changed (the plan's stage G2).
 - Scripts can't implement it yet (stage G3).
