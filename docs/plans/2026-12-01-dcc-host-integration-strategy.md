@@ -754,9 +754,9 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 **Track A, coredcc**
 1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
 2. List, struct and bytes values.
-3. The render-geometry capability (§8 lists what the renderer needs of it). Full fills, changed runs,
-   script object types and computed tangents are built (2026-12-03, `docs/render-geometry.md`); the timings
-   and the feature review are left (`2026-12-03-a3-render-geometry.md`). Active attributes are planned beside it, with the
+3. The render-geometry capability (§8 lists what the renderer needs of it). **Done and reviewed**
+   (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
+   and timings (`2026-12-03-a3-render-geometry.md`). Active attributes are planned beside it, with the
    owner's answers in (`2026-12-03-a3b-active-attributes.md`).
 4. What UberTopo's `datapath-undo` plan needs. Its stages D0 to D5b are merged; the re-run plan
    (`2026-12-02-rerun-determinism.md`, stages C1 to C3) is what is left.
