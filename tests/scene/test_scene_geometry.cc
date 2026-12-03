@@ -511,13 +511,22 @@ void testOwner()
 
   /* Another implementation under the same handle, with the same version, refills. */
   must(registerImpl<RenderGeometry, OtherMesh>(d.rt, "test.OtherMesh"));
+  OtherMesh alt;
+  square(alt);
+  alt.positions[0] = -4.0f;
   const RenderGeometry other =
-      query<RenderGeometry>(d.rt, TypeId::of("test.OtherMesh"), &d.mesh(second));
-  test_assert(bool(other));
-  must(d.lib->setOverride(second, InterfaceId::of(RenderGeometry::ifaceName), other));
+      query<RenderGeometry>(d.rt, TypeId::of("test.OtherMesh"), &alt);
+  test_assert(bool(other) && alt.versionValue == d.mesh(second).versionValue);
+  const InterfaceId iface = InterfaceId::of(RenderGeometry::ifaceName);
+  must(d.lib->setOverride(second, iface, other));
   b.clearChanged();
   must(b.update(*d.ctx, second));
-  test_assert(b.changedAll() && d.mesh(second).fills == 2);
+  test_assert(b.changedAll() && alt.fills == 1 && b.positions()[0] == -4.0f);
+  /* And back. */
+  d.lib->clearOverride(second, iface);
+  b.clearChanged();
+  must(b.update(*d.ctx, second));
+  test_assert(b.changedAll() && d.mesh(second).fills == 2 && b.positions()[0] == -3.0f);
 }
 
 void testSticky()
