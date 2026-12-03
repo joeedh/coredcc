@@ -1,6 +1,8 @@
 # Re-run determinism: per-record id streams and a locked context (2026-12-02)
 
-- **Status:** draft v2, after one fresh-context review (§9). Open questions in §8 wait on the owner.
+- **Status:** draft v5. v3 and v4 tried reclaiming a re-run command's own ids; review 2 broke v3 (§9).
+  The owner then decided OQ-R3 another way: a command that makes blocks needs undo and redo handlers (§4.6).
+  The other open questions in §8 wait on the owner.
 - **Origin:** OQ-D10 of UberTopo's `docs/plans/2026-11-30-datapath-undo.md`, handed to coredcc on 2026-11-30.
   That plan's D0–D5b are merged (coredcc master `82c9899`).
 - **Verified against:** coredcc master `82c9899`. Line numbers are from that commit.
@@ -125,12 +127,11 @@ the same context as the first run, or fails the redo when it can't. Then:
   with (§9, scenario F).
 - **Order:** the re-run path discards the old sub-commands before running `exec` again, which frees their
   blocks' ids, so the re-run's `create` gets the same ids at the same calls.
-  - **A command that makes blocks in its own exec,** not through a sub-command, keeps them InHistory after
-    undo, and the re-run path doesn't discard the command itself. Its own draws then shift, but its subs'
-    seeds don't. Such a command can't be `RerunSafe`. (OQ-R3.)
-  - **When a create still finds its id taken** (a refused destroy, §3), it draws the next one, as today. The
-    drift check (§4.4) then fails the redo instead of letting the re-run diverge silently.
-- **`newGraph`** (`graph/provider.cc:93`) gets the same collision retry as `create`.
+  - **A command that makes blocks in its own exec** needs a `redo` slot, so it is never re-run (§4.6).
+  - **When a create still finds its id taken** (a refused destroy, §3), it fails instead of drawing the next
+    one (§4.6, strict draws), so the re-run can't shift onto another block's id.
+- **`newGraph`** (`graph/provider.cc:93`) gets `create`'s collision check: a retry outside a stream, a failure
+  inside one.
 
 ### 4.3 The scene
 
@@ -193,6 +194,49 @@ the same context as the first run, or fails the redo when it can't. Then:
 - **Scripts can mark their own commands `RerunSafe`** (`bind/foreign_command.cc:283-289`). The contract applies
   to them too; the drift check catches context reads, but not their own JS state.
 
+### 4.6 Commands that make blocks (OQ-R3, decided 2026-12-02)
+
+**The owner's rule:** a command that makes blocks in its own `exec` must have undo and redo handlers, that is,
+a `redo` slot. Re-running `exec` is never how such a command is redone.
+- **Which handlers:**
+  - **Blocks it made:** `CreatedBlocks`. Undo moves them to the history and redo brings them back, with the
+    same ids, without serializing them.
+  - **Blocks it changed but didn't make:** its own undo, or a snapshot of only those blocks. That snapshot is
+    the subject of a separate plan, which shares the unchanged state between undo steps, as Blender's memfile
+    undo does.
+- **Enforced on the first run, not at redo.** A record without a `redo` slot whose own stream draws an id for
+  a block fails the run: FailedPrecondition, "'X' makes blocks in its own exec: give it a redo slot, or make
+  them through a sub-command".
+  - The block-making draws are `Library::create`, duplicate's `freshId`, append's id plan and `newGraph`. They
+    tell the stream that the draw is for a block.
+  - Graph node and link ids aren't blocks, and stay allowed.
+  - Scripts already make blocks through sub-commands (`bind/scene_facades.cc:60-80`,
+    `bind/graph_facades.cc:469-478`), and every native built-in that makes blocks has a `redo` slot. So the
+    rule meets only a host's or plugin's own C++ command without `redo`. Today such a command gets new ids
+    on every redo.
+- **Strict draws.** Under a stream, a taken id fails instead of retrying. This applies to `create`,
+  `freshId`, the append plan, `newGraph` and `GraphDef::newId`, which return FailedPrecondition, "id <id> is in
+  use: a re-run diverged".
+  - On a first run, a taken id means a 128-bit collision (52 bits for graph ids).
+  - On a re-run, it means the run diverged. A retry would quietly shift every later draw onto a sibling's
+    freed id, and a later record would edit the wrong block (§9, review 2, S1).
+  - Outside a stream, the retries stay as they are.
+- **Rejected: reclaiming the ids** (v3 and v4 of this section). Before the re-run, the record would destroy
+  the blocks its own undo had moved to the history, so the re-run could make them again with the same ids.
+  - Review 2 broke v3 (§9).
+  - v4's repair needed a lot of machinery for commands that don't exist yet:
+    - an opt-in flag;
+    - a per-record draw log;
+    - checks in the redo preflight;
+    - a destroy mode without weak-lost notices;
+    - a refusal inside D5's roll-forward;
+    - three rules for command authors.
+  - A `redo` slot with `CreatedBlocks` does the same job with none of that.
+- **Also rejected:**
+  - refusing such commands at registration, which can't know what `exec` will do;
+  - recreating the command instance on every re-run, which relies on the command's discard;
+  - remapping references in later records, which hold ids in opaque command state.
+
 ## 5. Edge cases
 
 1. **Nested re-run commands:** each sub's seed is derived from its parent's and its `k`, so the whole tree
@@ -216,6 +260,7 @@ the same context as the first run, or fails the redo when it can't. Then:
 |---|---|---|
 | R1 | `IdStreamScope`, the PRF, `secretKey()`, used by the two hasher keys; `newGraph`'s retry | Same seed, same ids; nested scopes; never null; `secretKey` ignores a stream and the GUID source; `newGraph` retries |
 | R2 | Seeds on records (top-level from the source, subs by `k`, at the first exec), pushed around `exec`; `adoptBags` swaps the seed | A re-run parent whose RerunSafe test sub makes a block: undo and redo give the same `BlockId`, and a later `SetProperty` on that block redoes; the same through D5's roll-forward; nested parents; an extra direct draw doesn't move a later sub's ids; a top-level command run on another executor from inside exec gets a fresh seed; `canRun` draws nothing; a folded head re-runs with its seed; the depth assertion |
+| R2b | §4.6: strict draws under a stream; the first-run refusal of a block draw by a record without `redo` | A C++ command without `redo` that calls `Library::create` fails its first run with the message, and changes nothing; the same command running `core.block.duplicate` as a sub passes; a graph node id drawn by such a command passes; a re-run whose sub draws one id more fails instead of shifting a later block's id; outside a stream a taken id still retries |
 | R3 | `SceneScope`, `fromContext` (C++, and TS per OQ-R5), the drift check | A redo in another scene runs in the recorded one; an exec's own `setScene` stands; a gone scene fails the redo; a `fromContext` input is stored and marked set; an `.active` change, a sub's `fromContext`, and a LastUsed change each fail the redo and roll back, in a release build too |
 | R4 | The `RerunSafe` contract and doc comment; each block-making built-in decided; `docs/embedding.md`'s hook rule; the architecture's id section | A TS command without `redo` duplicates a block; undo and redo keep its id; a reference from a later record still resolves; each decision's test |
 
@@ -227,6 +272,8 @@ the same context as the first run, or fails the redo when it can't. Then:
 4. Every context read that can change between a run and its redo, and that coredcc resolves, goes through one
    of the four kinds the drift check hashes.
 5. Nothing outside the exec observes the scene field while `SceneScope` holds it.
+6. Every id-drawing call that can make a block is one of `create`, `freshId`, the append plan and `newGraph`,
+   so §4.6's first-run refusal sees every block a command makes itself.
 
 ## 8. Open questions
 
@@ -234,8 +281,9 @@ the same context as the first run, or fails the redo when it can't. Then:
   supplies top-level seeds.)
 - **OQ-R2:** lock the scene by switching it around the re-run (proposed), or refuse a redo whose Context has
   another scene?
-- **OQ-R3:** a re-run command that makes blocks in its own exec: refuse it at registration, document it, or
-  have the re-run path discard and recreate the command instance too?
+- **OQ-R3 (decided 2026-12-02: undo and redo handlers):** a command that makes blocks in its own exec must
+  have a `redo` slot: `CreatedBlocks` for the blocks it made, its own undo or a snapshot for the blocks it
+  changed. A command without one fails its first run (§4.6). Reclaiming ids was tried and rejected.
 - **OQ-R4:** should `rerunHead` reuse the old record's seed? Only once it can free the old run's ids first.
 - **OQ-R5:** expose `fromContext` to TS in R3, or wait for a script that needs it?
 - **OQ-R6:** the drift check fails a redo the user may have expected to work (they changed the active object,
@@ -300,3 +348,51 @@ The author checked the main findings against the code (`setScene` in exec, `canR
 - where the drift log lives: on the outermost record being run (§4.4);
 - threads (§2);
 - hosts and tests that count GUID calls (§5.8).
+
+### Review 2 (2026-12-02, of §4.6 in v3; fresh-context agent; read the code, no experiments)
+
+The author checked the main findings against the code before applying them: `checkRerun` doesn't read
+`RerunSafe` for a command without `redo` (`executor.cc:114`), a destroy sends the weak-lost notice
+(`lifetime.cc:197`, `gc.cc:174`), `ClientRegistry` can't list its clients, and a RolledBack redo keeps the
+redo side (`history.cc:229-233`). All findings were accepted, and v4 rewrote §4.6; the arrows below are
+v4's answers. The owner then chose undo and redo handlers instead (OQ-R3), so v5 dropped reclaiming. Strict
+draws, S1's answer, stayed.
+
+**Claims that held:**
+- `destroyFromHistory` frees the id at once, Host pins or not (`lifetime.cc:199-205`, `gc.cc:252`).
+- Only this record can bring the blocks back, in one linear history: `reviveAs` refuses InHistory records.
+- `CreatedBlocks` can be reset, but nothing enforced it.
+
+**Claims that broke, or held only in part:**
+- **"Nothing else needs a reclaimed block":** the destroy notifies its weak users, including undone newer
+  records' blocks, and a provider changes their data. → The destroy skips the notice (§4.6, step 2).
+- **"Every newer record has been undone":** not inside D5's roll-forward, where the parent's own effects stay
+  applied. → A `ReclaimsIds` record fails inside a roll-forward.
+- **"The refusal changes nothing":** the old subs were already discarded. → The checks moved to the preflight.
+- **"Draw j can be recomputed":** every retry consumes a draw, and freeing all ids up front lets a later block
+  take a sibling's freed id. → Strict draws, and a log instead of a count.
+- **"`Library::find` with each known client":** `ClientRegistry` can't list them, and clients read from files
+  aren't registered. → The log records each block's id and Library.
+- **"Such a command can be `RerunSafe`":** that flag doesn't gate commands without `redo`. → `ReclaimsIds`.
+- **"Ids for another Library: the next one is drawn, as before":** that retry is what shifts the stream. →
+  Logged and reclaimed like the rest.
+- **The cost:** a re-run does Library-wide passes that call providers. → Stated in §4.6.
+- **§4.2 said the drift check catches a taken id;** the drift hash covers only context reads. → §4.2 now
+  points to strict draws.
+
+**Failure scenarios, and how v4 answered them:**
+- **S1 (blocking):** a draw count that changes (a retry in another Library, a graph id, a host-state branch)
+  moves every later block onto a sibling's freed id, and a later record silently edits the wrong block. →
+  Strict draws, and the re-run check (step 4).
+- **S2 (important):** a child with a Weak ref to a reclaimed parent gets `onWeakTargetLost` and changes. →
+  No notice unless the id isn't made again.
+- **S3 (important):** in a roll-forward, re-made blocks lose the parent's later edits, or a Strong ref makes it
+  Partial where a `redo` slot would pass. → Refused inside a roll-forward.
+- **S4 (important):** a permanent refusal kept the redo side, so every redo failed. → HistoryLost from the
+  preflight drops it.
+- **S5 (minor):** a redo through another document's Context reclaimed in the wrong Library. → The record's
+  Library is checked.
+- **S6 (minor):** a nested `ReclaimsIds` sub is discarded, not reclaimed, so its discard must free its ids. →
+  A rule for the flag.
+- **S7 (minor):** a folded head re-runs with ids it never reclaims. → No folding with logged draws.
+- **S8 (minor):** exec ran after a failed discard, leaving blocks Live on a RolledBack record. → Stop first.
