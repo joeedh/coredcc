@@ -1,8 +1,8 @@
 # Optional properties, one absence value, and typed script inputs (2026-12-02)
 
-- **Status:** draft v3, after two fresh-context reviews (§9). The owner has since decided OQ-O1, O2, O3, O5,
-  O8, O9, O11 and O12, and O10 for now (2026-12-02). There is no lenient mode, and no transition code or build
-  support stays in the final code (§4.4), so O4 was folded into O3. The other open questions are in §8. The
+- **Status:** draft v3, after two fresh-context reviews (§9). The owner has since decided every open question
+  (2026-12-02), OQ-O10 for now. There is no lenient mode, and no transition code or build
+  support stays in the final code (§4.4), so O4 was folded into O3. The
   next pressure test waits until the owner says the plan is ready. The audit's method and its decisions are in
   `docs/optional-audit.md`.
 - **Origin:** the owner's decisions of 2026-12-02 (§2). §4.6 also answers OQ-R5 of
@@ -498,7 +498,7 @@ O5 can start after O2, but its refusal tests need O3. O6 needs O3's required che
 11. TypeScript 5.9 keeps literal types through a `const` type parameter, and `At` can type every path the
     runtime accepts as a literal.
 
-## 8. Open questions
+## 8. Decisions on the open questions
 
 - **OQ-O1 (decided 2026-12-02):** scripts read every absent value, Pointers included, as `undefined`. Writes
   still accept `null` for Pointers.
@@ -507,12 +507,11 @@ O5 can start after O2, but its refusal tests need O3. O6 needs O3's required che
 - **OQ-O3 (decided 2026-12-02):** a write of `Undefined` to a non-Optional output fails the run, and the
   executor calls the command's own `undo` after rolling back its sub-commands (§4.3). v3 had proposed leaving
   the output unset with a warning.
-- **OQ-O4:** should a script's `fromContext` take Optional from the member (the owner's idea, proposed with
-  `{required: true}`), or be required unless it says `optional`?
+- **OQ-O4 (decided 2026-12-02):** a script's `fromContext` takes Optional from the member, and
+  `{required: true}` overrides it.
 - **OQ-O5 (decided 2026-12-02):** `fromContext` paths resolve from the context root.
-- **OQ-O6:** typed spec helpers from a factory, `inputSpecs<Root, Structs>()` (proposed), or through
-  declaration merging, as path.ux does?
-- **OQ-O7:** port path.ux's `valid-datapath` ESLint rule against `apiCatalog`? Proposed: not now.
+- **OQ-O6 (decided 2026-12-02):** typed spec helpers come from a factory, `inputSpecs<Root, Structs>()`.
+- **OQ-O7 (decided 2026-12-02):** path.ux's `valid-datapath` ESLint rule isn't ported for now.
 - **OQ-O8 (decided 2026-12-02):** this plan's O6 owns `fromContext`. The re-run plan's C2 only hashes its
   captures, and its OQ-R5 points here.
 - **OQ-O9 (decided 2026-12-02):** yes, for value members too, with the rules of §4.6 ("Value members"). The
