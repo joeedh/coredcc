@@ -1,7 +1,7 @@
 # A3: the render-geometry capability (2026-12-03)
 
-- **Status:** draft 2, revised after one pressure test (§11). The revision has not been tested again, and
-  nothing is built. The owner answered three of §8's four questions (2026-12-03).
+- **Status:** draft 3. Draft 1 was revised after one pressure test (§11); the revision has not been tested
+  again. The owner answered §8's questions and said to build it (2026-12-03). Nothing is built yet.
 - **Origin:** Track A step 3 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§8, "Render geometry"). The architecture plan deferred it as the `Triangles` and `Attributes` capabilities
   "until a client needs them". forgedcc's renderer is that client.
@@ -104,11 +104,21 @@ struct RenderGeometry : IfaceRef {
   solid gives each face its own, a smooth mesh shares them.
 - **Indices:** `uint32`, three per triangle, counter-clockwise seen from the front.
 - **Attributes:** `float` arrays with one to four components per vertex, by name.
-  - Four names are coredcc's, with fixed component counts: `normal` (3), `uv` (2), `color` (4, linear RGBA)
-    and `tangent` (4). Any other name is the block's own (UberTopo's `uv.<layout>.coord`). A material names
-    the attributes it reads.
-  - The caller states the component count it wants. A block that has the attribute with another count
-    converts it, or doesn't give it.
+  - **A name is a role, or a role and a set:** `uv`, `uv:lightmap`, `tangent:lightmap`, `color:paint`.
+    - The roles are coredcc's, with fixed component counts: `normal` (3), `uv` (2), `color` (4, linear RGBA)
+      and `tangent` (4, the sign last).
+    - The set's name is the user's. Each block maps it to what it stores: UberTopo answers `uv:lightmap` from
+      its column `uv.lightmap.coord`. A material that names a set so works on any block that has one of
+      that name.
+    - **`tangent:<set>` is the tangent basis of `uv:<set>`,** and `tangent` that of `uv`.
+    - A name with no role of coredcc's before the colon, or none at all, is the block's own, with the count
+      the caller states.
+  - **A role with no set is asked of the block as it stands.** A block with one unnamed set answers it (the
+    test app's box, a small script block). A block whose sets all have names doesn't: UberTopo has no default
+    layout. Which named set a bare role means for such a block is decided above the capability, by the
+    block's active attributes ([A3b](2026-12-03-a3b-active-attributes.md)), before the block is asked.
+  - **A block's vertices don't depend on what is asked for.** A block with several sets splits its vertices
+    wherever any of them has a seam, or gives each face corner its own.
   - **Whether a block has an attribute changes only with a refill of everything:** `changes` answers `all()`
     when one appears or goes.
 - **Bounds:** optional, a `Box3d` as `Spatial::localBounds` gives.
@@ -121,9 +131,12 @@ struct RenderGeometry : IfaceRef {
 One for each block that carries the capability. It is the storage, and what a renderer uploads from.
 - `positions()`, `indices()`, `attribute(i)`, `bounds()`, `vertexCount()`, `indexCount()`, `skipped()`,
   `approximated()`, `valid()`, `error()`.
+- **`attributeGiven(i)`:** whether the block gave attribute i, or it was filled or computed. A renderer
+  reports a set a material names and the block lacks, so an agent or an editor can be told.
 - **`Status init(attributes)`** sets the attributes it wants, once: name, component count, and a default fill
-  for names that aren't coredcc's. coredcc's defaults: `uv` 0, 0; `color` 1, 1, 1, 1; `tangent` 1, 0, 0, 1;
-  `normal` is computed. A wrong count for one of coredcc's names is InvalidArgument.
+  for names that aren't coredcc's. coredcc's defaults, by role: `uv` 0, 0; `color` 1, 1, 1, 1; `normal` is
+  computed; `tangent` is computed from stage G5 on, and 1, 0, 0, 1 before. A wrong count for one of coredcc's
+  roles is InvalidArgument.
 - **`Status update(Context &ctx, BlockHandle block)`**, for the block `geometryOwner` named:
   1. A sticky error is pending: FailedPrecondition, and nothing is touched.
   2. The block has no capability (a MissingBlock, a Detached block, a type without it): the buffers become
@@ -141,6 +154,10 @@ One for each block that carries the capability. It is the storage, and what a re
   - An attribute the block doesn't have is filled with its default, for the vertices that are new.
   - Without `normal` from the block, all normals are computed again whenever positions or indices changed:
     area-weighted from the triangles, 0, 0, 1 for a vertex with none. The whole attribute is then marked.
+  - Without `tangent:<set>` from the block, tangents are computed by MikkTSpace from the positions, the
+    normals and `uv:<set>`, whenever one of those or the indices changed (stage G5; the owner chose
+    MikkTSpace, 2026-12-03). If the caller didn't ask for `uv:<set>`, or the block lacks it, the tangent is
+    1, 0, 0, 1.
   - Bounds: the block's if it gave them in this fill, widened to `float`. Every position written in that
     fill must lie inside them, or the update fails; positions the fill didn't write aren't looked at again.
     Without bounds from the block, if positions were written, they are computed from all positions.
@@ -271,10 +288,16 @@ A view of one `GeometryBuffers` and of what this call wants.
 | G1 | `RenderGeometry` with `version` and `fill`; `geometryOwner`; `GeometrySink` with `wantsAll()` only, bound for scripts since the slot's signature needs it; `GeometryBuffers`: `init`, full fills, finishing, `changed()` and `changedAll()`, the failure rules; the test app's box implements it natively with `normal` and `uv`, its version computed from its size; `docs/render-geometry.md`, linked from `docs/embedding.md` and `docs/modules.md` | A box fills to 24 vertices and 36 indices with unit normals and bounds equal to its `Spatial` box; an unchanged version calls `fill` zero times; a changed size refills and sets `changedAll()`; an attribute the box lacks gets its default; a test block without `normal` gets computed normals equal to the box's, and 0, 0, 1 for an unreferenced vertex; a normal of length 2 is scaled and a zero one replaced; each hostile native block (no `begin`, two `begin`s, short write, run past the end, index out of range, a NaN position, bad version, error Status) fails the update, empties the buffers and is not asked to fill again until its version changes; the next version recovers; empty geometry; NotFound for a block without it; a pending sticky error touches nothing; another implementation under the same handle refills |
 | G2 | The `changes` slot, `GeometryChangeSink`, runs in the sink, the three changed lists | A test block that moves two vertices far apart marks two runs and no indices, and `fill` is asked for those two; an attribute edit asks for and marks that attribute only, and positions aren't written; a grown face marks from it to the end; a shrink alone calls no `fill`; "nothing changed" keeps the arrays and takes the version; `all()` and an unknown `since` refill everything; a block that writes everything for a small request is accepted and marks only the request; a run outside the sizes, or a `begin` that disagrees with `resize`, fails; an attribute that appears needs `all()`; changed lists add up over two updates until cleared |
 | G3 | Scripts: the `ObjectModel` slots, the facades, the TS classes, `ObjectTypeSpec.renderGeometry`; a test-app facade that runs `update` for an object and returns counts, a checksum and the changed runs | On N-API and WASM: a script object type gives a tetrahedron; typed arrays reach the buffers unchanged; a script that throws in `fill`, writes a wrong length, or returns a bad version fails the update with the script's message and leaves no sticky error; `version` without `fill` is refused; a type without `changes` refills everything; an object type without `renderGeometry` has no capability |
+| G5 | Tangents computed with MikkTSpace when a block gives none; the MikkTSpace source (`mikktspace.c`, zlib licence) under `extern/` | Tangents of a plane, a UV sphere and a mirrored quad pair match MikkTSpace's own answer for the same corners; a block that gives its own are left alone; without the UV set the default is written and `attributeGiven` is false; a moved vertex recomputes them and marks the attribute |
 | G4 | Times, and the feature review | Native, in `tools/bench.mjs`: a fill of 1M triangles, and the poll of 10,000 unchanged blocks. From a script, as a timed test beside the 1,000-object one (`tests/wasm/object.test.ts`): a fill of 1M triangles on N-API, and the poll of 1,000 script objects. The feature report |
 
 - Each stage is gated and pushed on its own.
-- G1 and G2 are what forgedcc needs. G3 is what "a script may implement it" needs.
+- G1 and G2 are what forgedcc needs. G3 is what "a script may implement it" needs. G5 is needed when a
+  shading network first reads a normal map (strategy step C4), and comes before G4.
+- **G5 has a point to settle when it starts:** MikkTSpace gives a tangent for each face corner, and two
+  corners of one vertex can differ where the UVs are mirrored across an edge. `GeometryBuffers` can't split a
+  vertex. A block that gives each corner its own vertex (UberTopo) is exact. For a shared vertex the choice is
+  between one corner's tangent, counted in `approximated`, and asking such blocks to split there.
 
 ## 6. Claims this design depends on
 The pressure test read the code for each (§11).
@@ -288,6 +311,8 @@ The pressure test read the code for each (§11).
 5. Adding optional slots to `ObjectModel` breaks no existing script object type. **Survived.**
 6. The test app's box can take another native implementation. **Survived;** its version has to come from its
    content, since the box has no room for a counter.
+   - Found while building G1: an implementation name is bound to one C++ type (`base/iface/registry.h`,
+     `registerImpl`), so the box's `version` and `fill` are on the struct that already answers `Spatial`.
 7. UberTopo's `Complex::version()` stays a whole number below 2^53. **Survived:** one counter for the process,
    from 1.
 8. `Library::query` plus one native slot call per block per frame is cheap enough to poll. **Unmeasured;** G4
@@ -303,8 +328,8 @@ The pressure test read the code for each (§11).
   per slot, written to the sink.
 - **Lines and points** (curves, wire geometry). Triangles only.
 - **Integer attributes,** such as a face id per vertex for picking. The renderer's id picture is per object.
-- **Listing a block's attributes,** for a material editor. An agent reads UberTopo's layouts through its
-  datapath.
+- **Listing a block's sets,** for a UV-map node to choose from. It becomes an optional slot when shading
+  networks are edited (strategy step C4). Until then an agent reads UberTopo's layouts through its datapath.
 - **Instances.** A million scattered copies are not blocks; the evaluator would give them, not this.
 - **Evaluated geometry** that no block holds (a graph's output).
 - **Announcing changes.** Whether every edit should post to the ChangeBus is a wider question than this one.
@@ -314,11 +339,16 @@ The pressure test read the code for each (§11).
 ## 8. Questions for the owner
 1. **The version is a `double`,** as `topoStamp` is, so that a script returns a plain number. **Decided
    (2026-12-03): yes.**
-2. **Four attribute names belong to coredcc** (`normal`, `uv`, `color`, `tangent`), with fixed component
-   counts, and any other name is the block's own. Recommended as written. **Open.**
+2. **How attributes are named. Decided (2026-12-03):** a role of coredcc's (`normal`, `uv`, `color`,
+   `tangent`) and an optional set name of the user's (`uv:lightmap`, `tangent:lightmap`), so that a shading
+   network can ask for several UV sets, each with its tangents. Draft 2 had four fixed names.
+   - Tangents a block doesn't give are computed with MikkTSpace.
+   - Which set a bare role means is kept as the block's active attributes, in an attachment
+     ([A3b](2026-12-03-a3b-active-attributes.md)).
 3. **Normals are computed when a block gives none. Decided (2026-12-03): yes.**
 4. **Scripts are in this step** (stage G3), though milestone 1 doesn't need them. **Decided (2026-12-03):
    yes.**
+5. **Build it. Decided (2026-12-03): yes.**
 
 ## 9. For forgedcc's session
 - **The extractor keeps one `GeometryBuffers` for each carrying block** and calls `update` each frame. A
@@ -361,13 +391,14 @@ The pressure test read the code for each (§11).
   - Any other `since` is answered `all()`.
 - Until the cache's `changed_since` exists (the UV plan's W1b), every answer is `all()`, and a selection click
   costs a fill and an upload, as it does now.
-- An attribute asked for by name (`uv.<layout>.coord`) is filled through the corner-to-coedge map.
+- `uv:<layout>` is filled from the column `uv.<layout>.coord`, through the corner-to-coedge map. A bare `uv`
+  is not given: the caller resolves it to a named set first (§3.2).
   - The columns are `float2` already (`uv/layout.h:97`).
   - **A corner with no UV holds a NaN** (`uv::is_unset_uv`), and `update` fails a fill that writes one. The
     implementation writes the default, 0, 0, for an unset corner.
   - **UberTopo has no default layout,** by design: every call names one (`uv/layout.h:17`). So `uv` with no
     layout named has no natural meaning there. The first name in byte order is deterministic and nobody's
-    choice. What `uv` alone means is part of §8's question 2.
+    choice.
 - `setSkipped` takes the faces with no triangulation, and `setApproximated` the curved and surfaced faces
   given as stand-ins.
 - **Checked by UberTopo's session, 2026-12-03:**
