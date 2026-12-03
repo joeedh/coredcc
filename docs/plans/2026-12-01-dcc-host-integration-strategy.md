@@ -417,6 +417,17 @@ UI uses.
   - callable on the JavaScript thread. The renderer copies what it needs.
 - **Until A3 and B3 exist, the renderer does not use it.** C2 triangulates UberTopo's complex itself, with
   `FaceTess`, behind a source that has the capability's shape, so the swap stays local to it.
+- **UberTopo plans one shared cache of face triangulations** (`topo::TessCache`, in its UV plan,
+  `docs/plans/2026-12-02-uv-generation.md` §4.3; a plan, not built). UberTopo's implementation of the
+  capability would read it. What A3 asked of it, 2026-12-02:
+  - per-face corner offsets as well as triangle offsets, so a reader can form block-wide indices;
+  - "changed since a stamp" that serves several readers, includes new and deleted faces, and can say "all";
+  - one updater, because a partial update marks the cache current for every reader;
+  - one cache owned by the block, read by its spatial index and by the render source;
+  - attribute columns kept out of the triangulation's stamps, so a UV edit re-sends one layer and no indices;
+  - room in an entry for B3's tessellation of curved and surfaced faces, which carries its own positions.
+- **A3 relies on two properties of that plan:** a straight-edged face's render mesh is exactly its
+  triangulation, the same on every machine, and an update after a copy was taken never writes in place.
 
 ### Renderer
 - **The GPU interface is webgpu.h,** with Dawn under it (§5, "The window"). There is no interface of our own
