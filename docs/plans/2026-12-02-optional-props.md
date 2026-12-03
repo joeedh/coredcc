@@ -1,8 +1,9 @@
 # Optional properties, one absence value, and typed script inputs (2026-12-02)
 
-- **Status:** draft v3, after two fresh-context reviews (§9), with the owner's answers to OQ-O1, OQ-O3, OQ-O5
-  and OQ-O8 (2026-12-02), and OQ-O10 for now. The other open questions are in §8. The next pressure test
-  waits until the owner says the plan is ready. The audit's method and its decisions are in
+- **Status:** draft v3, after two fresh-context reviews (§9). The owner has since decided OQ-O1, O2, O3, O5,
+  O8 and O11, and O10 for now (2026-12-02). There is no lenient mode, and no transition code or build support
+  stays in the final code (§4.4), so O4 was folded into O3. The other open questions are in §8. The next
+  pressure test waits until the owner says the plan is ready. The audit's method and its decisions are in
   `docs/optional-audit.md`.
 - **Origin:** the owner's decisions of 2026-12-02 (§2). §4.6 also answers OQ-R5 of
   `2026-12-02-rerun-determinism.md` (on branch `coredcc/rerun-reclaim-plan`): scripts get `fromContext`.
@@ -159,7 +160,7 @@
 - **Scripts.** Once null pointers are gone, `toJs` can't tell an absent Pointer from any other absent value, so
   OQ-O1 had to be answered before O1. The owner chose `undefined` (2026-12-02):
   - **Reads give `undefined`** for every absent value. O1 changes the types with the reads: `Value` loses
-    `null`, and `typed.ts` gives every Pointer `RefOf<T> | undefined` (O4 narrows that to Optional ones). tsc
+    `null`, and `typed.ts` gives every Pointer `RefOf<T> | undefined` (O3 narrows that to Optional ones). tsc
     still accepts `x === null` on such a type, so the `=== null` search above is what finds those branches.
   - **Writes accept `null` as `Undefined`,** for any property, so `set(path, null)` still clears a pointer. In
     `run`'s inputs, `undefined` keeps meaning "not given", and `null` means "given as unset".
@@ -173,7 +174,8 @@
 - **`validate()` refuses** Optional on a Collection, Optional with an explicit `defaultValue` (by
   `defaultSet_`, so implicit defaults don't count; OQ-O2), and `fromContext` on anything but a Pointer input.
 - **`coerce(def, v)`:** `Undefined` gives `Undefined` for an Optional def, and InvalidArgument otherwise: "'x'
-  needs a value (it isn't Optional)". Until O4 a non-Optional *Pointer* still accepts it (§4.4). The `None` →
+  needs a value (it isn't Optional)". Pointers keep today's behaviour, accepting it, until O3, which marks the
+  Optional ones and applies the rule to Pointers in the same change (§4.4). The `None` →
   null pointer branch (`props/def.cc:755-756`) goes, and the doc comment (`props/def.h:262-278`) changes.
 - **PropertyBag** keeps its rules (`props/bag.h:15-17`). An unset non-Optional Pointer without a default also
   holds `Undefined`, the "required and missing" state (§4.3). New: `isRequired(i)` and `missingRequired()`.
@@ -181,7 +183,7 @@
   - **A value getter may return `Undefined` only for an Optional member** (`readMember`,
     `api/resolve.cc:582-593`); otherwise it stays Internal.
   - **A Pointer getter's null `PointerRef`** reads as `Undefined`; for a non-Optional member it is Internal from
-    O4. Walking *through* one stays NotFound (`api/resolve.cc:246-250`).
+    O3. Walking *through* one stays NotFound (`api/resolve.cc:246-250`).
   - **`setPointer` checks Optional,** since it doesn't call `coerce` (`api/resolve.cc:705-745`).
   - **A value setter may receive `Undefined`** for an Optional member (its doc says so); then `set(get())`
     restores it, and it needs no `save` for undo. The graph param getter maps an unset param to the def's
@@ -189,7 +191,7 @@
   - **A component or enum-key write to an `Undefined` member** is FailedPrecondition, "'location' has no value
     to change a part of" (`widen`, `api/resolve.cc:747-790`). A component *read* is NotFound, not an abort in
     `component()`.
-- **C++ readers** use `asX` on non-Optional inputs and members, which always hold a value from O4, and `tryX`
+- **C++ readers** use `asX` on non-Optional inputs and members, which always hold a value from O3, and `tryX`
   or `isUndefined()` on Optional ones. `PropValue`'s doc comment says so (`props/value.h:37-38`).
 - **LastUsedStore:** no change. Pointers aren't kept, and an unset Optional input isn't recorded, so its
   earlier remembered value stays (OQ-O10). The next fresh run that doesn't give the input gets that value
@@ -254,20 +256,26 @@
 - **The method, the inventory and the decisions are in `docs/optional-audit.md`.** A native
   `test_optional_inventory` lists every Pointer def from the registries, since helpers hide defs (§3.4), and
   each gets a decision from the code that reads it, outputs included.
-- **Lenient until O4.** From O2, `coerce` still accepts `Undefined` on a non-Optional Pointer, and `start`
-  doesn't refuse a missing required input.
-- **`COREDCC_OPTIONAL_AUDIT`** (CMake, off by default; compile-time because `coerce` has no Runtime, OQ-O11)
-  prints one line where the owner is known: `start`, `setPointer`, `readMember`, the graph param read,
-  `readBag`, and output writes. A print from `start` is completed when the run ends, with its outcome:
-  `optional-audit: command 'core.stroke.apply' input 'object' missing; run succeeded`.
-  - **It runs outside the gates,** by hand: a `native-clang-audit` preset, the WASM tests built with the
-    option, and the test app, whose harness collects the NW.js console over CDP. Its own tests are registered
-    only when the option is on, so the gates don't count them as skipped.
-  - **O3 is done** when no print comes from a run that succeeded, every inventory line has a decision, and
-    each input decided required has a test that runs without it and expects the refusal. A label alone
-    isn't enough: a run that succeeds without a "required" input would fail at O4.
-- **O4 removes the lenience and the option.** Hosts outside the repo (UberTopo) run the audit build against O3
-  before they take O4; `docs/embedding.md` gets a migration note.
+- **No lenient mode** (owner, 2026-12-02). Optional is opt-in, and a def that doesn't opt in refuses
+  `Undefined`. There is no switch, build option or Runtime setting that turns the rules off, at any stage.
+- **Staying working in between:** O2 adds the rules for the kinds that refuse `Undefined` today and leaves
+  Pointers as they are. O3 marks every Pointer def that may be empty and turns the rules on for Pointers in
+  the same change, so master never has a Pointer that is refused before it is marked.
+- **The audit's tooling is never merged.** To find the Pointers that are empty only at run time, the auditor
+  instruments a throwaway branch: one print where the owner is known (`start`, `setPointer`, `readMember`, the
+  graph param read, `readBag`, output writes), completed with the run's outcome, for example
+  `optional-audit: command 'core.stroke.apply' input 'object' missing; run succeeded`. They run the native
+  tests, the WASM tests and the test app with it (the test app's harness collects the NW.js console over
+  CDP), and only the decisions land, in `docs/optional-audit.md` and as `Optional` marks.
+  - **The audit is done** when no print comes from a run that succeeded, every inventory line has a decision,
+    and each input decided required has a test that runs without it and expects the refusal. A label alone
+    isn't enough: a run that succeeds without a "required" input would fail once O3 lands.
+- **No transition code is left at the end.** Each stage's commit leaves nothing that a later stage removes:
+  no audit macro, preset, CMake option, test registration or lenient branch in `source/`, `tests/`, `cmake/`,
+  `CMakePresets.json` or `tools/`. O3's review checks this with `git grep -n -i "optional.audit"` over those
+  paths, which must find nothing.
+- **Hosts outside the repo** (UberTopo) mark their own Pointer defs before they take O3, using the throwaway
+  branch or reading their code; `docs/embedding.md` gets a migration note.
 
 ### 4.5 Script input specs
 
@@ -329,7 +337,7 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     `newInputs()` capture again (`tests/command/test_command_evaluating.cc:83`).
   - **An explicit `null`** on an Optional input unsets it and clears the flag, so it is captured again, in a
     run and in `rerunLast` alike. On a required input `coerce` refuses it, in `conformInputs` or the
-    invocation's `bagFor` (`command/executor/invoke.cc:32`), from O4 on.
+    invocation's `bagFor` (`command/executor/invoke.cc:32`), from O3 on.
   - **The path resolves from the context root,** not the prefix, which isn't known at define time (OQ-O5).
   - `resolve` then `getValue` give the canonical `StableRef` (`api/resolve.cc:600-601`). Its type is checked
     with `ApiRegistry::isA`, as `coercePointer` does (`command/literal.cc:272-279`), since `coerce` alone compares
@@ -392,7 +400,7 @@ Beyond those §4 already answers (`.active` with nothing active, component write
    it (§4.6). A script that wants "none" uses an Optional input without `fromContext`.
 2. **A document whose root isn't the one the command was defined against:** the path is resolved again at
    capture, and a wrong struct type fails the run rather than storing `Undefined`.
-3. **A required input given as `""` in an invocation** reads `Undefined`; from O4, `bagFor` refuses it
+3. **A required input given as `""` in an invocation** reads `Undefined`; from O3, `bagFor` refuses it
    (`command/executor/invoke.cc:32`), before `start`.
 4. **An old file's null pointer in a bag entry that is now required** is a `BagIssue`; the entry stays unset.
 5. **TS tests that compare a pointer with `null`** use `node:assert/strict`, so they fail on `undefined`:
@@ -405,13 +413,12 @@ Beyond those §4 already answers (`.active` with nothing active, component write
 | Stage | What | Tests |
 |---|---|---|
 | O1 | §4.1: the rename; `ofPointer` of a null ref is `Undefined`; `nullPointer` gone; `validate`'s Pointer default clause; the readers of §3.3; TS reads and types give `undefined`, writes take `null`. `coerce` still accepts `Undefined` on every Pointer | Every `pointerProp` def registers; old `Null` pointers read `Undefined`, written as tag 0; `formatLiteral`, `parsePointer` and a graph-instance call on an empty member give errors, not aborts; a missing layout container is absent in C++ and TS; TS `get` gives `undefined`, `set(path, null)` clears |
-| O2 | §4.2-4.3, lenient (§4.4): `validate`, `coerce`, bag `isRequired`, struct members, the graph param getter, `coerce(rt, …)` narrowing, the overriding-member check, `blockInputDef` split into input and output helpers, the required check in `start` (audit print only), metadata `required`, `COREDCC_OPTIONAL_AUDIT`, `test_optional_inventory` | Optional on each kind round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection or with a default is refused; a component write to `Undefined` fails; the audit build prints for a missing required input and a null non-Optional getter; the inventory has `blockInputDef`'s defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; an override with another Optional fails `validate` |
-| O3 | §4.4: the audit, recorded in `docs/optional-audit.md`; outputs included | No audit print comes from a run that succeeded; a def without a decision fails the inventory test; each required input has a negative test, and each newly Optional one a run without it that works |
-| O4 | Strict: `coerce`, `start` and Pointer getters refuse; the option goes; migration note in `docs/embedding.md` | The stroke command's `canRun` without `object` is no; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error |
+| O2 | §4.2-4.3 for every kind but Pointer: `validate`, `coerce`, bag `isRequired`, struct members, the graph param getter, `coerce(rt, …)` narrowing, the overriding-member check, `blockInputDef` split into input and output helpers, metadata `required`, `test_optional_inventory` | Optional on each kind round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection or with a default is refused; a component write to `Undefined` fails; a non-Optional value def refuses `Undefined`; the inventory has `blockInputDef`'s defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; an override with another Optional fails `validate` |
+| O3 | §4.4: the audit's decisions (`docs/optional-audit.md`, outputs included) and Pointers' rules in one change: the `Optional` marks, `coerce`, the required check in `start`, Pointer getters, output writes; migration note in `docs/embedding.md`. No audit tooling lands | A def without a decision fails the inventory test; each required input has a negative test, and each newly Optional one a run without it that works; `git grep -n -i "optional.audit"` over `source/`, `tests/`, `cmake/`, `CMakePresets.json` and `tools/` finds nothing; the stroke command's `canRun` without `object` is no; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error |
 | O5 | §4.5, §4.7 without `fromContext` | `pointer('coredcc.SceneObject')` given `get('scene.activeObject')` runs; a required script input: `canRun` is no without it; an Optional one reads `undefined`; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
 | O6 | §4.6: `fromContext` for C++ and scripts, declared targets in `StaticResolver`, the `captured` flag, typed `fromContext` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type; a wrong-type capture fails the run; `rerunLast` doesn't capture again, but does after an explicit `null`; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; value-member and ambiguous paths refused at define time |
 
-O5 can start after O2, but its refusal tests need O4. O6 needs O4's required check.
+O5 can start after O2, but its refusal tests need O3. O6 needs O3's required check.
 
 ## 7. Claims this design depends on
 
@@ -436,7 +443,8 @@ O5 can start after O2, but its refusal tests need O4. O6 needs O4's required che
 
 - **OQ-O1 (decided 2026-12-02):** scripts read every absent value, Pointers included, as `undefined`. Writes
   still accept `null` for Pointers.
-- **OQ-O2:** refuse Optional with an explicit default (proposed), or allow it as the value a UI starts from?
+- **OQ-O2 (decided 2026-12-02):** a def opts in to being Optional with no default, so `validate()` refuses
+  Optional with an explicit default.
 - **OQ-O3 (decided 2026-12-02):** a write of `Undefined` to a non-Optional output fails the run, and the
   executor calls the command's own `undo` after rolling back its sub-commands (§4.3). v3 had proposed leaving
   the output unset with a warning.
@@ -452,8 +460,8 @@ O5 can start after O2, but its refusal tests need O4. O6 needs O4's required che
 - **OQ-O10 (decided for now, 2026-12-02):** an explicitly unset Optional input leaves its remembered value
   alone (§4.3). It may later become a configurable policy, so the code says so in a comment. The owner chose
   to wait until a case needs it.
-- **OQ-O11:** the transitional mode as a compile-time option (proposed), or a Runtime setting, which would need
-  `coerce` to take a Runtime?
+- **OQ-O11 (decided 2026-12-02):** no lenient mode, neither a build option nor a Runtime setting. The audit's
+  tooling stays on a throwaway branch, and O3 marks Pointers and applies their rules in one change (§4.4).
 - **OQ-O12:** required inputs of other kinds, such as a String without a default? Not proposed.
 
 ## 9. Pressure test record
@@ -509,4 +517,5 @@ The coordinator checked scenario A against the code, and the author the rest. Al
 v3 hasn't been reviewed.
 
 **After review 2,** the owner decided OQ-O1, OQ-O3, OQ-O5 and OQ-O8. OQ-O3's answer (fail the run and call the
-command's own `undo`) replaced v3's proposal, and hasn't been reviewed.
+command's own `undo`) replaced v3's proposal. The owner then ruled out a lenient mode (OQ-O11), which folded O4
+into O3 and moved the audit's tooling to a throwaway branch. Neither change has been reviewed.
