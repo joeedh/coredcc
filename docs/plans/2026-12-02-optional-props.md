@@ -1,7 +1,8 @@
 # Optional properties, one absence value, and typed script inputs (2026-12-02)
 
-- **Status:** draft v3, after two fresh-context reviews (§9). Open questions in §8; OQ-O1 must be answered
-  before O1. The audit's method and its decisions are in `docs/optional-audit.md`.
+- **Status:** draft v3, after two fresh-context reviews (§9), with the owner's answers to OQ-O1, OQ-O3, OQ-O5
+  and OQ-O8 (2026-12-02). The other open questions are in §8. The audit's method and its decisions are in
+  `docs/optional-audit.md`.
 - **Origin:** the owner's decisions of 2026-12-02 (§2). §4.6 also answers OQ-R5 of
   `2026-12-02-rerun-determinism.md` (on branch `coredcc/rerun-reclaim-plan`): scripts get `fromContext`.
 - **Verified against:** coredcc master `2aadbec`, and the re-run plan at `origin/coredcc/rerun-reclaim-plan`
@@ -155,7 +156,7 @@
 - **Consumers see two changes,** noted in O1's commit and `docs/script-hosts.md`: an empty pointer's
   path-reader type is `'None'`, and Pointer metadata has no `default: null`.
 - **Scripts.** Once null pointers are gone, `toJs` can't tell an absent Pointer from any other absent value, so
-  OQ-O1 has to be answered before O1. As proposed:
+  OQ-O1 had to be answered before O1. The owner chose `undefined` (2026-12-02):
   - **Reads give `undefined`** for every absent value. O1 changes the types with the reads: `Value` loses
     `null`, and `typed.ts` gives every Pointer `RefOf<T> | undefined` (O4 narrows that to Optional ones). tsc
     still accepts `x === null` on such a type, so the `=== null` search above is what finds those branches.
@@ -225,12 +226,23 @@
   - So `canRun` answers no and `invoke` refuses, without the command's own code. Sub-commands, `rerunHead`
     and `rerunLast` go through `start` too. The `canRun` slot and `exec` can then use `asPointer()`.
 - **Outputs:** a Pointer output without a default that `exec` leaves unset holds `Undefined`, and the audit
-  marks those that can be unset Optional. **Writing `Undefined` to a non-Optional output doesn't fail `exec`:**
-  the entry stays unset, the write returns ok, and it is logged as a warning (and printed by the audit build).
-  Failing it would leave the exec's direct edits in place with nothing to undo them, since a failed exec gets
-  only its sub-commands rolled back (`command/command.h:31-33`, `command/executor/executor.cc:223-234`).
-  UberTopo's complex-object command writes such an output (`source/ubertopo/dcc/complex_object.h:79` there).
-  OQ-O3.
+  marks those that can be unset Optional.
+- **Writing `Undefined` to a non-Optional output fails the run, and the command's own `undo` runs** (OQ-O3,
+  decided 2026-12-02).
+  - The write returns InvalidArgument, and the executor latches the refusal on the record, so the run fails
+    even if `exec` ignored the error.
+  - Today a failed exec gets only its sub-commands rolled back (`command/command.h:31-33`,
+    `command/executor/executor.cc:223-234`), which would leave the exec's direct edits with nothing to undo
+    them. So for this failure the executor rolls back the sub-commands, then calls the command's own `undo`
+    with RollForward::Off, then discards the record. If that `undo` fails, the run's error names both.
+  - **A new contract for command authors,** written in `command.h`: `undo` may be called after an `exec` that
+    failed on an output write, so it must cope with an exec that stopped part-way. In practice: write outputs
+    last, after the edits they describe.
+  - The re-run plan's §4.1 needs the same cleanup for a block made directly by a re-run command. Both use one
+    executor path: "a run that fails after its edits were applied".
+  - UberTopo's complex-object command writes such an output (`source/ubertopo/dcc/complex_object.h:79` there).
+    Its work is in a sub-command, so the cleanup is the sub-command's rollback.
+  - No check for outputs that are never written.
 
 ### 4.4 The audit, and staying working in between
 
@@ -391,7 +403,7 @@ Beyond those §4 already answers (`.active` with nothing active, component write
 | O1 | §4.1: the rename; `ofPointer` of a null ref is `Undefined`; `nullPointer` gone; `validate`'s Pointer default clause; the readers of §3.3; TS reads and types give `undefined`, writes take `null`. `coerce` still accepts `Undefined` on every Pointer | Every `pointerProp` def registers; old `Null` pointers read `Undefined`, written as tag 0; `formatLiteral`, `parsePointer` and a graph-instance call on an empty member give errors, not aborts; a missing layout container is absent in C++ and TS; TS `get` gives `undefined`, `set(path, null)` clears |
 | O2 | §4.2-4.3, lenient (§4.4): `validate`, `coerce`, bag `isRequired`, struct members, the graph param getter, `coerce(rt, …)` narrowing, the overriding-member check, `blockInputDef` split into input and output helpers, the required check in `start` (audit print only), metadata `required`, `COREDCC_OPTIONAL_AUDIT`, `test_optional_inventory` | Optional on each kind round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection or with a default is refused; a component write to `Undefined` fails; the audit build prints for a missing required input and a null non-Optional getter; the inventory has `blockInputDef`'s defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; an override with another Optional fails `validate` |
 | O3 | §4.4: the audit, recorded in `docs/optional-audit.md`; outputs included | No audit print comes from a run that succeeded; a def without a decision fails the inventory test; each required input has a negative test, and each newly Optional one a run without it that works |
-| O4 | Strict: `coerce`, `start` and Pointer getters refuse; the option goes; migration note in `docs/embedding.md` | The stroke command's `canRun` without `object` is no; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec writing `Undefined` to a non-Optional output leaves it unset, logs, and succeeds |
+| O4 | Strict: `coerce`, `start` and Pointer getters refuse; the option goes; migration note in `docs/embedding.md` | The stroke command's `canRun` without `object` is no; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error |
 | O5 | §4.5, §4.7 without `fromContext` | `pointer('coredcc.SceneObject')` given `get('scene.activeObject')` runs; a required script input: `canRun` is no without it; an Optional one reads `undefined`; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
 | O6 | §4.6: `fromContext` for C++ and scripts, declared targets in `StaticResolver`, the `captured` flag, typed `fromContext` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type; a wrong-type capture fails the run; `rerunLast` doesn't capture again, but does after an explicit `null`; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; value-member and ambiguous paths refused at define time |
 
@@ -418,21 +430,20 @@ O5 can start after O2, but its refusal tests need O4. O6 needs O4's required che
 
 ## 8. Open questions
 
-- **OQ-O1 (needed before O1):** should scripts read an absent Pointer as `undefined` (proposed: one absence
-  value in JS too), or keep `null` for Pointers? Keeping `null` means `get` has to look at the path's kind,
-  since the value no longer says. Writes take both either way.
+- **OQ-O1 (decided 2026-12-02):** scripts read every absent value, Pointers included, as `undefined`. Writes
+  still accept `null` for Pointers.
 - **OQ-O2:** refuse Optional with an explicit default (proposed), or allow it as the value a UI starts from?
-- **OQ-O3 (proposed answer in v3):** a write of `Undefined` to a non-Optional output leaves it unset and logs,
-  rather than failing exec (§4.3). The alternative is to call the command's own `undo` when an output check
-  fails after exec. No check for outputs never written.
+- **OQ-O3 (decided 2026-12-02):** a write of `Undefined` to a non-Optional output fails the run, and the
+  executor calls the command's own `undo` after rolling back its sub-commands (§4.3). v3 had proposed leaving
+  the output unset with a warning.
 - **OQ-O4:** should a script's `fromContext` take Optional from the member (the owner's idea, proposed with
   `{required: true}`), or be required unless it says `optional`?
-- **OQ-O5:** do `fromContext` paths resolve from the root (proposed) or from the run's prefix?
+- **OQ-O5 (decided 2026-12-02):** `fromContext` paths resolve from the context root.
 - **OQ-O6:** typed spec helpers from a factory, `inputSpecs<Root, Structs>()` (proposed), or through
   declaration merging, as path.ux does?
 - **OQ-O7:** port path.ux's `valid-datapath` ESLint rule against `apiCatalog`? Proposed: not now.
-- **OQ-O8:** does this plan's O6 own `fromContext` (proposed), with the re-run plan's C2 hashing it, or does C2
-  own both?
+- **OQ-O8 (decided 2026-12-02):** this plan's O6 owns `fromContext`. The re-run plan's C2 only hashes its
+  captures, and its OQ-R5 points here.
 - **OQ-O9:** `fromContext` for value members (`scene.frame`)?
 - **OQ-O10:** should an explicitly unset Optional value input erase its remembered value? The bag can't tell
   "unset" from "not given" today.
@@ -470,8 +481,9 @@ The coordinator checked scenario A against the code, and the author the rest. Al
   - **A (blocking):** an object's Ref is typed `coredcc.Object`, and `setInputs` → `coerce` compares exactly,
     so `pointer('coredcc.SceneObject')` refused every real object. → `coerce(rt, …)` narrows through `isA`
     (§4.2, O2), with that exact call as an O5 test.
-  - **B:** failing an output write left exec's direct edits with nothing to undo them. → The write leaves the
-    output unset and logs (§4.3, OQ-O3).
+  - **B:** failing an output write left exec's direct edits with nothing to undo them. → v3 proposed leaving
+    the output unset with a warning. The owner chose instead to fail the run and call the command's own
+    `undo` (§4.3, OQ-O3).
   - **C:** O3's criterion checked a label, so a run succeeding without a "required" input would only fail at
     O4. → The print records the run's outcome; done means no print from a run that succeeded (§4.4). O3's
     "canRun refuses it" test moved to O4, since `start` is still lenient there.
@@ -490,3 +502,6 @@ The coordinator checked scenario A against the code, and the author the rest. Al
     capture repeats on each re-run of its parent. → Removed; §4.6.
 
 v3 hasn't been reviewed.
+
+**After review 2,** the owner decided OQ-O1, OQ-O3, OQ-O5 and OQ-O8. OQ-O3's answer (fail the run and call the
+command's own `undo`) replaced v3's proposal, and hasn't been reviewed.
