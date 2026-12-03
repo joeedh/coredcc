@@ -2,7 +2,7 @@
 
 How a block gives a renderer its triangles, and how a renderer takes them. The plan, with the reasons, is
 [A3](plans/2026-12-03-a3-render-geometry.md). What is described here is built; the plan says what comes next
-(scripts, computed tangents).
+(computed tangents).
 
 - `RenderGeometry` is a capability, like `Spatial`: an interface that any block type may implement
   (`scene/render_geometry.h`).
@@ -85,6 +85,42 @@ Without this, every other version is a fill of everything. A block that can do b
     listed is what gets marked.
   - A block whose `changes` leaves something out gets a stale picture.
 
+## From a script
+A script's object type (`defineObjectType`, `bind/ts/object.ts`) gives geometry with `renderGeometry`:
+```ts
+defineObjectType(ctx, {
+  id: 'host.mesh', transformType: 'core.transform.trs', read, writeChannels,
+  renderGeometry: {
+    version: (key) => meshes.get(key).version,
+    fill(key, sink) {
+      const m = meshes.get(key)
+      sink.begin(m.positions.length / 3, m.indices.length)
+      sink.writePositions(0, m.positions)      // a Float32Array
+      sink.writeIndices(0, m.indices)          // a Uint32Array
+      sink.writeAttribute('uv', 0, m.uvs)
+    },
+    changes(key, since, sink) { sink.vertices(first, count) },   // optional
+  },
+})
+```
+- **The same three slots,** told which object by its key. `version` and `fill` come together; `changes` is
+  optional, and without it every other version is a fill of everything.
+- **The script keeps the geometry** in its own state, as a script object type keeps its channels. Inside the
+  slots every coredcc call that takes the context is Busy, reads too.
+- **Positions and attributes are `Float32Array`s, indices a `Uint32Array`.** Anything else is a `TypeError`.
+  - With the N-API addon the array is read where it is, with no copy before the one into the buffers.
+  - With the WASM module the values are copied in one at a time, which is slow for a large mesh.
+- **`sink` is valid during the call only.** Kept and used later, it throws.
+- **What is wanted:** `sink.attributeNames`, `sink.wantsAll`, and when not everything is, `sink.positionRuns`,
+  `sink.attributeRuns(name)` and `sink.indexRuns`.
+- **A script's failure is the update's failure:** a throw in any of the three, a write that coredcc refuses
+  (even when the script catches the error), a version that isn't a whole number from 1 to 2^53. The update
+  returns the script's message, and no sticky error is left.
+- **A host without the TS layer** registers the `ObjectModel` slots `geometryVersion`, `geometryFill` and
+  `geometryChanges` (`bind/foreign_object.h`), and writes with the facades of `bind/geometry_facades.h`.
+- **Only object types.** A script can't yet implement a data block type, so two script objects can't share one
+  mesh through coredcc.
+
 ## Using it
 ```cpp
 GeometryBuffers buffers;                       /* one for each block that carries geometry */
@@ -124,4 +160,5 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
 - Triangles only: no lines or points.
 - One material for a block's triangles: no slots.
 - `float` attributes only.
-- Scripts can't implement it yet (stage G3).
+- From a script, object types only (above).
+- A renderer written in a script has no `GeometryBuffers`: they are C++'s.

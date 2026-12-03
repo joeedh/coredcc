@@ -4,7 +4,9 @@
  * (apps/testapp) and the TS spike (tests/wasm/spike.test.ts) both drive it. */
 #include "coredcc/testapp/host.h"
 #include "coredcc/api/change_bus.h"
+#include "coredcc/api/ref_text.h"
 #include "coredcc/api/struct.h"
+#include "coredcc/base/json_writer.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/bind/foreign_command.h"
 #include "coredcc/bind/graph_facades.h"
@@ -18,6 +20,7 @@
 #include "coredcc/graph/provider.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/scene/commands.h"
+#include "coredcc/scene/geometry_buffers.h"
 #include "coredcc/testapp/boxes.h"
 #include "coredcc/testapp/items.h"
 #include "coredcc/tool/builtins.h"
@@ -33,6 +36,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <functional>
+#include <memory>
+#include <string>
+#include <vector>
 
 #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
 #include <thread>
@@ -147,6 +153,28 @@ public:
   {
     return ex_;
   }
+  /** The buffers the test app keeps for `object`, as a renderer would: made on first use,
+   * wanting `normal`, `uv`, `color` and a `weight` of its own (0.5 where there is none). */
+  GeometryBuffers &geometryOf(BlockHandle object)
+  {
+    for (auto &kept : geometry_) {
+      if (kept.first == object) {
+        return *kept.second;
+      }
+    }
+    GeometryAttribute wanted[4];
+    const char *names[4] = {"normal", "uv", "color", "weight"};
+    const int counts[4] = {3, 2, 4, 1};
+    for (int i = 0; i < 4; i++) {
+      wanted[i].name = names[i];
+      wanted[i].componentCount = counts[i];
+    }
+    wanted[3].fill[0] = 0.5f;
+    auto buffers = std::make_unique<GeometryBuffers>();
+    CDCC_CHECK(buffers->init(wanted).ok(), "testapp: making geometry buffers");
+    geometry_.emplace_back(object, std::move(buffers));
+    return *geometry_.back().second;
+  }
 
   static const lbt::Struct<Host> *defineBindings()
   {
@@ -239,6 +267,7 @@ private:
   CommandExecutor ex_{&rt_, &history_};
   Context ctx_;
   ToolManager tools_{rt_};
+  std::vector<std::pair<BlockHandle, std::unique_ptr<GeometryBuffers>>> geometry_;
 };
 
 Host *create()
@@ -295,6 +324,117 @@ Status validate(Host &h)
 litestl::util::string addBox(Host &h, double half)
 {
   return litestl::util::string(createBox(h.context(), half).c_str());
+}
+
+namespace {
+
+BlockHandle objectOf(Host &h, const litestl::util::string &object)
+{
+  Result<StableRef> ref = parseRef(h.runtime(), std::string_view(object.c_str()));
+  const Library *lib = h.context().library();
+  return ref.ok() && lib && ref->owner.kind == OwnerKey::Kind::Block ? lib->find(ref->owner.block)
+                                                                    : BlockHandle();
+}
+
+void writeRuns(JsonWriter &w, const GeometryRuns &runs)
+{
+  w.beginArray();
+  for (const GeometryRun &r : runs) {
+    w.beginArray().unsignedInteger(r.first).unsignedInteger(r.count).endArray();
+  }
+  w.endArray();
+}
+
+} // namespace
+
+/**
+ * Brings the test app's buffers for `object` (pointer text) up to date, as a renderer's
+ * frame would, and describes them in JSON: `code` and `message` of the update's Status,
+ * `sticky` (whether it left a sticky error, which is taken), `valid`, the counts, what
+ * changed (`changed`, `changedAll`, `resized`, and the runs `positions`, `indices` and each
+ * attribute's `changed`), which attributes were `given`, `bounds`, `skipped`,
+ * `approximated`, and `invalid`, the message of GeometryBuffers::validate. The changed
+ * lists are cleared after they are read, as an uploader would.
+ */
+litestl::util::string geometryUpdate(Host &h, const litestl::util::string &object)
+{
+  const BlockHandle handle = objectOf(h, object);
+  Context &ctx = h.context();
+  const Library *lib = ctx.library();
+  const GeometryOwner owner = lib ? geometryOwner(*lib, handle) : GeometryOwner();
+  GeometryBuffers &g = h.geometryOf(handle);
+  const Status s = g.update(ctx, owner ? owner.block : handle);
+  const bool sticky = h.runtime().hasStickyError();
+  h.runtime().takeStickyError().ignore();
+  const Status invalid = g.validate();
+
+  JsonWriter w;
+  w.beginObject();
+  w.key("code").integer(int64_t(s.code()));
+  w.key("message").string(s.ok() ? "" : s.message());
+  w.key("sticky").boolean(sticky);
+  w.key("invalid").string(invalid.ok() ? "" : invalid.message());
+  w.key("valid").boolean(g.valid());
+  w.key("vertices").unsignedInteger(g.vertexCount());
+  w.key("indexCount").unsignedInteger(g.indexCount());
+  w.key("changed").boolean(g.changed());
+  w.key("changedAll").boolean(g.changedAll());
+  w.key("resized").boolean(g.resized());
+  w.key("positions");
+  writeRuns(w, g.changedPositions());
+  w.key("indices");
+  writeRuns(w, g.changedIndices());
+  w.key("attributes").beginArray();
+  for (int i = 0; i < g.attributeCount(); i++) {
+    w.beginObject();
+    w.key("name").string(g.attributeInfo(i).name.c_str());
+    w.key("given").boolean(g.attributeGiven(i));
+    w.key("changed");
+    writeRuns(w, g.changedAttribute(i));
+    w.endObject();
+  }
+  w.endArray();
+  w.key("bounds").beginArray();
+  for (int k = 0; k < 6; k++) {
+    w.number(k < 3 ? g.bounds().min[k] : g.bounds().max[k - 3]);
+  }
+  w.endArray();
+  w.key("skipped").unsignedInteger(g.skipped());
+  w.key("approximated").unsignedInteger(g.approximated());
+  w.endObject();
+  g.clearChanged();
+  return litestl::util::string(w.take().c_str());
+}
+
+/** One array of those buffers as a JSON list: `positions`, `indices`, or an attribute by
+ * its name. `null` for a name they don't have. */
+litestl::util::string
+geometryValues(Host &h, const litestl::util::string &object, const litestl::util::string &what)
+{
+  const GeometryBuffers &g = h.geometryOf(objectOf(h, object));
+  const std::string_view name(what.c_str());
+  JsonWriter w;
+  if (name == "indices") {
+    w.beginArray();
+    for (uint32_t i : g.indices()) {
+      w.unsignedInteger(i);
+    }
+    return litestl::util::string(w.endArray().take().c_str());
+  }
+  const litestl::util::Vector<float> *values = name == "positions" ? &g.positions() : nullptr;
+  for (int i = 0; i < g.attributeCount() && !values; i++) {
+    if (name == g.attributeInfo(i).name.c_str()) {
+      values = &g.attribute(i);
+    }
+  }
+  if (!values) {
+    return litestl::util::string(w.null().take().c_str());
+  }
+  w.beginArray();
+  for (float v : *values) {
+    w.number(double(v));
+  }
+  return litestl::util::string(w.endArray().take().c_str());
 }
 
 /**
@@ -373,6 +513,12 @@ litestl::binding::BindingManager *manager()
     BIND_FUNCTION(mgr, "testapp::validate", testapp::validate, MARGS("h"));
     BIND_FUNCTION(mgr, "testapp::abortForTest", testapp::abortForTest, MARGS());
     BIND_FUNCTION(mgr, "testapp::addBox", testapp::addBox, MARGS("h", "half"));
+    BIND_FUNCTION(
+        mgr, "testapp::geometryUpdate", testapp::geometryUpdate, MARGS("h", "object"));
+    BIND_FUNCTION(mgr,
+                  "testapp::geometryValues",
+                  testapp::geometryValues,
+                  MARGS("h", "object", "what"));
     BIND_FUNCTION(
         mgr, "testapp::callSlotOffThread", testapp::callSlotOffThread, MARGS("h"));
     BIND_FUNCTION(mgr, "testapp::redirectStderr", testapp::redirectStderr, MARGS("path"));

@@ -14,6 +14,7 @@
  *   the record of the command that deleted it leaving the history (`clearHistory`, eviction). It can run
  *   inside `invoke` or `clearHistory`, where coredcc calls are Busy. Not at exit after the foreign host is
  *   gone.
+ * - `renderGeometry` gives a renderer the object's triangles (geometry.ts).
  */
 import {getBindingBackend} from '@litestl/typescript-runtime'
 import type {Box3d} from 'coredcc-gen/coredcc/Box3d'
@@ -24,6 +25,7 @@ import type {Status} from 'coredcc-gen/coredcc/Status'
 import {StatusCode} from 'coredcc-gen/coredcc/StatusCode'
 
 import {check, checkCtx, inSlot, Ref, statusOf, sync, take, toJs} from './core.ts'
+import {GeometryChangeSink, GeometrySink, type BoundChangeSink, type BoundSink, type RenderGeometrySpec} from './geometry.ts'
 
 export interface ObjectTypeSpec {
   /** Dotted; `core.` is coredcc's. */
@@ -47,6 +49,8 @@ export interface ObjectTypeSpec {
   setFlags?(key: number, flags: number): void
   /** Its locks are now `locks`: bit i locks channel i. */
   setLocks?(key: number, locks: number): void
+  /** The object's triangles, for a renderer. Without it the type has no render geometry. */
+  renderGeometry?: RenderGeometrySpec
 }
 
 /** What C++ calls: the spec, with plain values. */
@@ -97,6 +101,30 @@ class ObjectAdapter {
   setLocks(key: number, locks: number): Status | undefined {
     return this.statusOf(() => void sync('setLocks', this.spec.setLocks!(key, locks) as void))
   }
+  /* A throw here, and in geometryChanges, fails the update that asked: C++ takes the error it leaves. */
+  geometryVersion(key: number): number {
+    return inSlot(() => {
+      const version = sync('renderGeometry.version', this.spec.renderGeometry!.version(key))
+      if (typeof version !== 'number') throw new TypeError('renderGeometry.version returned no number')
+      return version
+    })
+  }
+  geometryFill(key: number, bound: BoundSink): Status | undefined {
+    const sink = new GeometrySink(bound)
+    try {
+      return this.statusOf(() => void sync('renderGeometry.fill', this.spec.renderGeometry!.fill(key, sink) as void))
+    } finally {
+      sink.close()
+    }
+  }
+  geometryChanges(key: number, since: number, bound: BoundChangeSink) {
+    const sink = new GeometryChangeSink(bound)
+    try {
+      inSlot(() => sync('renderGeometry.changes', this.spec.renderGeometry!.changes!(key, since, sink) as void))
+    } finally {
+      sink.close()
+    }
+  }
   private statusOf(fn: () => void): Status | undefined {
     return inSlot(() => {
       try {
@@ -119,7 +147,16 @@ export function defineObjectType(ctx: Context, spec: ObjectTypeSpec) {
       throw new TypeError(`defineObjectType: ${spec.id}: ${slot} must be a function`)
     }
   }
-  const slots = ['read', 'writeChannels', ...optional.filter((s) => spec[s] !== undefined)].join(' ')
+  const geometry = spec.renderGeometry
+  if (geometry !== undefined) {
+    const bad = (slot: string) => new TypeError(`defineObjectType: ${spec.id}: renderGeometry.${slot} must be a function`)
+    if (typeof geometry !== 'object' || geometry === null) throw new TypeError(`defineObjectType: ${spec.id}: renderGeometry must be an object`)
+    if (typeof geometry.version !== 'function') throw bad('version')
+    if (typeof geometry.fill !== 'function') throw bad('fill')
+    if (geometry.changes !== undefined && typeof geometry.changes !== 'function') throw bad('changes')
+  }
+  const geometrySlots = !geometry ? [] : ['geometryVersion', 'geometryFill', ...(geometry.changes ? ['geometryChanges'] : [])]
+  const slots = ['read', 'writeChannels', ...optional.filter((s) => spec[s] !== undefined), ...geometrySlots].join(' ')
   const handle = getBindingBackend().foreignHandle(new ObjectAdapter(spec))
   check(cd.registerForeignObjectType(ctx, spec.id, spec.transformType, handle, slots))
 }

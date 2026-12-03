@@ -1,7 +1,9 @@
 # A3: the render-geometry capability (2026-12-03)
 
 - **Status:** draft 3. Draft 1 was revised after one pressure test (§11); the revision has not been tested
-  again. The owner answered §8's questions and said to build it (2026-12-03). Nothing is built yet.
+  again. The owner answered §8's questions and said to build it (2026-12-03).
+- **Built:** stages G1, G2 and G3 (§12). G5 and G4 are left. [render-geometry.md](../render-geometry.md)
+  describes what is built.
 - **Origin:** Track A step 3 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§8, "Render geometry"). The architecture plan deferred it as the `Triangles` and `Attributes` capabilities
   "until a client needs them". forgedcc's renderer is that client.
@@ -307,6 +309,7 @@ The pressure test read the code for each (§11).
 3. `std::span<const float>` and `std::span<const uint32_t>` parameters of a bound function take a matching
    typed array without a copy on N-API, and work with a copy on WASM. **Survived;** coredcc has used only
    `uint8` spans so far.
+   - G3's tests pass both kinds on both backends, with a view that starts inside its buffer.
 4. A script call that throws in a `Status` slot returns ok with a sticky error pending. **Survived.**
 5. Adding optional slots to `ObjectModel` breaks no existing script object type. **Survived.**
 6. The test app's box can take another native implementation. **Survived;** its version has to come from its
@@ -463,6 +466,23 @@ author's reasoning. It read code and ran nothing.
 ### Still unverified
 - Nothing was compiled. The span paths, the adaptor failure and the WASM growth path were read from source.
 - Whether a typed array that is a view into a larger buffer reaches a span with the right offset on the Node
-  and NW.js versions in use.
+  and NW.js versions in use. **Node: it does** (G3's test). NW.js isn't tested.
 - The cost of the poll, and of a WASM fill of a million vertices.
 - This revision itself.
+
+## 12. What building it found
+- **G1 and G2** (2026-12-03): an implementation name is one C++ type (claim 6). CI's debug builds caught a
+  test that passed an object of the wrong type to `query`, which release builds don't check.
+- **G3** (2026-12-03):
+  - **The facade for the tests** returns JSON (`testapp::geometryUpdate`, `testapp::geometryValues`): the
+    update's Status, the counts, the changed runs and the values. No checksum was needed.
+  - **`setBounds` and the wanted runs are facades too:** `geometrySinkSetBounds` takes six numbers, and
+    `geometrySinkRunCount` with `geometrySinkReadRuns` gives the runs of one array as pairs.
+  - **Reads are Busy inside the slots, as writes are** (`getValue: not from a script's object type`). §3.7 had
+    it right; the test holds it.
+  - **A throw in `changes` keeps its message and loses its code:** the slot returns nothing, so the update
+    fails with Internal and the script's text. A throw in `fill` keeps a ScriptError's code.
+  - **A refused write fails the update even when the script catches the error,** as for a native block.
+  - **The TS classes refuse plain arrays** (`TypeError`), so that one call has one cost on a backend.
+  - **Not done:** a script data block type still can't implement an interface, so only object types give
+    geometry from a script (§3.7).

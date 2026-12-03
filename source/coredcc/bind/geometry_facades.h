@@ -1,0 +1,68 @@
+#pragma once
+
+/** \file
+ * Render geometry for scripts (scene/render_geometry.h): what a script object type's
+ * `geometryFill` and `geometryChanges` slots call (bind/foreign_object.h).
+ *
+ * - The sinks are the slots' arguments, and are valid during the call only.
+ * - A write that fails returns its Status, and fails the caller's update whether or not
+ * the script passes it on, as a native block's does.
+ * - On N-API a Float32Array or Uint32Array is read where it is. On WASM, and for any other
+ * array, the values are copied in one by one.
+ */
+
+#include "coredcc/bind/facades.h"
+#include "coredcc/scene/render_geometry.h"
+
+#include <span>
+
+namespace litestl::binding {
+struct BindingManager;
+}
+
+namespace coredcc::script {
+
+/** Which array geometrySinkRunCount and geometrySinkReadRuns mean, when not an
+ * attribute's index. */
+inline constexpr int32_t kGeometryPositions = -1;
+inline constexpr int32_t kGeometryIndices = -2;
+
+/** GeometrySink::writePositions: three floats per vertex, from vertex `first`. */
+Status geometrySinkWritePositions(GeometrySink &sink,
+                                  uint32_t first,
+                                  std::span<const float> values);
+/** GeometrySink::writeIndices: from index `first`. */
+Status
+geometrySinkWriteIndices(GeometrySink &sink, uint32_t first, std::span<const uint32_t> values);
+/** GeometrySink::writeAttribute. */
+Status geometrySinkWriteAttribute(GeometrySink &sink,
+                                  int32_t attribute,
+                                  uint32_t first,
+                                  std::span<const float> values);
+/** The name of a wanted attribute; empty for an index that doesn't exist. */
+string geometrySinkAttributeName(const GeometrySink &sink, int32_t attribute);
+/** GeometrySink::setBounds: the minimum, then the maximum. */
+void geometrySinkSetBounds(GeometrySink &sink,
+                           double minX,
+                           double minY,
+                           double minZ,
+                           double maxX,
+                           double maxY,
+                           double maxZ);
+/** How many runs are wanted of `array`: kGeometryPositions, kGeometryIndices, or an
+ * attribute's index. 0 when everything is wanted, and for an array that doesn't exist. */
+int32_t geometrySinkRunCount(const GeometrySink &sink, int32_t array);
+/** Those runs into `out`, as pairs: first, then count. InvalidArgument unless `out` has
+ * two numbers for each. */
+Status geometrySinkReadRuns(const GeometrySink &sink, int32_t array, std::span<uint32_t> out);
+
+/** GeometryChangeSink::attribute. */
+Status geometryChangesAttribute(GeometryChangeSink &sink,
+                                const string &name,
+                                uint32_t first,
+                                uint32_t count);
+
+/** Adds the two sinks and the facades above to the bindings (manager.cc). */
+void addGeometryBindings(litestl::binding::BindingManager *mgr);
+
+} // namespace coredcc::script

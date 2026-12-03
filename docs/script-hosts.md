@@ -98,6 +98,9 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   `core.object.setParent`, its undo and its redo) calls `setParent`, `setFlags` or `setLocks` first, so the host
   can follow it: a host that draws its objects with its own matrices must, or they part from coredcc's.
   `setParent` gets the parent as a Ref (null for none) and, when the parent is a script's object too, its key.
+- **Triangles for a renderer** come from the optional `renderGeometry`: `version(key)`, `fill(key, sink)` and
+  optionally `changes(key, since, sink)`. [render-geometry.md](render-geometry.md), "From a script", has the
+  rules.
   A throw refuses the change: the command fails and coredcc keeps what it had.
 - **Inside a slot,** every coredcc call that takes a Context is Busy. A host whose own change listeners call
   coredcc must keep `writeChannels` from reaching them.

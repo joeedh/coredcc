@@ -8,6 +8,7 @@
 #include "coredcc/bind/foreign_command.h"
 #include "coredcc/bind/foreign_object.h"
 #include "coredcc/bind/foreign_transform.h"
+#include "coredcc/bind/geometry_facades.h"
 #include "coredcc/bind/graph_facades.h"
 #include "coredcc/bind/kit_facades.h"
 #include "coredcc/bind/layout_facades.h"
@@ -583,6 +584,7 @@ void addBindings(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::disableDrivers", script::disableDrivers, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::driverDiagnostics", script::driverDiagnostics, MARGS("ctx"));
   addToolBindings(mgr);
+  addGeometryBindings(mgr);
   addKitBindings(mgr);
 }
 

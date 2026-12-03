@@ -124,6 +124,8 @@ A module uses those above it, and no others.
 - `foreign_object.h`: object types whose objects are a script host's (`registerForeignObjectType`,
   `newForeignObject`); `ts/object.ts` is its TS half, `defineObjectType`. See
   [script-hosts.md](script-hosts.md), "Objects of a script host".
+- `geometry_facades.h`: what a script object type's render geometry writes with; `ts/geometry.ts` is its TS
+  half. See [render-geometry.md](render-geometry.md), "From a script".
 - `document.h`: `ScriptDocument`, a document for a host with only scripts (`openDocument` in TS). See
   [script-hosts.md](script-hosts.md), "A document of coredcc's own".
 - `ts/`: the TypeScript layer, with plain values in and out and errors as exceptions. `ts/index.ts` has its

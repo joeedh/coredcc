@@ -3,6 +3,8 @@
 #include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/geometry_buffers.h"
 
+#include "litestl/util/alloc.h"
+
 #include <cstring>
 #include <limits>
 #include <string>
@@ -91,8 +93,7 @@ void GeometrySink::noteWrite(const GeometryRuns &wanted, uint32_t first, uint32_
     const size_t mid = lo + (hi - lo) / 2;
     if (wanted[int(mid)].first <= first) {
       lo = mid + 1;
-    }
-    else {
+    } else {
       hi = mid;
     }
   }
@@ -345,6 +346,7 @@ lbt::Struct<GeometrySink> *GeometrySink::defineBindings()
 {
   static lbt::Struct<GeometrySink> *st = nullptr;
   if (!st) {
+    litestl::alloc::PermanentGuard guard;
     /* What a script writes with are facades, which take typed arrays (bind/). */
     st = new lbt::Struct<GeometrySink>("coredcc::GeometrySink", sizeof(GeometrySink));
     BIND_STRUCT_METHOD(st, attributeCount, MARGS());
@@ -361,6 +363,7 @@ lbt::Struct<GeometryChangeSink> *GeometryChangeSink::defineBindings()
 {
   static lbt::Struct<GeometryChangeSink> *st = nullptr;
   if (!st) {
+    litestl::alloc::PermanentGuard guard;
     st = new lbt::Struct<GeometryChangeSink>("coredcc::GeometryChangeSink",
                                              sizeof(GeometryChangeSink));
     BIND_STRUCT_METHOD(st, all, MARGS());

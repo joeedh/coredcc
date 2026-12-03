@@ -31,6 +31,10 @@
  *   it can run inside `invoke`, `clearHistory` and the like, where every coredcc call is
  *   Busy. Not at Node exit after the foreign
  *   host is gone: the first failure per type is written to stderr, the rest are not.
+ * - **Render geometry** (scene/render_geometry.h): a type whose model has
+ *   `geometryVersion` and `geometryFill` gives triangles, written through the facades of
+ *   bind/geometry_facades.h. `geometryChanges` is optional: without it every other version
+ *   is a fill of everything. The script keeps the geometry in its own state.
  * - **Threads:** the slots are called on the thread that calls coredcc.
  */
 
@@ -38,6 +42,7 @@
 #include "coredcc/bind/facades.h"
 #include "coredcc/bvh/box.h"
 #include "coredcc/scene/eval_context.h"
+#include "coredcc/scene/render_geometry.h"
 
 namespace coredcc {
 
@@ -97,6 +102,28 @@ struct ObjectModel : IfaceRef {
   {
     return CDCC_CALL(setLocks, key, locks);
   }
+  /** RenderGeometry's slots, told which object. The first two come together, and
+   * `geometryChanges` only with them. */
+  bool hasGeometry() const
+  {
+    return CDCC_HAS(geometryVersion) && CDCC_HAS(geometryFill);
+  }
+  double geometryVersion(double key) const
+  {
+    return CDCC_CALL(geometryVersion, key);
+  }
+  Status geometryFill(double key, GeometrySink &sink) const
+  {
+    return CDCC_CALL(geometryFill, key, sink);
+  }
+  bool hasGeometryChanges() const
+  {
+    return CDCC_HAS(geometryChanges);
+  }
+  void geometryChanges(double key, double since, GeometryChangeSink &sink) const
+  {
+    CDCC_CALL(geometryChanges, key, since, sink);
+  }
 
   CDCC_INTERFACE(ObjectModel, "coredcc::ObjectModel")
   {
@@ -107,6 +134,9 @@ struct ObjectModel : IfaceRef {
     BIND_OPTIONAL_METHOD(st, setParent, MARGS("key", "parent", "parentKey"));
     BIND_OPTIONAL_METHOD(st, setFlags, MARGS("key", "flags"));
     BIND_OPTIONAL_METHOD(st, setLocks, MARGS("key", "locks"));
+    BIND_OPTIONAL_METHOD(st, geometryVersion, MARGS("key"));
+    BIND_OPTIONAL_METHOD(st, geometryFill, MARGS("key", "sink"));
+    BIND_OPTIONAL_METHOD(st, geometryChanges, MARGS("key", "since", "sink"));
   }
 };
 
@@ -118,8 +148,11 @@ namespace coredcc::script {
  * Registers the object type `name` (dotted; the `core.` namespace is reserved), whose
  * objects have the transform type `transformType`, with the script object `model`, which
  * implements the space-separated ObjectModel slots in `slots`: `read`, `writeChannels`
- * and optionally `localBounds`, `release`, `setParent`, `setFlags` and `setLocks`.
+ * and optionally `localBounds`, `release`, `setParent`, `setFlags`, `setLocks`, and the
+ * three of render geometry.
  *
+ * - InvalidArgument for `geometryVersion` without `geometryFill` or the reverse, and for
+ * `geometryChanges` without them.
  * - Takes one count of `model`, whatever the outcome, and releases it on failure, else
  * with the Runtime.
  * - The transform type must be registered. A struct of the type's name is registered for

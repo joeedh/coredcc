@@ -55,8 +55,7 @@ void joinRuns(GeometryRuns &runs)
     if (r.first <= end) {
       const uint64_t rend = uint64_t(r.first) + r.count;
       into.count = uint32_t((rend > end ? rend : end) - into.first);
-    }
-    else {
+    } else {
       runs[int(++last)] = r;
     }
   }
@@ -322,12 +321,10 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
     }
     CDCC_TRY(status);
     CDCC_TRY(sink.error_);
-  }
-  else if (sized) {
+  } else if (sized) {
     /* Smaller, and nothing else: there is nothing to ask the block for. */
     CDCC_TRY(sink.begin(vertices, indices));
-  }
-  else {
+  } else {
     /* Nothing the caller holds changed. */
     return Status();
   }
@@ -406,8 +403,7 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
       if (a.role == GeometryRole::Normal) {
         fixNormals(a, everything ? nullptr : &runs);
       }
-    }
-    else if (a.role == GeometryRole::Normal) {
+    } else if (a.role == GeometryRole::Normal) {
       /* A triangle's normal reaches all its vertices, so all are made again. */
       if (positionsChanged || indicesChanged) {
         computeNormals(a);
@@ -416,8 +412,7 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
           a.changed.append(GeometryRun{0, vertexCount_});
         }
       }
-    }
-    else if (vertexCount_ > oldVertices) {
+    } else if (vertexCount_ > oldVertices) {
       fillDefault(a, oldVertices);
       a.changed.append(GeometryRun{oldVertices, vertexCount_ - oldVertices});
       joinRuns(a.changed);
@@ -486,8 +481,7 @@ Status GeometryBuffers::checkIndices(const GeometryRuns *runs) const
         most = ix[i] > most ? ix[i] : most;
       }
     }
-  }
-  else {
+  } else {
     for (size_t i = 0; i < indexCount_; i++) {
       most = ix[i] > most ? ix[i] : most;
     }
@@ -622,12 +616,10 @@ Status GeometryBuffers::finish(const GeometrySink &sink)
     if (a.role == GeometryRole::Normal) {
       if (a.given) {
         fixNormals(a);
-      }
-      else {
+      } else {
         computeNormals(a);
       }
-    }
-    else if (!a.given) {
+    } else if (!a.given) {
       fillDefault(a);
     }
   }

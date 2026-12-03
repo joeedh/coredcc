@@ -15,6 +15,7 @@
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -120,6 +121,24 @@ struct ForeignObject {
   void invalidate(uint32_t)
   {
   }
+  /* RenderGeometry: the script's. One struct serves every script type, so `changes` is
+   * always there, and says all for a type whose script has none. */
+  double version() const
+  {
+    return type->model.geometryVersion(key);
+  }
+  Status fill(GeometrySink &sink) const
+  {
+    return type->model.geometryFill(key, sink);
+  }
+  void changes(double since, GeometryChangeSink &sink) const
+  {
+    if (type->model.hasGeometryChanges()) {
+      type->model.geometryChanges(key, since, sink);
+    } else {
+      sink.all();
+    }
+  }
 
   static lbt::Struct<ForeignObject> *defineBindings()
   {
@@ -137,6 +156,9 @@ struct ForeignObject {
       BIND_STRUCT_METHOD(st, domains, MARGS());
       BIND_STRUCT_METHOD(st, closestElements, MARGS("query", "sink"));
       BIND_STRUCT_METHOD(st, invalidate, MARGS("kinds"));
+      BIND_STRUCT_METHOD(st, version, MARGS());
+      BIND_STRUCT_METHOD(st, fill, MARGS("sink"));
+      BIND_STRUCT_METHOD(st, changes, MARGS("since", "sink"));
     }
     return st;
   }
@@ -253,6 +275,17 @@ Status registerWith(Runtime &rt,
   if (Status s = foreignImplementable(coredcc::detail::ifaceDesc<ObjectModel>()); !s.ok()) {
     return error(s.code(), where + s.message());
   }
+  const std::vector<std::string> names = detail::splitSlots(slots);
+  const auto has = [&names](const char *slot) {
+    return std::find(names.begin(), names.end(), slot) != names.end();
+  };
+  if (has("geometryVersion") != has("geometryFill") ||
+      (has("geometryChanges") && !has("geometryFill")))
+  {
+    return error(StatusCode::InvalidArgument,
+                 where + "geometryVersion and geometryFill come together, and "
+                         "geometryChanges only with them");
+  }
   /* The client is the name's first part. Registering it again is harmless, so it is the
    * one thing a later refusal (the slots) leaves. */
   const std::string client = name.substr(0, name.find('.'));
@@ -260,7 +293,6 @@ Status registerWith(Runtime &rt,
   if (!cid.ok()) {
     return error(cid.status().code(), where + cid.status().message());
   }
-  const std::vector<std::string> names = detail::splitSlots(slots);
   std::vector<const char *> present;
   for (const std::string &n : names) {
     present.push_back(n.c_str());
@@ -299,6 +331,9 @@ Status registerWith(Runtime &rt,
   CDCC_TRY((registerImpl<Invalidation, ForeignObject>(rt, name)));
   if (model.hasLocalBounds()) {
     CDCC_TRY((registerImpl<Spatial, ForeignObject>(rt, name)));
+  }
+  if (model.hasGeometry()) {
+    CDCC_TRY((registerImpl<RenderGeometry, ForeignObject>(rt, name)));
   }
   ApiStruct st(name);
   st.parent(StructId::of(kSceneObjectStruct));
