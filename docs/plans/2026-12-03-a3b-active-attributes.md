@@ -1,8 +1,8 @@
 # A3b: active attributes (2026-12-03)
 
-- **Status:** draft 2, revised after one pressure test (§9). The owner settled its four questions on
-  2026-12-03 (§8). The revision has not been tested again, and nothing is built: claims 10 to 12 (§7) are
-  checked before stage B1 starts.
+- **Status:** draft 3, revised after two pressure tests (§9). The owner settled its four questions on
+  2026-12-03 (§8). Nothing is built. The second test read the code for every claim; what draft 3 changed
+  because of it has not been tested again, and stage B1's tests are where it is.
 - **Origin:** the owner, 2026-12-03, while deciding how attributes are named in
   [A3](2026-12-03-a3-render-geometry.md): each role needs an active attribute, kept in the document and not in
   the consumers that need it.
@@ -35,6 +35,8 @@
     read again and the scene evaluator evaluate everything.
   - A file with an attachment of a type that isn't registered loads, keeps it opaque, and saves it back. So
     does one with a newer payload version; `hasAttachment` is then true and `attachment()` null.
+  - A provider's `create` is used by `core.block.attach` alone (`command/attachment_commands.cc:184`). Save,
+    load, append, duplicate and snapshot don't need it.
 - **coredcc saves an attachment only with a block it saves.** Two kinds of block that carry geometry are
   saved by their hosts today: script object types (`bind/foreign_object.h:24-26`) and UberTopo's complex,
   whose provider has no `serialize` yet (UberTopo `dcc/complex_block.h:310-319`).
@@ -43,6 +45,15 @@
   grows by the member's name (`api/resolve.cc:113-119`); an object's `transform` member does this.
 - **A write by path is undone** by, in this order: the member's own undo handler; the owner block type's
   `setUndo`; a `core.property.set` record (`command/set_property.cc:350-386`).
+  - That is `setValueUndo`, which a script's `set` is. Two other writes never ask a member's handler: a raw
+    `setValue` (a script's `write`), and `writeInteractive` when the interactive command doesn't take the
+    path (`set_property.cc:402-414`).
+  - A member without a `set` accessor is read-only in its metadata, though `setValueUndo` would still reach
+    its handler (`api/struct.cc:17-18`, `api/resolve.cc:686-688`).
+  - A command that a no-`redo` command runs as a sub-command has to be `RerunSafe`
+    (`command/executor/executor.cc:142-164`). `core.property.set` is, which is why a script command without
+    `redo` may call `set`.
+  - A record folds into the one before it in a gesture only with a fold key (`executor/record.cc:338-354`).
   - UberTopo's complex has a `setUndo`, which records its journal. A member that isn't in the journal is
     written and not undone.
   - A `core.property.set` record whose path doesn't resolve at redo is HistoryLost
@@ -71,8 +82,12 @@
   - The names end in `Set` so that a change of one can't be taken for a change of a block's own `color`.
 - **A block has the attachment exactly while one of the three is set.** Clearing the last detaches it. So
   "none" is one state, in memory, in files and in snapshots.
-- **Provider:** `create`, `destroy`, `copy` (with `DuplicatePolicy::Copy`), `serialize`, `deserialize` and
-  `assign`. Payload version 1.
+- **Provider:** `destroy`, `copy` (with `DuplicatePolicy::Copy`), `serialize`, `deserialize` and `assign`.
+  Payload version 1.
+  - **No `create`,** so `core.block.attach` answers Unsupported for this type. With it, that command would
+    attach three empty names: a second "none", which a later undo detaches under the command that made it.
+  - `deserialize` and `assign` take three empty names as they come. Such a payload is never written by
+    coredcc; it reads as none, and the next change of a name on that block detaches it.
 
 ### 4.2 Functions
 - **`std::string_view activeAttribute(lib, block, role)`:** the active set, or empty: for none, for a block
@@ -80,8 +95,13 @@
   block's active sets next change.
 - **`Status setActiveAttribute(lib, block, role, set)`:** writes it, attaching or detaching as §4.1 says, with
   no undo. For a host that loads its own blocks, and for the command.
+  - `block` is a `BlockHandle`. An empty `set` on a block without the attachment does nothing and is ok: the
+    command's undo relies on it.
   - InvalidArgument for `Tangent` and `None`.
   - FailedPrecondition for a block whose attachment was written by a newer coredcc and is kept opaque.
+  - **A host calls it when it makes or restores the block,** before the history holds a step of that block. A
+    first set, or a clear of the last name, changes which attachments the block has; a block-snapshot step
+    recorded before it then can't be undone, and a failed undo there drops the history below it (§5).
 - **A change is announced** by `setActiveAttribute`: a change of the block, member `uvSet` (or the others).
   Until Track A step 7 it carries every aspect, as every datapath write does.
 
@@ -89,12 +109,25 @@
 - **`core.attribute.setActive`,** with inputs `block` (a pointer), `role` (an enum: `UV`, `COLOR`, `NORMAL`)
   and `set` (a string; empty clears). None of them is remembered between runs, and `set` has an explicit
   default of the empty string.
+  - An omitted `role` is `UV`, the first item.
 - **It owns its undo.** The record keeps the block's three names from before and after. Undo and redo call
   `setActiveAttribute`, which attaches and detaches as needed. It has a redo slot.
   - Draft 1 attached with one sub-command and wrote with another. That can be undone and not redone: the
     write's path doesn't resolve while the attachment is off, and a record is checked whole before redo.
-- **It acts on the block it is given.** For an object with a data block, that is the data block: A3's
-  `geometryOwner` names it.
+  - The record pins its block as `core.block.attach`'s does (`HistoryBlock`), and has `checkUndo` and
+    `checkRedo`: the block is there, and its attachment isn't an opaque newer one. A refused check leaves the
+    history as it was; a failed undo without one drops what is below.
+- **It is `RerunSafe`:** the record holds a block and names, and a re-run writes the same names. Without the
+  flag a script command without `redo` couldn't write the path, nor run this as a sub-command.
+- **In a gesture its records fold:** the fold key is the block, and the folded record keeps the first
+  "before" and the last "after". A dragged or typed-through value is one undo step, as for other members.
+- **It is registered by `registerSceneCommands`, and on first use by the member's undo handler,** as
+  `core.property.set` is. A host that calls `registerSceneTypes` alone still gets a member that writes.
+- **It acts on the block it is given, and redirects nothing.**
+  - That block has to carry geometry: FailedPrecondition for a block without `RenderGeometry`, saying that an
+    object's geometry is its data block's unless the object carries its own. A3's `geometryOwner` names the
+    block a renderer reads, and a caller that starts from an object uses it.
+  - `setActiveAttribute` doesn't check this: a host may restore names before it registers the capability.
 - **It doesn't check that the block has such a set:** the block may gain it later, and nothing lists a
   block's sets yet (A3 §7).
 - **The first set on a block, and its undo, move the Library's epoch** (§3), so they cost an evaluation of the
@@ -110,6 +143,13 @@
     bound to it couldn't make the first write, and showed an error again after an undo.
 - **A write by path runs the command.** Each member has an undo handler that does, so it is one step with a
   redo, and it is undone on a block type with a `setUndo` of its own, UberTopo's complex among them.
+- **A write without undo is refused.** Each member has a `set` accessor, so its metadata says it can be
+  written, and that accessor returns FailedPrecondition, naming the command. The names change through the
+  history, or through `setActiveAttribute` at load, and no other way.
+  - A raw write that attached or detached would break earlier snapshot steps of the block (§5).
+  - It also closes a route the first test's fix left open: a write during a drag (`writeInteractive`, and
+    UberTopo's `ComplexDrag::apply`, which takes any path its complex owns) reaches the raw setter with no
+    handler asked. It now fails where it would have changed a name that Escape and undo don't put back.
 - **Not on `coredcc.SceneObject`.** coredcc's own objects never carry geometry, and a member there would
   give two addresses for one thing. An object type that carries its own geometry (a script object type) uses
   the functions and the command.
@@ -125,7 +165,8 @@
 - A script object type's attachment is likewise the script host's to save.
 
 ### 4.6 Resolving a name
-- **`resolveGeometryName(lib, block, name, out)`** writes the name to ask the block for:
+- **`resolveGeometryName(lib, block, name, out)`** writes the name to ask the block for (`block` a
+  `BlockHandle`, `out` a `std::string &`):
   - a name with a set, or with no role, as it is;
   - a bare role whose active set is named: `uv` becomes `uv:lightmap`, `tangent` becomes `tangent:lightmap`;
   - a bare role with no active set, as it is. A block with one unnamed set answers that (A3 §3.2).
@@ -141,7 +182,11 @@
   - The block's version doesn't change when an active set does, so this comparison is what notices, and no
     announcement is relied on.
 - **`Status GeometryBuffers::retarget(attribute, name)`** gives an attribute another name with the same role
-  and count. InvalidArgument for another role or count, or a name another attribute holds.
+  and count. InvalidArgument for another role or count, a name another attribute holds, or an index that
+  doesn't exist; FailedPrecondition before `init`. The name it already has is ok and changes nothing.
+  - It sets a flag that the next update reads before its three early returns (the same version, the failed
+    version, and the partial path). Zeroing the kept version wouldn't do: a block with `changes` would be
+    asked about a version it never gave.
   - The next update fills everything again, whatever the block's version, and also after a failed update.
     Draft 1 had it fill that attribute alone, which the partial path can't do: whether the block has the new
     set isn't known until it is asked for everything.
@@ -151,14 +196,19 @@
 
 ### 4.7 Renames and deletes
 - The reference is a name, since sets have no ids. A rename or delete can leave it naming nothing.
-- The command that renames or deletes a set runs `core.attribute.setActive` too, in the same undo group.
-  UberTopo's layout commands are the first that have to.
+- The command that renames or deletes a set runs `core.attribute.setActive` too, as a sub-command, so one
+  undo covers both. UberTopo's layout commands are the first that have to. A command can't open an undo group
+  from its slots, and the sub-command works from a command without `redo` because of `RerunSafe` (§4.3).
 - What bypasses that leaves a name the block doesn't have (§4.6's last point).
 
 ### 4.8 Scripts
-- No new TS functions are needed for a data block: `get(ctx, path + '.activeAttributes.uvSet')` reads, and
-  `set` writes with undo.
-- `run(ctx, 'core.attribute.setActive', …)` reaches any block, a script object type's own among them.
+- For a data block no new TS functions are needed: `get(ctx, path + '.activeAttributes.uvSet')` reads, and
+  `set` writes with undo. `write` is refused (§4.4).
+- `run(ctx, 'core.attribute.setActive', …)` reaches any block that carries geometry, a script object type's
+  own among them.
+- **Two functions for a script host's own objects,** which have no path (§4.4) and are saved by the host
+  (§4.5): `activeAttribute(ctx, block, role)` and `setActiveAttribute(ctx, block, role, set)`, over the C++
+  ones. The second pushes no undo and is for load, with §4.2's rule on when.
 - An agent sees the struct, its members and the command in `apiCatalog`.
 
 ## 5. Edge cases
@@ -166,14 +216,24 @@
 - **A block duplicated:** the copy has the same active sets. A block appended from another file brings its
   own.
 - **A block snapshot** restores the names with the block, through `assign`.
-  - A snapshot's image doesn't say which attachments a block has, and a restore refuses when the set differs
-    (`command/block_snapshot.cc:312-320`). A first set made outside the history therefore makes earlier
-    snapshot steps of that block fail. Inside the history, undo takes the attachment off again first.
-  - A command that lists a block for a snapshot and also first-sets an active attribute on it, as a
-    sub-command, meets the block-snapshot plan's stage S2 check with a block that has gained an attachment.
-    S2's design has to allow for it; its plan is told (§10).
+  - A snapshot's image records which attachment types the block had, and a restore refuses when the block
+    has others now (`command/block_snapshot.cc:162-167`, `:312-320`). A first set, or a clear of the last
+    name, made outside the history therefore makes earlier snapshot steps of that block fail. A snapshot
+    command has no `checkUndo`, so that failure drops the history below it. Inside the history, undo puts the
+    attachment back as it was first. This is why the raw setter refuses (§4.4), and why
+    `setActiveAttribute` is for load (§4.2).
+  - A command that lists a block for a snapshot and also changes whether it has this attachment (a first
+    set, or a clear of the last name), as a sub-command or as the next command of one group, meets the
+    block-snapshot plan's stage S2 check with another set of attachments than its image has. S2's design has
+    to allow for it; its plan is told (§10).
+- **An object type that carries its own geometry and also has a data block without it:** the renderer reads
+  the object (`geometryOwner`), and `<object>.data.activeAttributes` is the data block's. The command on the
+  data block is refused (§4.3), so the mismatch is an error and not a write with no effect. No type is like
+  this today.
 - **A block type that isn't saved** (Transient) has its record written to files once it carries this
-  attachment, since the attachment is persistent.
+  attachment, since the attachment is persistent. It loads as a placeholder that holds the attachment; a host
+  that makes such blocks again under new ids would leave that placeholder in each later save. No Transient
+  type carries geometry today.
 - **The attachment detached by `core.block.detach`:** the block has no active sets.
 - **A host that also adds the `attachments` collection** to its struct gives the names a second address.
   Watchers of either see changes.
@@ -183,15 +243,18 @@
 ## 6. Stages
 | Stage | What | Tests |
 |---|---|---|
-| B1 | The attachment type and struct; `activeAttribute`, `setActiveAttribute`; `core.attribute.setActive`; the `activeAttributes` member with its accessors and undo handlers; `docs/render-geometry.md`, the reserved name in `docs/embedding.md`, the new defs in `docs/optional-audit.md` | The command sets, undoes and redoes on a block without and with the attachment, one step each, in Debug too; clearing the last name detaches, and undo attaches again; the path reads empty without the attachment, writes with undo and redo, and a watcher of it fires once per change; a write by path on a block type with its own `setUndo` is undone; an omitted `set` clears and doesn't take the last name; a save and a load keep it; a duplicate keeps it; a block snapshot restores it; a newer payload refuses the command; a strict Runtime registers it in `core`, twice; `apiCatalog` lists the struct and the command; `Tangent` reads `uvSet` |
-| B2 | `resolveGeometryName`, `GeometryBuffers::retarget` | A bare role resolves to the active set, and stays bare without one; `tangent` follows `uvSet`; a renderer loop that resolves each update refills when the active set changes and not when it doesn't; a retarget after a failed update recovers; a set the block lacks gives the default and `attributeGiven` false; `retarget` refuses another role, another count and a name already held |
-| B3 | TS: the path and the command from a script | On N-API and WASM: set by path, read, undo, redo; a watcher fires once per change; the command on a script object type |
+| B1 | The attachment type and struct; `activeAttribute`, `setActiveAttribute`; `core.attribute.setActive`; the `activeAttributes` member with its accessors and undo handlers; `docs/render-geometry.md`, the reserved name in `docs/embedding.md`, the new defs in `docs/optional-audit.md` | The command sets, undoes and redoes on a block without and with the attachment, one step each; clearing the last name detaches, and undo attaches again; the path reads empty without the attachment, writes with undo and redo, and a watcher of it fires once per change; a write by path on a block type with its own `setUndo` is undone; a raw write and a `writeInteractive` of the path are refused and change nothing; a command without `redo` writes the path, and runs the command as a sub-command; writes in one gesture are one undo step, and a cancelled gesture puts the first name back; the member writes in a Runtime that only called `registerSceneTypes`; `core.block.attach` of the type is Unsupported; a block without the capability is refused; after a snapshot command on a block, a first set and its undo leave that command undoable; an omitted `set` clears and doesn't take the last name; a save and a load keep it, and so does an append; a duplicate keeps it; a block snapshot restores it; a newer payload refuses the command, and `checkUndo` refuses without dropping history; a strict Runtime registers it in `core`, twice; `apiCatalog` lists the struct and the command; `Tangent` reads `uvSet` |
+| B2 | `resolveGeometryName`, `GeometryBuffers::retarget` | A bare role resolves to the active set, and stays bare without one; `tangent` follows `uvSet`; a renderer loop that resolves each update refills when the active set changes and not when it doesn't; a retarget after a failed update recovers; a retarget of a block with `changes` fills everything and doesn't ask `changes`; a set the block lacks gives the default and `attributeGiven` false; `retarget` refuses another role, another count, a name already held, a bad index, and a call before `init` |
+| B3 | TS: the path and the command from a script; `activeAttribute` and `setActiveAttribute` | On N-API and WASM, with the test app's box as the data block: set by path, read, undo, redo; `write` is refused; a watcher fires once per change; a script command without `redo` sets it in `exec`; the command on a script object type that gives geometry, read back with `activeAttribute`; `setActiveAttribute` restores names and pushes no undo |
 
-- B1 needs only `GeometryRole` of A3. B2 needs A3's stage G2, which is built.
+- B1 needs only `GeometryRole` of A3. B2 needs A3's stage G2, and B3 its stage G3; both are built.
+- New tests are run in the Debug preset before a push: the pre-commit gate builds release only, and CI's
+  debug builds have caught a test that release let through.
 - All of it is wanted before shading networks are edited (strategy step C4), and none of it for milestone 1.
 
 ## 7. Claims this design depends on
-The pressure test read the code for the first nine as draft 1 had them (§9). Claims 10 to 12 are new.
+The first pressure test read the code for the first nine as draft 1 had them, and the second for 10 to 12
+(§9).
 1. A pointer member on `coredcc.ObjectData` can answer for the block, with the block as owner of what is
    written through it. **Survived** (`object_struct.cc`'s `transform` does it).
 2. A path through an empty pointer fails to resolve and doesn't abort. **Survived;** draft 2 no longer has an
@@ -208,9 +271,16 @@ The pressure test read the code for the first nine as draft 1 had them (§9). Cl
 8. Resolving names for every block each frame is cheap. **Survived by reading;** unmeasured.
 9. After the optional-properties plan's O3 the inputs are valid. **Survived,** with `NotRemembered` added.
 10. A value member's accessor gets its struct's owner, and so can find the block and its attachment.
-11. A member's undo handler is used before the block type's `setUndo`, and can run a command.
+    **Survived** (`api/resolve.cc:119`, `:132`; the callers at `:585`, `:822`, `set_property.cc:237`).
+11. A member's undo handler is used before the block type's `setUndo`, and can run a command. **Survived for
+    `setValueUndo`** (`set_property.cc:357-365`). **Broke for the other two writes,** which ask no handler:
+    §4.4's refusing setter. And the command it runs has to be `RerunSafe`: §4.3.
 12. A pointer member can answer with data that isn't the attachment's (the block's own record, say) when the
-    members it leads to are all accessors.
+    members it leads to are all accessors. **Survived** (`api/resolve.cc:113-119`, `:572-575`).
+13. A struct and an attachment type may share the name `coredcc.ActiveAttributes`. **Survived:** they are ids
+    of different kinds (`api/struct.cc:113`, `lib/attachment.cc:45`).
+14. An attachment type needs no `create`. **By reading:** only `core.block.attach` calls it. B1's tests hold
+    it.
 
 ## 8. The owner's answers (2026-12-03)
 The owner took the recommendation on each of the four questions draft 2 asked.
@@ -221,10 +291,10 @@ The owner took the recommendation on each of the four questions draft 2 asked.
    no active set.
 
 ## 9. Pressure test record
-One test, 2026-12-03, of draft 1, by a fresh agent given the plan, the A3 plan and the repositories, and not
-the author's reasoning. It read code and ran nothing.
+Two tests, both 2026-12-03, each by a fresh agent given the plan, the A3 plan and the repositories, and not
+the author's reasoning. Both read code and ran nothing. The first was of draft 1, the second of draft 2.
 
-### Survived
+### First test: survived
 - Claims 1, 2, 4, 6, 7, 8 and 9 of §7, and claim 5 for blocks coredcc saves.
 - Watchers across attach, detach and undo: each moves the epoch, so they read again.
 - `core.block.detach` and its undo.
@@ -232,7 +302,7 @@ the author's reasoning. It read code and ran nothing.
 - `scene/` may use `command/`, so the type, the struct and the command can all be in `scene/`.
 - The names against `docs/naming.md`.
 
-### Broke, and what changed
+### First test: broke, and what changed
 - **Attach plus a property write could be undone and not redone.** → The command owns its undo (§4.3).
 - **A write by path on an UberTopo complex made a history step whose undo did nothing,** because the
   complex's own undo handler took it. → The members have undo handlers of their own (§4.4).
@@ -251,7 +321,7 @@ the author's reasoning. It read code and ran nothing.
 - **Decision 3 read as "the capability deals in named sets only",** against A3's rule that a block with one
   unnamed set answers a bare role. → Reworded in §2, and asked in §8.
 
-### Added from what it found undefined
+### First test: added from what it found undefined
 - "None" as one state: no attachment (§4.1). A newer payload kept opaque (§4.2).
 - What the functions return, and for which roles (§4.2).
 - The cost of a first set (§4.3).
@@ -259,17 +329,63 @@ the author's reasoning. It read code and ran nothing.
 - The reserved member name, and the audit's new defs (§4.4, §6).
 - What a script uses (§4.8).
 
+### Second test: survived
+- Claims 10 and 12, and claim 11 for a write with undo.
+- The command and the path through run, undo, redo and undo, with and without the attachment.
+- A snapshot command with `setActive` as a sub-command, as the executor orders undo and redo today.
+- A watcher across attach and detach: it fires once, since values are compared.
+- A newer payload: opaque, read as empty, left out of snapshots.
+- `retarget`'s stale change lists (a forced fill sets `changedAll`), `tangent` with no `uvSet`, and a set name
+  with a colon.
+- An append of a file brings attachments as a load does (`lib/io/load.cc:179-214`).
+- The names `uvSet`, `colorSet`, `normalSet` and `core.attribute.*` collide with nothing in the three
+  repositories.
+
+### Second test: broke, and what changed
+- **A script command without `redo` couldn't write the path,** nor run the command as a sub-command: the
+  command wasn't `RerunSafe`. → It is (§4.3).
+- **The raw setter was undefined.** Without one the member's metadata said read-only; with one that wrote, a
+  script's `write` could attach or detach outside the history, after which an earlier snapshot step fails to
+  undo and the history below it is dropped. → A setter that refuses (§4.4).
+- **A write during a drag on an UberTopo complex changed the name with no undo:** the first test's failure by
+  another door, since `writeInteractive` and `ComplexDrag::apply` ask no handler. → The same refusing setter.
+- **`create` in the provider** let `core.block.attach` make a block with three empty names, a second "none",
+  whose own undo then failed after a later undo had detached it. → No `create` (§4.1).
+- **A script object type could set its active set and never read it,** and its host couldn't restore names
+  at load without an undo step. → Two TS functions (§4.8).
+- **The path and the renderer could name different blocks** for an object type with geometry of its own and
+  a data block without. → The command refuses a block without the capability, and redirects nothing (§4.3,
+  §5).
+- **Writes in a gesture made one undo step each.** → The records fold (§4.3).
+- **A host that registered the scene types alone had the member without the command.** → Registered on
+  first use (§4.3).
+- **§3 said a snapshot's image doesn't record a block's attachments.** It does, and compares them at
+  restore; the consequence drawn was right. → Reworded (§5).
+- **"In the same undo group"** for renames: a command can't open a group. → A sub-command (§4.7).
+
+### Second test: added from what it found undefined
+- How the record holds its block, and its `checkUndo` and `checkRedo` (§4.3).
+- An omitted `role` (§4.3). The argument types (§4.2, §4.6).
+- `retarget` before `init`, with a bad index, and with the name it has; the flag it needs (§4.6).
+- An empty name on a block without the attachment, and an all-empty payload (§4.1, §4.2).
+- When a host may call `setActiveAttribute` (§4.2).
+- A Transient block's placeholder (§5).
+
 ### Still unverified
-- Nothing was built or run. The redo failure and the UberTopo undo failure follow from the lines cited.
-- Claims 10 to 12, which the revision added.
-- Whether an append of a file brings attachments as a load does.
+- Nothing was built or run by either test.
+- What draft 3 added: the refusing setter's effect on widgets that read a member's metadata, the fold of the
+  command's records, and registration on first use. B1's tests are where they are held.
+- Whether UberTopo's layout rename and delete commands exist yet, and whether they have `redo`.
 - The cost of resolving each frame.
-- This revision itself.
 
 ## 10. For other sessions
 - **UberTopo:** until the complex has `serialize`, its host saves the three names (§4.5). The layout rename and
-  delete commands run `core.attribute.setActive` (§4.7).
-- **The block-snapshot plan (stage S2):** a snapshot command that first-sets an active attribute on a block
-  it lists gains that block an attachment between its before image and its preflight (§5).
+  delete commands run `core.attribute.setActive` as a sub-command (§4.7). A write of
+  `<complex>.activeAttributes.*` during `ubertopo.complex.drag` is refused by coredcc (§4.4), so
+  `ComplexDrag::apply` sees an error for that path and nothing changes.
+- **The block-snapshot plan (stage S2):** a command that changes whether a block has this attachment (a
+  first set, or a clear of the last name), run as a sub-command of a snapshot command that lists the block
+  or as the next command of its group, leaves the block with another set of attachments than the image has
+  (§5).
 - **forgedcc:** the renderer resolves names each update and keeps a map from a material's name to a buffer
   attribute (§4.6).
