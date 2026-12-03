@@ -436,6 +436,35 @@ UI uses.
 - **Extra outputs:** depth, normals and ids, for picking and for agents (§10).
 - **Overlays:** coredcc's DrawList. The test app's TypeScript renderer is the reference.
 
+### What C2 built
+The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is forgedcc's
+`docs/plans/2026-12-01-c2-offscreen-pbr.md`, "Outcome"). The figures below are that session's, not checked here.
+- **From a script:** under plain Node, a script builds a document and calls `forgedcc::render(host, settings)`.
+  - It writes the picture (PNG), depth and normals (PFM), and the ids (raw `uint32`, with a PNG to look at).
+  - It returns an id table that names each object as pointer text, with counts, times and warnings.
+  - It uses the software adapter (WARP) by default, and the GPU with `FORGEDCC_ADAPTER=hardware`.
+  - The camera and lights come from the call's settings until C3's blocks exist.
+- **The PBR listed above is all there,** with 4x MSAA and up to 16 point lights. Shadows are one sun's, not
+  cascaded. The optional HDR picture isn't written.
+- **Ownership:** one renderer and one device for the process, made on the first render and never destroyed.
+  Each document owns its extractor, render world and GPU cache, and drops them first.
+- **Render world:** the extractor reads the evaluated scene's visible members through a `GeometrySource`
+  interface shaped like the render-geometry capability. Its only source tessellates UberTopo's complex, keyed
+  on `Complex::version()`, which the UberTopo session confirmed is safe until B3.
+- **Draw lists** are one per material program and culled whole by their union bounds, so a list with one
+  object in view draws all of its objects.
+- **The rules hold, counted:** an unchanged frame writes 0 bytes and encodes nothing; one moved object writes
+  176 bytes; a mesh edit sends its changed range.
+- **Times at 1024 by 1024, for 1 to 1,000 boxes:**
+
+  | | Software adapter | RTX 5050 |
+  |---|---|---|
+  | First frame | about 1.1 s | 0.7 to 1.6 s |
+  | Later frames | 31 to 82 ms | 7 to 16 ms |
+
+  Most of a first frame is the renderer starting. C2's plan listed the software adapter's speed as a risk;
+  it didn't happen.
+
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
   pointer parameters as references, canonical bytes to hash, and the TS graph API.
@@ -709,8 +738,8 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 4. The first operators and queries.
 
 **Track C, forgedcc**
-1. The repository, the build and the one image (S3).
-2. The offscreen PBR renderer on webgpu.h, with Dawn (S2, S4).
+1. The repository, the build and the one image (S3). **Done.**
+2. The offscreen PBR renderer on webgpu.h, with Dawn (S2, S4). **Done** (2026-12-02; §8, "What C2 built").
 3. The neutral material, light and camera blocks, as a portable kit. Their UI names and descriptions follow
    §12, "Visual design".
 4. Shading networks.
