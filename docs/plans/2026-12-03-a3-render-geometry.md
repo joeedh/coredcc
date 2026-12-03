@@ -2,8 +2,8 @@
 
 - **Status:** draft 3. Draft 1 was revised after one pressure test (§11); the revision has not been tested
   again. The owner answered §8's questions and said to build it (2026-12-03).
-- **Built:** stages G1, G2, G3 and G5 (§12). G4 is left. [render-geometry.md](../render-geometry.md)
-  describes what is built.
+- **Built:** all five stages (§12). [render-geometry.md](../render-geometry.md) describes it, with the
+  timings. The feature review is what is left.
 - **Origin:** Track A step 3 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§8, "Render geometry"). The architecture plan deferred it as the `Triangles` and `Attributes` capabilities
   "until a client needs them". forgedcc's renderer is that client.
@@ -587,7 +587,7 @@ The attribute then holds the default, 1, 0, 0, 1, the update succeeds, and
 | `None` | It was computed, or the block wrote it |
 | `NoUv` | Its UV attribute isn't wanted, or the block doesn't have it |
 | `NoUvArea` | No triangle is good: no triangles, or UVs that are all one value (UberTopo's unset corners) |
-| `TooDense` | More than 1024 corners at one position |
+| `TooDense` | More than 1024 corners at one position, or squares of those counts that add up past 64 times the corners (added in G4, §12) |
 | `TooLarge` | More than 2^24 triangles |
 | `OutOfMemory` | MikkTSpace couldn't allocate |
 
@@ -687,3 +687,19 @@ two files, and not the author's reasoning. It read and ran nothing.
 - Real timings: the costs are estimates from loop counts.
 - What forgedcc's `RenderMesh::validate` expects of tangents.
 - This revision itself.
+- **G4** (2026-12-03), the timings (`tests/bench/bench_geometry.cc`, and a timing test in
+  `tests/wasm/geometry.test.ts`); the numbers are in `docs/render-geometry.md`, "What it costs".
+  - **Claim 8 held:** asking 10,000 unchanged native blocks takes a quarter of a millisecond, 25 ns each.
+  - **The limit of 1024 corners at a position didn't bound MikkTSpace's time.** A million triangles in fans
+    of 1024 took 24 seconds, about 20 ns for each pair of corners at a position. §13's `TooDense` was written
+    for the recursion's depth and for one fan's cost, and not for a mesh that is all fans.
+    → A second limit: the squares of the corners at each position, added up, may be 64 times the number of
+    corners, with everything under 2^24 let through. The worst mesh still computed (fans of 128) takes 4
+    seconds for a million triangles, three times a grid; fans of 1024 are refused in 60 ms.
+  - **Computed tangents take 1.4 seconds for a million triangles,** a hundred times the fill, and again on
+    each edit. The document says who should write their own.
+  - **A script object's poll is a call into the script:** 1 microsecond with the N-API addon, forty times a
+    native block. Fine for thousands of objects, and the document says what a host with more would do.
+  - **A fill of a million triangles from a script takes 24 ms with the addon,** against 14 ms natively. The
+    WASM cost of a large fill is still unmeasured: the test fills 20,000 triangles there, to keep CI short.
+  - **The numbers are from a machine that was building other things.** They are for orders of magnitude.

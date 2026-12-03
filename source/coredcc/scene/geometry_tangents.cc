@@ -170,7 +170,8 @@ uint32_t hashPoint(const float *p)
   return h;
 }
 
-/* Whether more than `limit` corners of the triangles in `faces` are at one position. */
+/* Whether the triangles in `faces` crowd too many corners at one position for MikkTSpace:
+ * more than `limit` at one, or squares of the counts that add up past the budget. */
 bool tooDense(const TangentMesh &mesh, const std::vector<uint32_t> &faces, uint32_t limit)
 {
   const size_t vertexCount = mesh.positions.size() / 3;
@@ -205,11 +206,18 @@ bool tooDense(const TangentMesh &mesh, const std::vector<uint32_t> &faces, uint3
     }
     uint32_t &total = corners[table[slot] - 1];
     total += corners[v];
+    /* Counted at the first vertex of the position. */
+    corners[v] = 0;
     if (total > limit) {
       return true;
     }
   }
-  return false;
+  uint64_t pairs = 0;
+  for (size_t v = 0; v < vertexCount; v++) {
+    pairs += uint64_t(corners[v]) * corners[v];
+  }
+  const uint64_t budget = uint64_t(faces.size()) * 3 * kTangentMaxMeanCorners;
+  return pairs > (budget > kTangentDenseFloor ? budget : kTangentDenseFloor);
 }
 
 /* A unit vector at a right angle to the unit vector `n`, with a w of 1. */

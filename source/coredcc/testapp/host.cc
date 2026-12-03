@@ -157,23 +157,24 @@ public:
    * wanting `normal`, `uv`, `color` and a `weight` of its own (0.5 where there is none). */
   GeometryBuffers &geometryOf(BlockHandle object)
   {
-    for (auto &kept : geometry_) {
-      if (kept.first == object) {
-        return *kept.second;
-      }
+    return *keptGeometry(object).buffers;
+  }
+  /** One update of `object`'s buffers, from `block`, which carries its geometry. */
+  Status updateGeometry(BlockHandle object, BlockHandle block)
+  {
+    KeptGeometry &kept = keptGeometry(object);
+    kept.block = block;
+    return kept.buffers->update(ctx_, block);
+  }
+  /** A renderer's frame: every kept buffer is brought up to date from the block of its
+   * last updateGeometry. How many failed. */
+  int32_t updateAllGeometry()
+  {
+    int32_t failed = 0;
+    for (KeptGeometry &kept : geometry_) {
+      failed += !kept.buffers->update(ctx_, kept.block).ok();
     }
-    GeometryAttribute wanted[4];
-    const char *names[4] = {"normal", "uv", "color", "weight"};
-    const int counts[4] = {3, 2, 4, 1};
-    for (int i = 0; i < 4; i++) {
-      wanted[i].name = names[i];
-      wanted[i].componentCount = counts[i];
-    }
-    wanted[3].fill[0] = 0.5f;
-    auto buffers = std::make_unique<GeometryBuffers>();
-    CDCC_CHECK(buffers->init(wanted).ok(), "testapp: making geometry buffers");
-    geometry_.emplace_back(object, std::move(buffers));
-    return *geometry_.back().second;
+    return failed;
   }
 
   static const lbt::Struct<Host> *defineBindings()
@@ -187,6 +188,33 @@ public:
   }
 
 private:
+  struct KeptGeometry {
+    BlockHandle object;
+    /* The block its geometry came from, the last time. */
+    BlockHandle block;
+    std::unique_ptr<GeometryBuffers> buffers;
+  };
+  KeptGeometry &keptGeometry(BlockHandle object)
+  {
+    for (KeptGeometry &kept : geometry_) {
+      if (kept.object == object) {
+        return kept;
+      }
+    }
+    GeometryAttribute wanted[4];
+    const char *names[4] = {"normal", "uv", "color", "weight"};
+    const int counts[4] = {3, 2, 4, 1};
+    for (int i = 0; i < 4; i++) {
+      wanted[i].name = names[i];
+      wanted[i].componentCount = counts[i];
+    }
+    wanted[3].fill[0] = 0.5f;
+    auto buffers = std::make_unique<GeometryBuffers>();
+    CDCC_CHECK(buffers->init(wanted).ok(), "testapp: making geometry buffers");
+    geometry_.push_back(KeptGeometry{object, object, std::move(buffers)});
+    return geometry_.back();
+  }
+
   /* The test app's own registrations are the kit `testapp`, as a host's should be. */
   Context makeContext(bool items)
   {
@@ -267,7 +295,7 @@ private:
   CommandExecutor ex_{&rt_, &history_};
   Context ctx_;
   ToolManager tools_{rt_};
-  std::vector<std::pair<BlockHandle, std::unique_ptr<GeometryBuffers>>> geometry_;
+  std::vector<KeptGeometry> geometry_;
 };
 
 Host *create()
@@ -362,8 +390,8 @@ litestl::util::string geometryUpdate(Host &h, const litestl::util::string &objec
   Context &ctx = h.context();
   const Library *lib = ctx.library();
   const GeometryOwner owner = lib ? geometryOwner(*lib, handle) : GeometryOwner();
+  const Status s = h.updateGeometry(handle, owner ? owner.block : handle);
   GeometryBuffers &g = h.geometryOf(handle);
-  const Status s = g.update(ctx, owner ? owner.block : handle);
   const bool sticky = h.runtime().hasStickyError();
   h.runtime().takeStickyError().ignore();
   const Status invalid = g.validate();
@@ -404,6 +432,15 @@ litestl::util::string geometryUpdate(Host &h, const litestl::util::string &objec
   w.endObject();
   g.clearChanged();
   return litestl::util::string(w.take().c_str());
+}
+
+/** A renderer's frame over every object geometryUpdate was called for: each buffer is
+ * brought up to date, and nothing is reported but how many failed. For timing the poll. */
+int32_t geometryUpdateAll(Host &h)
+{
+  const int32_t failed = h.updateAllGeometry();
+  h.runtime().takeStickyError().ignore();
+  return failed;
 }
 
 /** One array of those buffers as a JSON list: `positions`, `indices`, or an attribute by
@@ -515,6 +552,8 @@ litestl::binding::BindingManager *manager()
     BIND_FUNCTION(mgr, "testapp::addBox", testapp::addBox, MARGS("h", "half"));
     BIND_FUNCTION(
         mgr, "testapp::geometryUpdate", testapp::geometryUpdate, MARGS("h", "object"));
+    BIND_FUNCTION(
+        mgr, "testapp::geometryUpdateAll", testapp::geometryUpdateAll, MARGS("h"));
     BIND_FUNCTION(mgr,
                   "testapp::geometryValues",
                   testapp::geometryValues,

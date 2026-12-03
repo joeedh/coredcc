@@ -18,7 +18,9 @@ enum class TangentFallback : uint8_t {
   NoUv,
   /** No triangle has area both in space and in UV: no triangles, or UVs all of one value. */
   NoUvArea,
-  /** More than kTangentMaxCornersAtPosition corners at one position. */
+  /** More than kTangentMaxCornersAtPosition corners at one position, or so many corners
+   * at crowded positions that MikkTSpace would take several times as long as it does for
+   * an ordinary mesh (kTangentMaxMeanCorners). */
   TooDense,
   /** More than kTangentMaxTriangles triangles. */
   TooLarge,
@@ -26,9 +28,16 @@ enum class TangentFallback : uint8_t {
   OutOfMemory,
 };
 
-/** MikkTSpace recurses once for each triangle around a vertex, and compares the triangles
- * around it pair by pair: past this it isn't called. */
+/** MikkTSpace recurses once for each triangle around a vertex: past this many at one
+ * position it isn't called. */
 inline constexpr uint32_t kTangentMaxCornersAtPosition = 1024;
+/** It also compares the triangles around a vertex pair by pair, so its time grows with the
+ * square of the corners at a position, summed over positions: about 20 ns for each pair
+ * (bench_geometry). That sum may be this many times the number of corners, which keeps it
+ * within a few times what an ordinary mesh costs; an ordinary mesh has 6. */
+inline constexpr uint32_t kTangentMaxMeanCorners = 64;
+/** A sum under this is let through whatever the mesh's size: a third of a second. */
+inline constexpr uint64_t kTangentDenseFloor = uint64_t(1) << 24;
 /** Its sizes are 32-bit products on WASM, and it needs about 300 bytes for each triangle
  * while it runs. */
 inline constexpr uint32_t kTangentMaxTriangles = 1u << 24;

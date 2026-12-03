@@ -12,7 +12,7 @@ import * as cd from 'coredcc-gen/coredcc/functions'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
-import {backend} from './fixture.ts' /* loads the module or the addon */
+import {backend, isNapi} from './fixture.ts' /* loads the module or the addon */
 
 /** What testapp::geometryUpdate reports. Runs are pairs: first, count. */
 interface Report {
@@ -415,4 +415,49 @@ test('inside fill, coredcc is Busy: the script keeps its geometry itself', () =>
   assert.equal(update(o).valid, true)
   assert.ok(wrote instanceof ScriptError && wrote.code === StatusCode.Busy, String(wrote))
   assert.ok(read instanceof ScriptError && read.code === StatusCode.Busy, String(read))
+})
+
+test('measure: a fill from a script, and a frame over 1,000 unchanged script objects', () => {
+  /* With the module every write copies value by value, so it gets a smaller mesh. */
+  const side = isNapi ? 707 : 100
+  const row = side + 1
+  const grid: Mesh = {
+    version: 2,
+    positions: new Float32Array(row * row * 3),
+    uvs: new Float32Array(row * row * 2),
+    indices: new Uint32Array(side * side * 6),
+  }
+  for (let y = 0; y < row; y++) {
+    for (let x = 0; x < row; x++) {
+      grid.positions.set([x / side, y / side, 0], (y * row + x) * 3)
+      grid.uvs.set([x / side, y / side], (y * row + x) * 2)
+    }
+  }
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const a = y * row + x
+      grid.indices.set([a, a + 1, a + row + 1, a, a + row + 1, a + row], (y * side + x) * 6)
+    }
+  }
+  /* The test app's frame updates every buffer it keeps, and reports nothing: what a renderer pays. */
+  const o = make('host.mesh', 1)
+  update(o)
+  meshes.set(1, grid)
+  let t0 = performance.now()
+  assert.equal(app.geometryUpdateAll(host), 0)
+  const fill = performance.now() - t0
+  assert.equal(update(o).indexCount, side * side * 6)
+
+  const count = 1000
+  for (let key = 2; key <= count; key++) update(make('host.mesh', key))
+  const frames = 20
+  const asked = calls.version
+  t0 = performance.now()
+  for (let f = 0; f < frames; f++) assert.equal(app.geometryUpdateAll(host), 0)
+  const frame = (performance.now() - t0) / frames
+  assert.equal(calls.version, asked + frames * count)
+  console.log(
+    `measure (${isNapi ? 'addon' : 'module'}): a fill of ${side * side * 2} triangles from a script ${fill.toFixed(1)} ms; ` +
+      `a frame over ${count} unchanged script objects ${frame.toFixed(2)} ms`
+  )
 })

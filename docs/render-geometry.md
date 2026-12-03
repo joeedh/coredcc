@@ -1,8 +1,7 @@
 # Render geometry
 
 How a block gives a renderer its triangles, and how a renderer takes them. The plan, with the reasons, is
-[A3](plans/2026-12-03-a3-render-geometry.md). What is described here is built; the plan says what is left
-(timings).
+[A3](plans/2026-12-03-a3-render-geometry.md). All of it is built.
 
 - `RenderGeometry` is a capability, like `Spatial`: an interface that any block type may implement
   (`scene/render_geometry.h`).
@@ -190,19 +189,54 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
   |---|---|
   | `NoUv` | The UV attribute isn't asked for, or the block doesn't write it |
   | `NoUvArea` | No triangle counts: no triangles, or UVs that are all one value |
-  | `TooDense` | More than 1024 corners at one position (`kTangentMaxCornersAtPosition`) |
+  | `TooDense` | More than 1024 corners at one position, or a mesh crowded with large fans (below) |
   | `TooLarge` | More than 2^24 triangles (`kTangentMaxTriangles`) |
   | `OutOfMemory` | MikkTSpace couldn't allocate |
 
   - A renderer warns for a `Default` tangent on a mesh that has triangles, and reports conflicts above 0.
   - `TooDense` is there because MikkTSpace recurses once for each triangle around a vertex, and compares
-    them pair by pair.
+    them pair by pair. So there are two limits, both counted by position before it is called:
+    - 1024 corners at one position (`kTangentMaxCornersAtPosition`), for the recursion;
+    - the squares of those counts, added up, at most 64 times the number of corners
+      (`kTangentMaxMeanCorners`), for the time. A sum under 2^24 always passes, so one large fan in a small
+      mesh is computed. An ordinary mesh has about 6 corners at a position.
 - **Changes:** tangents are computed again for every vertex when an update changed a position, an index, the
   normals used or the UV attribute, and the whole attribute is marked. A change of another attribute alone
   leaves them. A block that wants cheap edits writes its own.
-- **Cost:** about 300 bytes for each triangle while it runs, and much longer than the fill. It runs only for a
-  renderer that asks for a tangent the block doesn't write.
+- **Cost:** about 300 bytes for each triangle while it runs, and a hundred times the fill ("What it costs").
+  It runs only for a renderer that asks for a tangent the block doesn't write.
 - **A block's own tangents are taken as written:** finite, and otherwise unchecked.
+
+## What it costs
+Measured on 2026-12-03 with `node tools/bench.mjs geometry` (clang, RelWithDebInfo, one thread, on a machine
+that was also building), and for scripts with the timing test at the end of `tests/wasm/geometry.test.ts`.
+The mesh is a grid of a million triangles with shared vertices.
+
+| What | Time |
+|---|---|
+| A fill: positions and indices | 9 ms |
+| A fill with `uv` and the block's normals | 14 ms |
+| A fill with `uv`, normals computed | 17 ms |
+| A fill with `uv`, normals and tangents computed | 1.4 s |
+| The same in fans of 128, the most crowded mesh tangents are computed for | 4.2 s |
+| The same in fans of 1024: tangents refused (`TooDense`) | 60 ms |
+| One vertex moved, the block's normals | 0.4 ms |
+| One vertex moved, normals computed | 4 ms |
+| One vertex moved, normals and tangents computed | 1.5 s |
+| A frame over 10,000 blocks, none changed | 0.25 ms (25 ns a block) |
+| A fill from a script, N-API | 24 ms |
+| A frame over 1,000 unchanged script objects, N-API | 1 ms (1 us an object: one call into the script) |
+
+- **Asking every block every frame is cheap,** natively: 10,000 unchanged blocks cost a quarter of a
+  millisecond.
+- **A script object costs a call into the script each frame,** about forty times a native block. A script host
+  with tens of thousands of objects would ask only those it knows changed.
+- **Computed normals cost little on a fill and ten times a small edit,** since every normal is made again.
+- **Computed tangents are for meshes that are edited rarely.** A second and a half for a million triangles, on
+  the thread that owns the Library, on every change of a position, an index, a normal or a UV. A block that is
+  edited interactively and needs tangents writes its own, for the vertices that changed.
+- **From a script the fill is not the bottleneck** with the N-API addon: typed arrays are read where they are.
+  With the WASM module each value is copied on its own; the timing test fills 20,000 triangles there.
 
 ## Limits
 - Triangles only: no lines or points.

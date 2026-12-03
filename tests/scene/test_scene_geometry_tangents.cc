@@ -483,14 +483,14 @@ bool isFallback(const MeshDoc &d, TangentFallback why)
   return ok;
 }
 
-/* Triangles around one vertex at the origin: `count` corners at one position. */
-void addFan(Mesh &m, uint32_t count)
+/* Triangles around one vertex at `x`, 0, 0: `count` corners at one position. */
+void addFan(Mesh &m, uint32_t count, float x = 0.0f)
 {
   const float pi = 3.14159265358979f;
-  const uint32_t center = m.vertex(0, 0, 0, 0, 0);
+  const uint32_t center = m.vertex(x, 0, 0, 0, 0);
   for (uint32_t i = 0; i <= count; i++) {
     const float angle = 2.0f * pi * float(i) / float(count + 1);
-    m.vertex(std::cos(angle), std::sin(angle), 0, std::cos(angle), std::sin(angle));
+    m.vertex(x + std::cos(angle), std::sin(angle), 0, std::cos(angle), std::sin(angle));
   }
   for (uint32_t i = 0; i < count; i++) {
     m.triangle(center, center + 1 + i, center + 2 + i);
@@ -552,6 +552,16 @@ void testFallbacks()
     for (uint32_t i = 0; i <= kTangentMaxCornersAtPosition; i++) {
       const float x = float(i + 1);
       m.triangle(m.vertex(0, 0, 0, 0, 0), m.vertex(x, 0, 0, x, 0), m.vertex(x, 1, 0, x, 1));
+    }
+    d.update();
+    test_assert(isFallback(d, TangentFallback::TooDense));
+  }
+  {
+    /* A mesh that is all large fans: none is past the limit, and together they would
+     * take MikkTSpace many times as long as a mesh of that size should. */
+    MeshDoc d;
+    for (int fan = 0; fan < 40; fan++) {
+      addFan(d.mesh(), 700, float(fan) * 3.0f);
     }
     d.update();
     test_assert(isFallback(d, TangentFallback::TooDense));
