@@ -28,11 +28,14 @@ The method of the audit in `docs/plans/2026-12-02-optional-props.md` §4.4, and 
 - **`test_optional_inventory`,** a native test, registers everything the Document and the test app register,
   and writes one line per Pointer def: struct members (`ApiRegistry`), command inputs and outputs
   (`CommandRegistry`), node-type params and tool settings, each with its owner, name, Optional, and whether a
-  default is set.
+  default is set. It also lists every value input without an explicit default (plan §4.3). It compares against
+  a golden file in `tests/`, so a new def changes the golden file in the same commit.
+- **Targets:** a Pointer with `refine` and `candidates` but no `target` lists its candidates.
 - **The test-app host is built only as an N-API addon or WASM** (`testapp/CMakeLists.txt:6-20`), so the test
   compiles `testapp/host.cc`, `items.cc` and `boxes.cc` into itself, as the N-API addon does.
-- **It can't see** defs that scripts register (the audit build's WASM run covers those), or kits that aren't
-  loaded.
+- **It can't see** defs that scripts register, kits that aren't loaded, commands that `tests/` fixtures
+  register (about 90 value inputs without a default, for example `tests/command/command_fixture.h:385`,
+  `:422-429`), or UberTopo's. The throwaway branch's prints find those.
 
 ## Deciding
 
@@ -49,6 +52,24 @@ Each def gets a decision from the code that reads it. The evidence is one of:
 The sites to read: grep `blockOf(ctx, "<name>")`, `inputs()->get("<name>")`, `outputs()->set("<name>"`,
 `tryPointer()`, `asPointer()` and `isNull()` near each def's name. An override (`coredcc.Object`'s `parent`,
 `data`, `transform`) gets its parent's decision.
+
+Also, for each command:
+- **Value inputs without an explicit default:** an explicit default equal to today's implicit one, or required
+  with a negative test (plan §4.3).
+- **Non-Optional outputs:** the exec writes them after capturing its undo state, since a refused output write
+  now calls its `undo` (plan §4.3).
+- **Sub-runs of an instance** pass `def.newInputs()` (`command/executor.h:452`). `runGraphEdit` sets `name` only
+  on its `runInstance` branch (`graph/ops.cc:700-703`), so `core.graph.edit`'s `name` (`:675`) gets an explicit
+  default `""`; otherwise every graph edit inside an exec would be refused.
+
+## Hosts: UberTopo's known cases
+
+UberTopo decides these before it takes O2 and O3 (paths under UberTopo's `source/ubertopo/`):
+- `tests/dcc/dcc_rig.h:444-448`: the edit commands' `n` and `fail` (Int, no default). `test_dcc_random.cc:391-397`
+  re-runs the head with `newInputs()` and sets `block` and `n` but not `fail`;
+- `tests/dcc/dcc_rig.h:462`: `ut.move`'s `by` and `mem` (Int, no default); the re-run sets `by` only;
+- `dcc/complex_object.h:120-125`: `complex.newObject`'s `select` (Bool), its `parent` and `data` Pointers, and
+  its `object` output.
 
 ## Decisions
 

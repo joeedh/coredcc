@@ -1,9 +1,8 @@
 # Optional properties, one absence value, and typed script inputs (2026-12-02)
 
-- **Status:** draft v3, after two fresh-context reviews (§9). The owner has since decided every open question
-  (2026-12-02), OQ-O10 for now. There is no lenient mode, and no transition code or build
-  support stays in the final code (§4.4), so O4 was folded into O3. The
-  next pressure test waits until the owner says the plan is ready. The audit's method and its decisions are in
+- **Status:** draft v4, after three fresh-context reviews (§9). The owner has decided every open question
+  (2026-12-02), OQ-O10 for now. There is no lenient mode, and no transition code or build support stays in the
+  final code (§4.4), so O4 was folded into O3. The audit's method, its decisions and the host checklist are in
   `docs/optional-audit.md`.
 - **Origin:** the owner's decisions of 2026-12-02 (§2). §4.6 also answers OQ-R5 of
   `2026-12-02-rerun-determinism.md` (on branch `coredcc/rerun-reclaim-plan`): scripts get `fromContext`.
@@ -152,6 +151,9 @@
   `Undefined` default skips the `coerce` round trip. Without
   it every `pointerProp` fails `validate` (`props/def.cc:473-476`), so `PropertyBag::add` (`props/bag.cc:16`)
   and struct registration (`api/struct.cc:124`) refuse it, and the Document aborts (`bind/document.cc:53`).
+- **`parsePointer` returns `Undefined` for empty text before any `coerce`** (today it coerces `""` against a
+  fresh non-Optional `pointerProp`, `command/literal.cc:251-253`), and leaves the decision to `setAt`. Otherwise,
+  from O3, `parent=""` couldn't clear an Optional `parent`, nor `scene=""` or `block=""` theirs.
 - **The readers of §3.3 handle `Undefined`:** `formatLiteral`, `parsePointer`, `graph/def_edit.cc:357` and
   `bind/graph_instance_facades.cc:66` check it first; both `containerIsThere` treat it as absent; the test
   app's widget shows `''`. The dead null branches go. The search covers `asPointer()`, `*…tryPointer()`,
@@ -179,8 +181,13 @@
   needs a value (it isn't Optional)". Pointers keep today's behaviour, accepting it, until O3, which marks the
   Optional ones and applies the rule to Pointers in the same change (§4.4). The `None` →
   null pointer branch (`props/def.cc:755-756`) goes, and the doc comment (`props/def.h:262-278`) changes.
-- **PropertyBag** keeps its rules (`props/bag.h:15-17`). An unset required input holds `Undefined`, the
-  "required and missing" state (§4.3). New: `isRequired(i)` and `missingRequired()`.
+- **PropertyBag keeps today's unset values** (`props/bag.h:15-17`, `props/bag.cc:9-12`): an unset Optional
+  entry holds `Undefined`, any other the def's default, implicit ones included (`0`, `""`, the first item). A
+  Pointer's implicit default is `Undefined`. **"Missing" is `isRequired(i) && !wasSet(i)`,** not a value.
+  New: `isRequired(i)` and `missingRequired()`. Holding `Undefined` instead would reach
+  `LastUsedStore::itemStruct`, which exposes copies of the input defs as non-Optional `commandDefaults`
+  members (`command/last_used.cc:303-317`), and every layout `optionsPath` would read an Internal error for a
+  command nobody has run.
 - **Struct members:**
   - **A value getter may return `Undefined` only for an Optional member** (`readMember`,
     `api/resolve.cc:582-593`); otherwise it stays Internal.
@@ -202,13 +209,16 @@
   earlier remembered value stays (OQ-O10). The next fresh run that doesn't give the input gets that value
   back. The code that skips it in `LastUsedStore` gets a comment saying this may become a configurable policy
   (erase on an explicit unset), which needs the bag to tell "unset" from "not given".
-- **Files,** with no version bump:
+- **Files,** with no version bump (`readBag` has only test callers today):
   - an old Pointer with owner form `Null` reads as `Undefined`, through `ofPointer`;
   - `Undefined` is written as tag 0, which an older build's `coerce` turns into its null pointer
     (`props/def.cc:755-756`);
   - in `readBag`, an `Undefined` for a non-Optional entry is a `BagIssue`, and the entry stays unset
     (`props/value_io.h:103-104`). Graph params from files already fall back after `coerce`
-    (`graph/def.cc:342-350`).
+    (`graph/def.cc:342-350`);
+  - in a block payload, `isRefField` takes a `None` value to mean "a ref field" (`scene/payload_fields.cc:38-41`),
+    so an old Pointer-tagged `Null` field would read as a ref field with no refs. Only old or malformed
+    payloads have one; O1 tests that it fails the read cleanly.
 - **History:** `SetProperty` writes old values back through `setValue`, so `Undefined` undoes too.
 - **UI metadata:** `writeProperty` (`bind/meta.cc:222-253`) adds `"required": true` and `"fromContext"`, and the
   catalog carries them (`bind/catalog.cc:43`, `:83`). A Pointer without a default has none from O1 on.
@@ -217,7 +227,9 @@
   only invocations narrow first (`coercePointer`, `command/literal.cc:272-279`). An object's Ref is typed
   `coredcc.Object` (`scene/object_struct.cc:21`, `scene/object.cc:570`, `api/ref_text.cc:370-372`), so an input
   targeting `coredcc.SceneObject` would refuse every real object through `setInputs`
-  (`bind/run_facades.cc:93`). That is why every input today targets `StructId()`. O2 adds a Runtime-aware
+  (`bind/run_facades.cc:93`). That is why inputs target `StructId()`, except `graphCommand`'s `graph`, which targets
+  `kGraphDefType` (`graph/commands.cc:219-220`) and works because graph refs are typed exactly
+  (`bind/graph_facades.cc:423`). O2 adds a Runtime-aware
   `coerce(rt, def, v)` that narrows as `coercePointer` does, and `PropertyBag::set`/`setAt` overloads taking the
   Runtime; `setInputs`, `rerunLast`, `conformInputs` and `coercePointer` use them.
 - **An overriding member keeps its parent's kind, target (or a subtype) and Optional.** `coredcc.Object`
@@ -232,19 +244,24 @@
 
 - **The rule (owner, OQ-O12):** a command input is required unless it has an explicit default or is marked
   Optional, whatever its kind: a Pointer, a String, an Int, an Enum. "Has a default" means `defaultSet_`: the
-  implicit defaults that `stringProp` and the like give (`""`, `0`) don't count for inputs. A `fromContext`
-  input is filled first (§4.6), so it is missing only when nothing could be captured.
+  implicit defaults that `stringProp` and the like give (`""`, `0`, an enum's first item) don't count for
+  inputs, though the bag still holds them (§4.2). A `fromContext` input is filled first (§4.6), so it is missing
+  only when nothing could be captured.
 - **Struct members and node-type params** aren't affected. A member's value comes from its getter, and a param
   still falls back to its implicit default (`graph/def.cc:350`).
 - **A remembered value fills a required input.** `LastUsedStore::apply` sets it as given
   (`command/last_used.cc:112-121`), so the input isn't missing. Only `fromContext` inputs are never remembered
   (§4.2).
-- **Existing value inputs without an explicit default** become required under the rule, for example
-  `core.block.rename`'s `name` (`command/block_edits.cc:237`), which runs with `""` today. Each one is decided
-  like a Pointer (§4.4): it gets an explicit default that keeps today's behaviour, or it stays required and
-  gets a negative test. `test_optional_inventory` lists them, since they are found by `defaultSet_` alone.
+- **Existing value inputs without an explicit default** become required under the rule. There are many: every
+  `enumProp` and `boolProp` input without `defaultValue`, such as the delta commands' `kind`
+  (`scene/apply_delta.cc:49-52`), the select `mode`, the stroke command's `brush`, `space`, `method`,
+  `radiusIsWorld` and `symmetry` (`tool/stroke_command.cc:288-300`), and `core.block.rename`'s `name`
+  (`command/block_edits.cc:237`). Each one is decided like a Pointer (§4.4): an explicit default that keeps
+  today's behaviour, or required with a negative test. The stroke tool passes its settings only when the store
+  has them (`tool/stroke_tool.cc:189-193`), so those get explicit defaults until O6 makes them `fromContext`.
+  `test_optional_inventory` lists them, since `defaultSet_` alone finds them.
 - **Scripts** type an input from its default (`bind/foreign_command.cc:297-338`), so every script input has
-  one today. A required script value input comes from O5's spec helpers.
+  one today. A required script value input comes from O5's `required(kind)` helper (§4.5).
 - **Checked in `start`,** after `conformInputs` and the `fromContext` capture, before the instance is made and
   before the `canRun` slot. A missing one is FailedPrecondition, "'core.stroke.apply' needs input 'object'".
   - So `canRun` answers no and `invoke` refuses, without the command's own code. Sub-commands, `rerunHead`
@@ -254,7 +271,9 @@
   marks those that can be unset Optional.
 - **Writing `Undefined` to a non-Optional output fails the run, and the command's own `undo` runs** (OQ-O3,
   decided 2026-12-02).
-  - The write returns InvalidArgument, and the executor latches the refusal on the record, so the run fails
+  - The write returns InvalidArgument. C++ writes outputs straight to the bag, often with `.ignore()`
+    (`scene/membership_commands.cc:140`), so the refusal is latched on the bag: a refused `Undefined` write
+    records its Status in the bag, and `execRecord` reads the outputs bag's latch after `exec`. The run fails
     even if `exec` ignored the error.
   - Today a failed exec gets only its sub-commands rolled back (`command/command.h:31-33`,
     `command/executor/executor.cc:223-234`), which would leave the exec's direct edits with nothing to undo
@@ -262,7 +281,8 @@
     with RollForward::Off, then discards the record. If that `undo` fails, the run's error names both.
   - **A new contract for command authors,** written in `command.h`: `undo` may be called after an `exec` that
     failed on an output write, so it must cope with an exec that stopped part-way. In practice: write outputs
-    last, after the edits they describe.
+    last, after the edits they describe. This applies to existing commands too, so O3's audit checks, for each
+    command with a non-Optional output, that it writes the output after capturing its undo state.
   - The re-run plan's §4.1 needs the same cleanup for a block made directly by a re-run command. Both use one
     executor path: "a run that fails after its edits were applied".
   - UberTopo's complex-object command writes such an output (`source/ubertopo/dcc/complex_object.h:79` there).
@@ -280,10 +300,10 @@
 - **Staying working in between:** O2 adds the rules for the kinds that refuse `Undefined` today and leaves
   Pointers as they are. O3 marks every Pointer def that may be empty and turns the rules on for Pointers in
   the same change, so master never has a Pointer that is refused before it is marked.
-- **The audit's tooling is never merged.** To find the Pointers that are empty only at run time, the auditor
-  instruments a throwaway branch: one print where the owner is known (`start`, `setPointer`, `readMember`, the
-  graph param read, `readBag`, output writes), completed with the run's outcome, for example
-  `optional-audit: command 'core.stroke.apply' input 'object' missing; run succeeded`. They run the native
+- **The audit's tooling is never merged.** To find the Pointers that are empty only at run time, and the value
+  inputs that runs leave unset, the auditor instruments a throwaway branch: one print where the owner is
+  known (`start`, `setPointer`, `readMember`, the graph param read, `readBag`, output writes), completed
+  with the run's outcome, for example `OPTIONAL_AUDIT_PRINT command 'core.stroke.apply' input 'object' missing; run succeeded`. They run the native
   tests, the WASM tests and the test app with it (the test app's harness collects the NW.js console over
   CDP), and only the decisions land, in `docs/optional-audit.md` and as `Optional` marks.
   - **The audit is done** when no print comes from a run that succeeded, every inventory line has a decision,
@@ -291,10 +311,15 @@
     isn't enough: a run that succeeds without a "required" input would fail once O3 lands.
 - **No transition code is left at the end.** Each stage's commit leaves nothing that a later stage removes:
   no audit macro, preset, CMake option, test registration or lenient branch in `source/`, `tests/`, `cmake/`,
-  `CMakePresets.json` or `tools/`. O3's review checks this with `git grep -n -i "optional.audit"` over those
-  paths, which must find nothing.
-- **Hosts outside the repo** (UberTopo) mark their own Pointer defs before they take O3, using the throwaway
-  branch or reading their code; `docs/embedding.md` gets a migration note.
+  `CMakePresets.json` or `tools/`. O3's review checks this with `git grep -n OPTIONAL_AUDIT_PRINT` over those
+  paths, which must find nothing. (`optional-audit` itself appears in docs and the inventory's file names.)
+- **The test fixtures are part of the work.** Commands that `tests/` register have about 90 value inputs
+  without a default (for example `tests/command/command_fixture.h:385`, `:422-429`), and tests run them with
+  `newInputs()` (`tests/command/test_command_review.cc:690-691`). The inventory doesn't see them; the throwaway
+  prints do, and each gets an explicit default or a test change in O2 or O3.
+- **Hosts outside the repo** (UberTopo) decide their own Pointer defs *and* their value inputs without an
+  explicit default before they take O2 and O3, using the throwaway branch or reading their code. UberTopo's
+  known cases are in `docs/optional-audit.md`. `docs/embedding.md` gets a migration note covering both.
 
 ### 4.5 Script input specs
 
@@ -308,6 +333,7 @@ defineCommand(ctx, {
     target: pointer('coredcc.SceneObject'),           // required: no default, not Optional
     pivot: optional(pointer('coredcc.SceneObject')),  // Optional Pointer: undefined when unset
     label: optional('String'),                        // Optional String: undefined when unset
+    count: required('Int'),                           // required Int: no default
     active: fromContext('scene.objects.active'),      // §4.6
   },
   outputs: {made: optional(pointer('coredcc.SceneObject'))},
@@ -318,6 +344,7 @@ defineCommand(ctx, {
   - `pointer(target)` → `PointerInput`: a required Pointer input to the struct named `target`.
   - `optional(x)` → `OptionalInput`: `x` is a `PointerInput`, or a kind name (`'Bool' | 'Int' | 'Float' |
     'String' | 'Vec2' | 'Vec3' | 'Vec4'`, what `scriptProp` takes). It has no default (§4.2).
+  - `required(kind)` → `RequiredInput`: a required value input of that kind, with no default.
   - `fromContext(path, {required?})` → `ContextInput` (§4.6). Inputs only.
 - **C++ facades** beside `commandDefInput` (`bind/foreign_command.cc:340-349`): `commandDefPointerInput`,
   `commandDefOptionalInput` (also for outputs) and `commandDefContextInput`. An unknown target struct is
@@ -341,6 +368,9 @@ captures, as that plan's §4.3 already lists (OQ-O8).
   - **`.active` of a collection** (`scene.objects.active`): the target is the collection's `itemStruct`,
     Optional if its `activeMember` is, or if it has none;
   - **a value member:** see "Value members" below;
+  - **a Pointer member with `refine` and `candidates` but no `target`** (`api/struct.h:57-62`,
+    `api/static_resolve.cc:155-162`): the single candidate if there is one, else refused. Nothing in `source/`
+    has one today;
   - **members of the same name that disagree** on target, kind, unit, numeric meta, items or Optional (the path
     crossed a struct whose subtypes declare it differently; graph socket structs declare `value` per type,
     `graph/api.cc:346`): refused at define time, naming them. `PropertyDef::sameAs` isn't used for this, since
@@ -385,7 +415,8 @@ captures, as that plan's §4.3 already lists (OQ-O8).
   - **C++ commands declare the input,** and the capture checks it against the member, as for Pointers.
   - **At capture,** with `rp.member->def()` (no hook is called): the kind must be equal (Float for a
     component), and the unit family too; Enum and Flags values map by key, which catches two lists that drifted
-    apart (the stroke tool's `domain` at `tool/builtins.cc:48-51` and the input at `tool/elements.cc:487-490`).
+    apart (the transform tool's `domain` setting at `tool/builtins.cc:48-51` and the element transform's input at
+    `tool/elements.cc:487-490`).
     Then `coerce` runs, and the result must equal the value read. If it doesn't, the run fails, naming the path.
     `coerce` would otherwise clamp to the hard range (`props/def.cc:677`, `:691`, `:722`), broadcast a scalar
     into a vector (`:707-714`), or ignore units.
@@ -410,10 +441,12 @@ captures, as that plan's §4.3 already lists (OQ-O8).
   `InputsOf` makes required inputs non-optional keys; `fromContext` inputs stay optional, since the context
   fills them. `Typed.run` takes `inputs?` (`bind/ts/typed.ts:201-210`), so `doc.run(id)` would still compile:
   its `inputs` becomes a rest parameter that is required when the command has a required input. `canRun` keeps
-  `inputs?`, since "no, it needs X" is its answer. `WritableOf` leaves `null` out for a required input.
-- **gen-paths emits `'ActiveOptional'`** for a collection whose `activeMember` is Optional, or which has none.
-  Today it emits only `'Active'` (`bind/ts/gen_paths.ts:86`), which can't say whether `.active` adds
-  `| undefined`.
+  `inputs?`, since "no, it needs X" is its answer. `WritableOf` leaves `null` out for a required input, except a
+  `fromContext` one, where `null` means "capture again" (§4.6).
+- **gen-paths emits `'ActiveOptional'` as well as `'Active'`** for a collection whose `activeMember` is
+  Optional, or which has none. Today it emits only `'Active'` (`bind/ts/gen_paths.ts:86`), which can't say
+  whether `.active` adds `| undefined`, and `Items` tests `'Active' extends T['$is']` (`bind/ts/typed.ts:153`),
+  so `'Active'` must stay.
 - **Typed spec helpers** need the root's type. TS can't infer one type argument and take another explicitly, so
   they come from a factory, as `typed<Root, Commands>(ctx)` does:
 
@@ -471,10 +504,10 @@ Beyond those §4 already answers (`.active` with nothing active, component write
 
 | Stage | What | Tests |
 |---|---|---|
-| O1 | §4.1: the rename; `ofPointer` of a null ref is `Undefined`; `nullPointer` gone; `validate`'s Pointer default clause; the readers of §3.3; TS reads and types give `undefined`, writes take `null`. `coerce` still accepts `Undefined` on every Pointer | Every `pointerProp` def registers; old `Null` pointers read `Undefined`, written as tag 0; `formatLiteral`, `parsePointer` and a graph-instance call on an empty member give errors, not aborts; a missing layout container is absent in C++ and TS; TS `get` gives `undefined`, `set(path, null)` clears |
+| O1 | §4.1: the rename; `ofPointer` of a null ref is `Undefined`; `nullPointer` gone; `validate`'s Pointer default clause; the readers of §3.3; TS reads and types give `undefined`, writes take `null`. `coerce` still accepts `Undefined` on every Pointer | Every `pointerProp` def registers; `parsePointer` of `""` gives `Undefined`; an old payload's `Null` Pointer field fails the read cleanly; old `Null` pointers read `Undefined`, written as tag 0; `formatLiteral`, `parsePointer` and a graph-instance call on an empty member give errors, not aborts; a missing layout container is absent in C++ and TS; TS `get` gives `undefined`, `set(path, null)` clears |
 | O2 | §4.2-4.3 for every kind but Pointer, and the decisions for value inputs without an explicit default (an explicit default, or required; recorded in `docs/optional-audit.md`; the required check itself lands in O3): `validate`, `coerce`, bag `isRequired`, struct members, the graph param getter, `coerce(rt, …)` narrowing, the overriding-member check, `blockInputDef` split into input and output helpers, metadata `required`, `test_optional_inventory` | Optional on each kind round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection or with a default is refused; a component write to `Undefined` fails; a non-Optional value def refuses `Undefined`; the inventory has `blockInputDef`'s defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; an override with another Optional fails `validate` |
-| O3 | §4.4: the audit's decisions (`docs/optional-audit.md`, outputs included) and Pointers' rules in one change: the `Optional` marks, `coerce`, the required check in `start` for every kind, Pointer getters, output writes; migration note in `docs/embedding.md`. No audit tooling lands | A def without a decision fails the inventory test; each required input has a negative test, and each newly Optional one a run without it that works; `git grep -n -i "optional.audit"` over `source/`, `tests/`, `cmake/`, `CMakePresets.json` and `tools/` finds nothing; the stroke command's `canRun` without `object` is no, and `core.block.rename`'s without `name` too if it was decided required; a remembered value fills a required input; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error |
-| O5 | §4.5, §4.7 without `fromContext` | `pointer('coredcc.SceneObject')` given `get('scene.activeObject')` runs; a required script input: `canRun` is no without it; an Optional one reads `undefined`; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
+| O3 | §4.4: the audit's decisions (`docs/optional-audit.md`, outputs included) and Pointers' rules in one change: the `Optional` marks, `coerce`, the required check in `start` for every kind, Pointer getters, output writes; migration note in `docs/embedding.md`. No audit tooling lands | A def without a decision fails the inventory test; `core.object.setParent` with `parent=""` clears the parent, and duplicate's `scene=""` uses the active scene; each required input has a negative test, and each newly Optional one a run without it that works; `git grep -n -i "optional.audit"` over `source/`, `tests/`, `cmake/`, `CMakePresets.json` and `tools/` finds nothing; the stroke command's `canRun` without `object` is no, and `core.block.rename`'s without `name` too if it was decided required; a remembered value fills a required input; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error |
+| O5 | §4.5, §4.7 without `fromContext` | `pointer('coredcc.SceneObject')` given `get('scene.activeObject')` runs; a `required('Int')` script input: `canRun` is no without it; an Optional one reads `undefined`; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
 | O6 | §4.6: `fromContext` for C++ and scripts, declared targets in `StaticResolver`, the `captured` flag, typed `fromContext` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type; a wrong-type capture fails the run; `rerunLast` doesn't capture again, but does after an explicit `null`; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; ambiguous paths refused at define time; explicit `null` captures again on a required input; a captured value input isn't remembered, and a second fresh run captures again; `location[1]` and `flags["HIDE"]` capture; a capture that would clamp, broadcast Float into a Vec or change kind fails the run; a dynamic numeric member derives without its hook, and a dynamic Enum member is refused; `lastCommand()` lists the captured inputs |
 
 O5 can start after O2, but its refusal tests need O3. O6 needs O3's required check.
@@ -482,17 +515,19 @@ O5 can start after O2, but its refusal tests need O3. O6 needs O3's required che
 ## 7. Claims this design depends on
 
 1. Nothing treats a null pointer and `None` differently on purpose. Every reader either maps both to "absent"
-   or only meets one of them.
+   or only meets one of them, except `isRefField` on old or malformed payloads (§4.2).
 2. Every null Pointer value is made through `ofPointer`, so normalizing there catches all of them.
 3. The readers that would abort on `Undefined` are found by grepping `asPointer()`, `*…tryPointer()`,
-   `case PropKind::Pointer`, `Type::Pointer` and TS `=== null` (§3.3).
+   `case PropKind::Pointer`, `Type::Pointer` and TS `=== null` (§3.3), plus the places that coerce against a
+   temporary def, which the grep doesn't find (`parsePointer`).
 4. `pointerTo(lib, h)` of a live block never gives a null ref.
-5. Every Pointer def that exists at run time can be listed from the registries (structs, commands, node types
-   and tools), with the test-app host compiled into the native inventory test.
+5. Every Pointer def that `source/` and the test app register can be listed from the registries, with the
+   test-app host compiled into the native inventory test. Test fixtures and UberTopo are found by the throwaway
+   prints instead.
 6. Old files read unchanged, and an older build reads tag 0 into a Pointer as the null pointer.
 7. `canRun` goes through `start`, so capture and the required check there make `canRun` answer for them.
 8. `StaticResolver`, extended to report declared targets and the collection behind `.active`, names one
-   definition for the paths scripts use, whatever subtypes are registered.
+   definition for the paths scripts use, whatever subtypes are registered, or refuses (no single candidate).
 9. Narrowing through `isA` wherever a Runtime sets an input is enough for real targets on Pointer inputs.
 10. One `resolve` per `fromContext` input per `canRun` is cheap enough for graying out buttons.
 11. TypeScript 5.9 keeps literal types through a `const` type parameter, and `At` can type every path the
@@ -574,10 +609,39 @@ The coordinator checked scenario A against the code, and the author the rest. Al
   - **Minor:** §5's old item 5 couldn't happen (`ofPointer` already drops a null ref's type); a sub-command's
     capture repeats on each re-run of its parent. → Removed; §4.6.
 
-v3 hasn't been reviewed.
-
 **After review 2,** the owner decided OQ-O1, OQ-O3, OQ-O5 and OQ-O8. OQ-O3's answer (fail the run and call the
 command's own `undo`) replaced v3's proposal. The owner then ruled out a lenient mode (OQ-O11), which folded O4
 into O3 and moved the audit's tooling to a throwaway branch. A fresh agent investigated OQ-O9 (value members,
 read the code only), and the owner accepted its rules. The owner then made every kind of input required
 unless it has a default or is Optional (OQ-O12). None of these changes has been reviewed.
+
+### Review 3 (2026-12-02, of v3 with the owner's decisions; fresh-context agent; read the code, ran tsc experiments)
+
+The reviewer saw the plan without §9, so some findings repeat older ones. The coordinator checked three
+findings against the code (`parsePointer`, `unsetValue`, `itemStruct`), and the author the rest. All were
+accepted.
+- **Held:** claim 2 (`props/value.cc:249-254`), 4, 6 (`readBag` has only test callers), 7, 10 and 11 (tsc 5.9.3:
+  `x === null` on `T | undefined` compiles, a `const` type parameter keeps `readonly [1,2,3]`, a conditional rest
+  parameter refuses `run('a')` with a required key); roots and `refuseNested` for captures.
+- **Broke, and v4's answers:**
+  - **Scenario 1:** `parsePointer` coerced `""` against a fresh non-Optional def, so `parent=""` couldn't clear
+    an Optional `parent` (claim 3). → It returns `Undefined` before `coerce` (§4.1); an O3 test.
+  - **§4.2 and §4.3 disagreed on unset inputs; scenario 2:** holding `Undefined` for a required input would make
+    `commandDefaults` read Internal errors. → The bag keeps implicit defaults; missing is
+    `isRequired && !wasSet` (§4.2, §4.3).
+  - **Implicit defaults not counting is bigger than stated:** enums and bools without a default, the stroke
+    inputs. → Listed, with the stroke tool's case (§4.3).
+  - **The output latch had no home.** → A latch on the outputs bag that `execRecord` reads (§4.3).
+  - **Scenarios 3 and 4:** UberTopo's and coredcc's test fixtures have value inputs without defaults that
+    `rerunHead` and `runSub` run with `newInputs()`. → Hosts decide value inputs too, UberTopo's list is in
+    the audit doc, and the test fixtures are sized into O2 and O3 (§4.4, claim 5).
+  - **Scenario 5:** `runSub` with an instance always passes `newInputs()`, so a required `core.graph.edit`
+    `name` would refuse every graph edit in an exec. → Noted in the audit doc, with an explicit default.
+  - **Scenario 6:** undo after a failed output write is retroactive. → O3's audit checks the order (§4.3).
+  - **The grep gate matched docs and the inventory.** → `OPTIONAL_AUDIT_PRINT` (§4.4).
+  - **TS:** `'ActiveOptional'` alone broke `Items`; `null` must stay for `fromContext` inputs; no helper made a
+    required script value input. → Both flags, the exception, `required(kind)` (§4.5, §4.7).
+  - **Minor:** `isRefField` and old `Null` fields (§4.2, claim 1); `refine`/`candidates` members (§4.6, claim
+    8); `graphCommand`'s `graph` targets `kGraphDefType` (§4.2); the `domain` attribution (§4.6).
+
+v4 hasn't been reviewed.
