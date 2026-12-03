@@ -426,8 +426,12 @@ UI uses.
   - one cache owned by the block, read by its spatial index and by the render source;
   - attribute columns kept out of the triangulation's stamps, so a UV edit re-sends one layer and no indices;
   - room in an entry for B3's tessellation of curved and surfaced faces, which carries its own positions.
-- **A3 relies on two properties of that plan:** a straight-edged face's render mesh is exactly its
-  triangulation, the same on every machine, and an update after a copy was taken never writes in place.
+  - The plan took all six (its §4.3 and §13, 2026-12-02).
+- **A3 relies on two properties of that plan,** which its author confirmed:
+  - A straight-edged face's render mesh is exactly its triangulation, the same on every machine.
+  - An update never disturbs a copy taken earlier: it writes a page in place only when no copy shares it.
+  - Taking a copy writes only atomic reference counts, but it is still not safe while the owner is updating,
+    so the copy is taken on the owner's thread (as §5, "Threads", already says of the columns).
 
 ### Renderer
 - **The GPU interface is webgpu.h,** with Dawn under it (§5, "The window"). There is no interface of our own
