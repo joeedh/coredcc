@@ -43,6 +43,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Re-run determinism](plans/2026-12-02-rerun-determinism.md): a command without a `redo` slot, re-run on
   redo, makes the same ids (a seeded id stream per record) and reads the same context (a locked scene,
   context-bound inputs, a drift check), so block-making commands can be `RerunSafe`. UberTopo's OQ-D10.
+- [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md): a command lists the blocks it changes; undo and
+  redo deserialize them back in place through a new `assign` slot, and unchanged bytes are shared between
+  steps, as in Blender's memfile undo.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
