@@ -40,6 +40,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
   alone.
+- [Re-run determinism](plans/2026-12-02-rerun-determinism.md): a command without a `redo` slot, re-run on
+  redo, makes the same ids (a seeded id stream per record) and reads the same context (a locked scene,
+  context-bound inputs, a drift check), so block-making commands can be `RerunSafe`. UberTopo's OQ-D10.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
