@@ -303,9 +303,10 @@
 - **The audit's tooling is never merged.** To find the Pointers that are empty only at run time, and the value
   inputs that runs leave unset, the auditor instruments a throwaway branch: one print where the owner is
   known (`start`, `setPointer`, `readMember`, the graph param read, `readBag`, output writes), completed
-  with the run's outcome, for example `OPTIONAL_AUDIT_PRINT command 'core.stroke.apply' input 'object' missing; run succeeded`. They run the native
-  tests, the WASM tests and the test app with it (the test app's harness collects the NW.js console over
-  CDP), and only the decisions land, in `docs/optional-audit.md` and as `Optional` marks.
+  with the run's outcome, for example
+  `OPTIONAL_AUDIT_PRINT command 'core.stroke.apply' input 'object' missing; run succeeded`. They run the
+  native tests, the WASM tests and the test app with it (the test app's harness collects the NW.js console
+  over CDP), and only the decisions land, in `docs/optional-audit.md` and as `Optional` marks.
   - **The audit is done** when no print comes from a run that succeeded, every inventory line has a decision,
     and each input decided required has a test that runs without it and expects the refusal. A label alone
     isn't enough: a run that succeeds without a "required" input would fail once O3 lands.
