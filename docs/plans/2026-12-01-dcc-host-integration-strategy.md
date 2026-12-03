@@ -433,8 +433,10 @@ UI uses.
       one cache replaces the other copies (its OI-UV-5). Until W1b is built, a reader of the capability is
       told "all" after every change.
   - **The owner decided OI-UV-5 on 2026-12-02:** one cache in `dcc/`, owned and updated only by the block,
-    read by its spatial index and by the render source. Whether it also replaces the copies in UberTopo's
-    `FrozenCaches`, `FaceGrid` and `FaceBvh` was not asked and stays open there.
+    read by its spatial index and by the render source.
+    - The owner then widened it in UberTopo's session: `FaceBvh` reads the shared cache too, and keeps its
+      per-tree bounds, tree count and bounds-changed signal. `FrozenCaches` and `FaceGrid` keep their own
+      copies. The plan is committed at UberTopo `3650ade`.
   - Curved and surfaced faces keep their straight triangulation in the cache, flagged as a coarse stand-in,
     so the renderer draws something for them before B3.
 - **A3 relies on two properties of that plan,** which its author confirmed:
