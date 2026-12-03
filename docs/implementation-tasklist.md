@@ -27,7 +27,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
 | 12 | [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md) | after P6 | 11b | planned | — |
 | 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
-| 12b | [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md) | Track A, step 3 (G1–G4) | 12 | planning | — |
+| 12b | [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md) | Track A, step 3 (G1–G4) | 12 | planned: draft 2 after one pressure test; one question open (§8) | — |
 | 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | planned; waits on one more pressure test, which the owner will call | — |
 | 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | planned; waits on the same pressure test | — |
 | 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | C1 done (`3ba5424`, 2026-12-03); C2 and C3 wait on O6 | — |
