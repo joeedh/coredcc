@@ -350,10 +350,22 @@ The pressure test read the code for each (§11).
   - Any other `since` is answered `all()`.
 - Until the cache's `changed_since` exists (the UV plan's W1b), every answer is `all()`, and a selection click
   costs a fill and an upload, as it does now.
-- An attribute asked for by name (`uv.<layout>.coord`) is filled through the corner-to-coedge map. `uv` alone
-  means the layout UberTopo treats as the first.
+- An attribute asked for by name (`uv.<layout>.coord`) is filled through the corner-to-coedge map.
+  - The columns are `float2` already (`uv/layout.h:97`).
+  - **A corner with no UV holds a NaN** (`uv::is_unset_uv`), and `update` fails a fill that writes one. The
+    implementation writes the default, 0, 0, for an unset corner.
+  - **UberTopo has no default layout,** by design: every call names one (`uv/layout.h:17`). So `uv` with no
+    layout named has no natural meaning there. The first name in byte order is deterministic and nobody's
+    choice. What `uv` alone means is part of §8's question 2.
 - `setSkipped` takes the faces with no triangulation, and `setApproximated` the curved and surfaced faces
   given as stand-ins.
+- **Checked by UberTopo's session, 2026-12-03:**
+  - Equal versions mean equal content on both undo paths. An undo from the log writes rows back, so the
+    columns get new stamps. An undo across a barrier puts back a copy of the whole complex with the stamps
+    it had, so `Complex::version()` returns to its old value with the old content.
+  - So a version can go down, and is only ever compared for equality, as §3.5 has it.
+  - `Complex::version()` leaves out the geometry pool. `fill` doesn't need it, unless it caches something
+    keyed by raw pool references.
 
 ## 11. Pressure test record
 One test, 2026-12-03, of draft 1, by a fresh agent given the plan and the three repositories and not the
@@ -411,6 +423,4 @@ author's reasoning. It read code and ran nothing.
 - Whether a typed array that is a view into a larger buffer reaches a span with the right offset on the Node
   and NW.js versions in use.
 - The cost of the poll, and of a WASM fill of a million vertices.
-- Whether every undo path of UberTopo restores a stamp only with the content it had.
-- Whether `uv.<layout>.coord` columns are `float` already.
 - This revision itself.
