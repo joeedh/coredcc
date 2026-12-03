@@ -417,33 +417,35 @@ UI uses.
   - callable on the JavaScript thread. The renderer copies what it needs.
 - **Until A3 and B3 exist, the renderer does not use it.** C2 triangulates UberTopo's complex itself, with
   `FaceTess`, behind a source that has the capability's shape, so the swap stays local to it.
-- **UberTopo plans one shared cache of face triangulations** (`topo::TessCache`, in its UV plan,
-  `docs/plans/2026-12-02-uv-generation.md` §4.3; a plan, not built). UberTopo's implementation of the
-  capability would read it. What A3 asked of it, 2026-12-02:
-  - per-face corner offsets as well as triangle offsets, so a reader can form block-wide indices;
-  - "changed since a stamp" that serves several readers, includes new and deleted faces, and can say "all";
-  - one updater, because a partial update marks the cache current for every reader;
-  - one cache owned by the block, read by its spatial index and by the render source;
-  - attribute columns kept out of the triangulation's stamps, so a UV edit re-sends one layer and no indices;
-  - room in an entry for B3's tessellation of curved and surfaced faces, which carries its own positions.
-  - The plan took all six (its §4.3 and §13, 2026-12-02), in two parts:
-    - with the cache itself (its W1): the offsets, the one updater, the stamps, and entries that carry
-      their own positions;
-    - later (its W1b): "changed since", and finding changed faces without an editor. W1b waited on whether
-      one cache replaces the other copies (its OI-UV-5). Until W1b is built, a reader of the capability is
-      told "all" after every change.
-  - **The owner decided OI-UV-5 on 2026-12-02:** one cache in `dcc/`, owned and updated only by the block,
-    read by its spatial index and by the render source.
-    - The owner then widened it in UberTopo's session: `FaceBvh` reads the shared cache too, and keeps its
-      per-tree bounds, tree count and bounds-changed signal. `FrozenCaches` and `FaceGrid` keep their own
-      copies. The plan is committed at UberTopo `3650ade`.
-  - Curved and surfaced faces keep their straight triangulation in the cache, flagged as a coarse stand-in,
-    so the renderer draws something for them before B3.
-- **A3 relies on two properties of that plan,** which its author confirmed:
-  - A straight-edged face's render mesh is exactly its triangulation, the same on every machine.
-  - An update never disturbs a copy taken earlier: it writes a page in place only when no copy shares it.
-  - Taking a copy writes only atomic reference counts, but it is still not safe while the owner is updating,
-    so the copy is taken on the owner's thread (as §5, "Threads", already says of the columns).
+- **UberTopo plans one shared cache of face triangulations** (`topo::TessCache`; its UV plan,
+  `docs/plans/2026-12-02-uv-generation.md` §4.3 and §14, at UberTopo `3b6b760`; a plan, not built).
+  UberTopo's implementation of the capability reads it. This is the plan after A3's requests of 2026-12-02
+  and a review in UberTopo:
+  - **One cache, one owner** (the owner decided UberTopo's OI-UV-5, 2026-12-02). In `dcc/` the block owns it
+    and is its only updater. Its spatial index, the render source and `FaceBvh` read it. `FaceBvh` keeps the
+    per-tree bounds, tree count and bounds-changed signal coredcc uses.
+  - **One owning thread,** which runs every update and takes every copy: the thread coredcc calls the
+    block's slots from. A copy, once taken, is never disturbed by a later update.
+  - **An entry per face,** found through a per-face table: its corner positions, its triangles as `uint32`
+    corner indices local to the face, and a corner-to-coedge map for straight-edged faces.
+  - **No stored block-wide offsets.** A face whose corner count changes would shift every later face's
+    offset. The cache numbers faces on demand, and a consumer that keeps a numbering (an index buffer) learns
+    which faces' counts changed.
+  - **"Changed since"** takes a generation the reader keeps, so several readers can ask. It lists rebuilt,
+    new and deleted faces, and only real changes: an attribute write reports nothing.
+    - It answers "all" after a full rebuild or drop (a Boolean, a tolerance change, compaction). An ordinary
+      undo gives an exact list.
+    - It is a later work item (W1b) than the cache. Until it is built, a reader is told "all" each time.
+  - **Attribute columns are not in the cache's stamps,** so a UV edit re-sends one layer and no indices.
+  - **Curved and surfaced faces** keep their straight triangulation, flagged as a coarse stand-in. B3's
+    tessellation is a second layer beside it, read where it exists.
+- **What this means for A3:**
+  - The capability's changed ranges are in block-wide arrays, and a face that changes its corner count moves
+    everything after it. The capability must let an implementation report "from here to the end", or "all".
+  - Choosing between B3's layer and the stand-in happens inside UberTopo's implementation. The renderer
+    sees one mesh.
+  - A straight-edged face's render mesh is exactly its triangulation, the same on every machine. UV quality
+    is judged on those triangles, so what is judged is what is drawn.
 
 ### Renderer
 - **The GPU interface is webgpu.h,** with Dawn under it (§5, "The window"). There is no interface of our own
