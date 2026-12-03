@@ -1,0 +1,181 @@
+#pragma once
+
+/** \file
+ * GeometryBuffers: what a caller of the render-geometry capability keeps for one block
+ * (docs/render-geometry.md). It is the storage a block fills, and what a renderer uploads
+ * from.
+ */
+
+#include "coredcc/scene/render_geometry.h"
+
+#include <span>
+
+namespace coredcc {
+
+class Context;
+
+/**
+ * The triangles of one block, kept up to date with `update`.
+ *
+ * - `init` says which attributes are wanted, once.
+ * - `update` asks the block for its version, and fills when that changed. It then checks
+ * what was written: whole triangles, every index below the vertex count, every value
+ * finite, positions inside a box the block gave. A `normal` that isn't unit length is
+ * scaled, and one of no length becomes 0, 0, 1.
+ * - An attribute the block doesn't have is filled: with normals computed from the
+ * triangles, or with its default. `attributeGiven` says which it was.
+ * - A failed update empties the buffers. The block isn't asked to fill again until its
+ * version changes.
+ *
+ * `update` runs on the thread that owns the Library. The arrays stay with their owner; a
+ * render thread gets a copy.
+ */
+class GeometryBuffers {
+public:
+  GeometryBuffers() = default;
+  GeometryBuffers(const GeometryBuffers &) = delete;
+  GeometryBuffers &operator=(const GeometryBuffers &) = delete;
+
+  /** The attributes wanted. InvalidArgument for a name that is empty or given twice, a
+   * count outside 1 to 4, or another count than a role's own. FailedPrecondition the
+   * second time. */
+  Status init(std::span<const GeometryAttribute> attributes);
+
+  /**
+   * Brings the buffers up to date with `block`, which geometryOwner named.
+   *
+   * - FailedPrecondition, with nothing touched, before `init` and while a sticky error is
+   * pending.
+   * - NotFound, and empty buffers, for a block without the capability.
+   * - The error of a fill that failed, again, while the block's version is the one that
+   * failed. The block isn't called for it.
+   */
+  Status update(Context &ctx, BlockHandle block);
+
+  /** Whether the last update left geometry (which may be none: no vertices). */
+  bool valid() const
+  {
+    return valid_;
+  }
+  /** Why not. */
+  const Status &error() const
+  {
+    return error_;
+  }
+
+  uint32_t vertexCount() const
+  {
+    return vertexCount_;
+  }
+  uint32_t indexCount() const
+  {
+    return indexCount_;
+  }
+  /** Three per vertex. */
+  const litestl::util::Vector<float> &positions() const
+  {
+    return positions_;
+  }
+  /** Three per triangle. */
+  const litestl::util::Vector<uint32_t> &indices() const
+  {
+    return indices_;
+  }
+  int attributeCount() const
+  {
+    return int(attributes_.size());
+  }
+  const GeometryAttribute &attributeInfo(int attribute) const
+  {
+    return attributes_[attribute].info;
+  }
+  /** componentCount per vertex. */
+  const litestl::util::Vector<float> &attribute(int attribute) const
+  {
+    return attributes_[attribute].values;
+  }
+  /** Whether the block gave it; if not, it was computed or filled with its default. */
+  bool attributeGiven(int attribute) const
+  {
+    return attributes_[attribute].given;
+  }
+  /** Around every position, with bounds a `float` has; empty for no vertices. */
+  const Box3d &bounds() const
+  {
+    return bounds_;
+  }
+  uint32_t skipped() const
+  {
+    return skipped_;
+  }
+  uint32_t approximated() const
+  {
+    return approximated_;
+  }
+
+  /** Whether an update since clearChanged() changed anything. */
+  bool changed() const
+  {
+    return changed_;
+  }
+  /** Whether everything is to be taken as changed: sizes, positions, indices and every
+   * attribute. */
+  bool changedAll() const
+  {
+    return changedAll_;
+  }
+  /** Changes add up over updates until this. One uploader reads them, and its owner
+   * clears them. */
+  void clearChanged()
+  {
+    changed_ = false;
+    changedAll_ = false;
+  }
+
+  /** Checks all that `update` leaves true, and that normals are unit length. For tests
+   * and debug builds: it reads every value. */
+  Status validate() const;
+
+private:
+  friend class GeometrySink;
+
+  struct Attribute {
+    GeometryAttribute info;
+    GeometryRole role = GeometryRole::None;
+    litestl::util::Vector<float> values;
+    bool given = false;
+  };
+
+  /* Empties the arrays; the attribute list stays. */
+  void clear();
+  /* Empties, and remembers `status` and the version that failed (0 for none). */
+  Status fail(Status status, BlockHandle block, const IfaceTable *table, double version);
+  /* After a fill of everything that returned ok. */
+  Status finish(const GeometrySink &sink);
+  Status checkIndices() const;
+  void fixNormals(Attribute &a);
+  void computeNormals(Attribute &a);
+  void fillDefault(Attribute &a);
+
+  bool inited_ = false;
+  bool valid_ = false;
+  bool changed_ = false;
+  bool changedAll_ = false;
+  Status error_;
+  /* What filled them, or failed to. */
+  BlockHandle block_;
+  const IfaceTable *table_ = nullptr;
+  double version_ = 0.0;
+  double failedVersion_ = 0.0;
+
+  uint32_t vertexCount_ = 0;
+  uint32_t indexCount_ = 0;
+  uint32_t skipped_ = 0;
+  uint32_t approximated_ = 0;
+  Box3d bounds_;
+  litestl::util::Vector<float> positions_;
+  litestl::util::Vector<uint32_t> indices_;
+  litestl::util::Vector<Attribute> attributes_;
+};
+
+} // namespace coredcc

@@ -1,0 +1,171 @@
+#pragma once
+
+/** \file
+ * The render-geometry capability (docs/render-geometry.md): a block gives a renderer
+ * triangles, positions and named attributes, by writing them into arrays the caller keeps
+ * (GeometryBuffers, scene/geometry_buffers.h).
+ */
+
+#include "coredcc/base/iface/iface.h"
+#include "coredcc/base/status.h"
+#include "coredcc/bvh/box.h"
+#include "coredcc/lib/library.h"
+
+#include "litestl/util/string.h"
+#include "litestl/util/vector.h"
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace coredcc {
+
+class GeometryBuffers;
+
+/** What an attribute is for. The roles are coredcc's; None is a name of the block's own. */
+enum class GeometryRole : uint8_t { None, Normal, Uv, Color, Tangent };
+
+/** An attribute's name taken apart: `uv:lightmap` is Uv and "lightmap", `uv` is Uv and no
+ * set. Anything else (`weights`, `uv.a.coord`, `paint:x`) is None, with the whole name as
+ * the set. */
+struct GeometryName {
+  GeometryRole role = GeometryRole::None;
+  std::string_view set;
+};
+GeometryName parseGeometryName(std::string_view name);
+/** Components per vertex of a role's attribute: 3, 2, 4, 4; 0 for None. */
+int geometryRoleComponentCount(GeometryRole role);
+
+/** An attribute a caller wants: one to four floats per vertex. */
+struct GeometryAttribute {
+  /** A role, a role and a set (`uv:lightmap`), or a name of the block's own. */
+  litestl::util::string name;
+  /** 1 to 4. A role's own count, for a role. */
+  int componentCount = 0;
+  /** What a vertex gets when the block doesn't have the attribute, for a name that has no
+   * role. A role has its own: uv 0, 0; color 1, 1, 1, 1; tangent 1, 0, 0, 1; normals are
+   * computed from the triangles. */
+  float fill[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+};
+
+/**
+ * What RenderGeometry::fill writes to: a view of one GeometryBuffers, and of what this
+ * call wants.
+ *
+ * The block calls `begin` once, with the sizes it has now, and then writes runs, in any
+ * order and any number of calls. It may write more than was asked, up to everything, and
+ * not less. An attribute it doesn't have it leaves alone.
+ *
+ * Every write returns a Status. A failed one fails the caller's update whether or not the
+ * block passes it on: a write before `begin`, a second `begin`, a run outside the arrays,
+ * an attribute that doesn't exist, values that aren't whole vertices.
+ */
+class GeometrySink {
+public:
+  explicit GeometrySink(GeometryBuffers &buffers) : buffers_(buffers)
+  {
+  }
+  GeometrySink(const GeometrySink &) = delete;
+  GeometrySink &operator=(const GeometrySink &) = delete;
+
+  /** The attributes wanted. */
+  int attributeCount() const;
+  /** Empty for an index that doesn't exist. */
+  std::string_view attributeName(int attribute) const;
+  /** 0 for an index that doesn't exist. */
+  int attributeComponentCount(int attribute) const;
+  /** Whether everything is wanted: all positions, indices and attributes. */
+  bool wantsAll() const
+  {
+    return true;
+  }
+
+  /** The sizes now: vertices, and indices (three per triangle). The arrays are resized,
+   * keeping what they had; new elements are zero. */
+  Status begin(uint32_t vertexCount, uint32_t indexCount);
+  /** Three floats per vertex, from vertex `first`. */
+  Status writePositions(uint32_t first, std::span<const float> values);
+  /** From index `first`. Counter-clockwise seen from the front. */
+  Status writeIndices(uint32_t first, std::span<const uint32_t> values);
+  /** attributeComponentCount(attribute) floats per vertex, from vertex `first`. */
+  Status writeAttribute(int attribute, uint32_t first, std::span<const float> values);
+
+  /** The same runs, for writing in place: 3 * count floats, and so on. An empty span for a
+   * run that can't be written, which fails the update as a failed write does. */
+  std::span<float> positionsOut(uint32_t first, uint32_t count);
+  std::span<uint32_t> indicesOut(uint32_t first, uint32_t count);
+  std::span<float> attributeOut(int attribute, uint32_t first, uint32_t count);
+
+  /** (optional) A box around every position. The positions written in this fill must lie
+   * inside it. */
+  void setBounds(const Box3d &box);
+  /** (optional) How many parts of the block's geometry were left out: faces that can't be
+   * triangulated, say. A total for the block. */
+  void setSkipped(uint32_t count);
+  /** (optional) How many parts were given as stand-ins. A total for the block. */
+  void setApproximated(uint32_t count);
+
+  static litestl::binding::types::Struct<GeometrySink> *defineBindings();
+
+private:
+  friend class GeometryBuffers;
+
+  Status fail(StatusCode code, const char *what);
+  /* Whether `count` elements from `first` fit in `size`; fails the sink if not. */
+  bool fits(uint32_t first, size_t count, uint32_t size, const char *what);
+
+  GeometryBuffers &buffers_;
+  bool began_ = false;
+  bool hasBounds_ = false;
+  Box3d bounds_;
+  uint32_t skipped_ = 0;
+  uint32_t approximated_ = 0;
+  /* Values written to each array, added up: overlaps count twice. */
+  size_t positionsWritten_ = 0;
+  size_t indicesWritten_ = 0;
+  litestl::util::Vector<size_t> attributesWritten_;
+  /* The first write that failed. */
+  Status error_;
+};
+
+/**
+ * Triangles for a renderer. All coordinates are the block's own. None of the slots may
+ * change anything.
+ *
+ * - `version`: a whole number above 0, at most 2^53. Equal versions mean equal content: a
+ * value never comes back for other content. A counter that only grows does that, and so
+ * does a number made from the content.
+ * - `fill`: writes what `sink` asks for.
+ */
+struct RenderGeometry : IfaceRef {
+  double version() const
+  {
+    return CDCC_CALL(version);
+  }
+  Status fill(GeometrySink &sink) const
+  {
+    return CDCC_CALL(fill, sink);
+  }
+
+  CDCC_INTERFACE(RenderGeometry, "coredcc::RenderGeometry")
+  {
+    BIND_STRUCT_METHOD(st, version, MARGS());
+    BIND_STRUCT_METHOD(st, fill, MARGS("sink"));
+  }
+};
+
+/** The block that carries an object's geometry, and its capability. */
+struct GeometryOwner {
+  BlockHandle block;
+  RenderGeometry geometry;
+
+  explicit operator bool() const
+  {
+    return bool(geometry);
+  }
+};
+/** An object's data block if that has the capability, else the object itself if it has;
+ * else nothing. Either way the geometry is in the data's space (ObjectEval::dataWorld). */
+GeometryOwner geometryOwner(const Library &lib, BlockHandle object);
+
+} // namespace coredcc

@@ -1,7 +1,8 @@
 #pragma once
 
 /* The test app's box data type, `testapp.Box` (TA3): a cube of a half-size, with bounds
- * (Spatial, so it can be picked) and an overlay (OverlayDrawable, so it can be seen). */
+ * (Spatial, so it can be picked), an overlay (OverlayDrawable, so it can be seen) and
+ * triangles (RenderGeometry, so it can be rendered). */
 #include "coredcc/api/context.h"
 #include "coredcc/lib/library.h"
 

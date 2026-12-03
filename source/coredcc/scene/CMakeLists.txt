@@ -10,6 +10,7 @@ coredcc_library(coredcc_scene
     evaluator_batch.cc
     evaluator_dirty.cc
     fbx.cc
+    geometry_buffers.cc
     host_channels.cc
     kept_worlds.cc
     matrix.cc
@@ -28,6 +29,7 @@ coredcc_library(coredcc_scene
     pick_filter.cc
     pick_scene.cc
     query_bindings.cc
+    render_geometry.cc
     scene.cc
     scene_bvh.cc
     scene_io.cc
