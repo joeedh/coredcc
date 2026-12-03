@@ -27,6 +27,56 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
 | 12 | [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md) | after P6 | 11b | planned | — |
 | 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
+| 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | planned; waits on one more pressure test, which the owner will call | — |
+| 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | planned; waits on the same pressure test | — |
+| 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | pressure-tested; C1 can start | — |
+| 16 | [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md) | S1–S4 | — | pressure-tested; S1 can start | — |
+
+## Schedule of plans 13 to 16
+Scheduled 2026-12-02 by the session that owns Track A, at the owner's request through the session that wrote
+the plans. Each plan's §6 has what a stage lands and its tests.
+
+### Order
+| When | Stages | Why there |
+|---|---|---|
+| Now | C1 | Needs nothing else. |
+| Now | S1, then S2, S3, S4 | Need nothing else. S4 needs only S1 to S3. |
+| After the owner's pressure test of 13 and 14 | O1, then O2, then O3 | A chain. O3 is the stage that breaks hosts. |
+| After O2 | O5 can start | Its refusal tests need O3, so it lands after O3. |
+| After O3 | O6 | Needs O3's required check. |
+| After O6 | C2, then C3 | C2 hashes the `fromContext` captures that O6 makes. |
+
+- **C1 and S1 can run side by side** in two worktrees. Both edit `lib/library.cc` and the executor's record
+  code, so the second to merge rebases.
+- **O1 to O3 are worth landing early,** though nothing in milestone 1 of the strategy waits on them: O3 changes
+  what every host's command and property defs must say, and UberTopo and forgedcc are about to write many more
+  of them.
+- **At most 4 worktrees at a time** (`tools/new-worktree.mjs`), counted across every coredcc session.
+
+### O3 and the hosts
+- O3 breaks UberTopo (`docs/optional-audit.md`, "Hosts: UberTopo's known cases"). The session that lands O3
+  sends UberTopo's merge session its instructions just before.
+- forgedcc builds against a coredcc that contains the commit UberTopo names, and UberTopo's adapter tests run in
+  its build. So the order at O3 is:
+  1. O3 lands on coredcc master.
+  2. UberTopo fixes its cases and pins a coredcc with O3.
+  3. forgedcc pins both and fixes its own defs. Until step 2, forgedcc stays on a coredcc from before O3.
+- forgedcc's next step, the material, light and camera blocks (strategy step C3), makes Pointer properties and
+  command inputs. They are written to the rules of plan 13 from the start, so O3 changes little there.
+
+### Against Track A (strategy §14)
+| Track A step | Order against these plans | Why |
+|---|---|---|
+| 2, list, struct and bytes values | After O2 | Both rewrite `props/def.cc`, `props/value.h`, `props/bag.cc` and `props/value_io.h`. O2 gives every kind its Optional rule and an inventory test; the new kinds then come with theirs. |
+| 3, render geometry | Any time | Shares no files with the four plans. It moves ahead of step 2. |
+| 4, what UberTopo's datapath-undo plan needs | D0 to D5b are merged; C1 to C3 are what is left | The re-run plan answers that plan's OQ-D10. |
+| 5, the serializer and schemas in files | After O3 and S1 | O1 changes how an absent Pointer is written, and schemas record Optional. S1 adds the `assign` slot, which the new serializer has to fill. |
+| 6, what shading networks need of `graph/` | After S1 and step 2 | S1 changes how a graph definition is restored and invalidated. List-valued parameters need step 2. |
+
+- **If the pressure test of 13 and 14 is not called before step 2's plan is ready,** the owner decides which
+  goes first. Step 2 first means O2 has to cover three more kinds.
+- **Kits:** a new `register*(Runtime &)` function in any of these stages opens a `CoreKitScope`
+  ([kits.md](kits.md)). `test_bind_kits` fails for a registration of coredcc's that no kit owns.
 
 Each plan file is created in `docs/plans/` when its phase starts, and its row is linked
 then.
@@ -53,7 +103,7 @@ then.
   branch, and go up as PRs against `joeedh/litestl`. Never in `C:\dev\litestl`.
   - The gitlink on master only points at litestl master commits. coredcc work that needs
     an unmerged PR waits on one local branch until the PR merges.
-- **Parallel phase: worktrees, at most 3 at a time.** After P1, P2, P3 and P5 are
+- **Parallel phase: worktrees, at most 4 at a time.** After P1, P2, P3 and P5 are
   independent. Then P4 (after P3) and P5c (after P3 and P5).
   - Worktrees are siblings of the repo: `C:\dev\coredcc-<branch>`.
   - Each branch is rebased onto master and merged with `git merge --ff-only`.

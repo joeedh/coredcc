@@ -755,10 +755,20 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
 2. List, struct and bytes values.
 3. The render-geometry capability (§8 lists what the renderer needs of it).
-4. What UberTopo's `datapath-undo` plan needs.
+4. What UberTopo's `datapath-undo` plan needs. Its stages D0 to D5b are merged; the re-run plan
+   (`2026-12-02-rerun-determinism.md`, stages C1 to C3) is what is left.
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
 6. What shading networks need of `graph/` (§8).
+
+Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
+inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`, "Schedule of plans 13 to 16"):
+- **Step 3 is built before step 2.** Step 2 rewrites the same files in `props/` as the optional-properties
+  plan, so it follows that plan's stage O2. Step 3 shares no files with any of the four.
+- **Step 5 follows the optional-properties plan and the block snapshot's first stage,** and step 6 follows
+  that first stage too.
+- **The optional-properties plan's last stage breaks hosts.** UberTopo fixes its cases and pins first; forgedcc
+  follows. forgedcc's step C3 is written to the new rules from the start.
 
 **Track B, UberTopo**
 1. The vocabulary: what an agent can build today, and the first tasks.
