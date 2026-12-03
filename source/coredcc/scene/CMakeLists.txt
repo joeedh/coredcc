@@ -11,6 +11,7 @@ coredcc_library(coredcc_scene
     evaluator_dirty.cc
     fbx.cc
     geometry_buffers.cc
+    geometry_tangents.cc
     host_channels.cc
     kept_worlds.cc
     matrix.cc
@@ -44,3 +45,5 @@ coredcc_library(coredcc_scene
     coredcc_command
     coredcc_draw
 )
+# MikkTSpace, for geometry_tangents.cc. Private: no header of coredcc's names it.
+target_link_libraries(coredcc_scene PRIVATE coredcc_mikktspace)

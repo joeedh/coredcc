@@ -95,6 +95,9 @@ if(COREDCC_NAPI AND NOT TARGET binding_napi)
   message(FATAL_ERROR "COREDCC_NAPI needs litestl's binding_napi, which this litestl didn't configure")
 endif()
 
+# MikkTSpace, for computed tangents (scene/geometry_tangents.cc).
+add_subdirectory(extern/mikktspace EXCLUDE_FROM_ALL)
+
 add_subdirectory(source/coredcc)
 
 if(COREDCC_BUILD_TESTS)

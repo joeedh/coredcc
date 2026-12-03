@@ -1,0 +1,119 @@
+--- a/mikktspace.c
++++ b/mikktspace.c
+@@ -21,6 +21,10 @@
+  *  3. This notice may not be removed or altered from any source distribution.
+  */
+ 
++/* ALTERED for coredcc (extern/mikktspace/README.md, coredcc.patch): where an allocation
++ * fails, genTangSpace now returns false instead of going on with slower code. The original
++ * is github.com/mmikk/MikkTSpace at commit 3e895b4. */
++
+ #include <assert.h>
+ #include <stdio.h>
+ #include <math.h>
+@@ -162,8 +166,8 @@
+ } STSpace;
+ 
+ static int GenerateInitialVerticesIndexList(STriInfo pTriInfos[], int piTriList_out[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn);
+-static void GenerateSharedVerticesIndexList(int piTriList_in_and_out[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn);
+-static void InitTriInfo(STriInfo pTriInfos[], const int piTriListIn[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn);
++static tbool GenerateSharedVerticesIndexList(int piTriList_in_and_out[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn);
++static tbool InitTriInfo(STriInfo pTriInfos[], const int piTriListIn[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn);
+ static int Build4RuleGroups(STriInfo pTriInfos[], SGroup pGroups[], int piGroupTrianglesBuffer[], const int piTriListIn[], const int iNrTrianglesIn);
+ static tbool GenerateTSpaces(STSpace psTspace[], const STriInfo pTriInfos[], const SGroup pGroups[],
+                              const int iNrActiveGroups, const int piTriListIn[], const float fThresCos,
+@@ -272,7 +276,12 @@
+ 
+ 	// make a welded index list of identical positions and attributes (pos, norm, texc)
+ 	//printf("gen welded index list begin\n");
+-	GenerateSharedVerticesIndexList(piTriListIn, pContext, iNrTrianglesIn);
++	if (!GenerateSharedVerticesIndexList(piTriListIn, pContext, iNrTrianglesIn))
++	{
++		free(piTriListIn);
++		free(pTriInfos);
++		return TFALSE;
++	}
+ 	//printf("gen welded index list end\n");
+ 
+ 	// Mark all degenerate triangles
+@@ -304,7 +313,12 @@
+ 	
+ 	// evaluate triangle level attributes and neighbor list
+ 	//printf("gen neighbors list begin\n");
+-	InitTriInfo(pTriInfos, piTriListIn, pContext, iNrTrianglesIn);
++	if (!InitTriInfo(pTriInfos, piTriListIn, pContext, iNrTrianglesIn))
++	{
++		free(piTriListIn);
++		free(pTriInfos);
++		return TFALSE;
++	}
+ 	//printf("gen neighbors list end\n");
+ 
+ 	
+@@ -448,7 +462,7 @@
+ static void MergeVertsSlow(int piTriList_in_and_out[], const SMikkTSpaceContext * pContext, const int pTable[], const int iEntries);
+ static void GenerateSharedVerticesIndexListSlow(int piTriList_in_and_out[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn);
+ 
+-static void GenerateSharedVerticesIndexList(int piTriList_in_and_out[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn)
++static tbool GenerateSharedVerticesIndexList(int piTriList_in_and_out[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn)
+ {
+ 
+ 	// Generate bounding box
+@@ -499,8 +513,7 @@
+ 		if (piHashCount!=NULL) free(piHashCount);
+ 		if (piHashOffsets!=NULL) free(piHashOffsets);
+ 		if (piHashCount2!=NULL) free(piHashCount2);
+-		GenerateSharedVerticesIndexListSlow(piTriList_in_and_out, pContext, iNrTrianglesIn);
+-		return;
++		return TFALSE;	/* coredcc: was GenerateSharedVerticesIndexListSlow() */
+ 	}
+ 	memset(piHashCount, 0, sizeof(int)*g_iCells);
+ 	memset(piHashCount2, 0, sizeof(int)*g_iCells);
+@@ -544,6 +557,13 @@
+ 		if (iMaxCount<piHashCount[k])
+ 			iMaxCount=piHashCount[k];
+ 	pTmpVert = (STmpVert *) malloc(sizeof(STmpVert)*iMaxCount);
++	if (pTmpVert==NULL)	/* coredcc: was MergeVertsSlow() for each cell */
++	{
++		free(piHashTable);
++		free(piHashCount);
++		free(piHashOffsets);
++		return TFALSE;
++	}
+ 	
+ 
+ 	// complete the merge
+@@ -573,6 +593,7 @@
+ 	free(piHashTable);
+ 	free(piHashCount);
+ 	free(piHashOffsets);
++	return TTRUE;
+ }
+ 
+ static void MergeVertsFast(int piTriList_in_and_out[], STmpVert pTmpVert[], const SMikkTSpaceContext * pContext, const int iL_in, const int iR_in)
+@@ -941,7 +962,7 @@
+ 	return fSignedAreaSTx2<0 ? (-fSignedAreaSTx2) : fSignedAreaSTx2;
+ }
+ 
+-static void InitTriInfo(STriInfo pTriInfos[], const int piTriListIn[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn)
++static tbool InitTriInfo(STriInfo pTriInfos[], const int piTriListIn[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn)
+ {
+ 	int f=0, i=0, t=0;
+ 	// pTriInfos[f].iFlag is cleared in GenerateInitialVerticesIndexList() which is called before this function.
+@@ -1050,7 +1071,7 @@
+ 	{
+ 		SEdge * pEdges = (SEdge *) malloc(sizeof(SEdge)*iNrTrianglesIn*3);
+ 		if (pEdges==NULL)
+-			BuildNeighborsSlow(pTriInfos, piTriListIn, iNrTrianglesIn);
++			return TFALSE;	/* coredcc: was BuildNeighborsSlow() */
+ 		else
+ 		{
+ 			BuildNeighborsFast(pTriInfos, pEdges, piTriListIn, iNrTrianglesIn);
+@@ -1058,6 +1079,7 @@
+ 			free(pEdges);
+ 		}
+ 	}
++	return TTRUE;
+ }
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////////////

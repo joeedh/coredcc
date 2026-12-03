@@ -2,7 +2,7 @@
 
 - **Status:** draft 3. Draft 1 was revised after one pressure test (§11); the revision has not been tested
   again. The owner answered §8's questions and said to build it (2026-12-03).
-- **Built:** stages G1, G2 and G3 (§12). G5 and G4 are left. [render-geometry.md](../render-geometry.md)
+- **Built:** stages G1, G2, G3 and G5 (§12). G4 is left. [render-geometry.md](../render-geometry.md)
   describes what is built.
 - **Origin:** Track A step 3 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§8, "Render geometry"). The architecture plan deferred it as the `Triangles` and `Attributes` capabilities
@@ -487,9 +487,27 @@ author's reasoning. It read code and ran nothing.
   - **The TS classes refuse plain arrays** (`TypeError`), so that one call has one cost on a backend.
   - **Not done:** a script data block type still can't implement an interface, so only object types give
     geometry from a script (§3.7).
+- **G5** (2026-12-03):
+  - **The first run of the tests passed,** so four deliberate breaks were made to see them fail: using
+    the answers of triangles that don't count, not counting conflicts, not settling an answer against the
+    normal, and no check for density. Each failed the test.
+  - **A face without usable UVs** is marked by one UV value for all its vertices. UberTopo asked for a mark
+    while this was built: its editor leaves corners unset inside a face that has UVs elsewhere
+    (`uv/layout.h:20-27`), and 0, 0 beside real UVs would have given a real-looking wrong tangent. The rule
+    that a triangle without UV area doesn't count already did it, so there is no new API.
+  - **A fallback that stays a fallback marks only new vertices,** so a mesh without UVs doesn't upload its
+    default tangents again on each edit.
+  - **Each tangent is settled against its vertex's normal after MikkTSpace returns:** projected, made unit
+    length, and replaced by a perpendicular if too little is left. MikkTSpace normalises a tangent that
+    projects to almost nothing into a unit vector of noise.
+  - **The library is `coredcc_mikktspace`,** not `mikktspace`, so a host with a target of that name has no
+    clash either.
+  - **Not tested:** `TooLarge` and `OutOfMemory`, as §13 says. The patch's three early returns are read, not
+    run: nothing here makes an allocation fail.
 
 ## 13. Stage G5 in detail: computed tangents (2026-12-03)
-Draft 2 of this section, revised after one pressure test (below). Not built.
+Draft 2 of this section, revised after one pressure test (below). Built as written here, 2026-12-03,
+with what building it found in §12.
 
 ### What MikkTSpace is, here
 - **Its own header says not to do this:** "averaging/overwriting tangent spaces by using an already existing
@@ -606,8 +624,10 @@ The test links `mikktspace` too, with its header as a system include.
   -1, 0, 0, -1. Every computed tangent of every mesh below is unit length and at a right angle to its normal.
 - **Against MikkTSpace called directly** for the same corners: the plane, a UV sphere whose seam and poles
   are split, and a pair of quads mirrored in `u` with the seam's vertices given twice. No conflicts in any.
-- **Conflicts:** the mirrored pair with the seam shared: two, and the first side's tangents on the seam. A
-  vertex with three disagreeing corners: one. A sphere with each pole as one vertex: both poles.
+- **Conflicts:** the mirrored pair with the seam shared: two, and the first side's tangents on the seam; with
+  the other side first in the indices, the other side's. A vertex with three disagreeing corners: one. A
+  sphere with each pole as one vertex: valid tangents, whatever MikkTSpace makes of the triangles around a
+  pole (the count isn't pinned: it puts them in one group, and gives them one answer of no length).
 - **Triangles that don't count:** a first triangle with one UV for its corners, sharing a vertex with a good
   one: that vertex has the good triangle's tangent and sign, and no conflict. A triangle with two corners at
   one position, alone: `NoUvArea`. A vertex in no triangle, beside a good mesh: a perpendicular, w of 1. A

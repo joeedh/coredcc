@@ -6,6 +6,7 @@
  * from.
  */
 
+#include "coredcc/scene/geometry_tangents.h"
 #include "coredcc/scene/render_geometry.h"
 
 #include <span>
@@ -13,6 +14,16 @@
 namespace coredcc {
 
 class Context;
+
+/** Where an attribute's values are from. */
+enum class AttributeSource : uint8_t {
+  /** The block wrote them. */
+  Given,
+  /** Normals from the triangles, tangents from MikkTSpace. */
+  Computed,
+  /** The attribute's default. Also everything of a mesh with no vertices. */
+  Default,
+};
 
 /**
  * The triangles of one block, kept up to date with `update`.
@@ -23,7 +34,8 @@ class Context;
  * finite, positions inside a box the block gave. A `normal` that isn't unit length is
  * scaled, and one of no length becomes 0, 0, 1.
  * - An attribute the block doesn't have is filled: with normals computed from the
- * triangles, or with its default. `attributeGiven` says which it was.
+ * triangles, with tangents computed from the normals and the tangent's UV attribute, or
+ * with its default. `attributeSource` says which it was.
  * - A block that can say what changed (RenderGeometry::changes) is asked for those runs
  * only, and those are what `update` marks as changed.
  * - A failed update empties the buffers. The block isn't asked to fill again until its
@@ -101,6 +113,30 @@ public:
   {
     return attributes_[attribute].given;
   }
+  AttributeSource attributeSource(int attribute) const
+  {
+    const Attribute &a = attributes_[attribute];
+    return a.given      ? AttributeSource::Given
+           : a.computed ? AttributeSource::Computed
+                        : AttributeSource::Default;
+  }
+  /**
+   * For a computed `tangent`: how many vertices have corners that wanted different
+   * tangents, where the first one's was kept. A vertex has one tangent, so a mirror seam
+   * whose vertices are shared, or a pole given as one vertex, is wrong on one side. A
+   * block that needs those exact gives such vertices twice, or writes its own tangents.
+   * 0 for any other attribute.
+   */
+  uint32_t tangentConflicts(int attribute) const
+  {
+    return attributes_[attribute].conflicts;
+  }
+  /** Why a `tangent` the block didn't write holds its default, 1, 0, 0, 1, and not
+   * computed values. None for any other attribute. */
+  TangentFallback tangentFallback(int attribute) const
+  {
+    return attributes_[attribute].fallback;
+  }
   /** Around every position, with bounds a `float` has; empty for no vertices. */
   const Box3d &bounds() const
   {
@@ -161,6 +197,10 @@ private:
     litestl::util::Vector<float> values;
     GeometryRuns changed;
     bool given = false;
+    bool computed = false;
+    /* Of a computed tangent. */
+    uint32_t conflicts = 0;
+    TangentFallback fallback = TangentFallback::None;
   };
 
   /* Empties the arrays; the attribute list stays. */
@@ -177,8 +217,18 @@ private:
                        uint32_t oldIndices);
   /* The indices of these runs; all of them by default. */
   Status checkIndices(const GeometryRuns *runs = nullptr) const;
-  void fixNormals(Attribute &a, const GeometryRuns *runs = nullptr);
-  void computeNormals(Attribute &a);
+  /* Three floats for each vertex, in `normals`. */
+  void fixNormals(float *normals, const GeometryRuns *runs = nullptr);
+  void computeNormals(float *normals);
+  /* What a tangent attribute is computed from, as attribute indices: its UV attribute if
+   * the block wrote it, and the first `normal` wanted; -1 for none. */
+  struct TangentSources {
+    int uv = -1;
+    int normal = -1;
+  };
+  TangentSources tangentSources(const Attribute &a) const;
+  /* Fills a tangent attribute the block didn't write: computed, or the default. */
+  void computeTangents(Attribute &a);
   /* From vertex `first` on. */
   void fillDefault(Attribute &a, uint32_t first = 0);
   Status takeBounds(const GeometrySink &sink, const GeometryRuns *written);
@@ -205,6 +255,8 @@ private:
   litestl::util::Vector<float> positions_;
   litestl::util::Vector<uint32_t> indices_;
   litestl::util::Vector<Attribute> attributes_;
+  /* Normals for tangents, when no `normal` is wanted. */
+  litestl::util::Vector<float> scratchNormals_;
 };
 
 } // namespace coredcc

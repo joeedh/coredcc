@@ -1,8 +1,8 @@
 # Render geometry
 
 How a block gives a renderer its triangles, and how a renderer takes them. The plan, with the reasons, is
-[A3](plans/2026-12-03-a3-render-geometry.md). What is described here is built; the plan says what comes next
-(computed tangents).
+[A3](plans/2026-12-03-a3-render-geometry.md). What is described here is built; the plan says what is left
+(timings).
 
 - `RenderGeometry` is a capability, like `Spatial`: an interface that any block type may implement
   (`scene/render_geometry.h`).
@@ -139,10 +139,13 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
   - every value finite;
   - a `normal` of unit length: one that isn't is scaled, and one of no length becomes 0, 0, 1;
   - bounds around every position: the block's own, widened to `float` and checked, or computed.
-- **An attribute the block doesn't have** is filled, and `attributeGiven(i)` is false:
+- **An attribute the block doesn't have** is filled, and `attributeSource(i)` says how: `Given` (the block
+  wrote it), `Computed` or `Default`. `attributeGiven(i)` is true for `Given`.
   - `normal` is computed from the triangles, weighted by area;
-  - `uv` is 0, 0; `color` 1, 1, 1, 1; `tangent` 1, 0, 0, 1;
+  - `tangent` is computed from the normals and its UV attribute ("Computed tangents", below);
+  - `uv` is 0, 0; `color` 1, 1, 1, 1;
   - a name of the block's own gets the fill the renderer stated.
+  - With no vertices nothing is given and nothing is missing: every source is `Default`.
 - **What to upload:**
   - `changed()`: anything at all.
   - `changedAll()`: everything, as after a first fill or a failed one. The lists are then to be ignored.
@@ -155,6 +158,51 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
   fill again until its version changes. The renderer draws nothing for it and reports the error.
 - **`update` refuses while a sticky error is pending,** and touches nothing: take the error first.
 - **`validate()`** checks everything above again. It reads every value, so it is for tests and debug builds.
+
+## Computed tangents
+A renderer that reads a normal map asks for `tangent`, or `tangent:<set>`. When the block doesn't write it,
+coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most bakers use.
+
+- **Ask for what it is made from:** the tangent's UV attribute (`uv` for `tangent`, `uv:<set>` for
+  `tangent:<set>`), which the block has to write, and a `normal`. The order of the names doesn't matter.
+  - Without a `normal` asked for, normals computed from the triangles are used, whatever the block has.
+- **The value:** x, y, z of unit length at a right angle to the vertex's normal, and w of 1 or -1.
+  - The bitangent is `w * cross(normal, tangent)`.
+  - The tangent points the way `u` grows across a triangle and the bitangent the way `v` grows, in the UV
+    values as the block gives them. A renderer that flips `v` for its textures flips the bitangent with it.
+  - The sign comes from a triangle's winding in UV against its winding in space, not from the normal.
+- **It is exact only where a vertex's corners agree.** MikkTSpace answers for each corner of each triangle,
+  and a vertex here has one tangent: that of its first corner, in index order.
+  - `tangentConflicts(i)` counts the vertices where a later corner wanted another tangent (another sign, or
+    more than two degrees away). They are wrong for one of the sides.
+  - It happens on a mirror seam whose vertices are shared, at a pole or an apex given as one vertex, where
+    triangles touch at a point only, and all over a surface given twice with one set of vertices.
+  - A block that needs those exact gives such vertices twice, or writes its own tangents. Only the block can
+    split a vertex.
+- **Triangles that don't count:** one with two corners at one position, and one whose three UVs have no area.
+  A vertex that only such triangles use gets some vector at a right angle to its normal, and a w of 1.
+  - **A block marks a face as having no usable UVs by writing one UV value for all its vertices** (0, 0, say).
+    A NaN isn't a mark: it fails the update.
+- **When nothing is computed** the attribute is 1, 0, 0, 1, its source is `Default`, the update still succeeds,
+  and `tangentFallback(i)` says why:
+
+  | `TangentFallback` | When |
+  |---|---|
+  | `NoUv` | The UV attribute isn't asked for, or the block doesn't write it |
+  | `NoUvArea` | No triangle counts: no triangles, or UVs that are all one value |
+  | `TooDense` | More than 1024 corners at one position (`kTangentMaxCornersAtPosition`) |
+  | `TooLarge` | More than 2^24 triangles (`kTangentMaxTriangles`) |
+  | `OutOfMemory` | MikkTSpace couldn't allocate |
+
+  - A renderer warns for a `Default` tangent on a mesh that has triangles, and reports conflicts above 0.
+  - `TooDense` is there because MikkTSpace recurses once for each triangle around a vertex, and compares
+    them pair by pair.
+- **Changes:** tangents are computed again for every vertex when an update changed a position, an index, the
+  normals used or the UV attribute, and the whole attribute is marked. A change of another attribute alone
+  leaves them. A block that wants cheap edits writes its own.
+- **Cost:** about 300 bytes for each triangle while it runs, and much longer than the fill. It runs only for a
+  renderer that asks for a tangent the block doesn't write.
+- **A block's own tangents are taken as written:** finite, and otherwise unchecked.
 
 ## Limits
 - Triangles only: no lines or points.

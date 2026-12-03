@@ -160,7 +160,11 @@ void GeometryBuffers::clear()
   for (Attribute &a : attributes_) {
     a.values.resize(0);
     a.given = false;
+    a.computed = false;
+    a.conflicts = 0;
+    a.fallback = TangentFallback::None;
   }
+  scratchNormals_.resize(0);
 }
 
 Status GeometryBuffers::fail(Status status,
@@ -401,19 +405,47 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
                            "a value of the attribute '" + name + "' that isn't finite");
       }
       if (a.role == GeometryRole::Normal) {
-        fixNormals(a, everything ? nullptr : &runs);
+        fixNormals(a.values.data(), everything ? nullptr : &runs);
       }
     } else if (a.role == GeometryRole::Normal) {
       /* A triangle's normal reaches all its vertices, so all are made again. */
       if (positionsChanged || indicesChanged) {
-        computeNormals(a);
+        computeNormals(a.values.data());
+        a.computed = vertexCount_ != 0;
         a.changed.resize(0);
         if (vertexCount_ != 0) {
           a.changed.append(GeometryRun{0, vertexCount_});
         }
       }
-    } else if (vertexCount_ > oldVertices) {
+    } else if (a.role != GeometryRole::Tangent && vertexCount_ > oldVertices) {
       fillDefault(a, oldVertices);
+      a.changed.append(GeometryRun{oldVertices, vertexCount_ - oldVertices});
+      joinRuns(a.changed);
+    }
+  }
+  /* Tangents, once every normal is settled: made again when anything they are made from
+   * changed. */
+  for (Attribute &a : attributes_) {
+    if (a.role != GeometryRole::Tangent || a.given) {
+      continue;
+    }
+    bool again = everything || positionsChanged || indicesChanged;
+    const TangentSources from = tangentSources(a);
+    for (const int source : {from.uv, from.normal}) {
+      again = again || (source >= 0 && sink.attributeRuns_[source].size() != 0);
+    }
+    if (!again) {
+      continue;
+    }
+    const bool was = a.computed;
+    computeTangents(a);
+    if (was || a.computed) {
+      a.changed.resize(0);
+      if (vertexCount_ != 0) {
+        a.changed.append(GeometryRun{0, vertexCount_});
+      }
+    } else if (vertexCount_ > oldVertices) {
+      /* The default before and after: only the tail is new. */
       a.changed.append(GeometryRun{oldVertices, vertexCount_ - oldVertices});
       joinRuns(a.changed);
     }
@@ -494,13 +526,13 @@ Status GeometryBuffers::checkIndices(const GeometryRuns *runs) const
   return Status();
 }
 
-void GeometryBuffers::fixNormals(Attribute &a, const GeometryRuns *runs)
+void GeometryBuffers::fixNormals(float *normals, const GeometryRuns *runs)
 {
   const GeometryRun whole{0, vertexCount_};
   const GeometryRun *list = runs ? runs->data() : &whole;
   const size_t count = runs ? runs->size() : 1;
   for (size_t r = 0; r < count; r++) {
-    float *n = a.values.data() + size_t(list[r].first) * 3;
+    float *n = normals + size_t(list[r].first) * 3;
     for (size_t v = 0; v < list[r].count; v++, n += 3) {
       const float len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
       if (len2 > 0.9998f && len2 < 1.0002f) {
@@ -520,9 +552,9 @@ void GeometryBuffers::fixNormals(Attribute &a, const GeometryRuns *runs)
   }
 }
 
-void GeometryBuffers::computeNormals(Attribute &a)
+void GeometryBuffers::computeNormals(float *normals)
 {
-  float *n = a.values.data();
+  float *n = normals;
   const float *p = positions_.data();
   const uint32_t *ix = indices_.data();
   for (size_t i = 0; i < size_t(vertexCount_) * 3; i++) {
@@ -545,7 +577,60 @@ void GeometryBuffers::computeNormals(Attribute &a)
       out[2] += c[2];
     }
   }
-  fixNormals(a);
+  fixNormals(normals);
+}
+
+GeometryBuffers::TangentSources GeometryBuffers::tangentSources(const Attribute &a) const
+{
+  const std::string_view set =
+      parseGeometryName(std::string_view(a.info.name.c_str(), a.info.name.size())).set;
+  const std::string uv = set.empty() ? std::string("uv") : "uv:" + std::string(set);
+  TangentSources from;
+  for (int i = 0; i < attributeCount(); i++) {
+    const Attribute &other = attributes_[i];
+    const std::string_view name(other.info.name.c_str(), other.info.name.size());
+    if (from.uv < 0 && other.given && name == uv) {
+      from.uv = i;
+    }
+    if (from.normal < 0 && other.role == GeometryRole::Normal) {
+      from.normal = i;
+    }
+  }
+  return from;
+}
+
+void GeometryBuffers::computeTangents(Attribute &a)
+{
+  a.computed = false;
+  a.conflicts = 0;
+  const TangentSources from = tangentSources(a);
+  if (from.uv < 0) {
+    a.fallback = TangentFallback::NoUv;
+    fillDefault(a);
+    return;
+  }
+  const float *normals = nullptr;
+  if (from.normal >= 0) {
+    normals = attributes_[from.normal].values.data();
+  } else {
+    scratchNormals_.resize(size_t(vertexCount_) * 3);
+    computeNormals(scratchNormals_.data());
+    normals = scratchNormals_.data();
+  }
+  detail::TangentMesh mesh;
+  mesh.positions = {positions_.data(), size_t(vertexCount_) * 3};
+  mesh.normals = {normals, size_t(vertexCount_) * 3};
+  mesh.uvs = {attributes_[from.uv].values.data(), size_t(vertexCount_) * 2};
+  mesh.indices = {indices_.data(), size_t(indexCount_)};
+  const detail::TangentResult result =
+      detail::computeTangents(mesh, {a.values.data(), size_t(vertexCount_) * 4});
+  a.fallback = result.fallback;
+  if (result.fallback != TangentFallback::None) {
+    fillDefault(a);
+    return;
+  }
+  a.computed = true;
+  a.conflicts = result.conflicts;
 }
 
 void GeometryBuffers::fillDefault(Attribute &a, uint32_t first)
@@ -603,6 +688,9 @@ Status GeometryBuffers::finish(const GeometrySink &sink)
     const size_t written = sink.attributesWritten_[i];
     /* With no vertices there is nothing to give: it counts as not given. */
     a.given = written != 0 && written >= wanted;
+    a.computed = false;
+    a.conflicts = 0;
+    a.fallback = TangentFallback::None;
     if (written != 0 && written < wanted) {
       return bufferError(StatusCode::FailedPrecondition,
                    "fill wrote a part of the attribute '" + name + "'");
@@ -615,12 +703,19 @@ Status GeometryBuffers::finish(const GeometrySink &sink)
   for (Attribute &a : attributes_) {
     if (a.role == GeometryRole::Normal) {
       if (a.given) {
-        fixNormals(a);
+        fixNormals(a.values.data());
       } else {
-        computeNormals(a);
+        computeNormals(a.values.data());
+        a.computed = vertexCount_ != 0;
       }
-    } else if (!a.given) {
+    } else if (!a.given && a.role != GeometryRole::Tangent) {
       fillDefault(a);
+    }
+  }
+  /* Once every normal is settled, whatever the order they were asked for in. */
+  for (Attribute &a : attributes_) {
+    if (a.role == GeometryRole::Tangent && !a.given) {
+      computeTangents(a);
     }
   }
 
@@ -661,6 +756,23 @@ Status GeometryBuffers::validate() const
         !allFinite(a.values.data(), a.values.size()))
     {
       return bufferError(StatusCode::Internal, "an attribute of the wrong size, or not finite");
+    }
+    if (a.role == GeometryRole::Tangent && a.computed) {
+      const int normal = tangentSources(a).normal;
+      const float *n = normal >= 0 ? attributes_[normal].values.data() : nullptr;
+      const float *t = a.values.data();
+      for (size_t v = 0; v < vertexCount_; v++, t += 4) {
+        const float len2 = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
+        const float along =
+            n ? t[0] * n[v * 3] + t[1] * n[v * 3 + 1] + t[2] * n[v * 3 + 2] : 0.0f;
+        if (!(len2 > 0.999f && len2 < 1.001f) || !(std::fabs(along) < 1e-3f) ||
+            (t[3] != 1.0f && t[3] != -1.0f))
+        {
+          return bufferError(StatusCode::Internal,
+                             "a computed tangent that isn't unit length, at a right angle "
+                             "to its normal, with a sign of 1 or -1");
+        }
+      }
     }
     if (a.role != GeometryRole::Normal) {
       continue;

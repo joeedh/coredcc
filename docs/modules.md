@@ -87,6 +87,8 @@ A module uses those above it, and no others.
   `ElementAccess`. A host's own objects take part with these.
 - `render_geometry.h` and `geometry_buffers.h`: `RenderGeometry`, the capability that gives a renderer a
   block's triangles, and `GeometryBuffers`, what the renderer keeps ([render-geometry.md](render-geometry.md)).
+  `geometry_tangents.h` computes tangents for it with MikkTSpace, which is in `extern/mikktspace` with a
+  small change (its `README.md`).
 - `object.h` and `scene.h`: coredcc's own object and scene. `evaluateScene` computes world transforms and
   bounds.
 - `transform.h`: `TransformModel`, for transform types. `models.h` has the built-in ones.
