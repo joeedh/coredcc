@@ -129,6 +129,13 @@ test('a renderer crash is detected and its artifacts are kept', async () => {
     app.client.send('Page.crash').catch(() => {})
     const reply = await app.client.call('info', [], {timeoutMs: 5000})
     assert.equal(reply.ok, false)
+    /* The call can time out before the socket closes: a crashed renderer takes longer than that to go on a
+     * loaded machine. The app exits after a crash, and by then the socket has closed. */
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), 30000)))
+    const exited = await Promise.race([app.exited.then(() => true), late])
+    clearTimeout(timer)
+    assert.ok(exited, 'the app exits after its renderer crashed')
     assert.ok(app.crashed(), 'socket closed without close()')
   } finally {
     await app.close()
