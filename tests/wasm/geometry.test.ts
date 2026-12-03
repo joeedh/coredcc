@@ -192,6 +192,10 @@ test('the sink says what is wanted, and is closed when the slot returns', () => 
       runs: [sink.positionRuns, sink.indexRuns, sink.attributeRuns('uv'), sink.attributeRuns('nope')],
     }
     fillFrom(meshes.get(key)!, sink)
+    /* By name, an attribute no one asked for is skipped: a script writes what it has. */
+    assert.equal(sink.writeAttribute('nope', 0, new Float32Array(4)), false)
+    assert.equal(sink.writeAttribute('uv', 0, meshes.get(key)!.uvs), true)
+    assert.throws(() => sink.writeAttribute('nope', 0, [0] as never), /takes a Float32Array/)
     sink.setBounds([-1, -1, -1, 2, 2, 2])
     sink.setSkipped(2)
     sink.setApproximated(1)
@@ -247,7 +251,7 @@ test('a failing script fails the update with its message, and leaves no sticky e
     [/GeometrySink: /, StatusCode.OutOfRange, (s) => (s.begin(4, 12), s.writeIndices(10, new Uint32Array(3)))],
     [/takes a Float32Array/, StatusCode.Internal, (s) => (s.begin(4, 12), s.writePositions(0, [0, 0, 0] as never))],
     [/takes a Uint32Array/, StatusCode.Internal, (s) => (s.begin(4, 12), s.writeIndices(0, new Uint16Array(3) as never))],
-    [/isn't a wanted attribute/, StatusCode.Internal, (s) => (s.begin(4, 12), s.writeAttribute('nope', 0, new Float32Array(4)))],
+    [/wasn't asked for/, StatusCode.InvalidArgument, (s) => (s.begin(4, 12), s.writeAttribute(9, 0, new Float32Array(4)))],
     [/whole number/, StatusCode.Internal, (s) => s.begin(-1, 12)],
     [/whole number/, StatusCode.Internal, (s) => s.begin(4.5, 12)],
     [/without calling begin/, StatusCode.FailedPrecondition, () => undefined],
@@ -338,8 +342,13 @@ test('with changes, the script is asked for the runs it listed', () => {
   /* A moved vertex: its position and its attributes, and the normals coredcc computes. */
   mesh.version = 5
   mesh.positions[7] = 3
-  inChanges = (_key, _since, sink) => sink.vertices(2, 1)
+  let kept: GeometryChangeSink | undefined
+  inChanges = (_key, _since, sink) => {
+    kept = sink
+    sink.vertices(2, 1)
+  }
   let r = update(o)
+  assert.throws(() => kept!.all(), /valid during the call/)
   assert.deepEqual(calls.since, [1])
   assert.deepEqual(asked, {all: false, positions: [{first: 2, count: 1}], indices: [], uv: [{first: 2, count: 1}], normal: []})
   assert.deepEqual([r.changedAll, r.resized, r.positions, r.indices], [false, false, [[2, 1]], []])
@@ -415,6 +424,25 @@ test('inside fill, coredcc is Busy: the script keeps its geometry itself', () =>
   assert.equal(update(o).valid, true)
   assert.ok(wrote instanceof ScriptError && wrote.code === StatusCode.Busy, String(wrote))
   assert.ok(read instanceof ScriptError && read.code === StatusCode.Busy, String(read))
+
+  /* The same inside `version` and `changes`. */
+  const live = make('host.live', 2)
+  update(live)
+  const seen: unknown[] = []
+  const tryRead = () => {
+    try {
+      cdcc.get(ctx, 'count')
+    } catch (e) {
+      seen.push(e)
+    }
+  }
+  inFill = undefined
+  inVersion = (key) => (tryRead(), meshes.get(key)!.version)
+  inChanges = () => tryRead()
+  meshes.get(2)!.version = 2
+  assert.equal(update(live).valid, true)
+  assert.equal(seen.length, 2)
+  assert.ok(seen.every((e) => e instanceof ScriptError && e.code === StatusCode.Busy), String(seen))
 })
 
 test('measure: a fill from a script, and a frame over 1,000 unchanged script objects', () => {

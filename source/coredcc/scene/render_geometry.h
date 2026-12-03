@@ -48,6 +48,11 @@ struct GeometryAttribute {
   float fill[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 
+/** The most vertices and indices one block may give: `begin` refuses more. With them no
+ * array's size in bytes passes 32 bits, which matters for a WASM build. */
+inline constexpr uint32_t kGeometryMaxVertices = uint32_t(1) << 26;
+inline constexpr uint32_t kGeometryMaxIndices = uint32_t(3) << 26;
+
 /** A run of vertices, or of indices. */
 struct GeometryRun {
   uint32_t first = 0;
@@ -102,7 +107,8 @@ public:
   }
 
   /** The sizes now: vertices, and indices (three per triangle). The arrays are resized,
-   * keeping what they had; new elements are zero. */
+   * keeping what they had; new elements are zero. OutOfRange past kGeometryMaxVertices or
+   * kGeometryMaxIndices, and for sizes there is no memory for. */
   Status begin(uint32_t vertexCount, uint32_t indexCount);
   /** Three floats per vertex, from vertex `first`. */
   Status writePositions(uint32_t first, std::span<const float> values);
@@ -132,8 +138,9 @@ private:
   friend class GeometryBuffers;
 
   Status fail(StatusCode code, const char *what);
-  /* Whether `count` elements from `first` fit in `size`; fails the sink if not. */
-  bool fits(uint32_t first, size_t count, uint32_t size, const char *what);
+  /* Whether `count` elements from `first` fit in `size`: ok, or the failure, which the
+   * sink then remembers. */
+  Status fits(uint32_t first, size_t count, uint32_t size, const char *what);
 
   /* Notes a write that isn't inside one wanted run. */
   void noteWrite(const GeometryRuns &wanted, uint32_t first, uint32_t count);

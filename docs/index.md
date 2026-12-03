@@ -76,6 +76,7 @@ A fresh review of each feature's API, and what became of each finding.
 | P5c | [scene evaluator](reports/feature-report-scene-evaluator-2026-11-25.md) |
 | P6a | [N-API addon](reports/feature-report-napi-2026-11-28.md) |
 | P6b | [API for script hosts](reports/feature-report-p6b-2026-11-30.md) |
+| A3 | [The render-geometry capability](reports/feature-report-render-geometry-2026-12-03.md) |
 
 ## Measurements and research
 - [BVH leaf size](bvh-leafsize.md), written by `tools/bench-bvh.mjs`.

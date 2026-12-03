@@ -167,7 +167,10 @@ uint32_t hashPoint(const float *p)
     h = (h ^ bits) * 16777619u;
     h ^= h >> 15;
   }
-  return h;
+  /* Mixed once more, so that the last coordinate doesn't choose the slot by itself. */
+  h = (h ^ (h >> 16)) * 0x85ebca6bu;
+  h = (h ^ (h >> 13)) * 0xc2b2ae35u;
+  return h ^ (h >> 16);
 }
 
 /* Whether the triangles in `faces` crowd too many corners at one position for MikkTSpace:
@@ -191,6 +194,10 @@ bool tooDense(const TangentMesh &mesh, const std::vector<uint32_t> &faces, uint3
   /* The first vertex seen at each position, plus one; 0 for an empty slot. */
   std::vector<uint32_t> table(slots, 0);
   const float *positions = mesh.positions.data();
+  /* A table half empty is found in a step or two. Positions made to share their slots
+   * would take a step for each pair: such a mesh is refused. */
+  size_t steps = 0;
+  const size_t mostSteps = vertexCount * 64 + 1024;
   for (size_t v = 0; v < vertexCount; v++) {
     if (corners[v] == 0) {
       continue;
@@ -199,6 +206,9 @@ bool tooDense(const TangentMesh &mesh, const std::vector<uint32_t> &faces, uint3
     size_t slot = hashPoint(p) & (slots - 1);
     while (table[slot] != 0 && !samePoint(positions + size_t(table[slot] - 1) * 3, p)) {
       slot = (slot + 1) & (slots - 1);
+      if (++steps > mostSteps) {
+        return true;
+      }
     }
     if (table[slot] == 0) {
       table[slot] = uint32_t(v) + 1;
@@ -281,6 +291,13 @@ TangentResult computeTangents(const TangentMesh &mesh, std::span<float> out)
   const float *positions = mesh.positions.data();
   const float *uvs = mesh.uvs.data();
 
+  /* Before anything of the mesh's size is allocated here. */
+  if (triangleCount > kTangentMaxTriangles ||
+      vertexCount > size_t(kTangentMaxTriangles) * 3)
+  {
+    result.fallback = TangentFallback::TooLarge;
+    return result;
+  }
   Job job;
   job.mesh = &mesh;
   job.out = out;
@@ -308,10 +325,6 @@ TangentResult computeTangents(const TangentMesh &mesh, std::span<float> out)
   }
   if (goodCount == 0) {
     result.fallback = TangentFallback::NoUvArea;
-    return result;
-  }
-  if (job.faces.size() > kTangentMaxTriangles) {
-    result.fallback = TangentFallback::TooLarge;
     return result;
   }
   if (tooDense(mesh, job.faces, kTangentMaxCornersAtPosition)) {

@@ -62,6 +62,21 @@ void joinRuns(GeometryRuns &runs)
   runs.resize(last + 1);
 }
 
+/* Cuts sorted runs off at `size`. */
+void clipRuns(GeometryRuns &runs, uint32_t size)
+{
+  size_t kept = 0;
+  for (size_t i = 0; i < runs.size(); i++) {
+    GeometryRun r = runs[int(i)];
+    if (r.first >= size) {
+      break;
+    }
+    r.count = r.count < size - r.first ? r.count : size - r.first;
+    runs[int(kept++)] = r;
+  }
+  runs.resize(kept);
+}
+
 void addRuns(GeometryRuns &into, const GeometryRuns &from)
 {
   for (const GeometryRun &r : from) {
@@ -172,10 +187,12 @@ Status GeometryBuffers::fail(Status status,
                              const IfaceTable *table,
                              double version)
 {
+  /* An uploader has something to drop only if there was something. */
+  const bool had = valid_;
   clear();
   valid_ = false;
-  changed_ = true;
-  changedAll_ = true;
+  changed_ = changed_ || had;
+  changedAll_ = changedAll_ || had;
   block_ = block;
   table_ = table;
   version_ = 0.0;
@@ -195,6 +212,9 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
                  "a sticky error is pending; take it first");
   }
   const Library *lib = ctx.library();
+  /* A handle names a block of one Library only. */
+  const bool sameLibrary = lib == library_;
+  library_ = lib;
   const RenderGeometry geometry =
       lib ? lib->query<RenderGeometry>(block) : RenderGeometry();
   if (!geometry) {
@@ -210,7 +230,7 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
     return none;
   }
 
-  const bool same = block == block_ && geometry.table() == table_;
+  const bool same = sameLibrary && block == block_ && geometry.table() == table_;
   const double version = geometry.version();
   if (rt.hasStickyError()) {
     return fail(rt.takeStickyError(), block, geometry.table(), 0.0);
@@ -228,7 +248,9 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
   if (same && !valid_ && failedVersion_ != 0.0 && version == failedVersion_) {
     return error_;
   }
-  if (same && valid_ && geometry.hasChanges()) {
+  /* From no vertices there is nothing to compare with: which attributes the block has is
+   * only known from a fill of everything. */
+  if (same && valid_ && vertexCount_ != 0 && geometry.hasChanges()) {
     bool refill = false;
     Status changed = updateChanged(rt, geometry, refill);
     if (!refill) {
@@ -278,7 +300,8 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
     return rt.takeStickyError();
   }
   CDCC_TRY(told.error_);
-  if (told.all_) {
+  /* To no vertices is a fill of everything too: nothing is given by an empty block. */
+  if (told.all_ || (told.resized_ && told.vertexCount_ == 0)) {
     refill = true;
     return Status();
   }
@@ -343,6 +366,16 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
   for (int i = 0; i < attributeCount(); i++) {
     addRuns(attributes_[i].changed, sink.attributeRuns_[i]);
     joinRuns(attributes_[i].changed);
+  }
+  /* Runs of earlier updates may reach past sizes that shrank since. */
+  if (vertexCount_ < oldVertices) {
+    clipRuns(changedPositions_, vertexCount_);
+    for (Attribute &a : attributes_) {
+      clipRuns(a.changed, vertexCount_);
+    }
+  }
+  if (indexCount_ < oldIndices) {
+    clipRuns(changedIndices_, indexCount_);
   }
   return Status();
 }
@@ -429,7 +462,9 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
     if (a.role != GeometryRole::Tangent || a.given) {
       continue;
     }
-    bool again = everything || positionsChanged || indicesChanged;
+    /* What `changes` listed decides, as for what is marked: a write outside it isn't a
+     * change. */
+    bool again = positionsChanged || indicesChanged;
     const TangentSources from = tangentSources(a);
     for (const int source : {from.uv, from.normal}) {
       again = again || (source >= 0 && sink.attributeRuns_[source].size() != 0);
@@ -450,8 +485,8 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
       joinRuns(a.changed);
     }
   }
-  if (positionsChanged) {
-    CDCC_TRY(takeBounds(sink, everything ? nullptr : &sink.positionRuns_));
+  if (positionsChanged || sink.hasBounds_) {
+    CDCC_TRY(takeBounds(sink));
   }
   if (sink.hasSkipped_) {
     skipped_ = sink.skipped_;
@@ -462,14 +497,16 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
   return Status();
 }
 
-Status GeometryBuffers::takeBounds(const GeometrySink &sink, const GeometryRuns *written)
+Status GeometryBuffers::takeBounds(const GeometrySink &sink)
 {
+  /* Every position is looked at, also after a fill of a few runs: a box that the block
+   * gives has to hold what it didn't write this time too. */
   const float *p = positions_.data();
+  Box3d box;
+  for (size_t v = 0; v < vertexCount_; v++) {
+    box.include(double(p[v * 3]), double(p[v * 3 + 1]), double(p[v * 3 + 2]));
+  }
   if (!sink.hasBounds_ || vertexCount_ == 0) {
-    Box3d box;
-    for (size_t v = 0; v < vertexCount_; v++) {
-      box.include(double(p[v * 3]), double(p[v * 3 + 1]), double(p[v * 3 + 2]));
-    }
     bounds_ = box;
     return Status();
   }
@@ -477,23 +514,8 @@ Status GeometryBuffers::takeBounds(const GeometrySink &sink, const GeometryRuns 
   for (int k = 0; k < 3; k++) {
     given.min[k] = floatBelow(sink.bounds_.min[k]);
     given.max[k] = floatAbove(sink.bounds_.max[k]);
-  }
-  /* The positions written with the box have to lie inside it. */
-  Box3d box;
-  const GeometryRun whole{0, vertexCount_};
-  const GeometryRun *runs = written ? written->data() : &whole;
-  const size_t runCount = written ? written->size() : 1;
-  for (size_t r = 0; r < runCount; r++) {
-    const size_t end = size_t(runs[r].first) + runs[r].count;
-    for (size_t v = runs[r].first; v < end; v++) {
-      box.include(double(p[v * 3]), double(p[v * 3 + 1]), double(p[v * 3 + 2]));
-    }
-  }
-  for (int k = 0; k < 3; k++) {
     /* Written so that a NaN in the block's box fails too. */
-    if (!(given.min[k] <= given.max[k]) ||
-        (!box.empty() && !(given.min[k] <= box.min[k] && box.max[k] <= given.max[k])))
-    {
+    if (!(given.min[k] <= box.min[k] && box.max[k] <= given.max[k])) {
       return bufferError(StatusCode::InvalidArgument,
                          "a position outside the bounds the block gave");
     }
@@ -534,9 +556,18 @@ void GeometryBuffers::fixNormals(float *normals, const GeometryRuns *runs)
   for (size_t r = 0; r < count; r++) {
     float *n = normals + size_t(list[r].first) * 3;
     for (size_t v = 0; v < list[r].count; v++, n += 3) {
-      const float len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+      float len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
       if (len2 > 0.9998f && len2 < 1.0002f) {
         continue;
+      }
+      if (!(len2 <= (std::numeric_limits<float>::max)())) {
+        /* Too long for its square: brought down by its largest part first. */
+        const float most =
+            (std::max)({std::fabs(n[0]), std::fabs(n[1]), std::fabs(n[2])});
+        n[0] = n[0] / most;
+        n[1] = n[1] / most;
+        n[2] = n[2] / most;
+        len2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
       }
       if (len2 < 1e-30f) {
         n[0] = 0.0f;
@@ -560,13 +591,23 @@ void GeometryBuffers::computeNormals(float *normals)
   for (size_t i = 0; i < size_t(vertexCount_) * 3; i++) {
     n[i] = 0.0f;
   }
+  /* Positions past 1e15 would overflow the cross products and their sums: those meshes
+   * are brought down by a power of two, which changes no other mesh's result. */
+  float most = 0.0f;
+  for (size_t i = 0; i < size_t(vertexCount_) * 3; i++) {
+    most = (std::max)(most, std::fabs(p[i]));
+  }
+  const float shrink = most > 1e15f ? std::ldexp(1.0f, -(std::ilogb(most) + 1)) : 1.0f;
   /* A cross product's length is twice the triangle's area, so the sum is area-weighted. */
   for (size_t t = 0; t + 2 < indexCount_; t += 3) {
     const float *q0 = p + size_t(ix[t]) * 3;
     const float *q1 = p + size_t(ix[t + 1]) * 3;
     const float *q2 = p + size_t(ix[t + 2]) * 3;
-    const float e1[3] = {q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]};
-    const float e2[3] = {q2[0] - q0[0], q2[1] - q0[1], q2[2] - q0[2]};
+    float e1[3], e2[3];
+    for (int k = 0; k < 3; k++) {
+      e1[k] = q1[k] * shrink - q0[k] * shrink;
+      e2[k] = q2[k] * shrink - q0[k] * shrink;
+    }
     const float c[3] = {e1[1] * e2[2] - e1[2] * e2[1],
                         e1[2] * e2[0] - e1[0] * e2[2],
                         e1[0] * e2[1] - e1[1] * e2[0]};
@@ -719,7 +760,7 @@ Status GeometryBuffers::finish(const GeometrySink &sink)
     }
   }
 
-  CDCC_TRY(takeBounds(sink, nullptr));
+  CDCC_TRY(takeBounds(sink));
   skipped_ = sink.skipped_;
   approximated_ = sink.approximated_;
   return Status();

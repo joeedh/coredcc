@@ -5,7 +5,9 @@
 
 #include "litestl/util/alloc.h"
 
+#include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <string>
 
@@ -114,18 +116,42 @@ Status GeometrySink::fail(StatusCode code, const char *what)
   return s;
 }
 
-bool GeometrySink::fits(uint32_t first, size_t count, uint32_t size, const char *what)
+Status
+GeometrySink::fits(uint32_t first, size_t count, uint32_t size, const char *what)
 {
   if (!began_) {
-    fail(StatusCode::FailedPrecondition, "a write before begin").ignore();
-    return false;
+    return fail(StatusCode::FailedPrecondition, "a write before begin");
   }
   if (first > size || count > size_t(size - first)) {
-    fail(StatusCode::OutOfRange, what).ignore();
-    return false;
+    return fail(StatusCode::OutOfRange, what);
   }
-  return true;
+  return Status();
 }
+
+namespace {
+
+/* Whether arrays of these sizes in bytes can be had at once. litestl's Vector doesn't
+ * look at a failed allocation, so one is tried first; it asks for half as much again. */
+bool memoryFor(std::initializer_list<size_t> sizes)
+{
+  void *held[8] = {};
+  size_t count = 0;
+  bool ok = true;
+  for (const size_t bytes : sizes) {
+    if (bytes == 0 || count == 8) {
+      continue;
+    }
+    held[count] = std::malloc(bytes + bytes / 2);
+    ok = ok && held[count] != nullptr;
+    count++;
+  }
+  for (size_t i = 0; i < count; i++) {
+    std::free(held[i]);
+  }
+  return ok;
+}
+
+} // namespace
 
 Status GeometrySink::begin(uint32_t vertexCount, uint32_t indexCount)
 {
@@ -135,14 +161,24 @@ Status GeometrySink::begin(uint32_t vertexCount, uint32_t indexCount)
   if (indexCount % 3 != 0) {
     return fail(StatusCode::InvalidArgument, "an index count that isn't whole triangles");
   }
-  /* litestl's Vector is indexed by int. */
-  constexpr uint32_t kMost = uint32_t((std::numeric_limits<int32_t>::max)()) / 4;
-  if (vertexCount > kMost || indexCount > kMost) {
-    return fail(StatusCode::OutOfRange, "more vertices or indices than the arrays hold");
+  if (vertexCount > kGeometryMaxVertices || indexCount > kGeometryMaxIndices) {
+    return fail(StatusCode::OutOfRange, "more vertices or indices than a block may give");
   }
   if (!all_ && (vertexCount != wantVertices_ || indexCount != wantIndices_)) {
     return fail(StatusCode::FailedPrecondition,
                 "begin gave other sizes than changes did");
+  }
+  if (vertexCount > buffers_.vertexCount_ || indexCount > buffers_.indexCount_) {
+    /* The arrays that grow, by what each grows to: positions, indices, and the widest an
+     * attribute can be for each of them (four floats). */
+    const size_t attributes = size_t(buffers_.attributeCount());
+    const bool more = vertexCount > buffers_.vertexCount_;
+    if (!memoryFor({more ? size_t(vertexCount) * 12 : 0,
+                    indexCount > buffers_.indexCount_ ? size_t(indexCount) * 4 : 0,
+                    more ? size_t(vertexCount) * 16 * attributes : 0}))
+    {
+      return fail(StatusCode::OutOfRange, "no memory for that many vertices or indices");
+    }
   }
   began_ = true;
   buffers_.vertexCount_ = vertexCount;
@@ -160,7 +196,7 @@ Status GeometrySink::begin(uint32_t vertexCount, uint32_t indexCount)
 
 std::span<float> GeometrySink::positionsOut(uint32_t first, uint32_t count)
 {
-  if (!fits(first, count, buffers_.vertexCount_, "positions outside the vertices")) {
+  if (!fits(first, count, buffers_.vertexCount_, "positions outside the vertices").ok()) {
     return {};
   }
   noteWrite(positionRuns_, first, count);
@@ -170,7 +206,7 @@ std::span<float> GeometrySink::positionsOut(uint32_t first, uint32_t count)
 
 std::span<uint32_t> GeometrySink::indicesOut(uint32_t first, uint32_t count)
 {
-  if (!fits(first, count, buffers_.indexCount_, "indices outside the index array")) {
+  if (!fits(first, count, buffers_.indexCount_, "indices outside the index array").ok()) {
     return {};
   }
   noteWrite(indexRuns_, first, count);
@@ -185,7 +221,7 @@ GeometrySink::attributeOut(int attribute, uint32_t first, uint32_t count)
     fail(StatusCode::InvalidArgument, "an attribute that wasn't asked for").ignore();
     return {};
   }
-  if (!fits(first, count, buffers_.vertexCount_, "an attribute outside the vertices")) {
+  if (!fits(first, count, buffers_.vertexCount_, "an attribute outside the vertices").ok()) {
     return {};
   }
   GeometryBuffers::Attribute &a = buffers_.attributes_[attribute];
@@ -203,10 +239,8 @@ Status GeometrySink::writePositions(uint32_t first, std::span<const float> value
   if (values.size() / 3 > (std::numeric_limits<uint32_t>::max)()) {
     return fail(StatusCode::OutOfRange, "positions outside the vertices");
   }
+  CDCC_TRY(fits(first, values.size() / 3, buffers_.vertexCount_, "positions outside the vertices"));
   const std::span<float> out = positionsOut(first, uint32_t(values.size() / 3));
-  if (out.size() != values.size()) {
-    return error_;
-  }
   if (!values.empty()) {
     std::memcpy(out.data(), values.data(), values.size_bytes());
   }
@@ -218,10 +252,8 @@ Status GeometrySink::writeIndices(uint32_t first, std::span<const uint32_t> valu
   if (values.size() > (std::numeric_limits<uint32_t>::max)()) {
     return fail(StatusCode::OutOfRange, "indices outside the index array");
   }
+  CDCC_TRY(fits(first, values.size(), buffers_.indexCount_, "indices outside the index array"));
   const std::span<uint32_t> out = indicesOut(first, uint32_t(values.size()));
-  if (out.size() != values.size()) {
-    return error_;
-  }
   if (!values.empty()) {
     std::memcpy(out.data(), values.data(), values.size_bytes());
   }
@@ -241,11 +273,12 @@ GeometrySink::writeAttribute(int attribute, uint32_t first, std::span<const floa
   if (values.size() / size_t(n) > (std::numeric_limits<uint32_t>::max)()) {
     return fail(StatusCode::OutOfRange, "an attribute outside the vertices");
   }
+  CDCC_TRY(fits(first,
+                values.size() / size_t(n),
+                buffers_.vertexCount_,
+                "an attribute outside the vertices"));
   const std::span<float> out =
       attributeOut(attribute, first, uint32_t(values.size() / size_t(n)));
-  if (out.size() != values.size()) {
-    return error_;
-  }
   if (!values.empty()) {
     std::memcpy(out.data(), values.data(), values.size_bytes());
   }
@@ -295,9 +328,8 @@ Status GeometryChangeSink::resize(uint32_t vertexCount, uint32_t indexCount)
   if (indexCount % 3 != 0) {
     return fail(StatusCode::InvalidArgument, "an index count that isn't whole triangles");
   }
-  constexpr uint32_t kMost = uint32_t((std::numeric_limits<int32_t>::max)()) / 4;
-  if (vertexCount > kMost || indexCount > kMost) {
-    return fail(StatusCode::OutOfRange, "more vertices or indices than the arrays hold");
+  if (vertexCount > kGeometryMaxVertices || indexCount > kGeometryMaxIndices) {
+    return fail(StatusCode::OutOfRange, "more vertices or indices than a block may give");
   }
   resized_ = true;
   vertexCount_ = vertexCount;

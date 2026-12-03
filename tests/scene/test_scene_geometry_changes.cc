@@ -543,8 +543,172 @@ void testWrong()
 
 } // namespace
 
+/* ---- what the feature review found (docs/reports/feature-report-render-geometry) ---- */
+
+void testEmptyAndBack()
+{
+  /* To no vertices and back, through `changes`: both are fills of everything, since what a
+   * block gives can't be told from an empty fill. */
+  StripDoc d;
+  Strip &s = d.strip();
+  for (int i = 0; i < 4; i++) {
+    s.removeQuad();
+  }
+  s.uvs.clear();
+  must(d.next([](double, GeometryChangeSink &sink) { must(sink.resize(0, 0)); }));
+  test_assert(d.b.valid() && d.b.vertexCount() == 0 && s.askedAll);
+  test_assert(!d.b.attributeGiven(0) && d.b.attributeSource(0) == AttributeSource::Default);
+  s.addQuad();
+  s.uvs[2] = 0.75f;
+  const int told = s.told;
+  must(d.next([](double, GeometryChangeSink &sink) { must(sink.resize(4, 6)); }));
+  /* Not asked what changed, and asked for everything: so the `uv` it has now is given. */
+  test_assert(s.told == told && s.askedAll && d.b.changedAll());
+  test_assert(d.b.attributeGiven(0) && d.b.attribute(0)[2] == 0.75f);
+  must(d.b.validate());
+}
+
+void testRunsAfterShrink()
+{
+  /* Runs kept from an earlier update never reach past the sizes now. */
+  StripDoc d;
+  Strip &s = d.strip();
+  must(d.next([](double, GeometryChangeSink &sink) {
+    must(sink.vertices(10, 4));
+    must(sink.vertices(13, 1));
+    must(sink.indices(18, 6));
+  }));
+  test_assert(listOf(d.b.changedPositions()) == (Runs{{10, 4}}));
+  s.removeQuad();
+  must(d.next([](double, GeometryChangeSink &sink) { must(sink.resize(12, 18)); }));
+  test_assert(d.b.vertexCount() == 12 && d.b.resized());
+  test_assert(listOf(d.b.changedPositions()) == (Runs{{10, 2}}));
+  test_assert(listOf(d.b.changedAttribute(0)) == (Runs{{10, 2}}));
+  test_assert(listOf(d.b.changedIndices()).empty());
+}
+
+void testBoundsOfAll()
+{
+  {
+    /* A box given with a few runs has to hold the positions that weren't written too. */
+    StripDoc d;
+    Strip &s = d.strip();
+    s.giveBounds = true;
+    s.bounds.include(0.0, 0.0, 0.0);
+    s.bounds.include(1.0, 1.0, 0.0);
+    Status small =
+        d.next([](double, GeometryChangeSink &sink) { must(sink.vertices(0, 1)); });
+    test_assert(small.code() == StatusCode::InvalidArgument && !d.b.valid());
+  }
+  {
+    /* A box given with no position asked for is taken, and checked the same. */
+    StripDoc d;
+    Strip &s = d.strip();
+    s.giveBounds = true;
+    s.bounds.include(-1.0, 0.0, 0.0);
+    s.bounds.include(5.0, 1.0, 0.0);
+    must(d.next([](double, GeometryChangeSink &sink) { must(sink.attribute("uv", 0, 1)); }));
+    test_assert(d.b.bounds().min[0] == -1.0 && d.b.bounds().max[0] == 5.0);
+    must(d.b.validate());
+  }
+}
+
+void testLargeValues()
+{
+  /* Finite values too large for their squares still give unit normals. */
+  StripDoc d({attribute("uv", 2), attribute("normal", 3)});
+  Strip &s = d.strip();
+  s.normals.assign(s.positions.size(), 0.0f);
+  for (size_t i = 0; i < s.normals.size(); i += 3) {
+    s.normals[i] = 3e19f;
+  }
+  must(d.next(nullptr));
+  must(d.b.validate());
+  test_assert(d.b.attribute(1)[0] == 1.0f && d.b.attribute(1)[1] == 0.0f);
+
+  s.normals.clear();
+  for (const float scale : {1e10f, 1e10f, 1e9f}) {
+    /* Computed normals of a strip 1e10, 1e20 and 1e29 across. */
+    for (float &p : s.positions) {
+      p = p * scale;
+    }
+    must(d.next(nullptr));
+    must(d.b.validate());
+    test_assert(!d.b.attributeGiven(1) && std::fabs(d.b.attribute(1)[2] - 1.0f) < 1e-4f);
+  }
+}
+
+void testSinkLimits()
+{
+  GeometryBuffers b;
+  const GeometryAttribute wanted[] = {attribute("uv", 2)};
+  must(b.init(wanted));
+  {
+    GeometrySink sink(b);
+    test_assert(sink.begin(kGeometryMaxVertices + 1, 0).code() == StatusCode::OutOfRange);
+  }
+  {
+    GeometrySink sink(b);
+    test_assert(sink.begin(0, kGeometryMaxIndices + 3).code() == StatusCode::OutOfRange);
+  }
+  {
+    /* A write returns its own failure, also one of no values. */
+    GeometrySink sink(b);
+    test_assert(sink.writePositions(0, {}).code() == StatusCode::FailedPrecondition);
+    test_assert(sink.writeIndices(0, {}).code() == StatusCode::FailedPrecondition);
+  }
+  {
+    GeometrySink sink(b);
+    must(sink.begin(1, 0));
+    const float three[3] = {0, 0, 0};
+    test_assert(sink.writeAttribute(7, 0, three).code() == StatusCode::InvalidArgument);
+    test_assert(sink.writePositions(1, three).code() == StatusCode::OutOfRange);
+    test_assert(sink.writePositions(2, {}).code() == StatusCode::OutOfRange);
+    must(sink.writePositions(1, {}));
+  }
+  {
+    GeometryChangeSink told(b);
+    test_assert(told.resize(kGeometryMaxVertices + 1, 0).code() == StatusCode::OutOfRange);
+  }
+}
+
+void testAnotherLibrary()
+{
+  /* The same handle in another Library is another block: everything is filled again,
+   * though the version is the one the buffers have. */
+  StripDoc d;
+  Library other(&d.rt);
+  Context ctx(&d.rt, &other, PointerRef());
+  BlockHandle twin;
+  Strip *strip = nullptr;
+  for (int i = 0; i < 8 && twin != d.block; i++) {
+    Slot *slot = litestl::alloc::New<Slot>("Slot");
+    strip = new Strip();
+    slot->data = strip;
+    slot->free = [](void *p) { delete static_cast<Strip *>(p); };
+    Result<BlockHandle> made = other.create(TypeId::of("test.Strip"), "S", slot);
+    must(made.status());
+    twin = *made;
+  }
+  test_assert(twin == d.block);
+  strip->addQuad();
+  test_assert(strip->versionValue == d.strip().versionValue);
+  must(d.b.update(ctx, twin));
+  test_assert(strip->fills == 1 && d.b.vertexCount() == 4 && d.b.changedAll());
+  /* And back. */
+  const int fills = d.strip().fills;
+  must(d.b.update(*d.ctx, d.block));
+  test_assert(d.strip().fills == fills + 1 && d.b.vertexCount() == 16);
+}
+
 int main()
 {
+  testEmptyAndBack();
+  testRunsAfterShrink();
+  testBoundsOfAll();
+  testLargeValues();
+  testSinkLimits();
+  testAnotherLibrary();
   testRuns();
   testSizes();
   testAll();

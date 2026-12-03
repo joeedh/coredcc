@@ -40,6 +40,8 @@ enum class AttributeSource : uint8_t {
  * only, and those are what `update` marks as changed.
  * - A failed update empties the buffers. The block isn't asked to fill again until its
  * version changes.
+ * - One GeometryBuffers is for one block of one Library. Given another block, another
+ * Library, or a block whose implementation changed, it fills everything again.
  *
  * `update` runs on the thread that owns the Library. The arrays stay with their owner; a
  * render thread gets a copy.
@@ -162,7 +164,9 @@ public:
   {
     return changedAll_;
   }
-  /** Whether a size changed. A tail that grew is in the lists too. */
+  /** Whether a size changed. A tail that grew is in the lists too, and the lists never
+   * reach past the sizes now. An uploader that has to make its own buffer anew for another
+   * size uploads all of it: the lists say what changed, not what a new buffer lacks. */
   bool resized() const
   {
     return resized_;
@@ -231,7 +235,7 @@ private:
   void computeTangents(Attribute &a);
   /* From vertex `first` on. */
   void fillDefault(Attribute &a, uint32_t first = 0);
-  Status takeBounds(const GeometrySink &sink, const GeometryRuns *written);
+  Status takeBounds(const GeometrySink &sink);
 
   bool inited_ = false;
   bool valid_ = false;
@@ -242,6 +246,7 @@ private:
   GeometryRuns changedIndices_;
   Status error_;
   /* What filled them, or failed to. */
+  const Library *library_ = nullptr;
   BlockHandle block_;
   const IfaceTable *table_ = nullptr;
   double version_ = 0.0;

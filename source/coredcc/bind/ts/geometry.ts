@@ -47,6 +47,7 @@ const closed = () => new TypeError('a geometry sink is valid during the call it 
 /** What `fill` writes to. `begin` comes first, with the sizes now; then the runs, in any order. */
 export class GeometrySink {
   #sink: BoundSink | undefined
+  #names: string[] | undefined
   constructor(sink: BoundSink) {
     this.#sink = sink
   }
@@ -66,12 +67,11 @@ export class GeometrySink {
   /** Their names, in order: a role (`normal`, `uv`, `color`, `tangent`), a role and a set (`uv:lightmap`), or a
    * name of the type's own. */
   get attributeNames(): string[] {
-    const sink = this.sink
-    return Array.from({length: sink.attributeCount()}, (_, i) => cd.geometrySinkAttributeName(sink, i))
+    return [...this.names]
   }
   /** The index of a wanted attribute, or -1. */
   attributeIndex(name: string): number {
-    return this.attributeNames.indexOf(name)
+    return this.names.indexOf(name)
   }
   /** Floats per vertex of an attribute: 0 for one that isn't wanted. */
   attributeComponentCount(attribute: number | string): number {
@@ -103,15 +103,23 @@ export class GeometrySink {
   }
   /** From index `first`. A triangle is counter-clockwise seen from the front. */
   writeIndices(first: number, values: Uint32Array) {
-    if (!(values instanceof Uint32Array)) throw new TypeError('writeIndices takes a Uint32Array')
+    if (tagOf(values) !== '[object Uint32Array]') throw new TypeError('writeIndices takes a Uint32Array')
     check(cd.geometrySinkWriteIndices(this.sink, whole('first', first), values))
   }
   /** An attribute's values, from vertex `first`. One the type doesn't have is left alone: coredcc computes
-   * normals, and fills the others with their defaults. Throws for a name that isn't wanted. */
-  writeAttribute(attribute: number | string, first: number, values: Float32Array) {
+   * normals and tangents, and fills the others with their defaults.
+   *
+   * By name, an attribute that isn't wanted is skipped, and the result says so: a script writes all it has,
+   * and each renderer takes what it asked for. By index, one that doesn't exist is an error. */
+  writeAttribute(attribute: number | string, first: number, values: Float32Array): boolean {
     const i = this.indexOf(attribute)
-    if (i < 0) throw new TypeError(`writeAttribute: '${attribute}' isn't a wanted attribute`)
-    check(cd.geometrySinkWriteAttribute(this.sink, i, whole('first', first), floats('writeAttribute', values)))
+    floats('writeAttribute', values)
+    if (typeof attribute === 'string' && i < 0) {
+      this.sink /* still throws once the sink is closed */
+      return false
+    }
+    check(cd.geometrySinkWriteAttribute(this.sink, i, whole('first', first), values))
+    return true
   }
   /** (optional) A box around every position: the minimum, then the maximum, 6 numbers. */
   setBounds(box: ArrayLike<number>) {
@@ -127,6 +135,10 @@ export class GeometrySink {
     this.sink.setApproximated(whole('count', count))
   }
 
+  private get names(): string[] {
+    const sink = this.sink
+    return (this.#names ??= Array.from({length: sink.attributeCount()}, (_, i) => cd.geometrySinkAttributeName(sink, i)))
+  }
   private indexOf(attribute: number | string): number {
     return typeof attribute === 'string' ? this.attributeIndex(attribute) : attribute
   }
@@ -138,8 +150,11 @@ export class GeometrySink {
   }
 }
 
+/* By its tag and not `instanceof`: an array made in another realm (NW.js's Node side and its page) is one too. */
+const tagOf = (v: unknown) => Object.prototype.toString.call(v)
+
 function floats(what: string, values: Float32Array): Float32Array {
-  if (!(values instanceof Float32Array)) throw new TypeError(`${what} takes a Float32Array`)
+  if (tagOf(values) !== '[object Float32Array]') throw new TypeError(`${what} takes a Float32Array`)
   return values
 }
 

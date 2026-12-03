@@ -3,7 +3,7 @@
 - **Status:** draft 3. Draft 1 was revised after one pressure test (§11); the revision has not been tested
   again. The owner answered §8's questions and said to build it (2026-12-03).
 - **Built:** all five stages (§12). [render-geometry.md](../render-geometry.md) describes it, with the
-  timings. The feature review is what is left.
+  timings. The feature review is `docs/reports/feature-report-render-geometry-2026-12-03.md`.
 - **Origin:** Track A step 3 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§8, "Render geometry"). The architecture plan deferred it as the `Triangles` and `Attributes` capabilities
   "until a client needs them". forgedcc's renderer is that client.
@@ -609,7 +609,9 @@ The attribute then holds the default, 1, 0, 0, 1, the update succeeds, and
 ### Partial updates
 - Tangents are computed again, for every vertex, when the update changed any position, any index, the
   normals used, or the UV attribute. The whole attribute is then marked changed, as computed normals are.
-  - A fill that wrote outside the runs it was asked for counts as a change of everything.
+  - A fill that wrote outside the runs it was asked for changes nothing by that: what `changes` listed
+    decides. Draft 2 had it count as a change of everything; the feature review's finding 8 undid that, since
+    it made a block that always writes whole arrays pay for MikkTSpace on every edit.
 - A change of another attribute alone leaves them, and `tangentConflicts` with them.
 - A block that wants cheap edits writes its own.
 
@@ -644,7 +646,8 @@ The test links `mikktspace` too, with its header as a system include.
 - **A block that writes its own:** left as written.
 - **Changes:** a moved vertex, a change of the UV attribute alone, of a block's own normals alone, and of
   the indices alone each compute again and mark the whole attribute. A change of `color` alone doesn't, and
-  the conflict count stays. A block that writes everything for a `color` request computes again. A failed
+  the conflict count stays. A block that writes everything for a `color` request doesn't compute again (the feature
+  review's finding 8; draft 2 had it compute). A failed
   update leaves no conflicts.
 
 ### Pressure test record
@@ -703,3 +706,10 @@ two files, and not the author's reasoning. It read and ran nothing.
   - **A fill of a million triangles from a script takes 24 ms with the addon,** against 14 ms natively. The
     WASM cost of a large fill is still unmeasured: the test fills 20,000 triangles there, to keep CI short.
   - **The numbers are from a machine that was building other things.** They are for orders of magnitude.
+- **The feature review** (2026-12-03, `docs/reports/feature-report-render-geometry-2026-12-03.md`): eleven
+  findings, nine fixed and two left with their reasons.
+  - The three that broke a promise of the document: a block that starts empty lost its attributes on its
+    first growth; changed runs could reach past the end after a shrink; a box given with a partial fill
+    wasn't checked against the positions it didn't write.
+  - §4's "more than 2^32 - 1 vertices or indices" is now 2^26 vertices and 3 * 2^26 indices, which `begin`
+    refuses past, and it tries the allocation first.

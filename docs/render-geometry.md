@@ -1,7 +1,8 @@
 # Render geometry
 
 How a block gives a renderer its triangles, and how a renderer takes them. The plan, with the reasons, is
-[A3](plans/2026-12-03-a3-render-geometry.md). All of it is built.
+[A3](plans/2026-12-03-a3-render-geometry.md). All of it is built, and reviewed
+([report](reports/feature-report-render-geometry-2026-12-03.md)).
 
 - `RenderGeometry` is a capability, like `Spatial`: an interface that any block type may implement
   (`scene/render_geometry.h`).
@@ -52,6 +53,10 @@ registerImpl<RenderGeometry, MyMesh>(rt, "acme.Mesh");
   number made from the content (the test app's box uses the bits of its size). A number that can come back
   for other content doesn't: an undo depth, say.
 - **`fill` calls `begin` once,** then writes runs, in any order and any number of calls.
+  - `begin` refuses more than 2^26 vertices or 3 * 2^26 indices (`kGeometryMaxVertices`,
+    `kGeometryMaxIndices`), and sizes there is no memory for.
+  - What is checked is how much was written, not which elements: a block that writes one run twice and
+    leaves another out gets zeros there, or what an earlier fill left.
   - `positionsOut`, `indicesOut` and `attributeOut` give a span into the renderer's arrays, for converting
     in place.
   - An attribute the block doesn't have, it leaves alone.
@@ -81,7 +86,8 @@ Without this, every other version is a fill of everything. A block that can do b
 - **`fill` is then asked for those runs:** `sink.wantsAll()` is false, and `positionRuns()`,
   `attributeRuns(a)` and `indexRuns()` say what to write. `begin` gives the sizes `changes` gave.
   - A block may write more than was asked, up to everything. It costs a copy and no upload: what `changes`
-    listed is what gets marked.
+    listed is what gets marked, and what computed normals and tangents are made again for.
+  - A box given with a partial fill has to hold every position, also those not written this time.
   - A block whose `changes` leaves something out gets a stale picture.
 
 ## From a script
@@ -96,7 +102,7 @@ defineObjectType(ctx, {
       sink.begin(m.positions.length / 3, m.indices.length)
       sink.writePositions(0, m.positions)      // a Float32Array
       sink.writeIndices(0, m.indices)          // a Uint32Array
-      sink.writeAttribute('uv', 0, m.uvs)
+      sink.writeAttribute('uv', 0, m.uvs)      // skipped if the renderer didn't ask for uv
     },
     changes(key, since, sink) { sink.vertices(first, count) },   // optional
   },
@@ -110,6 +116,8 @@ defineObjectType(ctx, {
   - With the N-API addon the array is read where it is, with no copy before the one into the buffers.
   - With the WASM module the values are copied in one at a time, which is slow for a large mesh.
 - **`sink` is valid during the call only.** Kept and used later, it throws.
+- **`writeAttribute` by name skips an attribute no renderer asked for,** and returns whether it was written:
+  a script writes what it has, and each renderer takes what it wanted.
 - **What is wanted:** `sink.attributeNames`, `sink.wantsAll`, and when not everything is, `sink.positionRuns`,
   `sink.attributeRuns(name)` and `sink.indexRuns`.
 - **A script's failure is the update's failure:** a throw in any of the three, a write that coredcc refuses
@@ -133,6 +141,11 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
   Objects that share a data block share one `GeometryBuffers`.
 - **`update`** asks the block for its version, and only when that changed for its triangles. An unchanged
   block costs one lookup and one call.
+- **One `GeometryBuffers` is for one block of one Library.** Given another block, a block of another Library,
+  or a block whose implementation changed, it fills everything again. Buffers of a document that was closed
+  are dropped with it.
+- **An update from no vertices, or to none, is a fill of everything,** whatever `changes` could say: what a
+  block gives can't be told from an empty fill.
 - **What `update` leaves true:**
   - whole triangles, and every index below the vertex count;
   - every value finite;
@@ -140,7 +153,7 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
   - bounds around every position: the block's own, widened to `float` and checked, or computed.
 - **An attribute the block doesn't have** is filled, and `attributeSource(i)` says how: `Given` (the block
   wrote it), `Computed` or `Default`. `attributeGiven(i)` is true for `Given`.
-  - `normal` is computed from the triangles, weighted by area;
+  - `normal`, and any `normal:<set>` the block lacks, is computed from the triangles, weighted by area;
   - `tangent` is computed from the normals and its UV attribute ("Computed tangents", below);
   - `uv` is 0, 0; `color` 1, 1, 1, 1;
   - a name of the block's own gets the fill the renderer stated.
@@ -148,13 +161,17 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
 - **What to upload:**
   - `changed()`: anything at all.
   - `changedAll()`: everything, as after a first fill or a failed one. The lists are then to be ignored.
-  - `changedPositions()`, `changedAttribute(i)` and `changedIndices()`: runs, sorted and apart. A tail that
-    grew is in them. `resized()` says a size changed.
+  - `changedPositions()`, `changedAttribute(i)` and `changedIndices()`: runs, sorted and apart, and never
+    past the sizes now. A tail that grew is in them.
+  - `resized()` says a size changed. An uploader that has to make its own buffer anew for another size
+    uploads all of it: the lists say what changed, not what a new buffer lacks.
   - They add up over updates until `clearChanged()`. One uploader reads them; two need two buffers.
 - **Normals that are computed** are computed for every vertex whenever a position or an index changed, and
   the whole attribute is marked. A block that wants cheap edits gives its own.
 - **A failed update empties the buffers.** `valid()` is false and `error()` says why. The block isn't asked to
   fill again until its version changes. The renderer draws nothing for it and reports the error.
+  - It marks a change only when there was something to drop: a block whose version is wrong on every frame
+    doesn't.
 - **`update` refuses while a sticky error is pending,** and touches nothing: take the error first.
 - **`validate()`** checks everything above again. It reads every value, so it is for tests and debug builds.
 
@@ -164,7 +181,9 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
 
 - **Ask for what it is made from:** the tangent's UV attribute (`uv` for `tangent`, `uv:<set>` for
   `tangent:<set>`), which the block has to write, and a `normal`. The order of the names doesn't matter.
-  - Without a `normal` asked for, normals computed from the triangles are used, whatever the block has.
+  - The normals used are those of the first attribute of the role `normal` that is asked for, `normal` or
+    `normal:<set>`.
+  - Without one asked for, normals computed from the triangles are used, whatever the block has.
 - **The value:** x, y, z of unit length at a right angle to the vertex's normal, and w of 1 or -1.
   - The bitangent is `w * cross(normal, tangent)`.
   - The tangent points the way `u` grows across a triangle and the bitangent the way `v` grows, in the UV
@@ -190,8 +209,8 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
   | `NoUv` | The UV attribute isn't asked for, or the block doesn't write it |
   | `NoUvArea` | No triangle counts: no triangles, or UVs that are all one value |
   | `TooDense` | More than 1024 corners at one position, or a mesh crowded with large fans (below) |
-  | `TooLarge` | More than 2^24 triangles (`kTangentMaxTriangles`) |
-  | `OutOfMemory` | MikkTSpace couldn't allocate |
+  | `TooLarge` | More than 2^24 triangles (`kTangentMaxTriangles`), or three times as many vertices |
+  | `OutOfMemory` | MikkTSpace couldn't allocate. coredcc's own arrays for it are not covered: as everywhere in coredcc, a failed allocation of those ends the process |
 
   - A renderer warns for a `Default` tangent on a mesh that has triangles, and reports conflicts above 0.
   - `TooDense` is there because MikkTSpace recurses once for each triangle around a vertex, and compares
@@ -200,6 +219,8 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
     - the squares of those counts, added up, at most 64 times the number of corners
       (`kTangentMaxMeanCorners`), for the time. A sum under 2^24 always passes, so one large fan in a small
       mesh is computed. An ordinary mesh has about 6 corners at a position.
+    - They bound the time and the depth for meshes that weren't made to defeat them. MikkTSpace's sort and
+      its comparison of the triangles around a vertex have worse cases that only a mesh built for it reaches.
 - **Changes:** tangents are computed again for every vertex when an update changed a position, an index, the
   normals used or the UV attribute, and the whole attribute is marked. A change of another attribute alone
   leaves them. A block that wants cheap edits writes its own.

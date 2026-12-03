@@ -688,13 +688,13 @@ void testChanges()
   m.all("normal", {0, 0, 1});
   d.next([](GeometryChangeSink &sink) { must(sink.attribute("normal", 0, 6)); });
 
-  /* A block that writes everything for a `color` request may have changed anything. */
+  /* A block that writes everything for a `color` request: what `changes` listed is what
+   * changed, so the tangents aren't made again, as nothing else is marked. */
   d.b.clearChanged();
   m.writeAll = true;
-  m.attributes["uv"][2] = 1.0f;
-  m.attributes["uv"][4] = 1.0f;
   d.next([](GeometryChangeSink &sink) { must(sink.attribute("color", 0, 1)); });
-  test_assert(whole() && isNear(d.tangent(1), 1, 0, 0, 1) && d.b.tangentConflicts(t) == 2);
+  test_assert(d.b.changedAttribute(t).size() == 0 && d.b.changedPositions().size() == 0);
+  test_assert(isNear(d.tangent(1), -1, 0, 0, -1) && d.b.tangentConflicts(t) == 0);
   m.writeAll = false;
 
   /* A tangent that falls back and stays so marks only what is new. */

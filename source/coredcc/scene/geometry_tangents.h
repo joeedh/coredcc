@@ -22,7 +22,7 @@ enum class TangentFallback : uint8_t {
    * at crowded positions that MikkTSpace would take several times as long as it does for
    * an ordinary mesh (kTangentMaxMeanCorners). */
   TooDense,
-  /** More than kTangentMaxTriangles triangles. */
+  /** More than kTangentMaxTriangles triangles, or more than three times as many vertices. */
   TooLarge,
   /** MikkTSpace couldn't allocate. */
   OutOfMemory,
