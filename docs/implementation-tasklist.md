@@ -27,7 +27,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
 | 12 | [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md) | after P6 | 11b | planned | — |
 | 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
-| 12b | [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md) | Track A, step 3 (G1–G5) | 12 | in progress: G1 (`973b2e0`) and G2 (`a765d18`) done, 2026-12-03; G3 next | — |
+| 12b | [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md) | Track A, step 3 (G1–G5) | 12 | in progress: G1 (`973b2e0`), G2 (`a765d18`) and G3 (`baa564b`) done, 2026-12-03; G5 next, then G4 | — |
 | 12d | [A3b: active attributes](plans/2026-12-03-a3b-active-attributes.md) | Track A, with step 3 (B1–B3) | 12b (G1; B2 after G2) | planned: draft 2 after one pressure test; the owner settled its four questions (§8, 2026-12-03); B1 after 12b's G3 | — |
 | 12c | Aspects of a datapath write (no plan yet; "Tracked, without a plan yet" below) | Track A, step 7 | 13 (O2) | todo | — |
 | 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | planned; waits on one more pressure test, which the owner will call | — |

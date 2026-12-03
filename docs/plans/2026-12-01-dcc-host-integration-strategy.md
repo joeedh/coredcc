@@ -754,10 +754,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 **Track A, coredcc**
 1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
 2. List, struct and bytes values.
-3. The render-geometry capability (§8 lists what the renderer needs of it). Full fills and changed runs are
-   built (2026-12-03, `docs/render-geometry.md`); scripts and computed tangents are next
-   (`2026-12-03-a3-render-geometry.md`). Active attributes are planned beside it
-   (`2026-12-03-a3b-active-attributes.md`).
+3. The render-geometry capability (§8 lists what the renderer needs of it). Full fills, changed runs
+   and script object types are built (2026-12-03, `docs/render-geometry.md`); computed tangents are next,
+   then the timings (`2026-12-03-a3-render-geometry.md`). Active attributes are planned beside it, with the
+   owner's answers in (`2026-12-03-a3b-active-attributes.md`).
 4. What UberTopo's `datapath-undo` plan needs. Its stages D0 to D5b are merged; the re-run plan
    (`2026-12-02-rerun-determinism.md`, stages C1 to C3) is what is left.
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
