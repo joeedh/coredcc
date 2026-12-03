@@ -1,7 +1,8 @@
 # Optional properties, one absence value, and typed script inputs (2026-12-02)
 
 - **Status:** draft v3, after two fresh-context reviews (§9), with the owner's answers to OQ-O1, OQ-O3, OQ-O5
-  and OQ-O8 (2026-12-02). The other open questions are in §8. The audit's method and its decisions are in
+  and OQ-O8 (2026-12-02), and OQ-O10 for now. The other open questions are in §8. The next pressure test
+  waits until the owner says the plan is ready. The audit's method and its decisions are in
   `docs/optional-audit.md`.
 - **Origin:** the owner's decisions of 2026-12-02 (§2). §4.6 also answers OQ-R5 of
   `2026-12-02-rerun-determinism.md` (on branch `coredcc/rerun-reclaim-plan`): scripts get `fromContext`.
@@ -190,7 +191,10 @@
     `component()`.
 - **C++ readers** use `asX` on non-Optional inputs and members, which always hold a value from O4, and `tryX`
   or `isUndefined()` on Optional ones. `PropValue`'s doc comment says so (`props/value.h:37-38`).
-- **LastUsedStore:** no change. Pointers aren't kept, and an unset Optional input isn't remembered (OQ-O10).
+- **LastUsedStore:** no change. Pointers aren't kept, and an unset Optional input isn't recorded, so its
+  earlier remembered value stays (OQ-O10). The next fresh run that doesn't give the input gets that value
+  back. The code that skips it in `LastUsedStore` gets a comment saying this may become a configurable policy
+  (erase on an explicit unset), which needs the bag to tell "unset" from "not given".
 - **Files,** with no version bump:
   - an old Pointer with owner form `Null` reads as `Undefined`, through `ofPointer`;
   - `Undefined` is written as tag 0, which an older build's `coerce` turns into its null pointer
@@ -445,8 +449,9 @@ O5 can start after O2, but its refusal tests need O4. O6 needs O4's required che
 - **OQ-O8 (decided 2026-12-02):** this plan's O6 owns `fromContext`. The re-run plan's C2 only hashes its
   captures, and its OQ-R5 points here.
 - **OQ-O9:** `fromContext` for value members (`scene.frame`)?
-- **OQ-O10:** should an explicitly unset Optional value input erase its remembered value? The bag can't tell
-  "unset" from "not given" today.
+- **OQ-O10 (decided for now, 2026-12-02):** an explicitly unset Optional input leaves its remembered value
+  alone (§4.3). It may later become a configurable policy, so the code says so in a comment. The owner chose
+  to wait until a case needs it.
 - **OQ-O11:** the transitional mode as a compile-time option (proposed), or a Runtime setting, which would need
   `coerce` to take a Runtime?
 - **OQ-O12:** required inputs of other kinds, such as a String without a default? Not proposed.
