@@ -199,6 +199,9 @@ private:
   friend class LinearHistory;
   Status checkUndoPass(Context &ctx);
   Status checkRedoPass(Context &ctx);
+  /** undo, over the sub-commands from `from` on, and the command's own undo when `self`
+   * is set (CommandExecutor::rewindGroup undoes part of a group without it). */
+  UndoReport undoFrom(Context &ctx, int from, RollForward rf, bool self);
   const CommandDef *def_;
   Owned<Command> cmd_;
   PropertyBag inputs_;
@@ -536,6 +539,19 @@ public:
    * the group, which would be recorded later, holding state the clear released.
    */
   Status clearHistory(Context &ctx);
+  /**
+   * Undoes the commands recorded in the innermost open group level (all of the group's at
+   * depth 1), newest first, and drops them, leaving the group open for more: for a tool
+   * that restarts an operation mid-flight. They can't be redone.
+   * - One undo preflight pass covers them all, in undo order. A refusal, or HistoryLost,
+   *   is returned with nothing changed.
+   * - If one fails while acting, the ones already undone are redone (as
+   *   CommandRecord::undo rolls forward), and the error is returned with the group as it
+   *   was. If that roll-forward fails too, they are dropped and the error is returned.
+   * - FailedPrecondition when no group is open. Busy while a graph evaluates or an
+   *   interactive command is open, and refused from inside a command's slots.
+   */
+  Status rewindGroup(Context &ctx);
   /** The record revertHead would undo next: the open group's newest command if it has
    * one, else the history's head(). Null when there is none. */
   CommandRecord *revertTarget();

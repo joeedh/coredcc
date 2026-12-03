@@ -1,8 +1,9 @@
-/* Undo groups: CommandExecutor::beginGroup, endGroup, clearHistory and UndoGroup
- * (UberTopo plan 2026-11-30-datapath-undo, §3.2.4, stage D2). */
+/* Undo groups: CommandExecutor::beginGroup, endGroup, clearHistory, rewindGroup and
+ * UndoGroup (UberTopo plan 2026-11-30-datapath-undo, §3.2.4, stages D2 and D5b). */
 #include "command_fixture.h"
 
 #include <cstring>
+#include <string>
 
 test_init;
 
@@ -376,6 +377,257 @@ static void test_budget()
   checkClean(s);
 }
 
+/* ---- rewindGroup (stage D5b) ---- */
+
+enum class Answer : uint8_t { Ok, Refuse, Lost };
+static bool g_undoFails[8], g_redoFails[8];
+static Answer g_answer[8];
+static int g_passKey; /* the preflight counter's key */
+
+/* Adds `amount` to tool.count. Its undo fails (leaving its state as it was) while
+ * g_undoFails[id] is set, and its redo while g_redoFails[id] is. Its checkUndo answers
+ * g_answer[id], and logs "c<id>:<n>;" with n counting the checks of one pass. */
+struct Picky {
+  int64_t id = 0, amount = 0, before = 0;
+  Status canRun(Context &) const
+  {
+    return Status();
+  }
+  Status exec(Context &ctx)
+  {
+    id = inputInt(ctx, "id");
+    amount = inputInt(ctx, "amount");
+    before = count(ctx);
+    setCount(ctx, before + amount);
+    return Status();
+  }
+  void undo(Context &ctx)
+  {
+    const std::string n = std::to_string(id);
+    if (g_undoFails[id]) {
+      g_log += "U!" + n + ";";
+      ctx.runtime().setStickyError(
+          Status::error(StatusCode::Internal, ("undo " + n + " failed").c_str()));
+      return;
+    }
+    setCount(ctx, before);
+    g_log += "u" + n + ";";
+  }
+  Status redo(Context &ctx)
+  {
+    const std::string n = std::to_string(id);
+    if (g_redoFails[id]) {
+      g_log += "R!" + n + ";";
+      return Status::error(StatusCode::Internal, ("redo " + n + " failed").c_str());
+    }
+    setCount(ctx, before + amount);
+    g_log += "r" + n + ";";
+    return Status();
+  }
+  Status checkUndo(Context &ctx) const
+  {
+    test_assert(ctx.preflight() != nullptr);
+    g_log += "c" + std::to_string(id) + ":" +
+             std::to_string(ctx.preflight()->counter(&g_passKey)++) + ";";
+    switch (g_answer[id]) {
+    case Answer::Refuse:
+      return Status::error(StatusCode::FailedPrecondition, "not now");
+    case Answer::Lost:
+      return Status::error(StatusCode::HistoryLost, "its journal was cleared");
+    default:
+      return Status();
+    }
+  }
+  uint64_t byteSize() const
+  {
+    return 0;
+  }
+  void discard()
+  {
+  }
+  static lbt::Struct<Picky> *defineBindings()
+  {
+    auto *st = new lbt::Struct<Picky>("test::Picky", sizeof(Picky));
+    BIND_COMMAND_CORE(st);
+    BIND_STRUCT_METHOD(st, redo, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, checkUndo, MARGS("ctx"));
+    return st;
+  }
+};
+
+struct Rewind : Setup {
+  const CommandDef *picky = nullptr;
+  int64_t base = 0;
+
+  Rewind()
+  {
+    for (int i = 0; i < 8; i++) {
+      g_undoFails[i] = g_redoFails[i] = false;
+      g_answer[i] = Answer::Ok;
+    }
+    picky = *addNativeCommand<Picky>(w.rt,
+                                     CommandDef("test.picky")
+                                         .input(PropertyDef::intProp("id"))
+                                         .input(PropertyDef::intProp("amount")));
+    base = count(ctx);
+  }
+  /* Runs Picky `id`, which adds 10^(id-1). */
+  void run(int64_t id)
+  {
+    PropertyBag in = picky->newInputs();
+    int64_t amount = 1;
+    for (int64_t i = 1; i < id; i++) {
+      amount *= 10;
+    }
+    test_assert(in.set("id", PropValue::ofInt(id)).ok());
+    test_assert(in.set("amount", PropValue::ofInt(amount)).ok());
+    test_assert(ex.run(ctx, *picky, std::move(in)).ok());
+  }
+};
+
+/* At depth 1 it undoes the whole group, newest first, in one preflight pass; the group
+ * stays open and takes more commands. */
+static void test_rewind_whole()
+{
+  Rewind s;
+  test_assert(s.ex.beginGroup(s.ctx, "tool").ok());
+  s.run(1), s.run(2), s.run(3);
+  test_assert(count(s.ctx) == s.base + 111);
+  g_log.clear();
+  test_assert(s.ex.rewindGroup(s.ctx).ok());
+  test_assert(g_log == "c3:0;c2:1;c1:2;u3;u2;u1;");
+  test_assert(count(s.ctx) == s.base && groupSubs(s) == 0 && s.ex.groupDepth() == 1);
+  test_assert(s.history.size() == 0);
+  s.run(4);
+  test_assert(groupSubs(s) == 1 && s.ex.endGroup(s.ctx).ok());
+  test_assert(s.history.size() == 1 && count(s.ctx) == s.base + 1000);
+  test_assert(s.ex.undo(s.ctx).ok() && count(s.ctx) == s.base);
+  test_assert(!s.history.canUndo());
+  checkClean(s);
+}
+
+/* In a nested group it undoes only the innermost level's commands. */
+static void test_rewind_nested()
+{
+  Rewind s;
+  test_assert(s.ex.beginGroup(s.ctx, "outer").ok());
+  s.run(1);
+  test_assert(s.ex.beginGroup(s.ctx, "inner").ok());
+  s.run(2), s.run(3);
+  g_log.clear();
+  test_assert(s.ex.rewindGroup(s.ctx).ok());
+  test_assert(g_log == "c3:0;c2:1;u3;u2;");
+  test_assert(count(s.ctx) == s.base + 1 && groupSubs(s) == 1);
+  test_assert(s.ex.groupDepth() == 2);
+  s.run(4);
+  test_assert(groupSubs(s) == 2 && count(s.ctx) == s.base + 1001);
+  test_assert(s.ex.endGroup(s.ctx).ok() && s.ex.groupDepth() == 1);
+  g_log.clear();
+  test_assert(s.ex.rewindGroup(s.ctx).ok() && g_log == "c4:0;c1:1;u4;u1;");
+  test_assert(count(s.ctx) == s.base && groupSubs(s) == 0);
+  test_assert(s.ex.endGroup(s.ctx).ok() && s.history.size() == 0);
+  checkClean(s);
+}
+
+/* A refusal or HistoryLost from any command's check changes nothing. */
+static void test_rewind_refused()
+{
+  Rewind s;
+  test_assert(s.ex.beginGroup(s.ctx, "tool").ok());
+  s.run(1), s.run(2), s.run(3);
+  const Answer answers[] = {Answer::Refuse, Answer::Lost};
+  const StatusCode codes[] = {StatusCode::FailedPrecondition, StatusCode::HistoryLost};
+  for (int k = 0; k < 2; k++) {
+    g_answer[2] = answers[k];
+    g_log.clear();
+    const Status r = s.ex.rewindGroup(s.ctx);
+    test_assert(r.code() == codes[k] && hasMsg(r, "rewindGroup: 'test.picky' can't be"));
+    test_assert(g_log == "c3:0;c2:1;");
+    test_assert(count(s.ctx) == s.base + 111 && groupSubs(s) == 3);
+    test_assert(s.ex.groupDepth() == 1 && !s.w.rt.hasStickyError());
+  }
+  g_answer[2] = Answer::Ok;
+  test_assert(s.ex.rewindGroup(s.ctx).ok() && count(s.ctx) == s.base);
+  test_assert(s.ex.endGroup(s.ctx).ok() && s.history.size() == 0);
+  checkClean(s);
+}
+
+/* An undo that fails while acting rolls the level forward: the group is as it was. */
+static void test_rewind_rolls_forward()
+{
+  Rewind s;
+  test_assert(s.ex.beginGroup(s.ctx, "outer").ok());
+  s.run(1);
+  test_assert(s.ex.beginGroup(s.ctx, "inner").ok());
+  s.run(2), s.run(3), s.run(4);
+  g_undoFails[3] = true;
+  g_log.clear();
+  const Status r = s.ex.rewindGroup(s.ctx);
+  test_assert(r.code() == StatusCode::Internal);
+  test_assert(hasMsg(r,
+                     "rewindGroup: an undo failed, so what it had undone was "
+                     "redone: undo 3 failed"));
+  test_assert(g_log == "c4:0;c3:1;c2:2;u4;U!3;r4;");
+  test_assert(count(s.ctx) == s.base + 1111 && groupSubs(s) == 4);
+  test_assert(s.ex.groupDepth() == 2 && !s.w.rt.hasStickyError());
+  g_undoFails[3] = false;
+  g_log.clear();
+  test_assert(s.ex.rewindGroup(s.ctx).ok() && g_log == "c4:0;c3:1;c2:2;u4;u3;u2;");
+  test_assert(count(s.ctx) == s.base + 1 && groupSubs(s) == 1);
+  test_assert(s.ex.endGroup(s.ctx).ok() && s.ex.endGroup(s.ctx).ok());
+  test_assert(s.history.size() == 1 && count(s.ctx) == s.base + 1);
+  checkClean(s);
+}
+
+/* A roll-forward that fails too drops the level's commands; the group stays open. */
+static void test_rewind_partial()
+{
+  Rewind s;
+  test_assert(s.ex.beginGroup(s.ctx, "tool").ok());
+  s.run(1), s.run(2), s.run(3);
+  g_undoFails[2] = g_redoFails[3] = true;
+  g_log.clear();
+  const Status r = s.ex.rewindGroup(s.ctx);
+  test_assert(r.code() == StatusCode::Internal &&
+              hasMsg(r,
+                     "couldn't be rolled forward, so the commands it was rewinding "
+                     "were dropped: undo 2 failed; rolling forward, a redo failed "
+                     "too: redo 3 failed"));
+  test_assert(g_log == "c3:0;c2:1;c1:2;u3;U!2;R!3;");
+  test_assert(groupSubs(s) == 0 && s.ex.groupDepth() == 1);
+  test_assert(s.ex.endGroup(s.ctx).ok() && s.history.size() == 0);
+  checkClean(s);
+}
+
+/* No group is FailedPrecondition; Busy while evaluating or during a drag; refused from
+ * inside a command. Nothing changes. */
+static void test_rewind_refusals()
+{
+  Rewind s;
+  test_assert(s.ex.rewindGroup(s.ctx).code() == StatusCode::FailedPrecondition);
+  test_assert(s.ex.beginGroup(s.ctx, "g").ok());
+  s.run(1);
+  {
+    EvaluationScope scope(s.w.rt);
+    test_assert(s.ex.rewindGroup(s.ctx).code() == StatusCode::Busy);
+  }
+  test_assert(s.ex.beginInteractive(s.ctx, *s.drag, s.drag->newInputs()).ok());
+  g_log.clear();
+  test_assert(s.ex.rewindGroup(s.ctx).code() == StatusCode::Busy && g_log.empty());
+  test_assert(s.ex.interactiveOpen() && groupSubs(s) == 1);
+  test_assert(s.ex.cancel(s.ctx).ok() && groupSubs(s) == 1);
+  const CommandDef *body = addBodyCommand(s.w.rt, "test.body", true);
+  g_bodies[0] = [](Context &ctx) { return ctx.executor()->rewindGroup(ctx); };
+  PropertyBag in = body->newInputs();
+  test_assert(in.set("body", PropValue::ofInt(0)).ok());
+  const Status r = s.ex.run(s.ctx, *body, in).status();
+  test_assert(r.code() == StatusCode::FailedPrecondition &&
+              hasMsg(r, "inside a command"));
+  test_assert(groupSubs(s) == 1 && count(s.ctx) == s.base + 1);
+  test_assert(s.ex.endGroup(s.ctx).ok());
+  checkClean(s);
+}
+
 int main()
 {
   test_one_step();
@@ -391,5 +643,11 @@ int main()
   test_clear_history();
   test_refusals();
   test_budget();
+  test_rewind_whole();
+  test_rewind_nested();
+  test_rewind_refused();
+  test_rewind_rolls_forward();
+  test_rewind_partial();
+  test_rewind_refusals();
   return test_end();
 }
