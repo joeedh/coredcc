@@ -326,8 +326,9 @@ The pressure test read the code for each (§11).
 11. Implementations of an interface are not recorded by kits. **Survived** (`docs/kits.md`).
 
 ## 7. Not in this step
-- **Material slots per triangle.** Milestone 1 draws with one material. Where a material is assigned (object,
-  face, block) is decided with forgedcc's material blocks (strategy step C3). It would come as index ranges
+- **Material slots per triangle.** Milestone 1 draws with one material. Where a material is assigned was
+  decided with forgedcc's material blocks (strategy decision 9, 2026-12-03): on the object's slot, else on its
+  data block's, so one material for a block's triangles still. Per-face materials would come as index ranges
   per slot, written to the sink.
 - **Lines and points** (curves, wire geometry). Triangles only.
 - **Integer attributes,** such as a face id per vertex for picking. The renderer's id picture is per object.

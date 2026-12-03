@@ -850,12 +850,18 @@ vocabulary. That is the honest size of "agents build models".
    For the page, a generated webgpu.h records the calls and a TypeScript player replays them, in milestone
    4. sculptcore's ideas move into the renderer, rewritten, and none of its code is copied. The owner
    accepted this in forgedcc's session, which recorded it in its S4 plan. This was open decision 7.
+9. **Materials, lights and cameras are neutral blocks below the host** (§4), in a kit named `render`:
+   `render.Material`, `render.Light`, `render.Camera`. Lights use photometric units (lux, candela, nits,
+   EV100). A material is assigned on the object's slot, else on its data block's slot, through an attachment
+   (`render.MaterialSlot`). The owner decided this in forgedcc's session on 2026-12-03, which recorded it in
+   its C3 plan (forgedcc `docs/plans/2026-12-03-c3-neutral-blocks.md`) and told this session. This was open
+   decision 1.
 
 ### Open
 Each has a recommendation, and the strategy above assumes it. The numbers stay as they were, so that
 references from other documents still point at the right one.
 
-1. **Do materials, lights and cameras become neutral blocks below the host?** Recommended: yes (§4).
+1. Decided: see 9 above.
 2. Decided: see 7 above.
 3. **Headless before the window?** Recommended: yes (§14).
 4. **One combined native image, UberTopo included?** Recommended: yes; it answers UberTopo's DEC-005 (§5).

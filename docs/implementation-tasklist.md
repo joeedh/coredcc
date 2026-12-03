@@ -136,6 +136,17 @@ then.
   - **To settle in its plan:** a bit for "a property that isn't geometry", since bits 0 to 15 are coredcc's;
     what attachments' members post; and whether script-defined properties may say.
 
+- **`attachments` on the datapath of `coredcc.Object`, `coredcc.Scene` and `coredcc.ObjectData`**
+  (`addAttachments`). forgedcc's C3 plan asked on 2026-12-03 (its §9); it doesn't block C3.
+  - Without it `objects["Cube"].attachments["render.MaterialSlot"].material` isn't a path, so a material is
+    assigned only through forgedcc's command, and an editor can't show the slot.
+  - On `coredcc.ObjectData` every data type gets it, UberTopo's complex included.
+  - It gives the active attributes (row 12d) a second address on every data block. Their members go by the
+    owner, so both addresses behave alike; that plan's B1 has to test it.
+- **Unit families for light:** illuminance (lux), luminous intensity (candela), luminance (nits) and exposure
+  (EV), so that a property sheet shows and converts them as it does lengths. From the same plan; `props/units.h`
+  is where they would go.
+
 ## Current focus
 - litestl #4-#6, #8-#11 and #14 merged; coredcc pins litestl master `e36c8fd` (2026-11-25).
 - P1 on master:
