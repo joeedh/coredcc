@@ -172,7 +172,8 @@
 ### 4.2 Optional on any kind
 
 - **`validate()` refuses** Optional on a Collection, Optional with an explicit `defaultValue` (by
-  `defaultSet_`, so implicit defaults don't count; OQ-O2), and `fromContext` on anything but a Pointer input.
+  `defaultSet_`, so implicit defaults don't count; OQ-O2), `fromContext` on a Collection input, and an
+  explicit default on a `fromContext` input, which would otherwise stand in when nothing can be captured.
 - **`coerce(def, v)`:** `Undefined` gives `Undefined` for an Optional def, and InvalidArgument otherwise: "'x'
   needs a value (it isn't Optional)". Pointers keep today's behaviour, accepting it, until O3, which marks the
   Optional ones and applies the rule to Pointers in the same change (§4.4). The `None` →
@@ -193,7 +194,10 @@
     `component()`.
 - **C++ readers** use `asX` on non-Optional inputs and members, which always hold a value from O3, and `tryX`
   or `isUndefined()` on Optional ones. `PropValue`'s doc comment says so (`props/value.h:37-38`).
-- **LastUsedStore:** no change. Pointers aren't kept, and an unset Optional input isn't recorded, so its
+- **LastUsedStore:** `fromContext` inputs aren't storable, whether given or captured: a remembered value would
+  be applied as given (`command/last_used.cc:112-121`) and stop the capture on every later run. So `storable()`
+  (`:16`) returns false for them, which also keeps them out of `commandDefaults` (`:322`).
+- **LastUsedStore, otherwise:** no change. Pointers aren't kept, and an unset Optional input isn't recorded, so its
   earlier remembered value stays (OQ-O10). The next fresh run that doesn't give the input gets that value
   back. The code that skips it in `LastUsedStore` gets a comment saying this may become a configurable policy
   (erase on an explicit unset), which needs the bag to tell "unset" from "not given".
@@ -321,9 +325,11 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     if the member is;
   - **`.active` of a collection** (`scene.objects.active`): the target is the collection's `itemStruct`,
     Optional if its `activeMember` is, or if it has none;
-  - **a value member, or members of the same name that disagree on target or Optional** (the path crossed a
-    struct whose subtypes declare it differently): refused at define time, naming them. Value kinds are
-    OQ-O9.
+  - **a value member:** see "Value members" below;
+  - **members of the same name that disagree** on target, kind, unit, numeric meta, items or Optional (the path
+    crossed a struct whose subtypes declare it differently; graph socket structs declare `value` per type,
+    `graph/api.cc:346`): refused at define time, naming them. `PropertyDef::sameAs` isn't used for this, since
+    it also compares `uiName` and the description (`props/def.cc:382-391`).
   - `{required: true}` overrides the derived Optional. Most commands will want it: "nudge the active object"
     can't run without one (OQ-O4).
 - **Captured in `start`,** after `conformInputs`, before the required check and the `canRun` slot, under a
@@ -335,9 +341,12 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     it unset but captured. `rerunLast` copies the bag (`bind/run_facades.cc:343`), so it keeps captures;
     `rerunHead` keeps them only for a bag built from `head->inputs()`. C++ callers and tests that pass a fresh
     `newInputs()` capture again (`tests/command/test_command_evaluating.cc:83`).
-  - **An explicit `null`** on an Optional input unsets it and clears the flag, so it is captured again, in a
-    run and in `rerunLast` alike. On a required input `coerce` refuses it, in `conformInputs` or the
-    invocation's `bagFor` (`command/executor/invoke.cc:32`), from O3 on.
+  - **An explicit `null` on any `fromContext` input,** required ones included, means "capture again": it
+    clears the value and the flag before `coerce` sees it, in a run and in `rerunLast` alike. So a redo panel
+    can ask for a fresh capture of a required input.
+  - **`lastCommand()`** also returns `captured: string[]`, so a host that repeats a command with
+    `lastCommand().inputs` can leave the captured ones out rather than pass stale values as given
+    (`bind/ts/run.ts:154-156`).
   - **The path resolves from the context root,** not the prefix, which isn't known at define time (OQ-O5).
   - `resolve` then `getValue` give the canonical `StableRef` (`api/resolve.cc:600-601`). Its type is checked
     with `ApiRegistry::isA`, as `coercePointer` does (`command/literal.cc:272-279`), since `coerce` alone compares
@@ -346,8 +355,36 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     an empty trailing Pointer member reads as (`api/resolve.cc:613-617`). Required, the run is refused,
     naming the path; Optional, it runs with `Undefined`. **Any other error,** a wrong type included, fails the
     run. A capture marks the input as set, as the re-run plan's §4.3 asks.
-- **Cost:** one `resolve` per `fromContext` input per `start`, so per `canRun` too: about a short `get`. No
-  cache; one keyed on the ChangeBus epoch can come if a profile asks.
+- **Value members** (OQ-O9, decided 2026-12-02): `fromContext('scene.frame')`,
+  `fromContext('toolSettings["core.tool.stroke"].radius')`, a component, an enum or flags member.
+  - **What a path may end in:** a value member; a component (`location[1]`), which gives a Float with the
+    member's numeric meta; an enum key, which gives a Bool; `.length`, which gives an Int.
+  - **Scripts derive the input's def from the member:** kind, subtype, unit and display unit, hard and soft
+    range, step and precision, enum or flags items, max length, and Optional. This is also how a script gets an
+    Enum or Flags input, which `scriptProp` can't make (`bind/foreign_command.cc:311-334`).
+  - **The copy drops the member's dynamic hook.** A bag calls the hook with the bag as the owner
+    (`props/bag.cc:44-48`), while a member's hook expects its struct: the test app's `level` hook casts the owner
+    to its `Data` (`testapp/host.cc:203-207`). So a dynamic Enum or Flags member, whose items depend on
+    the owner, is refused at define time, and a dynamic numeric member keeps its kind and unit but not its hard
+    range.
+  - **C++ commands declare the input,** and the capture checks it against the member, as for Pointers.
+  - **At capture,** with `rp.member->def()` (no hook is called): the kind must be equal (Float for a
+    component), and the unit family too; Enum and Flags values map by key, which catches two lists that drifted
+    apart (the stroke tool's `domain` at `tool/builtins.cc:48-51` and the input at `tool/elements.cc:487-490`).
+    Then `coerce` runs, and the result must equal the value read. If it doesn't, the run fails, naming the path.
+    `coerce` would otherwise clamp to the hard range (`props/def.cc:677`, `:691`, `:722`), broadcast a scalar
+    into a vector (`:707-714`), or ignore units.
+  - **Not Optional means required,** as for Pointers: nothing captured refuses the run. With no default
+    allowed (`validate()` above), `location=(0,0,0)` can't quietly stand in when nothing is active.
+  - **Precedence:** given, then captured, then nothing. `fromContext` inputs are never remembered (§4.2).
+  - **First users:** the stroke tool's seven settings, copied into `core.stroke.apply` today
+    (`tool/stroke_tool.cc:187-193`, the inputs restated at `tool/stroke_command.cc:288-299`); the transform
+    gizmo's `domain` and `symmetry` (`tool/gizmos/transform_gizmo.cc:404-408`); `scene.frame` for keyframe
+    commands to come.
+- **Cost:** one `resolve` per `fromContext` input per `start`, so per `canRun` too: about a short `get`, or one
+  JS call for a script object's member. `invocationChecksRun` polls `canInvoke` for every button
+  (`bind/run_facades.cc:216-244`), so an expensive computed member multiplies. No cache; one keyed on the
+  ChangeBus epoch can come if a profile asks.
 - **Sub-commands** capture in their own `start`, so again each time the parent's exec re-runs, in the context
   of then: such a capture doesn't act on what it first acted on. The drift check warns (re-run plan §4.3,
   OQ-R6). A parent that needs the first target passes its own captured input down.
@@ -376,7 +413,10 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     `string`, `boolean`, and a `number` tuple of the same length.
   - `fromContext<const P extends string>(path: PathArg<Root, P>, ...)` reuses `PathArg`'s error text
     (`bind/ts/typed.ts:178-182`). Its type comes from `At<Root, P>`: `RefOf<target>`, plus `| undefined` when
-    Optional (for `.active`, `'ActiveOptional'`) unless `required`.
+    Optional (for `.active`, `'ActiveOptional'`) unless `required`. For a value member it is
+    `ValueOf<Found<Root, P>>`, without `undefined` when required.
+  - gen-paths adds `'Dynamic'` to `$is`, so tsc can refuse `fromContext` on a dynamic Enum or Flags member,
+    as the runtime does. Paths whose subtypes disagree type as a union, while the runtime refuses them.
   - `pointer<const T extends keyof Structs & string>(target)` checks the struct name.
   - `inputsOf(ctx, spec)` reads each input with `commandInput`, typed by `SpecValue`.
   - The untyped helpers stay, for scripts without generated types. Declaration merging, as path.ux does, would
@@ -396,8 +436,8 @@ captures, as that plan's §4.3 already lists (OQ-O8).
 
 Beyond those §4 already answers (`.active` with nothing active, component writes, sub-command captures):
 
-1. **An explicit `null` on a `fromContext` input:** Optional, it is captured over; required, `coerce` refuses
-   it (§4.6). A script that wants "none" uses an Optional input without `fromContext`.
+1. **An explicit `null` on a `fromContext` input** means "capture again", required or Optional (§4.6). A
+   script that wants "none" uses an Optional input without `fromContext`.
 2. **A document whose root isn't the one the command was defined against:** the path is resolved again at
    capture, and a wrong struct type fails the run rather than storing `Undefined`.
 3. **A required input given as `""` in an invocation** reads `Undefined`; from O3, `bagFor` refuses it
@@ -407,6 +447,10 @@ Beyond those §4 already answers (`.active` with nothing active, component write
    `tests/wasm/scene.test.ts:93`, `tests/wasm/spike.test.ts:93`, `:104`, `:139`, `:161`, the type tests
    (`tests/wasm/paths.types.ts:85-107`), and `apps/testapp/tests/ta1.test.ts:177-187` and `ta2.test.ts:207`,
    where `undefined` is also dropped from the JSON sent over CDP. O1 changes them, with OQ-O1.
+6. **Binding the member that exec edits** is wrong: the test app's `AddCount` and `Weigh` read the member they
+   change, for their undo (`apps/testapp/src/backend/methods.ts:40-62`). `docs/script-hosts.md` says so.
+7. **A sub-command bound to runtime-owner state** (tool settings, a frame written with NoUndo) captures again
+   whenever its parent re-runs, and that state isn't undone, so the drift check warns on redo.
 
 ## 6. Stages
 
@@ -416,7 +460,7 @@ Beyond those §4 already answers (`.active` with nothing active, component write
 | O2 | §4.2-4.3 for every kind but Pointer: `validate`, `coerce`, bag `isRequired`, struct members, the graph param getter, `coerce(rt, …)` narrowing, the overriding-member check, `blockInputDef` split into input and output helpers, metadata `required`, `test_optional_inventory` | Optional on each kind round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection or with a default is refused; a component write to `Undefined` fails; a non-Optional value def refuses `Undefined`; the inventory has `blockInputDef`'s defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; an override with another Optional fails `validate` |
 | O3 | §4.4: the audit's decisions (`docs/optional-audit.md`, outputs included) and Pointers' rules in one change: the `Optional` marks, `coerce`, the required check in `start`, Pointer getters, output writes; migration note in `docs/embedding.md`. No audit tooling lands | A def without a decision fails the inventory test; each required input has a negative test, and each newly Optional one a run without it that works; `git grep -n -i "optional.audit"` over `source/`, `tests/`, `cmake/`, `CMakePresets.json` and `tools/` finds nothing; the stroke command's `canRun` without `object` is no; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error |
 | O5 | §4.5, §4.7 without `fromContext` | `pointer('coredcc.SceneObject')` given `get('scene.activeObject')` runs; a required script input: `canRun` is no without it; an Optional one reads `undefined`; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
-| O6 | §4.6: `fromContext` for C++ and scripts, declared targets in `StaticResolver`, the `captured` flag, typed `fromContext` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type; a wrong-type capture fails the run; `rerunLast` doesn't capture again, but does after an explicit `null`; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; value-member and ambiguous paths refused at define time |
+| O6 | §4.6: `fromContext` for C++ and scripts, declared targets in `StaticResolver`, the `captured` flag, typed `fromContext` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type; a wrong-type capture fails the run; `rerunLast` doesn't capture again, but does after an explicit `null`; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; ambiguous paths refused at define time; explicit `null` captures again on a required input; a captured value input isn't remembered, and a second fresh run captures again; `location[1]` and `flags["HIDE"]` capture; a capture that would clamp, broadcast Float into a Vec or change kind fails the run; a dynamic numeric member derives without its hook, and a dynamic Enum member is refused; `lastCommand()` lists the captured inputs |
 
 O5 can start after O2, but its refusal tests need O3. O6 needs O3's required check.
 
@@ -456,7 +500,8 @@ O5 can start after O2, but its refusal tests need O3. O6 needs O3's required che
 - **OQ-O7:** port path.ux's `valid-datapath` ESLint rule against `apiCatalog`? Proposed: not now.
 - **OQ-O8 (decided 2026-12-02):** this plan's O6 owns `fromContext`. The re-run plan's C2 only hashes its
   captures, and its OQ-R5 points here.
-- **OQ-O9:** `fromContext` for value members (`scene.frame`)?
+- **OQ-O9 (decided 2026-12-02):** yes, for value members too, with the rules of §4.6 ("Value members"). The
+  stroke tool's and the transform gizmo's settings are the first users.
 - **OQ-O10 (decided for now, 2026-12-02):** an explicitly unset Optional input leaves its remembered value
   alone (§4.3). It may later become a configurable policy, so the code says so in a comment. The owner chose
   to wait until a case needs it.
@@ -518,4 +563,5 @@ v3 hasn't been reviewed.
 
 **After review 2,** the owner decided OQ-O1, OQ-O3, OQ-O5 and OQ-O8. OQ-O3's answer (fail the run and call the
 command's own `undo`) replaced v3's proposal. The owner then ruled out a lenient mode (OQ-O11), which folded O4
-into O3 and moved the audit's tooling to a throwaway branch. Neither change has been reviewed.
+into O3 and moved the audit's tooling to a throwaway branch. A fresh agent investigated OQ-O9 (value members,
+read the code only), and the owner accepted its rules. None of these changes has been reviewed.
