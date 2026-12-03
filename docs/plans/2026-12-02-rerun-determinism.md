@@ -1,6 +1,6 @@
 # Re-run commands: blocks stay under redo slots, and a locked context (2026-12-02)
 
-- **Status:** draft v6, revised after review 4. v1–v5 also made a re-run's ids repeat, with a seeded id
+- **Status:** draft v6, revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
   stream per record. Three reviews broke each version of that (§9), and the owner chose to drop it (option b,
   2026-12-02). What is left: block-making stays under `redo` slots at every level, and a re-run's reads of
   the context are locked or checked. Open questions in §8.
@@ -32,8 +32,10 @@ The second run of `exec` sees two things the first run didn't control:
 - **Option b: re-runs don't make ids repeat.** A re-run command can't make blocks, directly or through
   sub-commands, so it has no ids to keep. v1–v5's id streams, strict draws and "block-making commands become
   `RerunSafe`" are dropped (§9).
-- **What remains for re-run commands is the context:** their redo should act on what the first run acted on,
-  or fail.
+- **What remains for re-run commands is the context:** their redo should act on what the first run acted on.
+- **OQ-R2: the scene is switched** to the recorded one around a re-run (§4.2), rather than refusing the redo.
+- **OQ-R6: a drifted context warns, and the redo proceeds** (§4.3). The drift check reports and logs; it
+  doesn't fail the redo.
 
 ## 3. What exists today
 
@@ -145,33 +147,43 @@ The second run of `exec` sees two things the first run didn't control:
   returns.
   - This works however the record is reached: redone from the history, by a parent's `redo` slot (where the
     executor's stack is empty, `executor.cc:212-221`), or by D5's roll-forward.
-  - A difference fails the redo with "redo of 'X' diverged: what it read from the context changed" (§4.4).
-    Debug builds also keep the list of steps, and name the first that differs.
+  - **A difference warns, and the redo proceeds** (OQ-R6). The redo keeps what `exec` did in the current
+    context, and returns ok.
+    - The warning is "redo of 'X' ran in a changed context: what it read from the context differs from its first
+      run". Debug builds also keep the list of steps, and add the first that differs.
+    - It goes into the history's `lastNotice()` (`command/executor.h:282-287`), joined with any other notice
+      of the same undo or redo, and is logged as a warning. The record keeps it until the history reads it
+      after the slot returns, so it also reaches the history from a sub-command redone by its parent's `redo`
+      slot, and from D5's roll-forward.
+    - The first-run hash stays as it was, so the next redo of the same record compares with the first run
+      again.
+    - **What the user may see:** the redo acted on something else than the first run did, for example on the
+      object that is active now. A later redo of a record that stored the first run's result can then fail or
+      act differently. The warning says why.
 - **Hashing is suspended while ChangeBus listeners are dispatched,** so a listener's or a host accessor's own
-  reads during the exec, which depend on which panels are open, aren't counted (review 4, I3).
+  reads during the exec, which depend on which panels are open, don't raise false warnings (review 4, I3).
 - **Cost:** one hash per step, so it stays on in release, and debug and release histories don't differ.
 - **Blind spots:** a C++ command that reads host state directly, `ctx.tools()`, or a script's own JS state can
   still drift. Such commands should have a `redo` slot.
 - **Rejected: a recording resolver that replays the first run's answers.** It depends on call order, reaches
   into host accessors, and when the document has changed its replayed answer can name something gone.
 
-### 4.4 A re-run that fails after its exec returned
+### 4.4 A run that fails after its exec returned
 
-- **The undo.** A drift mismatch, or a latched block (§4.1), is found after `exec` returned ok, so its effects
-  are applied. The redo undoes them:
+- **Only a latched block fails a run after `exec` returned** (§4.1). A drift doesn't (§4.3).
+- **The undo.** The run's effects are applied, so it undoes them:
   - the sub-commands, as `rollBackSubs` does;
   - the command's own `undo`, with RollForward::Off;
   - the latched blocks, marked deleted and destroyed.
-- **The outcome** is RolledBack, or Partial if that undo fails (D5).
-- **RolledBack keeps the record and the redo side** (`history.cc:228-234`), so a drift failure doesn't wedge
-  anything. Redo keeps failing until the context is back as it was, or a new command truncates the redo side.
-- **Inside D5's roll-forward** the failure makes the roll-forward Partial, which is loud: the history drops the
-  record. The listener suspension (§4.3) keeps false alarms from causing this.
+- **On a redo,** the outcome is RolledBack, or Partial if that undo fails (D5). RolledBack keeps the record and
+  the redo side (`history.cc:228-234`). A latched block on redo would mean `exec` took a branch its first run
+  didn't, since the first run would have been refused.
+- **Inside D5's roll-forward** a failure makes the roll-forward Partial, which is loud: the history drops the
+  record.
 - **Folding:** `adoptBags` (`record.cc:316-320`) also carries the scene lock and the drift hash, so a folded
   head re-runs against the run its inputs came from. No built-in folds without a `redo` slot today.
 - **`rerunHead`'s fallback,** which redoes the old run when the new one fails (`executor.cc:532-546`), is
-  drift-checked like any redo. If the context changed since the old run, the old run is dropped with the error,
-  as today's code does for any fallback that fails.
+  drift-checked like any redo: it warns, and proceeds.
 
 ### 4.5 `RerunSafe`'s contract
 
@@ -183,8 +195,9 @@ The second run of `exec` sees two things the first run didn't control:
 
 ## 5. Edge cases
 
-1. **Nested re-run commands:** each one's exec runs again inside its parent's. The drift hash lives on the
-   outermost record being run, so a nested branch change shows up there.
+1. **Nested re-run commands:** each one's exec runs again inside its parent's. Each record has its own hash,
+   and a sub-command's is folded into its parent's, so a nested branch change warns at both levels. The
+   history reports each warning once.
 2. **Roll-forward of a re-run sub** (D5): `CommandRecord::undo` redoes it through `redo`, which re-runs `exec`
    under the scene lock and the drift check.
 3. **Groups and interactive commands** have `redo` slots and are never re-run.
@@ -199,7 +212,7 @@ The second run of `exec` sees two things the first run didn't control:
 | Stage | What | Tests |
 |---|---|---|
 | C1 | §4.1: the running record set by `BagScope`; the latch at `Library::addRecord` and `adopt`; the refusal after exec, for records without `redo` and for script records, with `checkRerun`'s exemptions and the two messages; the cleanup (own `undo`, destroy the latched blocks); the no-op `redo` pattern in `docs/script-hosts.md`; the hook rule in `docs/embedding.md` | A C++ command without `redo` that calls `Library::create` and edits another block fails with the message and leaves the document as before, also when its exec ignores the error; filling a MissingBlock is latched; a script command with a host binding that makes a block fails, with or without a `redo` slot; with a no-op `redo` slot, a script command that duplicates through sub-commands undoes and redoes with the same id; no refusal without a history or under `UndoBarrier`; a block made by a sub-command with `redo` isn't charged to the parent; a `CreatedBlocks` redo latches nothing |
-| C2 | §4.2–4.4: `SceneScope` with the epoch bump; the scene checks in `checkRedo`; `fromContext` (C++, and TS per OQ-R5); the per-record drift hash with sub-command entries, runtime-owner reads, and listener suspension; the undo after a failed re-run; folding and `rerunHead`'s fallback | A redo in another scene runs in the recorded one, and a listener's watcher reads again after; an exec's own `setScene` stands; a destroyed scene answers HistoryLost, and one in another state is refused; a `fromContext` input is stored and marked set; an `.active` change, a host root's mode change, a sub's `fromContext`, a LastUsed change, and a script branch that runs another sub-command each fail the redo and roll back, in a release build too; a re-run sub under a no-op `redo` parent is checked against its own first run; a listener reading during the exec doesn't fail it; the rolled-back redo keeps the redo side |
+| C2 | §4.2–4.4: `SceneScope` with the epoch bump; the scene checks in `checkRedo`; `fromContext` (C++, and TS per OQ-R5); the per-record drift hash with sub-command entries, runtime-owner reads, and listener suspension; the undo after a failed re-run; folding and `rerunHead`'s fallback | A redo in another scene runs in the recorded one, and a listener's watcher reads again after; an exec's own `setScene` stands; a destroyed scene answers HistoryLost, and one in another state is refused; a `fromContext` input is stored and marked set; an `.active` change, a host root's mode change, a sub's `fromContext`, a LastUsed change, and a script branch that runs another sub-command each redo in the new context with a warning in `lastNotice()` and the log, in a release build too; a second redo of the same record compares with the first run; a re-run sub under a no-op `redo` parent is checked against its own first run, and its warning reaches the history; a listener reading during the exec doesn't warn; a latched block on redo rolls back and keeps the redo side |
 | C3 | §4.5: `RerunSafe`'s doc comment; the decision recorded for each built-in in D0's table | Each built-in's existing `RerunSafe` test still passes |
 
 ## 7. Claims this design depends on
@@ -219,13 +232,11 @@ The second run of `exec` sees two things the first run didn't control:
 ## 8. Open questions
 
 - **OQ-R1 and OQ-R4:** moot. Both were about id streams.
-- **OQ-R2:** lock the scene by switching it around the re-run (proposed), or refuse a redo whose Context has
-  another scene?
+- **OQ-R2 (decided 2026-12-02):** switch the scene around the re-run (§4.2).
 - **OQ-R3:** decided (§2).
 - **OQ-R5:** expose `fromContext` to TS in C2, or wait for a script that needs it?
-- **OQ-R6:** the drift check fails a redo the user may have expected to work (they changed the active object,
-  then pressed redo). Is failing better than redoing against the new context? (Proposed: yes; a command that
-  wants the new context should take it as an input.)
+- **OQ-R6 (decided 2026-12-02):** a drift warns and the redo proceeds in the new context (§4.3). A command that
+  must act on what it first acted on takes that as a `fromContext` input.
 
 ## 9. Pressure test record
 
@@ -308,5 +319,9 @@ v6's direction stood. The answers are folded into v6's text (§4.1–§4.4, §7,
 - **Minor:** a first run in an InHistory scene; `rerunHead`'s fallback; folding without a `redo` slot; undo
   slots inside an exec charged to the wrong record. → §4.2 compares the scene's state in `checkRedo`; §4.4
   covers the fallback and folding; `BagScope` sets the running record for every slot.
+
+**After review 4,** the owner decided OQ-R6: a drift warns, and the redo proceeds. That lowers the stakes of
+B1 and I3. A wrong or noisy hash now gives a wrong warning, not a failed redo or a Partial roll-forward. Only a
+latched block (§4.1) still fails a run.
 
 v6 after review 4 hasn't been reviewed again.
