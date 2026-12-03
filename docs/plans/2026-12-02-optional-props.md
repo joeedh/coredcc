@@ -1,7 +1,7 @@
 # Optional properties, one absence value, and typed script inputs (2026-12-02)
 
-- **Status:** draft v2, after one fresh-context review (§9). Open questions in §8; OQ-O1 must be answered
-  before O1.
+- **Status:** draft v3, after two fresh-context reviews (§9). Open questions in §8; OQ-O1 must be answered
+  before O1. The audit's method and its decisions are in `docs/optional-audit.md`.
 - **Origin:** the owner's decisions of 2026-12-02 (§2). §4.6 also answers OQ-R5 of
   `2026-12-02-rerun-determinism.md` (on branch `coredcc/rerun-reclaim-plan`): scripts get `fromContext`.
 - **Verified against:** coredcc master `2aadbec`, and the re-run plan at `origin/coredcc/rerun-reclaim-plan`
@@ -92,17 +92,9 @@
 
 ### 3.4 Where Pointer defs are made
 
-- **119 `pointerProp(` calls:** 33 in `source/`, 2 in `apps/`, 84 in `tests/`, and the declaration and
-  definition (`props/def.h:133`, `props/def.cc:183`).
-- **Helpers hide more defs than the count shows:**
-  - `blockInputDef` (`scene/membership_commands.cc:836-839`) makes seven inputs and outputs (`:854-905`);
-  - `graphCommand` (`graph/commands.cc:215-221`) gives every graph edit command its `graph` input;
-  - `objectParam` (`drive/node_types.cc:71-74`) is used by three node types;
-  - `addPart` (`graph/api.cc:621-628`) adds fixed sub-structs;
-  - scripts make graph Pointer params through `pointerParam` (`bind/ts/graph.ts:182-189`,
-    `bind/graph_facades.cc:151`).
-- **Outside this repo:** UberTopo has 11 `pointerProp(` calls in `C:\dev\UberTopo\source\ubertopo\dcc\` and
-  its tests. Scripts and kits that aren't loaded also register defs no static count sees.
+- 119 `pointerProp(` calls, 33 of them in `source/`. Helpers such as `blockInputDef` and `graphCommand` make
+  more defs than the count shows, and scripts, kits and UberTopo make others. `docs/optional-audit.md` lists
+  them.
 
 ### 3.5 Script inputs, and the precedents for input specs
 
@@ -147,7 +139,8 @@
 - **`ofPointer(ref)` with a null `ref` returns `Undefined`.** `nullPointer()` is deleted, and its 55 uses become
   `PropValue()`.
   - So a Pointer-typed value never holds a null ref. The def's default, `BagRefs::value`, the resolver,
-    `makePointer("")` and `readRef` all go through `ofPointer`. A null ref's `type` is dropped.
+    `makePointer("")` and `readRef` all go through `ofPointer`, which already keeps one null form
+    (`props/value.cc:249-255`).
 - **`StableRef::isNull()` stays,** for addresses (undo, prefix, canonical paths). Only its comment about
   Pointer values changes (`props/ref.h:76-77`). Ref text keeps `""` for a null ref, which as a value is
   `Undefined`: in an invocation, `""` for a Pointer input means "unset".
@@ -169,6 +162,9 @@
   - **Writes accept `null` as `Undefined`,** for any property, so `set(path, null)` still clears a pointer. In
     `run`'s inputs, `undefined` keeps meaning "not given", and `null` means "given as unset".
   - `fromJs(undefined)` stays a TypeError: an undefined variable is more often a bug than a choice.
+  - **The text-based helpers move with it:** `setScene`, `sceneObjects`, `sceneChildren`,
+    `DriverDiagnostic.graph` (`bind/ts/scene.ts:369`, `:421`, `:427`, `:716`) and the `setParent` callback
+    (`bind/ts/object.ts:45`) use `undefined` where they use `null` today.
 
 ### 4.2 Optional on any kind
 
@@ -205,6 +201,17 @@
 - **UI metadata:** `writeProperty` (`bind/meta.cc:222-253`) adds `"required": true` and `"fromContext"`, and the
   catalog carries them (`bind/catalog.cc:43`, `:83`). A Pointer without a default has none from O1 on.
   Widgets that unset an Optional value are each host's work.
+- **Pointer targets narrow through `isA`.** `coerce` compares a Pointer's struct exactly (`props/def.cc:747`);
+  only invocations narrow first (`coercePointer`, `command/literal.cc:272-279`). An object's Ref is typed
+  `coredcc.Object` (`scene/object_struct.cc:21`, `scene/object.cc:570`, `api/ref_text.cc:370-372`), so an input
+  targeting `coredcc.SceneObject` would refuse every real object through `setInputs`
+  (`bind/run_facades.cc:93`). That is why every input today targets `StructId()`. O2 adds a Runtime-aware
+  `coerce(rt, def, v)` that narrows as `coercePointer` does, and `PropertyBag::set`/`setAt` overloads taking the
+  Runtime; `setInputs`, `rerunLast`, `conformInputs` and `coercePointer` use them.
+- **An overriding member keeps its parent's kind, target (or a subtype) and Optional.** `coredcc.Object`
+  redeclares `parent`, `data` and `transform` (`scene/object_struct.cc:140-161`, `:216-238`); if the audit gave
+  a pair different flags, `fromContext('scene.activeObject.data')` would be ambiguous. `ApiRegistry::validate()`
+  (`api/struct.cc:295`) checks it.
 - **Graph params:** Pointer params made by `pointerParam` (`bind/graph_facades.cc:151`) and `objectParam`
   (`drive/node_types.cc:71-74`) become Optional: a param nobody set has no block. Node-type inputs stay
   non-Optional.
@@ -218,53 +225,33 @@
   - So `canRun` answers no and `invoke` refuses, without the command's own code. Sub-commands, `rerunHead`
     and `rerunLast` go through `start` too. The `canRun` slot and `exec` can then use `asPointer()`.
 - **Outputs:** a Pointer output without a default that `exec` leaves unset holds `Undefined`, and the audit
-  marks those that can be unset Optional. **From O4, writing `Undefined` to a non-Optional output fails the
-  write,** so an exec that sets `ofPointer(maybeNull)` and returns the status fails the whole command. UberTopo's
-  complex-object command has such an output (`source/ubertopo/dcc/complex_object.h:125` there). So outputs are
-  in O3's audit too. Whether the executor also checks for unset outputs is OQ-O3.
+  marks those that can be unset Optional. **Writing `Undefined` to a non-Optional output doesn't fail `exec`:**
+  the entry stays unset, the write returns ok, and it is logged as a warning (and printed by the audit build).
+  Failing it would leave the exec's direct edits in place with nothing to undo them, since a failed exec gets
+  only its sub-commands rolled back (`command/command.h:31-33`, `command/executor/executor.cc:223-234`).
+  UberTopo's complex-object command writes such an output (`source/ubertopo/dcc/complex_object.h:79` there).
+  OQ-O3.
 
 ### 4.4 The audit, and staying working in between
 
-**Why tests alone won't find them:** a Pointer that is empty only on a path no test takes passes them all, and
-an input every test gives would stay required until a user runs without it.
-
-**The inventory comes from the registries, not from grep,** since helpers hide defs (§3.4).
-- A native test, `test_optional_inventory`, registers everything the document and the test app register. It
-  writes one line per Pointer def: struct members (`ApiRegistry`), command inputs and outputs
-  (`CommandRegistry`), node-type params, and tool settings. Each line has the owner, the name, Optional, and
-  whether a default is set.
-- The audit checks the list in, as `docs/optional-audit.md`, with one decision per line and its evidence. Later
-  runs of the test compare against it, so a new Pointer def without a decision fails the test.
-- It can't see defs that scripts register (the audit build's WASM run covers those), kits that aren't loaded,
-  or other hosts' (UberTopo audits its own).
-
-**Each def gets a decision, from the code that uses it.** Its evidence is one of:
-1. **a reader that branches on null:** `blocksInput`'s `hasBlock` (`command/block_edits.cc:40`), `blockOf`'s
-   callers that use an empty handle (`scene/duplicate_commands.cc:204`), a getter that can return a null
-   `PointerRef` (`scene/object_struct.cc:144-148`, `:152-158`), or a setter that clears on null
-   (`scene/scene.cc:607-609`). → **Optional**;
-2. **a reader that fails on null,** in `canRun` or `exec` ("no such block", "no object"). → **required**, and
-   that failure moves to `start`;
-3. **a getter that always returns a target** (a fixed sub-struct, `graph/api.cc:621-628`). → **non-Optional**.
-
-The sites to read: grep `blockOf(ctx, "<name>")`, `inputs()->get("<name>")`, `tryPointer()`, `asPointer()`
-and `isNull()` near each def's name. A preliminary pass over `source/` starts `docs/optional-audit.md`.
-
-**Staying working in between (the transitional mode).**
-- From O2 to O3, `coerce` still accepts `Undefined` on a non-Optional Pointer, as it accepts `None` today, and
-  `start` doesn't refuse a missing required input.
-- **A compile-time option, `COREDCC_OPTIONAL_AUDIT`** (CMake, off by default), makes those places print one line
-  to stderr: `optional-audit: command 'core.stroke.apply' input 'object'`. It is a compile-time option and not a
-  Runtime setting because `coerce` has no Runtime (OQ-O11).
-  - The print happens where the owner is known: `start` (command and input), `setPointer` and `readMember`
-    (struct and member), the graph param read (node type and param), and `readBag`.
-  - O3 runs the native tests, the WASM tests and the test app's `pnpm test` with it on. Negative tests run
-    without required inputs on purpose (`tests/command/test_command_many.cc:135` expects "no such block"), so
-    the audit is done when every print comes from a test that expects that refusal, or names a def recorded
-    as required, and every inventory line has a decision.
-- **O4 removes the lenience and the option.** Hosts outside the repo (UberTopo) run the audit build against
-  O3 before they take O4. `docs/embedding.md` gets a migration note: mark empty-able Pointers Optional, and
-  read Optional values with `tryX`.
+- **Why tests alone won't find them:** a Pointer that is empty only on a path no test takes passes them all.
+- **The method, the inventory and the decisions are in `docs/optional-audit.md`.** A native
+  `test_optional_inventory` lists every Pointer def from the registries, since helpers hide defs (§3.4), and
+  each gets a decision from the code that reads it, outputs included.
+- **Lenient until O4.** From O2, `coerce` still accepts `Undefined` on a non-Optional Pointer, and `start`
+  doesn't refuse a missing required input.
+- **`COREDCC_OPTIONAL_AUDIT`** (CMake, off by default; compile-time because `coerce` has no Runtime, OQ-O11)
+  prints one line where the owner is known: `start`, `setPointer`, `readMember`, the graph param read,
+  `readBag`, and output writes. A print from `start` is completed when the run ends, with its outcome:
+  `optional-audit: command 'core.stroke.apply' input 'object' missing; run succeeded`.
+  - **It runs outside the gates,** by hand: a `native-clang-audit` preset, the WASM tests built with the
+    option, and the test app, whose harness collects the NW.js console over CDP. Its own tests are registered
+    only when the option is on, so the gates don't count them as skipped.
+  - **O3 is done** when no print comes from a run that succeeded, every inventory line has a decision, and
+    each input decided required has a test that runs without it and expects the refusal. A label alone
+    isn't enough: a run that succeeds without a "required" input would fail at O4.
+- **O4 removes the lenience and the option.** Hosts outside the repo (UberTopo) run the audit build against O3
+  before they take O4; `docs/embedding.md` gets a migration note.
 
 ### 4.5 Script input specs
 
@@ -315,32 +302,42 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     OQ-O9.
   - `{required: true}` overrides the derived Optional. Most commands will want it: "nudge the active object"
     can't run without one (OQ-O4).
-- **Captured in `start`,** after `conformInputs`, before the required check and the `canRun` slot. So `canRun`
-  can look at what was captured, and a required input with nothing to capture makes `canRun` answer no.
-  - **Only when the run didn't give the input, and once.** The bag gets a per-entry `captured` flag, which
-    `conformInputs` copies. A capture that finds nothing for an Optional input leaves it unset but captured,
-    so `rerunHead` and `rerunLast` don't capture again in a newer context.
-  - **An explicit `null`** on an Optional input unsets it, and it is then captured like one not given. On a
-    required input `coerce` refuses it, in `conformInputs` or the invocation's `bagFor`
-    (`command/executor/invoke.cc:32`), from O4 on.
+- **Captured in `start`,** after `conformInputs`, before the required check and the `canRun` slot, under a
+  `SlotScope`: a script getter could otherwise start a nested run, since `refuseNested` checks only
+  `running() || slotDepth_` (`command/executor/executor.cc:80-84`). So `canRun` can look at what was captured,
+  and a required input with nothing to capture makes `canRun` answer no.
+  - **Only when the run didn't give the input, and once.** The bag gets a per-entry `captured` flag. `setAt`
+    and `reset` clear it; `conformInputs` copies it. A capture that finds nothing for an Optional input leaves
+    it unset but captured. `rerunLast` copies the bag (`bind/run_facades.cc:343`), so it keeps captures;
+    `rerunHead` keeps them only for a bag built from `head->inputs()`. C++ callers and tests that pass a fresh
+    `newInputs()` capture again (`tests/command/test_command_evaluating.cc:83`).
+  - **An explicit `null`** on an Optional input unsets it and clears the flag, so it is captured again, in a
+    run and in `rerunLast` alike. On a required input `coerce` refuses it, in `conformInputs` or the
+    invocation's `bagFor` (`command/executor/invoke.cc:32`), from O4 on.
   - **The path resolves from the context root,** not the prefix, which isn't known at define time (OQ-O5).
   - `resolve` then `getValue` give the canonical `StableRef` (`api/resolve.cc:600-601`). Its type is checked
     with `ApiRegistry::isA`, as `coercePointer` does (`command/literal.cc:272-279`), since `coerce` alone compares
     exactly (`props/def.cc:747`).
-  - **NotFound** (through a null pointer, or no active item) captures nothing. Required, the run is refused,
+  - **NotFound** (through a null pointer, or no active item) captures nothing, and so does `Undefined`, which
+    an empty trailing Pointer member reads as (`api/resolve.cc:613-617`). Required, the run is refused,
     naming the path; Optional, it runs with `Undefined`. **Any other error,** a wrong type included, fails the
     run. A capture marks the input as set, as the re-run plan's §4.3 asks.
 - **Cost:** one `resolve` per `fromContext` input per `start`, so per `canRun` too: about a short `get`. No
   cache; one keyed on the ChangeBus epoch can come if a profile asks.
-- **Sub-commands** capture in their own `start`, in the context at that time. On a re-run that is the redo-time
-  context, which the drift check covers (re-run plan §4.3).
+- **Sub-commands** capture in their own `start`, so again each time the parent's exec re-runs, in the context
+  of then: such a capture doesn't act on what it first acted on. The drift check warns (re-run plan §4.3,
+  OQ-R6). A parent that needs the first target passes its own captured input down.
 
 ### 4.7 Type checking
 
 - **gen-paths** (`bind/ts/gen_paths.ts:74-90`) adds `'Required'` and a `$context` path to `Prop` for inputs.
   `InputsOf` makes required inputs non-optional keys; `fromContext` inputs stay optional, since the context
-  fills them. `Typed.run` and `canRun` take `inputs?` (`bind/ts/typed.ts:201-210`), so `doc.run(id)` would
-  still compile: `inputs` becomes a rest parameter that is required when the command has a required input.
+  fills them. `Typed.run` takes `inputs?` (`bind/ts/typed.ts:201-210`), so `doc.run(id)` would still compile:
+  its `inputs` becomes a rest parameter that is required when the command has a required input. `canRun` keeps
+  `inputs?`, since "no, it needs X" is its answer. `WritableOf` leaves `null` out for a required input.
+- **gen-paths emits `'ActiveOptional'`** for a collection whose `activeMember` is Optional, or which has none.
+  Today it emits only `'Active'` (`bind/ts/gen_paths.ts:86`), which can't say whether `.active` adds
+  `| undefined`.
 - **Typed spec helpers** need the root's type. TS can't infer one type argument and take another explicitly, so
   they come from a factory, as `typed<Root, Commands>(ctx)` does:
 
@@ -352,10 +349,10 @@ captures, as that plan's §4.3 already lists (OQ-O8).
 
   - `commandSpec` is an identity function with a `const` type parameter, so the literal types survive. That
     makes defaults literal types too (`3`, `'abc'`, `readonly [1, 2, 3]`), which `SpecValue` widens: to `Int`,
-    `string`, and a `number` tuple of the same length.
+    `string`, `boolean`, and a `number` tuple of the same length.
   - `fromContext<const P extends string>(path: PathArg<Root, P>, ...)` reuses `PathArg`'s error text
     (`bind/ts/typed.ts:178-182`). Its type comes from `At<Root, P>`: `RefOf<target>`, plus `| undefined` when
-    Optional (always, for `.active` without `activeMember`) unless `required`.
+    Optional (for `.active`, `'ActiveOptional'`) unless `required`.
   - `pointer<const T extends keyof Structs & string>(target)` checks the struct name.
   - `inputsOf(ctx, spec)` reads each input with `commandInput`, typed by `SpecValue`.
   - The untyped helpers stay, for scripts without generated types. Declaration merging, as path.ux does, would
@@ -382,9 +379,7 @@ Beyond those §4 already answers (`.active` with nothing active, component write
 3. **A required input given as `""` in an invocation** reads `Undefined`; from O4, `bagFor` refuses it
    (`command/executor/invoke.cc:32`), before `start`.
 4. **An old file's null pointer in a bag entry that is now required** is a `BagIssue`; the entry stays unset.
-5. **Equality and hashing:** a null pointer with a `type` and one without used to differ; both are now
-   `Undefined`.
-6. **TS tests that compare a pointer with `null`** use `node:assert/strict`, so they fail on `undefined`:
+5. **TS tests that compare a pointer with `null`** use `node:assert/strict`, so they fail on `undefined`:
    `tests/wasm/scene.test.ts:93`, `tests/wasm/spike.test.ts:93`, `:104`, `:139`, `:161`, the type tests
    (`tests/wasm/paths.types.ts:85-107`), and `apps/testapp/tests/ta1.test.ts:177-187` and `ta2.test.ts:207`,
    where `undefined` is also dropped from the JSON sent over CDP. O1 changes them, with OQ-O1.
@@ -394,11 +389,11 @@ Beyond those §4 already answers (`.active` with nothing active, component write
 | Stage | What | Tests |
 |---|---|---|
 | O1 | §4.1: the rename; `ofPointer` of a null ref is `Undefined`; `nullPointer` gone; `validate`'s Pointer default clause; the readers of §3.3; TS reads and types give `undefined`, writes take `null`. `coerce` still accepts `Undefined` on every Pointer | Every `pointerProp` def registers; old `Null` pointers read `Undefined`, written as tag 0; `formatLiteral`, `parsePointer` and a graph-instance call on an empty member give errors, not aborts; a missing layout container is absent in C++ and TS; TS `get` gives `undefined`, `set(path, null)` clears |
-| O2 | §4.2-4.3, lenient (§4.4): `validate`, `coerce`, bag `isRequired`, struct members, the graph param getter, the required check in `start` (audit print only), metadata `required`, `COREDCC_OPTIONAL_AUDIT`, `test_optional_inventory` | Optional on each kind round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection or with a default is refused; a component write to `Undefined` fails; the audit build prints for a missing required input and a null non-Optional getter; the inventory has `blockInputDef`'s defs |
-| O3 | §4.4: the audit, recorded in `docs/optional-audit.md`; outputs included | Every audit print is an expected refusal or a recorded required def; a def without a decision fails the inventory test; per changed command, a run without the input works (Optional) or `canRun` refuses it (required) |
-| O4 | Strict: `coerce`, `start` and Pointer getters refuse; the option goes; migration note in `docs/embedding.md` | The stroke command's `canRun` without `object` is no; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec writing `Undefined` to a non-Optional output fails |
-| O5 | §4.5, §4.7 without `fromContext` | A required script input: `canRun` is no without it; an Optional one reads `undefined`; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
-| O6 | §4.6: `fromContext` for C++ and scripts, declared targets in `StaticResolver`, the `captured` flag, typed `fromContext` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type; a wrong-type capture fails the run; `rerunLast` doesn't capture again; nothing active: required refuses, Optional runs with `Undefined`; value-member and ambiguous paths refused at define time |
+| O2 | §4.2-4.3, lenient (§4.4): `validate`, `coerce`, bag `isRequired`, struct members, the graph param getter, `coerce(rt, …)` narrowing, the overriding-member check, `blockInputDef` split into input and output helpers, the required check in `start` (audit print only), metadata `required`, `COREDCC_OPTIONAL_AUDIT`, `test_optional_inventory` | Optional on each kind round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection or with a default is refused; a component write to `Undefined` fails; the audit build prints for a missing required input and a null non-Optional getter; the inventory has `blockInputDef`'s defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; an override with another Optional fails `validate` |
+| O3 | §4.4: the audit, recorded in `docs/optional-audit.md`; outputs included | No audit print comes from a run that succeeded; a def without a decision fails the inventory test; each required input has a negative test, and each newly Optional one a run without it that works |
+| O4 | Strict: `coerce`, `start` and Pointer getters refuse; the option goes; migration note in `docs/embedding.md` | The stroke command's `canRun` without `object` is no; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; an exec writing `Undefined` to a non-Optional output leaves it unset, logs, and succeeds |
+| O5 | §4.5, §4.7 without `fromContext` | `pointer('coredcc.SceneObject')` given `get('scene.activeObject')` runs; a required script input: `canRun` is no without it; an Optional one reads `undefined`; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
+| O6 | §4.6: `fromContext` for C++ and scripts, declared targets in `StaticResolver`, the `captured` flag, typed `fromContext` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type; a wrong-type capture fails the run; `rerunLast` doesn't capture again, but does after an explicit `null`; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; value-member and ambiguous paths refused at define time |
 
 O5 can start after O2, but its refusal tests need O4. O6 needs O4's required check.
 
@@ -410,14 +405,15 @@ O5 can start after O2, but its refusal tests need O4. O6 needs O4's required che
 3. The readers that would abort on `Undefined` are found by grepping `asPointer()`, `*…tryPointer()`,
    `case PropKind::Pointer`, `Type::Pointer` and TS `=== null` (§3.3).
 4. `pointerTo(lib, h)` of a live block never gives a null ref.
-5. Every Pointer def that exists at run time can be listed from the registries: structs, commands, node types
-   and tools.
+5. Every Pointer def that exists at run time can be listed from the registries (structs, commands, node types
+   and tools), with the test-app host compiled into the native inventory test.
 6. Old files read unchanged, and an older build reads tag 0 into a Pointer as the null pointer.
 7. `canRun` goes through `start`, so capture and the required check there make `canRun` answer for them.
 8. `StaticResolver`, extended to report declared targets and the collection behind `.active`, names one
    definition for the paths scripts use, whatever subtypes are registered.
-9. One `resolve` per `fromContext` input per `canRun` is cheap enough for graying out buttons.
-10. TypeScript 5.9 keeps literal types through a `const` type parameter, and `At` can type every path the
+9. Narrowing through `isA` wherever a Runtime sets an input is enough for real targets on Pointer inputs.
+10. One `resolve` per `fromContext` input per `canRun` is cheap enough for graying out buttons.
+11. TypeScript 5.9 keeps literal types through a `const` type parameter, and `At` can type every path the
     runtime accepts as a literal.
 
 ## 8. Open questions
@@ -426,9 +422,9 @@ O5 can start after O2, but its refusal tests need O4. O6 needs O4's required che
   value in JS too), or keep `null` for Pointers? Keeping `null` means `get` has to look at the path's kind,
   since the value no longer says. Writes take both either way.
 - **OQ-O2:** refuse Optional with an explicit default (proposed), or allow it as the value a UI starts from?
-- **OQ-O3:** should the executor check, after `exec`, that a non-Optional Pointer output without a default was
-  set? Proposed: no runtime check; the audit marks the outputs that can be unset. A write of `Undefined` to a
-  non-Optional output fails from O4 regardless (§4.3), which outside hosts must audit for.
+- **OQ-O3 (proposed answer in v3):** a write of `Undefined` to a non-Optional output leaves it unset and logs,
+  rather than failing exec (§4.3). The alternative is to call the command's own `undo` when an output check
+  fails after exec. No check for outputs never written.
 - **OQ-O4:** should a script's `fromContext` take Optional from the member (the owner's idea, proposed with
   `{required: true}`), or be required unless it says `optional`?
 - **OQ-O5:** do `fromContext` paths resolve from the root (proposed) or from the run's prefix?
@@ -449,33 +445,48 @@ O5 can start after O2, but its refusal tests need O4. O6 needs O4's required che
 ### Review 1 (2026-12-02, of v1; fresh-context agent; read the code, no experiments)
 
 The coordinator checked the blocking claims against the code, and the author the rest. All were accepted.
+- **Held:** `ofPointer` is the only maker of Pointer values; `canRun` goes through `start`; captures are cheap;
+  files read unchanged both ways; the TS types are expressible.
+- **Broke, and v2's answers:**
+  - **B1:** `validate` refused an `Undefined` Pointer default until O2, so O1 broke every `pointerProp`. → The
+    clause moved into O1.
+  - **B2:** `bind/graph_instance_facades.cc:66` dereferences `tryPointer()` unchecked. → In O1; wider grep.
+  - **B3:** `StaticResolver` widens to subtypes, so script object types made `.active` ambiguous. → Declared
+    targets.
+  - **B4:** no root exists when C++ commands register. → The type is checked at capture.
+  - Also: O3's "prints nothing" was unreachable; the test-app widget, TS `containerIsThere`, the path reader's
+    type and metadata's `default: null` changed for consumers; re-captures; where explicit `null` and `""` are
+    refused; failing output writes; the table's `evaluated` and duplicate output; the graph param getter; the
+    inventory's blind spots; TS `null` in `Value`, literal defaults and `run(id)`.
 
-**Claims that held:** `ofPointer` is the only maker of Pointer values (`props/value.cc:249`); `canRun` goes
-through `start` (`command/executor/executor.cc:346`); a capture costs little next to making the instance; files
-read unchanged, and older builds read tag 0 as their null pointer; the TS types are expressible.
+### Review 2 (2026-12-02, of v2; fresh-context agent; read the code, ran tsc experiments)
 
-**Claims that broke, and the answers in v2:**
-- **B1 (blocking):** O1 made the Pointer default `Undefined`, but `validate` required a Pointer-typed one until
-  O2, so every `pointerProp` would fail and the Document abort. → The clause is in O1 (§4.1).
-- **B2 (blocking):** `bind/graph_instance_facades.cc:66` dereferences `tryPointer()` unchecked; claim 3's grep
-  missed it. → In O1's list, and the grep covers `*…tryPointer()` and TS `=== null` (§3.3, claim 3).
-- **B3 (blocking):** `StaticResolver` widens to subtypes, so a script object type makes `scene.objects.active`
-  ambiguous, by load order (claim 8). → Declared targets, and the collection behind `.active` (§4.6).
-- **B4 (blocking):** v1 checked a C++ `fromContext` path at registration, when there is no root. → Syntax at
-  registration, the type at capture (§4.6).
-- **O3's "prints nothing"** couldn't be met: negative tests omit required inputs on purpose. → §4.4.
-- **Readers and consumers:** the test-app widget, TS `containerIsThere` (found while checking), the path
-  reader's type change, and Pointer metadata's `default: null`, which v1 said wasn't there. → §3.3, §4.1.
-- **A capture that found nothing was captured again** by `rerunHead`. → A `captured` flag (§4.6).
-- **An explicit `null` on a required `fromContext` input, and `object=""`,** are refused by `coerce` in
-  `conformInputs` or `bagFor`, not captured over or refused in `start`. → §4.6, §5.
-- **O4 outputs:** writing `Undefined` to a non-Optional output fails the command; UberTopo has one. → §4.3,
-  OQ-O3.
-- **The table:** `evaluated` can be empty, and duplicate's `block` output is always set. The graph param
-  getter maps unset to the default (→ O2, §4.2). The inventory misses scripts', unloaded kits' and other hosts'
-  defs (→ §4.4).
-- **TS:** v1 kept `null` in `Value` while reads gave `undefined`; more tests compare with `null`; `const` type
-  parameters make defaults literal; `run(id)` compiled without required inputs. → OQ-O1 before O1, with types
-  changing with reads (§4.1); §5; `SpecValue` widens, and `inputs` becomes required (§4.7).
+The coordinator checked scenario A against the code, and the author the rest. All were accepted.
+- **Held:** the O1 `validate` clause fixes B1 (`props/def.cc:473-476`, used by `props/bag.cc:16` and
+  `graph/node_type.cc:430`); the C++ reader grep is complete; `canRun` goes through `start`; `.active` uses
+  `itemStruct` (`api/static_resolve.cc:254`); `SpecValue` and the rest-parameter typing compile; `rerunLast`
+  copies the bag, LastUsed has no Pointers, undo and redo never call `start`, and history bags aren't saved.
+- **Broke, and v3's answers:**
+  - **A (blocking):** an object's Ref is typed `coredcc.Object`, and `setInputs` → `coerce` compares exactly,
+    so `pointer('coredcc.SceneObject')` refused every real object. → `coerce(rt, …)` narrows through `isA`
+    (§4.2, O2), with that exact call as an O5 test.
+  - **B:** failing an output write left exec's direct edits with nothing to undo them. → The write leaves the
+    output unset and logs (§4.3, OQ-O3).
+  - **C:** O3's criterion checked a label, so a run succeeding without a "required" input would only fail at
+    O4. → The print records the run's outcome; done means no print from a run that succeeded (§4.4). O3's
+    "canRun refuses it" test moved to O4, since `start` is still lenient there.
+  - **Captures ran script getters outside a `SlotScope`.** → Under one (§4.6).
+  - **An empty trailing Pointer member reads `Undefined`, not NotFound.** → Both mean nothing captured.
+  - **Overrides could disagree on Optional.** → `ApiRegistry::validate()` checks them (§4.2).
+  - **The `captured` flag's rules** (`setAt`, `reset`, `rerunHead`'s fresh bags, explicit `null` in
+    `rerunLast`). → Stated (§4.6).
+  - **The inventory** needs the test-app host compiled in, and missed four Pointer outputs. → In
+    `docs/optional-audit.md`; `blockInputDef` is split.
+  - **The audit build's tests** would never run in the gates, and NW.js prints need collecting. → A preset run
+    by hand, tests registered only with the option, the console over CDP (§4.4).
+  - **TS:** no `activeMember` Optional in gen-paths; `canRun` should keep `inputs?`; boolean literals; `null`
+    in required inputs' writable types; text helpers still using `null`. → §4.1, §4.7.
+  - **Minor:** §5's old item 5 couldn't happen (`ofPointer` already drops a null ref's type); a sub-command's
+    capture repeats on each re-run of its parent. → Removed; §4.6.
 
-v2 hasn't been reviewed again.
+v3 hasn't been reviewed.
