@@ -299,7 +299,7 @@ A view of one `GeometryBuffers` and of what this call wants.
 - **G5 had a point to settle when it started:** MikkTSpace gives a tangent for each face corner, and two
   corners of one vertex can differ where the UVs are mirrored across an edge. `GeometryBuffers` can't split a
   vertex. A block that gives each corner its own vertex (UberTopo) is exact. §13 settles it: the first
-  corner's tangent is kept, and the vertices where another corner disagreed are counted.
+  good corner's tangent is kept, and the vertices where another corner disagreed are counted.
 
 ## 6. Claims this design depends on
 The pressure test read the code for each (§11).
@@ -488,71 +488,181 @@ author's reasoning. It read code and ran nothing.
     geometry from a script (§3.7).
 
 ## 13. Stage G5 in detail: computed tangents (2026-12-03)
-Written when the stage started. Not built, and not yet pressure-tested.
+Draft 2 of this section, revised after one pressure test (below). Not built.
+
+### What MikkTSpace is, here
+- **Its own header says not to do this:** "averaging/overwriting tangent spaces by using an already existing
+  index list WILL produce INCORRECT results" (`mikktspace.h:86-88`). It gives a tangent for each corner of
+  each face, and expects the mesh to be split wherever two corners of a vertex differ.
+- **`GeometryBuffers` can't split a vertex:** the block decides what a vertex is. So what is computed here is
+  exact for a block whose vertices are already split where it matters, and a counted stand-in elsewhere.
+- **A block that needs it exact writes its own tangents.** Only the block can split its vertices.
 
 ### The source
-- `extern/mikktspace/mikktspace.c` and `mikktspace.h`, unchanged, from `github.com/mmikk/MikkTSpace` at commit
-  `3e895b4`, with its zlib notice. A `README.md` beside them says where they are from.
-- A static library `mikktspace`, built without coredcc's warning flags: it is someone else's C.
-  `coredcc_scene` links it privately. C is a language of the project already, and Emscripten builds it too.
-- Its entry point takes callbacks and a context, keeps no state of its own, and so can run for two Libraries
-  at once.
+- `extern/mikktspace/mikktspace.c` and `mikktspace.h`, from `github.com/mmikk/MikkTSpace` at commit `3e895b4`,
+  with its zlib notice. A `README.md` beside them says where they are from and what was changed, and
+  `coredcc.patch` is the change.
+- **Changed, and marked as changed** as the licence asks: where an allocation fails, three places fall back
+  to slower code instead of failing (`:496-504`, `:546`, `:1051-1053`). Two of those paths are quadratic in
+  the mesh, and the third leaves an index list unset and then calls back with face -1. The patch makes each
+  fail the whole call.
+- A static library `mikktspace`, made with plain `add_library`: `coredcc_library` would give it coredcc's
+  warning flags, under which it doesn't build. `coredcc_scene` links it privately.
+- **Its two entry points are renamed by a compile definition** (`genTangSpaceDefault` to
+  `cdcc_genTangSpaceDefault`, and `genTangSpace`), so a host that links a MikkTSpace of its own has no
+  second definition.
+- It keeps no state between calls, and can run for two Libraries at once.
 
 ### What is computed, and from what
-- **For each wanted attribute of the role `tangent` that the block didn't write,** in finishing, after
-  normals.
+- **For each wanted attribute of the role `tangent` that the block didn't write,** in finishing, after every
+  attribute's normals are fixed or computed, whatever the order the attributes were asked in.
 - **Its UV attribute** is `uv` for `tangent`, and `uv:<set>` for `tangent:<set>`. That attribute has to be
-  wanted too, and written by the block. Otherwise the tangent is the default, 1, 0, 0, 1.
+  wanted too, and written by the block.
 - **Its normals** are those of the first wanted attribute of the role `normal`, written by the block or
-  computed. When none is wanted they are computed into an array of the buffers' own that no one reads.
+  computed. When none is wanted they are computed from the triangles into an array the buffers keep for
+  this, whether or not the block has normals: a renderer that reads a normal map asks for normals.
 - **Each triangle is a face, each of its three indices a corner.** A corner's position, normal and UV are its
   vertex's.
-- **The value:** x, y, z of unit length, at a right angle to the normal, and w of 1 or -1. The bitangent is
-  `w * cross(normal, tangent)`, and points the way `v` grows.
-  - A vertex no triangle uses, and any value MikkTSpace leaves that isn't finite or has no length, is
-    1, 0, 0, 1.
+- **Which triangles count:**
+  - A triangle with two corners at one position is left out before MikkTSpace is called. MikkTSpace sets
+    such triangles aside itself, and then looks for each of their corners in the whole mesh, one by one.
+  - A triangle with no area in UV is given to it, since it joins its neighbours' groups, and what comes back
+    for its corners is not used: a corner no neighbour reaches gets a made-up 1, 0, 0 with a sign of -1,
+    which nothing tells apart from an answer.
+  - The other triangles are *good*. Each corner of a good triangle gets an answer of its own.
+- **A vertex gets the tangent of its first good corner,** in index order.
+- **A vertex with no good corner,** and one whose answer isn't finite or has no length (a tangent along the
+  normal projects to nothing), gets a unit vector at a right angle to its normal, and w of 1.
+- **The value, for a computed attribute:** x, y, z of unit length, at a right angle to the vertex's normal to
+  within a thousandth, and w of 1 or -1.
+  - The bitangent is `w * cross(normal, tangent)`.
+  - The tangent points the way `u` grows across the triangle, and the bitangent the way `v` grows, in the UV
+    values as the block gives them. coredcc doesn't say which way an image's rows run: a renderer that flips
+    `v` for its textures flips the bitangent with it.
+  - The sign comes from the triangle's winding in UV against its winding in space, and not from the normal.
+    Where a block's normal opposes the winding, the bitangent points the way `v` shrinks.
+- **A block's own tangents are left as written,** checked only for being finite. The value above is promised
+  for computed ones.
 
 ### One vertex, several corners
-- A vertex gets the tangent of its first corner, in index order.
-- **A later corner of that vertex whose tangent differs** (another sign, or a direction more than about two
-  degrees away) is counted, once for each vertex: `GeometryBuffers::tangentConflicts(attribute)`.
-  - Where the UVs split, the vertices are split already, since a vertex has one UV. What is left is a
-    mirror seam along which the UVs join, and vertices shared by triangles that touch at a point only.
-  - On a mirror seam the two sides want opposite tangents, so an average would be near nothing. Keeping one
-    side's is wrong for the triangles of the other side that touch the seam, and right everywhere else.
-  - A block that wants it exact gives the seam's vertices twice, or writes its own tangents.
+- **A later good corner of a vertex whose tangent differs from the one kept** (another sign, or more than two
+  degrees away: a dot product under 0.9994) is counted, once for each vertex:
+  `GeometryBuffers::tangentConflicts(attribute)`. It is 0 for an attribute that wasn't computed, and after a
+  failed update; an update that didn't compute again leaves it.
+- **Where this happens,** given that a vertex has one position, normal and UV:
+  - a mirror seam along which the UVs join: the two sides want opposite tangents, so an average would be near
+    nothing, and one side's is kept;
+  - triangles that touch at the vertex and share no edge there, or share an edge with three or more
+    triangles;
+  - a pole or an apex given as one vertex with one UV, where the triangles around it want opposite tangents;
+  - a surface given twice with one set of vertices, once for each side: every vertex.
 - It is a count of its own and not part of `approximated()`, which is the block's count of stand-in parts and
   is replaced whole by each fill.
 
+### When nothing is computed
+The attribute then holds the default, 1, 0, 0, 1, the update succeeds, and
+`TangentFallback tangentFallback(attribute)` says why:
+
+| Value | When |
+|---|---|
+| `None` | It was computed, or the block wrote it |
+| `NoUv` | Its UV attribute isn't wanted, or the block doesn't have it |
+| `NoUvArea` | No triangle is good: no triangles, or UVs that are all one value (UberTopo's unset corners) |
+| `TooDense` | More than 1024 corners at one position |
+| `TooLarge` | More than 2^24 triangles |
+| `OutOfMemory` | MikkTSpace couldn't allocate |
+
+- **`TooDense`:** MikkTSpace recurses once for each triangle around a vertex, and compares the triangles
+  around it pair by pair. A fan of tens of thousands would overflow the stack or take minutes. The count is
+  by position, taken in one pass before the call, and is never under what MikkTSpace would weld.
+- **`TooLarge`:** its sizes are 32-bit products on WASM, which wrap from about 59 million triangles, and it
+  needs about 300 bytes for each triangle while it runs: 5 GB at the limit.
+
 ### What a renderer can tell
-- **`GeometrySource attributeSource(attribute)`:** `Given` (the block wrote it), `Computed` (normals from the
+- **`AttributeSource attributeSource(attribute)`:** `Given` (the block wrote it), `Computed` (normals from the
   triangles, tangents from MikkTSpace) or `Default`. `attributeGiven` stays, and is `Given`.
-  - A renderer warns for a `tangent` that is `Default`: its material reads a normal map with no basis.
+  - The pressure test found `GeometrySource` taken, by `bvh/sources.h`.
+  - With no vertices nothing is given and nothing is missing: every source is `Default`, and a renderer has
+    nothing to warn about.
+- A renderer warns for a `tangent` that is `Default` on a mesh with triangles, with `tangentFallback` as the
+  reason, and reports `tangentConflicts` above 0.
 
 ### Partial updates
 - Tangents are computed again, for every vertex, when the update changed any position, any index, the
   normals used, or the UV attribute. The whole attribute is then marked changed, as computed normals are.
-- A change of another attribute alone leaves them.
+  - A fill that wrote outside the runs it was asked for counts as a change of everything.
+- A change of another attribute alone leaves them, and `tangentConflicts` with them.
 - A block that wants cheap edits writes its own.
 
-### Limits and failures
-- **More than 2^29 triangles:** MikkTSpace counts corners in an `int`. The tangent is then the default, and
-  its source `Default`.
-- **MikkTSpace refuses** (it returns false when it can't allocate): the update fails, as for any failure.
-- **Cost:** it runs only for a renderer that asks for a `tangent` the block doesn't write. It allocates
-  several arrays of the mesh's size and takes far longer than the fill. G4 measures it.
+### Cost
+- It runs only for a renderer that asks for a `tangent` the block doesn't write.
+- About 300 bytes for each triangle while it runs, eight times the mesh, and much longer than the fill. G4
+  measures a regular mesh and one with fans at the limit.
 
 ### Tests
-- A plane with `uv` of x and y: every tangent is 1, 0, 0, 1. With `u` of -x: -1, 0, 0, -1.
-- A plane, a UV sphere with its seam's vertices given twice, and a pair of quads mirrored in `u`: equal to
-  what MikkTSpace gives the test for the same corners, called directly.
-- The mirrored pair with the seam's vertices shared: two conflicts, the first side's tangents on the seam.
-  With them given twice: none.
-- `attributeSource` for each of the three, for normals and tangents.
-- `tangent:lightmap` reads `uv:lightmap` and not `uv`. Without the UV attribute wanted, or without it from
-  the block: the default, and `Default`.
-- A block that writes its own tangents: left as written.
-- With `normal` not wanted: the same tangents as with it.
-- A moved vertex through `changes`: all tangents again, the whole attribute marked. A change of `color`
-  alone: tangents not marked.
-- No triangles; a degenerate triangle; a triangle with one UV for all three corners.
+The test links `mikktspace` too, with its header as a system include.
+- **Values:** a plane with `uv` of x and y gives 1, 0, 0, 1 everywhere, to a millionth; with `u` of -x,
+  -1, 0, 0, -1. Every computed tangent of every mesh below is unit length and at a right angle to its normal.
+- **Against MikkTSpace called directly** for the same corners: the plane, a UV sphere whose seam and poles
+  are split, and a pair of quads mirrored in `u` with the seam's vertices given twice. No conflicts in any.
+- **Conflicts:** the mirrored pair with the seam shared: two, and the first side's tangents on the seam. A
+  vertex with three disagreeing corners: one. A sphere with each pole as one vertex: both poles.
+- **Triangles that don't count:** a first triangle with one UV for its corners, sharing a vertex with a good
+  one: that vertex has the good triangle's tangent and sign, and no conflict. A triangle with two corners at
+  one position, alone: `NoUvArea`. A vertex in no triangle, beside a good mesh: a perpendicular, w of 1. A
+  normal along dP/du: a perpendicular.
+- **Fallbacks:** no triangles and all UVs equal (`NoUvArea`); the UV attribute not wanted, and not written
+  (`NoUv`); a fan of 1025 at one position (`TooDense`), and of 1024 (computed). Each leaves the update ok,
+  the attribute 1, 0, 0, 1, and the source `Default`. `TooLarge` and `OutOfMemory` are not tested: the first
+  needs a mesh of gigabytes, the second a failing allocator.
+- **Sources:** `Given`, `Computed` and `Default` for a tangent; `Given` and `Computed` for a normal; every one
+  `Default` with no vertices.
+- **Which inputs:** `tangent:lightmap` reads `uv:lightmap` and not `uv`. `tangent` asked for before `uv` and
+  `normal`. Normals the block wrote at length 2. With `normal` not wanted, a block without normals gives the
+  same tangents as with it.
+- **A block that writes its own:** left as written.
+- **Changes:** a moved vertex, a change of the UV attribute alone, of a block's own normals alone, and of
+  the indices alone each compute again and mark the whole attribute. A change of `color` alone doesn't, and
+  the conflict count stays. A block that writes everything for a `color` request computes again. A failed
+  update leaves no conflicts.
+
+### Pressure test record
+One test, 2026-12-03, of draft 1 of this section, by a fresh agent given the plan, the code and MikkTSpace's
+two files, and not the author's reasoning. It read and ran nothing.
+
+**Survived**
+- MikkTSpace keeps no state between calls.
+- The sign on the plane, both ways round.
+- It builds as C on the three compilers, by reading; and it does need to be built without coredcc's flags.
+- Its result depends only on positions, normals, UVs and indices, so "compute again when one changed" holds.
+- Where the computation goes in `finish` and `finishChanged`, the choice of normals and of the UV attribute,
+  and that the changed lists can carry it.
+
+**Broke, and what changed**
+- **"Unit length, at a right angle to the normal" was false for corners MikkTSpace doesn't reach,** which get
+  1, 0, 0 with a sign of -1 and can be a vertex's first corner. → Only good triangles' corners are used, and
+  the rest get a perpendicular.
+- **"Only a mirror seam, and triangles that touch at a point"** left out poles, edges with three triangles and
+  two-sided surfaces. → The list above; the count catches them all.
+- **"It returns false when it can't allocate"** was true for some allocations only; others fall to quadratic
+  code, one of which is broken in this copy. It also returns false for no triangles, and may when every
+  triangle is degenerate. → The patch; no call without a good triangle; a fallback instead of a failed
+  update.
+- **The 2^29 limit** can't be reached, since `begin` refuses that many indices first; the real limit is the
+  32-bit sizes on WASM. → `TooLarge`.
+- **"Several arrays of the mesh's size"** is about 300 bytes a triangle, and four paths are worse than
+  linear: the triangles around one vertex (twice), degenerate triangles, and corners at one position. →
+  `TooDense`, leaving out degenerate triangles, and the cost stated.
+- **A failed tangent failed the whole update,** so a large mesh on WASM would vanish for want of tangents. →
+  Fallbacks leave the mesh.
+- **`GeometrySource`** is taken. → `AttributeSource`.
+- **"With `normal` not wanted: the same tangents"** holds only for a block without normals of its own. →
+  Said so, and tested so.
+- **A block that writes everything for a small request:** undefined. → It counts as a change of everything.
+
+**Still unverified**
+- That the patched file builds without warnings at default levels on the three compilers.
+- The depth at which MikkTSpace's recursion would overflow, so how much room 1024 leaves.
+- Real timings: the costs are estimates from loop counts.
+- What forgedcc's `RenderMesh::validate` expects of tangents.
+- This revision itself.
