@@ -41,7 +41,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md): Track A's step 3. An interface a
   block implements to give a renderer triangles, positions, normals and named attributes, and what changed.
 - [A3b: active attributes](plans/2026-12-03-a3b-active-attributes.md): which set of a block a bare role (`uv`)
-  means, kept with the block in an attachment. A draft.
+  means, kept with the block in an attachment. Not built.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
