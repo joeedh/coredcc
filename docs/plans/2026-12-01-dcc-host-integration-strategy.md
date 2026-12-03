@@ -760,6 +760,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
 6. What shading networks need of `graph/` (§8).
+7. Aspects of a datapath write: a property def says which aspects a write to it posts to the ChangeBus.
+   Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and
+   graph kernels redo work (`docs/implementation-tasklist.md`, "Tracked, without a plan yet"). After the
+   optional-properties plan's stage O2, and before milestone 4.
 
 Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
 inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`, "Schedule of plans 13 to 16"):

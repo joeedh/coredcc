@@ -28,6 +28,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 12 | [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md) | after P6 | 11b | planned | — |
 | 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
 | 12b | [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md) | Track A, step 3 (G1–G4) | 12 | planned: draft 2 after one pressure test; one question open (§8) | — |
+| 12c | Aspects of a datapath write (no plan yet; "Tracked, without a plan yet" below) | Track A, step 7 | 13 (O2) | todo | — |
 | 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | planned; waits on one more pressure test, which the owner will call | — |
 | 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | planned; waits on the same pressure test | — |
 | 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | C1 done (`3ba5424`, 2026-12-03); C2 and C3 wait on O6 | — |
@@ -73,6 +74,7 @@ the plans. Each plan's §6 has what a stage lands and its tests.
 | 4, what UberTopo's datapath-undo plan needs | D0 to D5b are merged; C1 to C3 are what is left | The re-run plan answers that plan's OQ-D10. |
 | 5, the serializer and schemas in files | After O3 and S1 | O1 changes how an absent Pointer is written, and schemas record Optional. S1 adds the `assign` slot, which the new serializer has to fill. |
 | 6, what shading networks need of `graph/` | After S1 and step 2 | S1 changes how a graph definition is restored and invalidated. List-valued parameters need step 2. |
+| 7, aspects of a datapath write | After O2, and before shading networks are edited from a window | It adds a field to property defs, in the files O1 and O2 rewrite. |
 
 - **If the pressure test of 13 and 14 is not called before step 2's plan is ready,** the owner decides which
   goes first. Step 2 first means O2 has to cover three more kinds.
@@ -118,6 +120,20 @@ then.
   `docs/debugging.md`, "Build cache and worktrees".
 - The user's sccache fork (`C:\dev\sccache`) does the caching. Never run it without
   `SCCACHE_SERVER_PIPE`.
+
+## Tracked, without a plan yet
+- **A datapath write tells listeners that everything about its owner changed** (row 12c; the owner asked on
+  2026-12-03 that this be scheduled).
+  - `setValue` and `core.set` post to the ChangeBus with every aspect set (`api/resolve.cc:824`,
+    `command/set_property.cc:266`).
+  - So a write that touches no geometry costs as much as one that does. The scene evaluator drops the kept
+    bounds of the block (`scene/evaluator.cc:722-733`), and every graph kernel that read the block runs again.
+  - The results are right; the work is wasted. It will show once properties on a data block are written
+    often: an active attribute, a material's settings, a custom property.
+  - **The intended fix:** a property def says which aspects a write to it posts, and a write posts those. A
+    def that doesn't say keeps posting all of them, so nothing that works today changes.
+  - **To settle in its plan:** a bit for "a property that isn't geometry", since bits 0 to 15 are coredcc's;
+    what attachments' members post; and whether script-defined properties may say.
 
 ## Current focus
 - litestl #4-#6, #8-#11 and #14 merged; coredcc pins litestl master `e36c8fd` (2026-11-25).
