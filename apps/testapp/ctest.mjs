@@ -2,7 +2,8 @@
 /**
  * The ctests `testapp` (wasm-st, tests/wasm/CMakeLists.txt) and `testapp_napi` (native,
  * tests/napi/CMakeLists.txt): build the page against the given modules or addon and run
- * every test file under `node --test`.
+ * the test files (run-tests.mjs: four at a time, then the ones in its `alone` list by
+ * themselves).
  *
  *   node ctest.mjs --node-module <coredcc_testapp_node.mjs> --module <coredcc_testapp.mjs>
  *   node ctest.mjs --addon <coredcc_testapp.node>
@@ -17,6 +18,7 @@ import {createRequire} from 'node:module'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
+import {runTests} from './run-tests.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const skip = (why) => {
@@ -64,10 +66,5 @@ if (!existsSync(join(here, 'dist', wasm ? 'backend-wasm.js' : 'backend-native.js
 const backendEnv = wasm
   ? {COREDCC_TESTAPP_MODULE: resolve(opts.module)}
   : {COREDCC_TESTAPP_ADDON: resolve(opts.addon), COREDCC_TESTAPP_BACKEND: 'native'}
-process.exit(
-  node(['--test', '--test-concurrency=4', '--test-reporter=spec', 'tests/**/*.test.ts'], {
-    ...backendEnv,
-    /* TA1's tests fail rather than skip when the page has no backend. */
-    COREDCC_TESTAPP_REQUIRE_BACKEND: '1',
-  })
-)
+/* TA1's tests fail rather than skip when the page has no backend. */
+process.exit(runTests({...backendEnv, COREDCC_TESTAPP_REQUIRE_BACKEND: '1'}))

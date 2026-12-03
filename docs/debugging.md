@@ -536,6 +536,19 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   failed too") is the bad case: the record and the redo side are dropped, because what is
   applied is unknown. It means a command's `undo` or `redo` isn't atomic or exact.
 
+### A test app test fails with "could not connect to CDP on port N: no page target yet"
+- **Symptom:** in the `testapp` ctest, every test of one file fails, and the first error is
+  this one from `CdpClient.connect` (`apps/testapp/cdp.mjs`). Seen once, on CI's
+  `wasm-st-debug`, in `ta3.test.ts`.
+- **Cause:** NW.js started, but its page didn't appear within the 20 s connect timeout.
+  `node --test` ran up to four test files at once, each launching its own NW.js, on a small
+  runner. `RUN_SERIAL` keeps other ctests away, not the suite's own files.
+- **Fix:** `run-tests.mjs`, which `pnpm test` and the ctests use, runs the files four at a
+  time, then those in its `alone` list (now `ta3.test.ts`) each by itself. If another file
+  does this, add it to `alone`.
+- **How to spot it next time:** the error names the connect, not an assertion, and the same
+  file passes when re-run.
+
 ## Techniques
 
 ### Checking that a regression test can fail
