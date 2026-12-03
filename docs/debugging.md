@@ -549,6 +549,18 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the error names the connect, not an assertion, and the same
   file passes when re-run.
 
+### CI: "a renderer crash is detected" fails with "socket closed without close()"
+- **Symptom:** in `testapp_napi` on CI's `native-clang-debug`, `ta0.test.ts` failed at
+  `assert.ok(app.crashed(), ...)`, after about 17 s. Run 47221917956 (baa564b); the other five jobs
+  passed, and the commit didn't touch the test app's page.
+- **Cause:** the test sent `Page.crash` and then made a call with a 5 s limit. It took a failed call to
+  mean that the socket had closed. On the slow runner the call timed out first, with the crashed renderer
+  still on its way out, so `crashed()` was still false.
+- **Fix:** the test waits for the app to exit (up to 30 s) before it looks, as the abort test in
+  `ta1.test.ts` does (5225514).
+- **How to spot it next time:** an assertion about a crash or an exit right after a call with a short
+  `timeoutMs`. A timeout and a closed socket both give `ok: false`.
+
 ## Techniques
 
 ### Checking that a regression test can fail
