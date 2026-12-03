@@ -193,6 +193,10 @@ public:
   CommandDef &description(std::string_view s);
   CommandDef &icon(std::string_view s);
   CommandDef &flags(CommandFlags f);
+  /** Marks a command written in a script (bind/'s registerForeignCommand sets it). A
+   * script can't undo a block it makes directly, so the executor fails a run of one that
+   * does (docs/plans/2026-12-02-rerun-determinism.md §4.1). */
+  CommandDef &script(bool on = true);
   CommandDef &input(PropertyDef def);
   CommandDef &output(PropertyDef def);
 
@@ -223,6 +227,10 @@ public:
   bool has(CommandFlags f) const
   {
     return (flags_ & f) != CommandFlags::None;
+  }
+  bool isScript() const
+  {
+    return script_;
   }
   TypeId implType() const
   {
@@ -267,6 +275,7 @@ private:
   litestl::util::string description_;
   litestl::util::string icon_;
   CommandFlags flags_ = CommandFlags::None;
+  bool script_ = false;
   TypeId implType_;
   litestl::util::Vector<PropertyDef, 1> inputs_;
   litestl::util::Vector<PropertyDef, 1> outputs_;

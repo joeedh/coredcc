@@ -16,6 +16,21 @@ namespace coredcc {
 
 class IfaceRegistry;
 class KitRegistry;
+class Library;
+
+/**
+ * Told about each block record a Library adds: Library::addRecord (create, createWithId,
+ * addPlaceholder) and adopt, which makes a MissingBlock placeholder Live. The command
+ * executor points the Runtime at the record whose slot runs, which charges the blocks its
+ * exec makes to it (docs/plans/2026-12-02-rerun-determinism.md §4.1).
+ */
+class BlockLatch {
+public:
+  virtual void blockMade(Library &lib, BlockId id) = 0;
+
+protected:
+  ~BlockLatch() = default;
+};
 
 /**
  * The root of one coredcc instance. Every registry belongs to a Runtime; there is no
@@ -163,6 +178,17 @@ public:
   /** Returns the sticky error and clears it. */
   Status takeStickyError();
 
+  /** The latch Libraries tell about the block records they add; null when no command
+   * slot runs. Set by the command executor. */
+  BlockLatch *blockLatch() const
+  {
+    return blockLatch_;
+  }
+  void setBlockLatch(BlockLatch *latch)
+  {
+    blockLatch_ = latch;
+  }
+
   /**
    * Register `name` in `domain`, returning its id. Registering the same name twice is
    * fine and returns the same id; a different name that hashes to the same id is an
@@ -221,6 +247,7 @@ private:
   IfaceRegistry *ifaces_;
   KitRegistry *kits_;
   Status stickyError_;
+  BlockLatch *blockLatch_ = nullptr;
   GuidSource guidSource_;
   uint64_t version_ = 0;
   uint64_t lastEdit_ = 0;

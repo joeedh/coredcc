@@ -140,7 +140,7 @@ Status CommandRecord::checkRedoPass(Context &ctx)
 
 Status CommandRecord::exec(Context &ctx)
 {
-  BagScope scope(ctx, *this);
+  BagScope scope(ctx, *this, true);
   return cmd_.get().exec(ctx);
 }
 
@@ -258,6 +258,7 @@ Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
     /* exec runs its sub-commands again; ctx's executor must collect them. */
     CommandExecutor *ex = ctx.executor();
     s = withSticky(ctx, ex ? ex->execFrame(ctx, *this) : exec(ctx));
+    latch_.made.clear(); /* without an executor nothing checks them */
     if (s.ok()) {
       return s;
     }

@@ -78,6 +78,9 @@ Result<BlockHandle> Library::adopt(BlockHandle h,
   b->name_ = std::string(name).c_str();
   b->clientData_ = clientData;
   setState(*b, BlockState::Live); /* the provider reports the references now */
+  if (BlockLatch *latch = rt_.blockLatch()) {
+    latch->blockMade(*this, b->id_);
+  }
   return h;
 }
 

@@ -465,6 +465,7 @@ registerWith(Runtime &rt, const CommandDef &def, lf::Handle factory, const strin
    * AlreadyExists. */
   CommandDef copy = def;
   copy.impl(impl, [type, factory](Runtime &r) { return makeInstance(r, type, factory); });
+  copy.script();
   Result<const CommandDef *> added = reg.add(std::move(copy));
   return added.ok() ? Status() : added.status();
 }

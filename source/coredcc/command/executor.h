@@ -7,6 +7,7 @@
  */
 
 #include "coredcc/command/command.h"
+#include "coredcc/lib/pin.h"
 
 #include "litestl/util/function.h"
 
@@ -65,6 +66,30 @@ struct UndoReport {
  * must act whatever happens: cancelling an interactive command, the executor's
  * destructor, and the roll-back of a failed exec or redo. */
 enum class RollForward : uint8_t { On, Off };
+
+namespace detail {
+class BagScope;
+
+/* The blocks a record's exec made itself (rerun-determinism plan §4.1). Libraries tell
+ * the Runtime's latch, which BagScope points here; only an exec arms it. */
+class RecordLatch final : public BlockLatch {
+public:
+  struct Made {
+    LibraryRef lib;
+    BlockId id;
+    /** It filled a MissingBlock (Library::adopt). */
+    bool adopted = false;
+  };
+  void blockMade(Library &lib, BlockId id) override
+  {
+    if (armed) {
+      made.append({lib.ref(), id, lib.adopted(lib.find(id))});
+    }
+  }
+  bool armed = false;
+  litestl::util::Vector<Made> made;
+};
+} // namespace detail
 
 /**
  * One run of a command: the instance, its bags, and the sub-commands its exec ran
@@ -197,6 +222,7 @@ public:
 private:
   friend class CommandExecutor;
   friend class LinearHistory;
+  friend class detail::BagScope;
   Status checkUndoPass(Context &ctx);
   Status checkRedoPass(Context &ctx);
   /** undo, over the sub-commands from `from` on, and the command's own undo when `self`
@@ -217,6 +243,7 @@ private:
   std::optional<StableRef> prefix_;
   /** byteSize() when the history took it, for the budget's running total. */
   uint64_t cachedSize_ = 0;
+  detail::RecordLatch latch_;
 };
 
 /** The command of an undo group's record (CommandExecutor::beginGroup). */
@@ -625,6 +652,16 @@ private:
                           uint64_t gesture = 0);
   /** The re-run rule (runSub) for a command about to run under the stack. */
   Status checkRerun(const CommandDef &def, Command &cmd) const;
+  /** Nothing of the run on the stack is ever redone: no history, or a top-level
+   * NoUndo or UndoBarrier command. */
+  bool neverRedone() const;
+  /**
+   * After `rec`'s exec returned `ran`: fails the run if the exec made blocks itself
+   * (Library::addRecord or adopt) and `rec` has no redo slot or is a script command,
+   * unless neverRedone(). The sub-commands are rolled back, the command's own undo runs,
+   * and the blocks are deleted and destroyed (rerun-determinism plan §4.1).
+   */
+  Status checkMadeBlocks(Context &ctx, CommandRecord &rec, bool exempt, Status ran);
   Result<PropertyBag> runTop(Context &ctx,
                              const CommandDef &def,
                              Owned<Command> cmd,

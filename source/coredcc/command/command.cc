@@ -45,6 +45,12 @@ CommandDef &CommandDef::flags(CommandFlags f)
   return *this;
 }
 
+CommandDef &CommandDef::script(bool on)
+{
+  script_ = on;
+  return *this;
+}
+
 CommandDef &CommandDef::input(PropertyDef def)
 {
   inputs_.append(std::move(def));

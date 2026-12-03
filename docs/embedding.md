@@ -376,6 +376,18 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
 - **Symmetry** of the object's data block (or of the object) mirrors the samples when the `symmetry` setting
   is on. Each copy has `mirror` set.
 
+## Commands that make blocks
+- **A command that makes blocks in its own `exec`** (`Library::create`, `createWithId`, `addPlaceholder`, or filling
+  a MissingBlock) needs a `redo` slot. `CreatedBlocks` undoes and redoes the blocks with their ids. Without a
+  `redo` slot, the run fails: "'X' makes blocks in its own exec: give it a redo slot (CreatedBlocks)".
+  - Before it fails, its sub-commands are rolled back, its own `undo` runs, and the blocks are destroyed.
+  - Exempt: an executor without a history, and a top-level `NoUndo` or `UndoBarrier` command with its sub-commands.
+  - A block that a sub-command makes is the sub-command's.
+  - Script commands are refused whatever their slots (`docs/script-hosts.md`).
+- **Hooks must not make blocks.** A provider's `duplicate` or an attachment's `copy` that makes a companion block
+  isn't recorded by any `CreatedBlocks`. Undo would leave the companion behind, and redo would make another. Make
+  companions in the command, with `CreatedBlocks` or a sub-command. Nothing checks this rule.
+
 ## Kits
 A kit is a unit of code that registers things with a Runtime under one id, and coredcc records which kit
 registered each thing. A host loads its kits with `rt.kits().add(def)`, registers its own things as a kit, and

@@ -135,6 +135,33 @@ discarded. So its `exec` may run only commands without `redo` and those flagged 
 - An Interactive script command can take the writes of `cdcc.writeInteractive` with a `writeInteractive(ctx, path,
   value)` method, so its undo covers them; `cdcc.write` is allowed there.
 
+## Script commands that make blocks
+A script can't undo a block it makes directly, through a host binding that calls `Library::create`: nothing
+records it for redo. So a script command whose run makes one fails, whatever its slots: "'X' makes blocks
+directly: make them through sub-commands, and give it a redo slot that does nothing". Its sub-commands are rolled
+back, its `undo` runs, and the blocks are destroyed (`docs/plans/2026-12-02-rerun-determinism.md` §4.1).
+- **Make blocks through sub-commands** (`core.block.duplicate`, `core.object.new`). Each one's block is that
+  command's, and its undo and redo keep the block's id.
+- **Give the command a `redo` that does nothing.** Without one, redo would discard the sub-commands and run `exec`
+  again, which the re-run rule refuses for these (the section before). With it, coredcc redoes the sub-commands.
+  It covers commands whose work is all in sub-commands: an `exec` that also writes with `cdcc.write`
+  needs a `redo` that writes again.
+- **Exempt:** `NoUndo` commands, and documents without a history. Nothing redoes them.
+
+```ts
+/** `my.copy(path="...")`: copies the block at `path`. All of its work is in a sub-command, which coredcc undoes
+ * and redoes with the copy's id. */
+class Copy implements ScriptCommand {
+  exec(ctx: Context) {
+    const path = cdcc.commandInput(ctx, 'path') as string
+    cdcc.invoke(ctx, `core.block.duplicate(block="${path}")`)
+  }
+  undo(_ctx: Context) {}
+  redo(_ctx: Context) {}
+}
+```
+`tests/bind/test_bind_made_blocks.cc` runs both cases.
+
 ## Following coredcc's history
 A host with an undo stack of its own (faberforge's tool stack) keeps one entry per coredcc record by reading
 `historyState(ctx)`, `{serial, undoId, redoId, oldestId}`, after each call that can change the history (P6b step 4).

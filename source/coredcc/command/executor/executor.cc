@@ -1,6 +1,7 @@
 #include "coredcc/command/executor/internal.h"
 
 #include "coredcc/api/resolve.h"
+#include "coredcc/command/block_commands.h"
 #include "coredcc/command/last_used.h"
 #include "coredcc/lib/library.h"
 
@@ -40,6 +41,35 @@ Result<PropertyBag> conformInputs(const CommandDef &def, const PropertyBag &give
     }
   }
   return bag;
+}
+
+/* Deletes and destroys the blocks a refused exec made, newest first, as CreatedBlocks
+ * would on undo and discard: a filled MissingBlock is one again. One the command's own
+ * undo already deleted is only destroyed. Failures go to the sticky error. */
+void destroyMade(Runtime &rt,
+                 const litestl::util::Vector<detail::RecordLatch::Made> &made)
+{
+  for (int i = int(made.size()) - 1; i >= 0; i--) {
+    const detail::RecordLatch::Made &m = made[i];
+    Library *lib = m.lib.get();
+    const BlockHandle h = lib ? lib->find(m.id) : BlockHandle();
+    const Datablock *b = h ? lib->get(h) : nullptr;
+    if (!b || b->state() == BlockState::Doomed ||
+        (m.adopted && b->state() != BlockState::Live))
+    {
+      continue; /* gone, or its own undo emptied the MissingBlock again */
+    }
+    if (b->state() == BlockState::InHistory) {
+      if (Status s = lib->destroyFromHistory(h); !s.ok()) {
+        rt.setStickyError(std::move(s));
+      }
+      continue;
+    }
+    CreatedBlocks one;
+    one.add(*lib, h);
+    one.undo(*lib);
+    one.discard(*lib);
+  }
 }
 
 } // namespace
@@ -114,11 +144,8 @@ Status CommandExecutor::checkRerun(const CommandDef &def, Command &cmd) const
   if (stack_.size() == 0 || !cmd.hasRedo() || def.has(CommandFlags::RerunSafe)) {
     return Status();
   }
-  const CommandRecord &top = *stack_[0];
-  if (!history_ ||
-      (!top.sub_ && top.def().has(CommandFlags::NoUndo | CommandFlags::UndoBarrier)))
-  {
-    return Status(); /* nothing of this run is ever redone */
+  if (neverRedone()) {
+    return Status();
   }
   for (int i = int(stack_.size()) - 1; i >= 0; i--) {
     if (!stack_[i]->command().hasRedo()) {
@@ -209,15 +236,56 @@ Result<RecordPtr> CommandExecutor::start(Context &ctx,
   return rec;
 }
 
+bool CommandExecutor::neverRedone() const
+{
+  const CommandRecord &top = *stack_[0];
+  return !history_ ||
+         (!top.sub_ && top.def().has(CommandFlags::NoUndo | CommandFlags::UndoBarrier));
+}
+
 Status CommandExecutor::execFrame(Context &ctx, CommandRecord &rec)
 {
   const int savedDepth = slotDepth_;
   slotDepth_ = 0;
   stack_.append(&rec);
   Status s = rec.exec(ctx);
+  const bool exempt = neverRedone();
   stack_.pop_back();
   slotDepth_ = savedDepth;
-  return s;
+  return checkMadeBlocks(ctx, rec, exempt, std::move(s));
+}
+
+Status CommandExecutor::checkMadeBlocks(Context &ctx,
+                                        CommandRecord &rec,
+                                        bool exempt,
+                                        Status ran)
+{
+  litestl::util::Vector<detail::RecordLatch::Made> made;
+  std::swap(made, rec.latch_.made);
+  const CommandDef &def = rec.def();
+  /* A failed exec fails the run anyway, and leaves its state as a failed exec does. */
+  if (made.size() == 0 || exempt || !ran.ok() || rt_.hasStickyError() ||
+      (rec.command().hasRedo() && !def.isScript()))
+  {
+    return ran;
+  }
+  const std::string id = def.name().c_str();
+  Status refused = Status::error(
+      StatusCode::FailedPrecondition,
+      def.isScript()
+          ? ("'" + id +
+             "' makes blocks directly: make them through sub-commands, and give it a "
+             "redo slot that does nothing")
+                .c_str()
+          : ("'" + id +
+             "' makes blocks in its own exec: give it a redo slot (CreatedBlocks)")
+                .c_str());
+  /* Its exec returned ok, so its own edits are applied: undo them too. */
+  SlotScope slot(slotDepth_);
+  rec.rollBackSubs(ctx);
+  rec.undo(ctx, RollForward::Off);
+  destroyMade(rt_, made);
+  return refused; /* the caller collects the sticky errors of the clean-up */
 }
 
 Status CommandExecutor::execRecord(Context &ctx, CommandRecord &rec)

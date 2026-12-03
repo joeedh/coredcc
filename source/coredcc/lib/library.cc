@@ -109,6 +109,9 @@ Library::addRecord(TypeId type, BlockId id, std::string_view name, void *clientD
   b->clientData_ = clientData;
   byId_.add(keyOf(id), h);
   epoch_++;
+  if (BlockLatch *latch = rt_.blockLatch()) {
+    latch->blockMade(*this, id);
+  }
   return h;
 }
 

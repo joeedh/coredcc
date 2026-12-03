@@ -10,18 +10,24 @@
 
 namespace coredcc::detail {
 
-/* Points ctx's command bags and path prefix at one record for the length of a slot
- * call, restoring the outer ones after: sub-commands nest. */
+/* Points ctx's command bags, path prefix and the Runtime's block latch at one record
+ * for the length of a slot call, restoring the outer ones after: sub-commands nest.
+ * `exec` arms the latch, so only blocks the exec itself makes are charged to it. */
 class BagScope {
 public:
-  BagScope(Context &ctx, CommandRecord &rec)
+  BagScope(Context &ctx, CommandRecord &rec, bool exec = false)
       : ctx_(ctx), inputs_(ctx.inputs()), outputs_(ctx.outputs()),
-        prefix_(ctx, rec.prefix())
+        prefix_(ctx, rec.prefix()), latch_(ctx.runtime().blockLatch()), rec_(rec),
+        armed_(rec.latch_.armed)
   {
     ctx.setCommandBags(&rec.inputs(), &rec.outputs());
+    ctx.runtime().setBlockLatch(&rec.latch_);
+    rec.latch_.armed = exec;
   }
   ~BagScope()
   {
+    rec_.latch_.armed = armed_;
+    ctx_.runtime().setBlockLatch(latch_);
     ctx_.setCommandBags(inputs_, outputs_);
   }
 
@@ -30,6 +36,9 @@ private:
   const PropertyBag *inputs_;
   PropertyBag *outputs_;
   PrefixScope prefix_;
+  BlockLatch *latch_;
+  CommandRecord &rec_;
+  bool armed_;
 };
 
 /* Marks a slot call other than exec, so the slot can't call back into the executor. */
