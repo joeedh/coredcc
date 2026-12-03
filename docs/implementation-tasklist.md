@@ -29,8 +29,8 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
 | 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | planned; waits on one more pressure test, which the owner will call | — |
 | 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | planned; waits on the same pressure test | — |
-| 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | pressure-tested; C1 can start | — |
-| 16 | [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md) | S1–S4 | — | pressure-tested; S1 can start | — |
+| 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | in progress: C1, by the session coredcc-2, in a worktree (2026-12-02) | — |
+| 16 | [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md) | S1–S4 | — | pressure-tested; S1 can start, unclaimed | — |
 
 ## Schedule of plans 13 to 16
 Scheduled 2026-12-02 by the session that owns Track A, at the owner's request through the session that wrote
