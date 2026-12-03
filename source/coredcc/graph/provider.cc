@@ -49,6 +49,13 @@ struct GraphProvider {
     in.setData(def);
     return Status();
   }
+  Status assign(const Datablock &block, BlockReader &in)
+  {
+    if (!block.clientData()) {
+      return Status::error(StatusCode::FailedPrecondition, "a graph block without data");
+    }
+    return assignGraphDef(*static_cast<GraphDef *>(block.clientData()), in);
+  }
   static lbt::Struct<GraphProvider> *defineBindings()
   {
     auto *st =
@@ -58,6 +65,7 @@ struct GraphProvider {
     BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
     BIND_STRUCT_METHOD(st, serialize, MARGS("block", "out"));
     BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+    BIND_STRUCT_METHOD(st, assign, MARGS("block", "in"));
     return st;
   }
 };

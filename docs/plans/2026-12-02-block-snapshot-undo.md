@@ -339,3 +339,32 @@ editing a sub-command's result in a sub-command. All findings were accepted.
 - The attachment set on restore. → HistoryLost.
 - The audit's costs and false alarms. → Opt-in, skips pending objects and the drag window.
 - §4.8's contradictory wording. → Rewritten.
+
+## 10. S1 as built (2026-12-03)
+
+What S1 did that the plan didn't say, or said otherwise:
+- **`executor.h` was split** to stay under 35 KB: `command/record.h` (`CommandRecord`) and `command/history.h`
+  (`UndoHistory`, `LinearHistory`). `executor.h` includes both.
+- **`UndoHistory::snapshotStore(Runtime &)`** returns a `std::shared_ptr<SnapshotStore>`. Each `BlockSnapshot` keeps
+  the pointer, so a snapshot that outlives its history still has its chunks. The fallback store is a Runtime
+  extension, `detail::SharedSnapshotStore`.
+- **The hash is SipHash-2-4-128** (`base/sip_hash.h`), keyed with `Runtime::secretKey()`. The key comes from the OS's
+  randomness, never from the GuidSource, so a test's deterministic ids don't make it guessable.
+- **Partial from a slot:** a command's `undo` can't return an outcome, so `Context::setLeftPartial(true)` tells
+  `CommandRecord::undo` and `redo` that the slot failed and couldn't put its state back. The record is then Partial
+  instead of rolled forward or back. `BlockSnapshot` sets it when putting back fails too.
+- **`BlockReader::finished()`** is what an `assign` checks before it moves what it read in. `assignPayload` reports
+  Internal for an `assign` that returned ok without reading to the end.
+- **Each type's `assign` reads into a fresh temporary** with its existing `readFrom` (`readGraphDef` for a graph), and
+  then moves the payload's members in. A graph's nodes and links are swapped in from the temporary def, their `def_`
+  repointed, and the old ones freed with it.
+- **Scene and driver list caches keyed on the epoch** are reset by `assign`: a restore can reorder the members
+  without changing the set of references, so the epoch wouldn't move. A restore also moves the epoch whenever the
+  block's references, *in order*, differ from before.
+- **An unchanged block keeps its before image** after `end`, for S2's later `end` calls. Its after image is
+  released.
+- **`byteSize` counts chunks at full size** for now; S3 moves the budget to the store's total (§4.5).
+- **Opaque attachments** aren't in an image or in the attachment set: they change only through commands with their
+  own undo.
+- **Tests:** `tests/command/test_command_block_snapshot.cc` and `tests/drive/test_drive_assign.cc`. Each of 15
+  mutations of the new code (a dropped invalidation, put-back, notice, pin, check) made one of them fail.

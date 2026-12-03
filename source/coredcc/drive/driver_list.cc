@@ -180,6 +180,17 @@ void DriverList::readFrom(BlockReader &in)
   });
 }
 
+Status DriverList::assign(BlockReader &in)
+{
+  DriverList read;
+  read.readFrom(in);
+  CDCC_TRY(in.finished());
+  cells_ = std::move(read.cells_);
+  fields_ = std::move(read.fields_);
+  liveEpoch_ = liveGeneration_ = ~uint64_t(0);
+  return Status();
+}
+
 DriverList *DriverList::duplicate() const
 {
   /* Empty: a copy that listed the graphs too would drive their objects twice. */
@@ -227,6 +238,14 @@ struct DriverListProvider {
     in.setData(d);
     return Status();
   }
+  Status assign(const Datablock &b, BlockReader &in)
+  {
+    if (!b.clientData()) {
+      return Status::error(StatusCode::FailedPrecondition,
+                           "a list of drivers without data");
+    }
+    return static_cast<DriverList *>(b.clientData())->assign(in);
+  }
   Status duplicate(const Datablock &src, BlockCopy &out)
   {
     if (!src.clientData()) {
@@ -250,6 +269,7 @@ struct DriverListProvider {
     BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
     BIND_STRUCT_METHOD(st, serialize, MARGS("block", "out"));
     BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+    BIND_STRUCT_METHOD(st, assign, MARGS("block", "in"));
     BIND_STRUCT_METHOD(st, duplicate, MARGS("src", "out"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS("block"));
     return st;

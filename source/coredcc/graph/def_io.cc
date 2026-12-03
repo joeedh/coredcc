@@ -169,6 +169,9 @@ public:
   {
   }
 
+  /** assignGraphDef. */
+  static Status assign(GraphDef &def, BlockReader &in);
+
   void read()
   {
     readInterface(SocketSide::Input);
@@ -397,6 +400,52 @@ GraphDef *readGraphDef(BlockReader &in, BlockId self)
     return nullptr;
   }
   return def;
+}
+
+Status GraphDefReader::assign(GraphDef &def, BlockReader &in)
+{
+  CDCC_TRY(def.busy("restoring a graph"));
+  GraphDef *read = readGraphDef(in, def.self_);
+  if (!read) {
+    return in.bytes().status();
+  }
+  if (Status s = in.finished(); !s.ok()) {
+    litestl::alloc::Delete(read);
+    return s;
+  }
+  /* The nodes and links move over; the old ones leave with `read`. */
+  std::swap(def.first_, read->first_);
+  std::swap(def.last_, read->last_);
+  std::swap(def.byId_, read->byId_);
+  std::swap(def.untyped_, read->untyped_);
+  std::swap(def.links_, read->links_);
+  std::swap(def.ifaceIn_, read->ifaceIn_);
+  std::swap(def.ifaceOut_, read->ifaceOut_);
+  for (GraphNode *n = def.first_; n; n = n->next_) {
+    n->def_ = &def;
+  }
+  for (GraphNode *n = read->first_; n; n = n->next_) {
+    n->def_ = read;
+  }
+  litestl::alloc::Delete(read);
+  def.index_.clear();
+  def.linkIndex_.clear();
+  def.flagged_.clear();
+  def.flaggedAt_ = def.flaggedTypes_ = 0;
+  def.diagnostics_.clear();
+  def.diagnosedAt_ = 0;
+  def.topo_.reset();
+  def.topoKey_ = GraphPassKey();
+  def.reach_.clear();
+  def.reachCells_ = 0;
+  def.interfaceVersion_ = def.refsVersion_ = def.stamp(true);
+  def.announce(true);
+  return Status();
+}
+
+Status assignGraphDef(GraphDef &def, BlockReader &in)
+{
+  return GraphDefReader::assign(def, in);
 }
 
 } // namespace coredcc

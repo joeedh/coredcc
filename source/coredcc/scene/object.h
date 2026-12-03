@@ -114,6 +114,13 @@ public:
   void write(BlockWriter &out) const;
   /** Fails the reader for a payload that is wrong. */
   void readFrom(BlockReader &in);
+  /**
+   * BlockProvider::assign: what write() wrote, read into this object. Everything the
+   * payload holds is replaced. What a file had for another transform type than the one
+   * read, kept for an undo of a type change, stays unless the payload has file data of
+   * its own. On an error nothing has changed.
+   */
+  Status assign(BlockReader &in);
   /** Reads the file's channels, if the transform type is there and can
    * (TransformModel::upgrade). An error is sticky. */
   void resolve();

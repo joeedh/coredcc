@@ -30,4 +30,14 @@ void writeGraphDef(const GraphDef &def, BlockWriter &out);
  */
 GraphDef *readGraphDef(BlockReader &in, BlockId self);
 
+/**
+ * BlockProvider::assign for a graph: what writeGraphDef wrote replaces `def`'s nodes,
+ * links and interface, under readGraphDef's checks. `def` keeps its address, its serial
+ * and its block; GraphNode, GraphLink and GraphSocketAddress pointers don't survive, and
+ * neither do its topology, reach and diagnostics. Every version moves, and the block's
+ * owner is notified with a structural epoch bump, as after a structural edit. Busy while
+ * a graph evaluates. On an error nothing has changed.
+ */
+Status assignGraphDef(GraphDef &def, BlockReader &in);
+
 } // namespace coredcc

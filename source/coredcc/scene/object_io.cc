@@ -161,6 +161,25 @@ void Object::readFrom(BlockReader &in)
   dropFileData(known && numbers.size() == 0);
 }
 
+Status Object::assign(BlockReader &in)
+{
+  Object read(rt_);
+  read.readFrom(in);
+  CDCC_TRY(in.finished());
+  const bool keepFile = !read.file_ && file_ && file_->type != read.typeName_;
+  type_ = read.type_;
+  typeName_ = std::move(read.typeName_);
+  locks_ = read.locks_;
+  flags = read.flags;
+  parent = std::move(read.parent);
+  data = std::move(read.data);
+  channels = std::move(read.channels);
+  if (!keepFile) {
+    file_ = std::move(read.file_);
+  }
+  return Status();
+}
+
 /* If there is nothing in it. `versionKnown`: the type's own version is what would be
  * written. */
 void Object::dropFileData(bool versionKnown)

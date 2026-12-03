@@ -65,11 +65,14 @@ A module uses those above it, and no others.
 - `format.h`: values as text and back, in the scene's units.
 
 ### `command/`
-- `command.h`: `Command` and `CommandDef`. `executor.h`: running them, `UndoHistory` and `LinearHistory`,
-  and undo groups (`beginGroup`, `rewindGroup`, `UndoGroup`). Its sources are in `executor/`: `record.cc` (a run and its
-  sub-commands), `history.cc` (`LinearHistory`), `executor.cc`, `groups.cc` and `invoke.cc`.
+- `command.h`: `Command` and `CommandDef`. `executor.h`: running them, and undo groups (`beginGroup`,
+  `rewindGroup`, `UndoGroup`). `record.h`: `CommandRecord`, a run and its sub-commands. `history.h`: `UndoHistory`
+  and `LinearHistory`. Their sources are in `executor/`: `record.cc`, `history.cc`, `executor.cc`, `groups.cc` and
+  `invoke.cc`.
 - `set_property.h`: setting a path, undoably. `last_used.h`: the inputs of the last run.
 - `undo_strategies.h`: what a command may use to undo, such as `SnapshotProvider`.
+- `block_snapshot.h`: `BlockSnapshot`, the undo of changes to existing blocks by their bytes. `snapshot_store.h`:
+  the content-addressed chunks it keeps them in.
 
 ### `layout/`
 - `xml.h` reads layouts, `builder.h` makes them in C++, and `validate.h` checks them against a Context's struct.

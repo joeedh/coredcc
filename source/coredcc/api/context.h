@@ -44,6 +44,19 @@ struct PointerRef {
   }
 };
 
+/** How the undo running now must act (Context::undoMode). */
+enum class UndoMode : uint8_t {
+  /** No undo slot runs. */
+  None,
+  /** All or nothing: on a failure the slot leaves its state as it was, so that the
+   * executor can roll the record forward. */
+  Exact,
+  /** Best effort (cancelling an interactive command, the executor's destructor, the
+   * roll-back of a failed exec or redo): undo as much as can be, and report what
+   * failed. */
+  BestEffort,
+};
+
 /**
  * What a datapath call runs in. The host builds one per document view: the Runtime, the
  * Library, the root struct (`root`, a host-defined struct, usually a runtime owner),
@@ -169,6 +182,28 @@ public:
     preflight_ = p;
   }
 
+  /** How the running `undo` slot must act, set by CommandRecord::undo around the call;
+   * None outside one. */
+  UndoMode undoMode() const
+  {
+    return undoMode_;
+  }
+  void setUndoMode(UndoMode mode)
+  {
+    undoMode_ = mode;
+  }
+  /** Set by an `undo` or `redo` slot that failed and couldn't put its state back: the
+   * executor then reports the record as Partial instead of rolling it forward or back.
+   * The executor clears it before each such slot. */
+  bool leftPartial() const
+  {
+    return leftPartial_;
+  }
+  void setLeftPartial(bool partial)
+  {
+    leftPartial_ = partial;
+  }
+
   /** Bound without members, so interface slots can take a Context&. */
   static const litestl::binding::types::Struct<Context> *defineBindings();
 
@@ -193,6 +228,8 @@ private:
   const PropertyBag *inputs_ = nullptr;
   PropertyBag *outputs_ = nullptr;
   UndoPreflight *preflight_ = nullptr;
+  UndoMode undoMode_ = UndoMode::None;
+  bool leftPartial_ = false;
 };
 
 /**

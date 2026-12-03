@@ -7,6 +7,7 @@ coredcc_library(coredcc_base
     kit.cc
     name_table.cc
     runtime.cc
+    sip_hash.cc
     status.cc
     text.cc
     utf8.cc

@@ -201,15 +201,25 @@ UndoReport CommandRecord::undoFrom(Context &ctx, int from, RollForward rf, bool 
     }
   }
   if (self && (failed < 0 || rf == RollForward::Off)) {
+    bool partial = false;
     {
       BagScope scope(ctx, *this);
+      const UndoMode mode = ctx.undoMode();
+      const bool outerPartial = ctx.leftPartial();
+      ctx.setUndoMode(rf == RollForward::On ? UndoMode::Exact : UndoMode::BestEffort);
+      ctx.setLeftPartial(false);
       cmd_.get().undo(ctx);
+      partial = ctx.leftPartial();
+      ctx.setUndoMode(mode);
+      ctx.setLeftPartial(outerPartial);
     }
     if (rt.hasStickyError()) {
       gather(failure, "; also: ", rt.takeStickyError());
       if (failed < 0) {
         failed = n;
-        report = {UndoOutcome::RolledForward, cmd_.get().hasCheckUndo()};
+        report = partial
+                     ? UndoReport{UndoOutcome::Partial, false}
+                     : UndoReport{UndoOutcome::RolledForward, cmd_.get().hasCheckUndo()};
       }
     }
   }
@@ -272,9 +282,14 @@ Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
         break;
       }
     }
+    bool partial = false;
     if (s.ok()) {
       BagScope scope(ctx, *this);
+      const bool outerPartial = ctx.leftPartial();
+      ctx.setLeftPartial(false);
       s = withSticky(ctx, cmd_.get().redo(ctx));
+      partial = ctx.leftPartial();
+      ctx.setLeftPartial(outerPartial);
     }
     if (s.ok()) {
       return s;
@@ -282,7 +297,7 @@ Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
     for (int i = done - 1; i >= 0; i--) {
       subs_[i]->undo(ctx, RollForward::Off);
     }
-    if (subHow == UndoOutcome::Partial) {
+    if (subHow == UndoOutcome::Partial || partial) {
       how = UndoOutcome::Partial;
     }
   }

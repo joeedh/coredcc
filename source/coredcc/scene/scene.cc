@@ -463,6 +463,13 @@ struct SceneProvider {
     in.setData(s);
     return Status(); /* or the reader's: `destroy` gets it back */
   }
+  Status assign(const Datablock &b, BlockReader &in)
+  {
+    if (!b.clientData()) {
+      return Status::error(StatusCode::FailedPrecondition, "a scene without data");
+    }
+    return static_cast<Scene *>(b.clientData())->assign(in);
+  }
   Status duplicate(const Datablock &src, BlockCopy &out)
   {
     if (!src.clientData()) {
@@ -485,6 +492,7 @@ struct SceneProvider {
     BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
     BIND_STRUCT_METHOD(st, serialize, MARGS("block", "out"));
     BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+    BIND_STRUCT_METHOD(st, assign, MARGS("block", "in"));
     BIND_STRUCT_METHOD(st, duplicate, MARGS("src", "out"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS("block"));
     return st;

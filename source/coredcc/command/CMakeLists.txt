@@ -16,6 +16,8 @@ coredcc_library(coredcc_command
     literal.cc
     set_property.cc
     snapshot_undo.cc
+    snapshot_store.cc
+    block_snapshot.cc
   DEPS
     coredcc_api
 )

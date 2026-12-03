@@ -122,6 +122,14 @@ LocalId Runtime::newLocalId()
   return LocalId{};
 }
 
+const LocalId &Runtime::secretKey()
+{
+  while (secretKey_.isNull()) {
+    secretKey_ = osRandomLocalId();
+  }
+  return secretKey_;
+}
+
 Result<uint64_t> Runtime::registerName(IdDomain domain, std::string_view name)
 {
   if (name.empty()) {

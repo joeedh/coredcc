@@ -388,6 +388,26 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
   isn't recorded by any `CreatedBlocks`. Undo would leave the companion behind, and redo would make another. Make
   companions in the command, with `CreatedBlocks` or a sub-command. Nothing checks this rule.
 
+## Commands that change blocks: `BlockSnapshot`
+`command/block_snapshot.h` undoes a command's changes to existing blocks by their bytes, so the command needs no
+undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
+- **Use:** make a `BlockSnapshot` a member of the command.
+  - In `exec`, call `willChange(ctx, h)` for every block it will change, before its first sub-command, and
+    `end(ctx)` last. If `exec` fails after a `willChange`, call `rollback(ctx)` and return the error.
+  - Forward `undo`, `redo`, `byteSize` and `discard` to it.
+- **A block type must have `assign`** (`BlockProvider::assign`): it reads a payload into the block's existing data,
+  in place, atomically, and invalidates its caches as a real edit would. Object, Scene, graph and the list of drivers
+  have it. A persistent attachment type needs `AttachmentProvider::assign` too.
+- **Blocks the command makes** aren't listed: `CreatedBlocks` undoes those. A block a sub-command makes or changes
+  is edited in a later sub-command, not by the parent.
+- **Equal bytes are stored once**, in the history's `SnapshotStore` (`UndoHistory::snapshotStore`); a custom history
+  that doesn't override it shares one store per Runtime.
+- **A restore is all or nothing** for undo and redo: when a block fails, the blocks restored in that call get back
+  the state they had just before it. Under `UndoMode::BestEffort` (a cancel, the executor's destructor) each block is
+  restored on its own.
+- **A change made outside the history** (a `NoUndo` command, the host) to a listed block is lost when an earlier
+  step is undone, as with `SnapshotUndo`.
+
 ## Kits
 A kit is a unit of code that registers things with a Runtime under one id, and coredcc records which kit
 registered each thing. A host loads its kits with `rt.kits().add(def)`, registers its own things as a kit, and

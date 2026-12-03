@@ -1,6 +1,7 @@
 coredcc_library(coredcc_lib
   SOURCES
     adopt.cc
+    assign.cc
     attachment.cc
     bag_refs.cc
     bindings.cc

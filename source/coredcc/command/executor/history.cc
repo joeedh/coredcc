@@ -1,6 +1,7 @@
 #include "coredcc/command/executor/internal.h"
 
 #include "coredcc/command/block_commands.h"
+#include "coredcc/command/snapshot_store.h"
 
 #include <string>
 
@@ -32,6 +33,14 @@ private:
 LinearHistory::~LinearHistory()
 {
   clear();
+}
+
+std::shared_ptr<SnapshotStore> LinearHistory::snapshotStore(Runtime &rt)
+{
+  if (!store_) {
+    store_ = std::make_shared<SnapshotStore>(rt.secretKey());
+  }
+  return store_;
 }
 
 void LinearHistory::drop(CommandRecord *r)

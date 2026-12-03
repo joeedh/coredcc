@@ -58,6 +58,9 @@ public:
 
   void write(BlockWriter &out) const;
   void readFrom(BlockReader &in);
+  /** BlockProvider::assign: the cells and fields that write() wrote replace these. On an
+   * error nothing has changed. */
+  Status assign(BlockReader &in);
   DriverList *duplicate() const;
   uint64_t byteSize() const;
   template <class Fn> void forEachCell(Fn &&fn)

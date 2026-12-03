@@ -1,4 +1,5 @@
 /* Scenes in files. */
+#include "coredcc/scene/evaluator.h"
 #include "coredcc/scene/payload_fields.h"
 #include "coredcc/scene/scene.h"
 
@@ -148,6 +149,24 @@ void Scene::readFrom(BlockReader &in)
            takeNumber(e, kStartFrame, units.startFrame) ||
            takeRate(e, kFrameRate, units.rate) || takeUnit(e, units);
   });
+}
+
+Status Scene::assign(BlockReader &in)
+{
+  Scene read;
+  read.readFrom(in);
+  CDCC_TRY(in.finished());
+  cells_ = std::move(read.cells_);
+  selection_ = std::move(read.selection_);
+  active_ = std::move(read.active_);
+  fields_ = std::move(read.fields_);
+  frame = read.frame;
+  units = read.units;
+  indexValid_ = false;
+  indexEpoch_ = liveEpoch_ = selectedEpoch_ = ~uint64_t(0);
+  prunedAt_ = ~uint64_t(0);
+  evaluator_->invalidate();
+  return Status();
 }
 
 Scene *Scene::duplicate() const

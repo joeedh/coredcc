@@ -133,6 +133,10 @@ public:
   void setGuidSource(GuidSource source);
   /** A new random LocalId; never null. */
   LocalId newLocalId();
+  /** A secret key for keyed hashes (content-addressed undo chunks, maps over ids from
+   * files): from the OS's randomness on first use, never from the GuidSource, and the
+   * same for the Runtime's life. Never stored or shown. */
+  const LocalId &secretKey();
 
   /**
    * The next version stamp: monotonic, never 0, and never stored in a file or a
@@ -249,6 +253,7 @@ private:
   Status stickyError_;
   BlockLatch *blockLatch_ = nullptr;
   GuidSource guidSource_;
+  LocalId secretKey_;
   uint64_t version_ = 0;
   uint64_t lastEdit_ = 0;
   int evaluating_ = 0;

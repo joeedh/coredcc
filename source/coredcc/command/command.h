@@ -35,7 +35,10 @@ namespace coredcc {
  *   only for commands whose result depends on their inputs alone. Interactive
  *   commands must have `redo`. A failing `undo` (a sticky error) or `redo` must leave
  *   the command's state as it was: the executor then redoes what that undo had undone
- *   (roll-forward), or undoes what that redo had redone (CommandRecord::undo, redo).
+ *   (roll-forward), or undoes what that redo had redone (CommandRecord::undo, redo). One
+ *   that couldn't put its state back says so with `ctx.setLeftPartial(true)`, and the
+ *   record is Partial. `ctx.undoMode()` says whether an undo must be all or nothing
+ *   (Exact) or may do what it can (BestEffort).
  * - `finishInteractive` (optional): `CommandExecutor::commit` calls it on the open
  *   interactive command before the record is pushed, to finish the live edit. If it
  *   fails, or leaves a sticky error, the executor cancels the command (`undo`, then

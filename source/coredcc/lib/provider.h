@@ -56,8 +56,20 @@ private:
  *
  * - `serialize` and `deserialize` (optional, together) write the block's data to a
  * payload and make it again: what saving needs. `deserialize` makes new data and gives it
- * to `in.setData`; on an error it has freed what it made. The record exists then (id,
- * name, slots), but other blocks may not have their data yet.
+ * to `in.setData`; on an error it has freed what it made. The new data owns nothing by
+ * id (a registration, an entry in a map keyed by the block) before `setData`. The record
+ * exists then (id, name, slots), but other blocks may not have their data yet.
+ * - `assign` (optional; needs `serialize`) reads a payload into the block's existing
+ * data, which `block.clientData()` holds (Library::data is null for an InHistory block).
+ * Block snapshot undo (command/block_snapshot.h) needs it. Its contract:
+ *   - the top-level data object stays at its address; what is under it may be rebuilt,
+ *   and the type's own `assign` says which inner pointers survive;
+ *   - what the payload doesn't hold stays as it is (caches aside);
+ *   - atomic: read into temporaries, check `in.finished()`, then move them in. On an
+ *   error nothing has changed;
+ *   - invalidate what a real edit would: caches below the data object, versions that
+ *   readers compare. The library then notifies the block's owner on the ChangeBus, and
+ *   moves its epoch when the references changed.
  * - `duplicate` (optional) copies the data, references as they are; the library then
  * remaps them through forEachRef.
  * - `rekey` (optional) gives an imported block an id the client can resolve (a UUID in
@@ -120,6 +132,14 @@ struct BlockProvider : IfaceRef {
   {
     return CDCC_CALL(duplicate, src, out);
   }
+  bool hasAssign() const
+  {
+    return CDCC_HAS(assign);
+  }
+  Status assign(const Datablock &block, BlockReader &in)
+  {
+    return CDCC_CALL(assign, block, in);
+  }
   bool hasRekey() const
   {
     return CDCC_HAS(rekey);
@@ -146,6 +166,7 @@ struct BlockProvider : IfaceRef {
     BIND_OPTIONAL_METHOD(st, onWeakTargetLost, MARGS("user", "lost"));
     BIND_OPTIONAL_METHOD(st, serialize, MARGS("block", "out"));
     BIND_OPTIONAL_METHOD(st, deserialize, MARGS("block", "in"));
+    BIND_OPTIONAL_METHOD(st, assign, MARGS("block", "in"));
     BIND_OPTIONAL_METHOD(st, duplicate, MARGS("src", "out"));
     BIND_OPTIONAL_METHOD(st, rekey, MARGS("imported", "context"));
     BIND_OPTIONAL_METHOD(st, byteSize, MARGS("block"));

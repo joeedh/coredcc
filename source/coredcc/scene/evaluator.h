@@ -110,6 +110,12 @@ public:
              const OverrideProvider::Driven &driven,
              bool &changed,
              Status &foreign);
+  /** The scene's members may be others (a restore): the next run looks them up again,
+   * and evaluates everything. */
+  void invalidate()
+  {
+    valid_ = false;
+  }
   /** Of the last results. */
   std::span<const BlockHandle> children(BlockHandle h) const;
   const litestl::util::Vector<BlockHandle> &recorded(const Library &lib) const;

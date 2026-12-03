@@ -174,6 +174,11 @@ public:
   void write(BlockWriter &out) const;
   /** Fails the reader for a payload that is wrong. */
   void readFrom(BlockReader &in);
+  /** BlockProvider::assign: what write() wrote, read into this scene. The members, the
+   * selection, the active object, the time and the units are replaced; the evaluator and
+   * its last results stay, marked stale, and pointers into the old lists don't survive.
+   * On an error nothing has changed. */
+  Status assign(BlockReader &in);
   /** A copy for another block, not evaluated. */
   Scene *duplicate() const;
   uint64_t byteSize() const;

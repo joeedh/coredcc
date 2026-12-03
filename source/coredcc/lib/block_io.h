@@ -124,6 +124,9 @@ public:
    * `unread`: keep them, report their refs from forEachRef, and write them again, so a
    * file survives a build that doesn't know them. */
   void bag(PropertyBag &bag, BagRefs &refs, litestl::util::Vector<BlockEntry> &unread);
+  /** Ok when everything was read, without a failure: what an `assign` checks before it
+   * moves what it read in. */
+  Status finished() const;
   /** Counts memory that is about to be allocated, so that the load's LoadLimits bound it.
    * False, and a failure, when there isn't that much left. */
   bool charge(uint64_t bytes);
@@ -194,5 +197,31 @@ Status checkPayloadRefs(const Library &lib, BlockHandle h, const BlockPayload &p
  * end (the next save would lose the rest), gets its data back through `destroy`.
  */
 Status readPayload(Library &lib, BlockHandle h, const BlockPayload &payload);
+
+/** Whether the block's type, and each of its persistent attachments' types, has
+ * `assign`: whether a block snapshot can restore it. Unsupported, naming the type, if
+ * not. */
+Status checkAssignable(const Library &lib, BlockHandle h);
+
+/**
+ * Reads `payload` into the existing data of a block that has it (Live, or InHistory from
+ * Live), through the provider's `assign`. Unsupported for a type without it, or a payload
+ * newer than the registered type. On an error the provider has changed nothing, unless it
+ * broke its contract (Internal: it returned ok without reading to the end).
+ */
+Status assignPayload(Library &lib, BlockHandle h, const BlockPayload &payload);
+
+/** The payload of the block's persistent attachment of `type`. */
+Result<BlockPayload>
+writeAttachmentPayload(const Library &lib, BlockHandle h, TypeId type);
+/** assignPayload for the block's attachment of `type`, through its provider's `assign`.
+ */
+Status assignAttachmentPayload(Library &lib,
+                               BlockHandle h,
+                               TypeId type,
+                               const BlockPayload &payload);
+/** The types of the block's persistent attachments (those whose type has serialize), in
+ * the block's order. Opaque ones aren't among them. */
+litestl::util::Vector<TypeId> persistentAttachments(const Library &lib, BlockHandle h);
 
 } // namespace coredcc

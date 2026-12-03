@@ -27,6 +27,9 @@ namespace coredcc {
  * References are copied as they are; the library remaps them.
  * - `serialize` and `deserialize` come together, and work as BlockProvider's do. A type
  * without them says in its info that it is Transient.
+ * - `assign` (optional; needs `serialize`) reads a payload into the existing `data`,
+ * under BlockProvider::assign's contract: `data` stays at its address, and on an error
+ * nothing has changed.
  * - `forEachRef` reports the data's references, as BlockProvider::forEachRef does. A save
  * checks them against what `serialize` wrote.
  * - `onWeakTargetLost` is told when a block that the data weakly references (`forEachRef`
@@ -69,6 +72,14 @@ struct AttachmentProvider : IfaceRef {
   {
     return CDCC_CALL(deserialize, block, in);
   }
+  bool hasAssign() const
+  {
+    return CDCC_HAS(assign);
+  }
+  Status assign(const Datablock &block, void *data, BlockReader &in)
+  {
+    return CDCC_CALL(assign, block, data, in);
+  }
   bool hasForeachRef() const
   {
     return CDCC_HAS(forEachRef);
@@ -93,6 +104,7 @@ struct AttachmentProvider : IfaceRef {
     BIND_OPTIONAL_METHOD(st, copy, MARGS("from", "data", "to"));
     BIND_OPTIONAL_METHOD(st, serialize, MARGS("block", "data", "out"));
     BIND_OPTIONAL_METHOD(st, deserialize, MARGS("block", "in"));
+    BIND_OPTIONAL_METHOD(st, assign, MARGS("block", "data", "in"));
     BIND_OPTIONAL_METHOD(st, forEachRef, MARGS("block", "data", "visitor"));
     BIND_OPTIONAL_METHOD(st, onWeakTargetLost, MARGS("block", "data", "lost"));
   }
