@@ -148,8 +148,8 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 
 - **A `SnapshotStore` holds chunks:**
   - content-addressed by a 128-bit keyed hash;
-  - its key from `Runtime::secretKey()`, which `2026-12-02-rerun-determinism.md`'s R1 adds; S1 depends on R1,
-    or adds the key itself;
+  - its key from `Runtime::secretKey()`, which S1 adds (the re-run plan's R1 would have added it, but that
+    stage went away with its id streams);
   - reference-counted by holder;
   - lz4-compressed each.
 - **An image** is a list of chunk keys, plus its version, ref table and attachment set.
