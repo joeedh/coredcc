@@ -553,6 +553,8 @@ static void test_adopt()
                   .ok());
   test_assert(hasMsg(d.ex.redo(d.ctx), "isn't missing any more"));
   test_assert(strcmp(d.w.lib.get(d.w.at(5, kAcme))->name().c_str(), "host's") == 0);
+  test_assert(d.history.canRedo()); /* rolled back, and kept */
+  d.history.clear();
   test_assert(d.w.lib.size() == size - 1 && d.w.valid());
 }
 

@@ -96,6 +96,7 @@ coredcc_test(test_command_values SOURCES command/test_command_values.cc DEPS cor
 coredcc_test(test_command_rerun SOURCES command/test_command_rerun.cc DEPS coredcc_command)
 coredcc_test(test_command_groups SOURCES command/test_command_groups.cc DEPS coredcc_command)
 coredcc_test(test_command_preflight SOURCES command/test_command_preflight.cc DEPS coredcc_command)
+coredcc_test(test_command_roll_forward SOURCES command/test_command_roll_forward.cc DEPS coredcc_command)
 coredcc_test(test_command_blocks SOURCES command/test_command_blocks.cc DEPS coredcc_command)
 coredcc_test(test_command_block_edits SOURCES command/test_command_block_edits.cc DEPS coredcc_command)
 coredcc_test(test_command_active SOURCES command/test_command_active.cc DEPS coredcc_command)

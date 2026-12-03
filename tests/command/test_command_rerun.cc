@@ -136,7 +136,10 @@ static void test_checked_on_redo()
   const int blocks = s.w.lib.size();
   const Status r = s.ex.redo(s.ctx);
   test_assert(r.code() == StatusCode::FailedPrecondition && hasMsg(r, "isn't RerunSafe"));
-  test_assert(s.w.lib.size() == blocks && s.w.tool.count == 4 && !s.history.canRedo());
+  test_assert(s.w.lib.size() == blocks && s.w.tool.count == 4 && s.history.canRedo());
+  /* Rolled back and kept: once exec takes the allowed branch again, redo passes. */
+  make = false;
+  test_assert(s.ex.redo(s.ctx).ok() && s.w.tool.count == 5);
 }
 
 /* Script hosts give the flag through commandDefFlags; it is in the bound enum. */

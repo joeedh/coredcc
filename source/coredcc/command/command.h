@@ -33,7 +33,9 @@ namespace coredcc {
  *   must leave nothing half-done.
  * - `undo`, and the optional `redo`. Without `redo`, redo runs `exec` again: right
  *   only for commands whose result depends on their inputs alone. Interactive
- *   commands must have `redo`.
+ *   commands must have `redo`. A failing `undo` (a sticky error) or `redo` must leave
+ *   the command's state as it was: the executor then redoes what that undo had undone
+ *   (roll-forward), or undoes what that redo had redone (CommandRecord::undo, redo).
  * - `finishInteractive` (optional): `CommandExecutor::commit` calls it on the open
  *   interactive command before the record is pushed, to finish the live edit. If it
  *   fails, or leaves a sticky error, the executor cancels the command (`undo`, then

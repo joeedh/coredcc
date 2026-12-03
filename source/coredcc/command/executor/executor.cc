@@ -58,7 +58,7 @@ CommandExecutor::~CommandExecutor()
      * error from the undo stays pending for the next caller. */
     SlotScope slot(slotDepth_);
     if (openCtx_) {
-      open_->undo(*openCtx_);
+      open_->undo(*openCtx_, RollForward::Off);
     }
     open_->discard();
     open_.reset();
@@ -496,19 +496,27 @@ Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
                          ("rerunHead: " + std::string(pre.message())).c_str());
   }
 
-  RecordPtr old = history_->popHead();
+  UndoReport undone;
   {
     SlotScope slot(slotDepth_);
-    old->undo(ctx);
+    undone = head->undo(ctx); /* in place: a roll-forward leaves it in the history */
   }
   if (Status u = collect(Status()); !u.ok()) {
-    discardRecord(*old);
+    if (undone.outcome == UndoOutcome::RolledForward) {
+      return Status::error(u.code(),
+                           ("rerunHead: undoing the previous run failed, so it was "
+                            "redone and kept: " +
+                            std::string(u.message()))
+                               .c_str());
+    }
+    discardRecord(*history_->popHead());
     return Status::error(u.code(),
                          ("rerunHead: undoing the previous run failed, and it was "
                           "dropped: " +
                           std::string(u.message()))
                              .c_str());
   }
+  RecordPtr old = history_->popHead();
 
   Result<PropertyBag> out = [&] {
     PrefixScope prefix(ctx, old->prefix());
@@ -562,6 +570,19 @@ CommandExecutor::revertHead(Context &ctx,
       return Status::error(pre.code(),
                            ("revertHead: " + std::string(pre.message())).c_str());
     }
+    UndoReport undone;
+    {
+      SlotScope slot(slotDepth_);
+      undone = head->undo(ctx); /* in place: a roll-forward leaves it where it is */
+    }
+    Status u = collect(Status());
+    if (undone.outcome == UndoOutcome::RolledForward) {
+      return Status::error(u.code(),
+                           ("revertHead: undoing '" +
+                            std::string(head->def().name().c_str()) +
+                            "' failed, so it was redone and kept: " + u.message())
+                               .c_str());
+    }
     RecordPtr rec;
     if (group_ && group_->subCount() > 0) {
       rec.reset(group_->subs_.last());
@@ -573,12 +594,8 @@ CommandExecutor::revertHead(Context &ctx,
     } else {
       rec = history_->popHead();
     }
-    {
-      SlotScope slot(slotDepth_);
-      rec->undo(ctx);
-    }
     discardRecord(*rec);
-    CDCC_TRY(collect(Status()));
+    CDCC_TRY(collect(u));
   }
   return Status();
 }
@@ -711,7 +728,7 @@ Status CommandExecutor::cancel(Context &ctx)
   interactiveSerial_++;
   {
     SlotScope slot(slotDepth_);
-    rec->undo(ctx);
+    rec->undo(ctx, RollForward::Off); /* a cancelled drag ends undone, never redone */
     rec->discard();
   }
   if (openLib_) {

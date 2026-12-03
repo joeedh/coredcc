@@ -58,6 +58,7 @@ void LinearHistory::push(RecordPtr rec)
 {
   HistoryCall call(inCall_);
   notice_.clear();
+  rolledForward_ = 0;
   truncateRedo();
   if (headFoldable_ && cursor_ > floor_) {
     CommandRecord *head = entries_[cursor_ - 1];
@@ -86,6 +87,7 @@ void LinearHistory::pushBarrier()
 {
   HistoryCall call(inCall_);
   notice_.clear();
+  rolledForward_ = 0;
   truncateRedo();
   floor_ = cursor_;
   headFoldable_ = false;
@@ -144,23 +146,56 @@ Status LinearHistory::undo(Context &ctx)
     loseBelowCursor(pre);
     return Status();
   }
+  const bool wasValid = headValid_;
   headValid_ = headFoldable_ = false;
   serial_++;
   Runtime &rt = ctx.runtime();
-  const bool stray = rt.hasStickyError();
+  const Status stray = rt.takeStickyError();
   CommandRecord *rec = entries_[--cursor_];
-  rec->undo(ctx);
-  if (!stray && rt.hasStickyError()) {
-    /* Undo can't be rolled back, and what it left is unknown: redoing over it isn't safe.
-     */
-    const std::string note = "undo of '" + std::string(rec->def().name().c_str()) +
-                             "' failed, so it and the commands after it were dropped";
-    truncateRedo();
-    Status s = rt.takeStickyError();
-    return combine(s, "; ", Status::error(s.code(), note.c_str()));
+  const UndoReport report = rec->undo(ctx);
+  Status failure = rt.takeStickyError();
+  if (!stray.ok()) {
+    rt.setStickyError(stray);
   }
   measure(*rec);
-  return Status();
+  if (report.outcome == UndoOutcome::Done) {
+    rolledForward_ = 0;
+    return Status();
+  }
+  if (report.outcome == UndoOutcome::RolledForward) {
+    cursor_++; /* applied again: the cursor and the redo side stay */
+    headValid_ = wasValid;
+  }
+  return afterFailedUndo(*rec, report, std::move(failure));
+}
+
+Status LinearHistory::afterFailedUndo(CommandRecord &rec,
+                                      const UndoReport &report,
+                                      Status failure)
+{
+  const std::string name = rec.def().name().c_str();
+  if (report.outcome != UndoOutcome::RolledForward) {
+    /* What it left is unknown: redoing over it isn't safe. */
+    rolledForward_ = 0;
+    truncateRedo();
+    const std::string note =
+        "undo of '" + name + "' failed, so it and the commands after it were dropped";
+    return combine(failure, "; ", Status::error(failure.code(), note.c_str()));
+  }
+  const bool again = rolledForward_ == rec.historyId_;
+  if (report.checked && !again) {
+    rolledForward_ = rec.historyId_;
+    const std::string note =
+        "undo of '" + name + "' failed and was redone; undo can try again";
+    return combine(failure, "; ", Status::error(failure.code(), note.c_str()));
+  }
+  rolledForward_ = 0;
+  const std::string why = "undo of '" + name + "' failed" + (again ? " again" : "") +
+                          ": " + failure.message();
+  loseBelowCursor(Status::error(failure.code(), why.c_str()));
+  const std::string note =
+      "undo of '" + name + "' failed and was redone; nothing before it can be undone";
+  return combine(failure, "; ", Status::error(failure.code(), note.c_str()));
 }
 
 Status LinearHistory::redo(Context &ctx)
@@ -187,12 +222,16 @@ Status LinearHistory::redo(Context &ctx)
   }
   headValid_ = headFoldable_ = false;
   serial_++;
-  Status s = entries_[cursor_]->redo(ctx);
-  if (!s.ok()) {
-    truncateRedo(); /* the failed command (already rolled back) and what depends on it */
-    return s;
-  }
+  rolledForward_ = 0;
+  UndoOutcome outcome = UndoOutcome::Done;
+  Status s = entries_[cursor_]->redo(ctx, &outcome);
   measure(*entries_[cursor_]);
+  if (!s.ok()) {
+    if (outcome == UndoOutcome::Partial) {
+      truncateRedo(); /* what it left is unknown, and what depends on it */
+    }
+    return s; /* else it undid its own partial work: the record and the redo side stay */
+  }
   cursor_++;
   return Status();
 }
@@ -200,6 +239,7 @@ Status LinearHistory::redo(Context &ctx)
 void LinearHistory::loseBelowCursor(const Status &why)
 {
   notice_ = std::string("nothing more to undo: ") + why.message();
+  rolledForward_ = 0;
   const int lost = cursor_;
   {
     /* Released now, oldest first as eviction does, so their pins and journal steps
@@ -233,6 +273,7 @@ RecordPtr LinearHistory::popHead()
     return RecordPtr();
   }
   entries_.pop_back();
+  rolledForward_ = 0;
   used_ -= h->cachedSize_;
   h->cachedSize_ = 0;
   cursor_--;
@@ -245,6 +286,7 @@ void LinearHistory::clear()
 {
   HistoryCall call(inCall_);
   notice_.clear();
+  rolledForward_ = 0;
   cursor_ = 0;
   truncateRedo();
   floor_ = 0;

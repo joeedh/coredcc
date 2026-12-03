@@ -212,8 +212,10 @@ export interface HistoryState {
 /**
  * Why the last undo or redo did less than asked though it returned: undo reached a record whose
  * history was lost for good (a command's `checkUndo` threw `StatusCode.HistoryLost`, or the Library of
- * a `cdcc.set` is gone) and stopped there, as at a barrier; or redo dropped such a record. Null when
- * it didn't, and for a history that gives no notices. The next undo, redo or command clears it.
+ * a `cdcc.set` is gone) and stopped there, as at a barrier; or redo dropped such a record. Also set
+ * when an undo that threw made a barrier: its command's undo failed and was redone, and can't be
+ * expected to pass (no `checkUndo`, or it failed twice). Null when it didn't, and for a history that
+ * gives no notices. The next undo, redo or command clears it.
  */
 export function historyNotice(ctx: Context): string | null {
   const s = take(cd.historyNotice(ctx), String)

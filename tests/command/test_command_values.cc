@@ -170,8 +170,10 @@ static void test_cancel_gesture()
   Library &lib = s.w.lib;
   const BlockHandle h = s.w.scene.objects[0];
   test_assert(lib.markDeleted(h).ok());
-  test_assert(!cancelGesture(ctx, a).ok() && s.history.size() == size &&
-              !rt.hasStickyError());
+  /* Its undo fails (the object isn't Live) and rolls forward: the record stays. */
+  const Status rolled = cancelGesture(ctx, a);
+  test_assert(!rolled.ok() && hasMsg(rolled, "redone and kept"));
+  test_assert(s.history.size() == size + 1 && !rt.hasStickyError());
 
   /* Any records, of this executor's Contexts. */
   LinearHistory other;
@@ -179,7 +181,7 @@ static void test_cancel_gesture()
   Context theirs(&rt, &lib, ctx.root());
   theirs.setExecutor(&ex2);
   test_assert(s.runAdd(1).ok());
-  auto which = [](CommandRecord &) { return true; };
+  auto which = [&](CommandRecord &rec) { return &rec.def() == s.add; };
   test_assert(s.ex.revertHead(theirs, which).code() == StatusCode::FailedPrecondition);
   g_log.clear();
   test_assert(s.ex.revertHead(ctx, which).ok() && g_log.substr(0, 13) == "undo;discard;");

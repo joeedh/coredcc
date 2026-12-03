@@ -338,10 +338,11 @@ static void test_reentrancy()
   test_assert(s.ex.undo(s.ctx).ok());
   test_assert(g_inner.find("inside a command") != std::string::npos);
   test_assert(s.history.size() == 1 && s.w.tool.count == 4);
-  /* B1b: the redo slot's run is refused, so the redo fails and is dropped cleanly. */
+  /* B1b: the redo slot's run is refused, so the redo fails, rolled back cleanly; the
+   * record stays on the redo side. */
   Status r = s.ex.redo(s.ctx);
   test_assert(hasMsg(r, "inside a command") && s.history.validate().ok());
-  test_assert(s.history.size() == 0 && s.w.tool.count == 4);
+  test_assert(s.history.size() == 1 && s.history.canRedo() && s.w.tool.count == 4);
   /* revertHead's undo is a slot, too. */
   test_assert(s.ex.run(s.ctx, "review.undoRuns", PropertyBag()).ok());
   g_inner.clear();
@@ -364,7 +365,8 @@ static void test_failed_redo_rolls_back()
     g_flag = true;
     test_assert(hasMsg(s.ex.redo(s.ctx), "exec failed on redo"));
     g_flag = false;
-    test_assert(s.w.tool.count == 4 && s.history.size() == 0);
+    test_assert(s.w.tool.count == 4 && s.history.size() == 1 && s.history.canRedo());
+    test_assert(s.ex.redo(s.ctx).ok() && s.w.tool.count == 5);
   }
   {
     Setup s;
@@ -377,7 +379,8 @@ static void test_failed_redo_rolls_back()
     g_flag = true;
     test_assert(hasMsg(s.ex.redo(s.ctx), "redo failed"));
     g_flag = false;
-    test_assert(s.w.tool.count == 4 && s.history.size() == 0);
+    test_assert(s.w.tool.count == 4 && s.history.size() == 1 && s.history.canRedo());
+    test_assert(s.ex.redo(s.ctx).ok() && s.w.tool.count == 5);
   }
 }
 
@@ -588,14 +591,15 @@ static void test_delete_cascade_states()
                 !s.w.rt.hasStickyError());
   }
   {
-    Setup s; /* B7: without cascade the redo fails and is dropped */
+    Setup s; /* B7: without cascade the redo fails, and stays on the redo side */
     test_assert(
         s.ex.run(s.ctx, kDeleteBlockCommand, deleteInputs(s, s.w.meshes[0], false)).ok());
     test_assert(s.ex.undo(s.ctx).ok());
     BlockHandle rig = makeRig(s, s.w.meshes[0]);
     test_assert(hasMsg(s.ex.redo(s.ctx), "would now also delete rig"));
     test_assert(s.w.lib.get(s.w.meshes[0])->state() == BlockState::Live);
-    test_assert(s.w.lib.get(rig)->state() == BlockState::Live && s.history.size() == 0);
+    test_assert(s.w.lib.get(rig)->state() == BlockState::Live && s.history.size() == 1);
+    test_assert(s.history.canRedo() && s.history.validate().ok());
   }
 }
 
