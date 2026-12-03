@@ -121,6 +121,9 @@ it. `tools\devshell.cmd clang-format -i <file>` formats a file.
 `apps/testapp` is an NW.js app that hosts the wasm-st module, or the native addon. Build `wasm-st-debug` first.
 - **Tests:** `pnpm test` there, or the wasm-st ctest `testapp`. They launch NW.js on throwaway profiles and
   drive it over CDP.
+  - Both run `run-tests.mjs`: four test files at a time, then `ta3.test.ts` by itself. Its page once missed
+    the 20 s CDP connect timeout on CI with three other NW.js instances starting. Don't run the files with
+    `node --test` directly.
 - **On the native backend:** the native ctest `testapp_napi`, or `node ctest.mjs --addon <coredcc_testapp.node>`.
   `COREDCC_TESTAPP_ADDON` makes the launcher pass the addon instead of a module.
 - **By hand:** `pnpm run launch`, then `node apps/testapp/cdp.mjs --port <port> call info`.
