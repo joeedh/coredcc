@@ -429,9 +429,12 @@ UI uses.
   - The plan took all six (its §4.3 and §13, 2026-12-02), in two parts:
     - with the cache itself (its W1): the offsets, the one updater, the stamps, and entries that carry
       their own positions;
-    - later (its W1b): "changed since", and finding changed faces without an editor. W1b is scheduled only
-      once UberTopo decides whether one cache replaces the other copies (its OI-UV-5, still open). Until
-      then a reader of the capability is told "all" after every change.
+    - later (its W1b): "changed since", and finding changed faces without an editor. W1b waited on whether
+      one cache replaces the other copies (its OI-UV-5). Until W1b is built, a reader of the capability is
+      told "all" after every change.
+  - **The owner decided OI-UV-5 on 2026-12-02:** one cache in `dcc/`, owned and updated only by the block,
+    read by its spatial index and by the render source. Whether it also replaces the copies in UberTopo's
+    `FrozenCaches`, `FaceGrid` and `FaceBvh` was not asked and stays open there.
   - Curved and surfaced faces keep their straight triangulation in the cache, flagged as a coarse stand-in,
     so the renderer draws something for them before B3.
 - **A3 relies on two properties of that plan,** which its author confirmed:
