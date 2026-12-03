@@ -426,7 +426,14 @@ UI uses.
   - one cache owned by the block, read by its spatial index and by the render source;
   - attribute columns kept out of the triangulation's stamps, so a UV edit re-sends one layer and no indices;
   - room in an entry for B3's tessellation of curved and surfaced faces, which carries its own positions.
-  - The plan took all six (its §4.3 and §13, 2026-12-02).
+  - The plan took all six (its §4.3 and §13, 2026-12-02), in two parts:
+    - with the cache itself (its W1): the offsets, the one updater, the stamps, and entries that carry
+      their own positions;
+    - later (its W1b): "changed since", and finding changed faces without an editor. W1b is scheduled only
+      once UberTopo decides whether one cache replaces the other copies (its OI-UV-5, still open). Until
+      then a reader of the capability is told "all" after every change.
+  - Curved and surfaced faces keep their straight triangulation in the cache, flagged as a coarse stand-in,
+    so the renderer draws something for them before B3.
 - **A3 relies on two properties of that plan,** which its author confirmed:
   - A straight-edged face's render mesh is exactly its triangulation, the same on every machine.
   - An update never disturbs a copy taken earlier: it writes a page in place only when no copy shares it.
