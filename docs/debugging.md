@@ -520,6 +520,22 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   returned ok. A refusal that can pass ("'X' can't be undone: ...") returns an error
   instead and changes nothing.
 
+### Undo fails with "... failed and was redone; undo can try again" (or "nothing before it can be undone")
+- **Symptom:** undo returns an error, but nothing changed: the document is as before the
+  undo. With "nothing before it can be undone", `canUndo` is false after it too.
+- **Cause:** a command's `undo` failed while acting (it set the sticky error), after
+  the preflight had passed. `CommandRecord::undo` then redid what it had undone (a
+  roll-forward), so the record is applied as before. If the failing command has a
+  `checkUndo` slot, the record is kept, and the next undo tries again; if it fails again,
+  or the command has no `checkUndo`, `LinearHistory` sets a barrier above the record, as
+  for a lost history.
+- **Fix:** the first error in the message is the command's own. Fix what made it fail; if
+  that can be checked without acting, add a `checkUndo` that refuses (the undo then
+  changes nothing and says why) or answers `HistoryLost`.
+- **How to spot it next time:** a roll-forward that fails too ("rolling forward, a redo
+  failed too") is the bad case: the record and the redo side are dropped, because what is
+  applied is unknown. It means a command's `undo` or `redo` isn't atomic or exact.
+
 ## Techniques
 
 ### Checking that a regression test can fail

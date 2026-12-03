@@ -144,13 +144,88 @@ Status CommandRecord::exec(Context &ctx)
   return cmd_.get().exec(ctx);
 }
 
-void CommandRecord::undo(Context &ctx)
+namespace {
+
+/* Adds `next` to `errors`. */
+void gather(Status &errors, const char *joint, Status next)
 {
-  for (int i = int(subs_.size()) - 1; i >= 0; i--) {
-    subs_[i]->undo(ctx);
+  errors = errors.ok() ? std::move(next) : combine(errors, joint, next);
+}
+
+/* Takes the sticky error out of the way for the length of a call, then sets it again,
+ * ahead of any error the call left. */
+class StrayScope {
+public:
+  explicit StrayScope(Runtime &rt) : rt_(rt), stray_(rt.takeStickyError())
+  {
   }
-  BagScope scope(ctx, *this);
-  cmd_.get().undo(ctx);
+  ~StrayScope()
+  {
+    if (!stray_.ok()) {
+      Status mine = rt_.takeStickyError();
+      rt_.setStickyError(mine.ok() ? stray_ : combine(stray_, "; also: ", mine));
+    }
+  }
+
+private:
+  Runtime &rt_;
+  Status stray_;
+};
+
+} // namespace
+
+UndoReport CommandRecord::undo(Context &ctx, RollForward rf)
+{
+  Runtime &rt = ctx.runtime();
+  const StrayScope stray(rt);
+  const int n = int(subs_.size());
+  UndoReport report;
+  Status failure;
+  int failed = -1; /* the sub-command that failed first, or n for this command */
+  for (int i = n - 1; i >= 0; i--) {
+    const UndoReport sub = subs_[i]->undo(ctx, rf);
+    if (rt.hasStickyError()) {
+      gather(failure, "; also: ", rt.takeStickyError());
+      if (failed < 0) {
+        failed = i;
+        report = sub;
+      }
+      if (rf == RollForward::On) {
+        break;
+      }
+    }
+  }
+  if (failed < 0 || rf == RollForward::Off) {
+    {
+      BagScope scope(ctx, *this);
+      cmd_.get().undo(ctx);
+    }
+    if (rt.hasStickyError()) {
+      gather(failure, "; also: ", rt.takeStickyError());
+      if (failed < 0) {
+        failed = n;
+        report = {UndoOutcome::RolledForward, cmd_.get().hasCheckUndo()};
+      }
+    }
+  }
+  if (failure.ok()) {
+    return UndoReport();
+  }
+  if (rf == RollForward::Off || report.outcome == UndoOutcome::Partial) {
+    rt.setStickyError(std::move(failure));
+    return {UndoOutcome::Partial, false};
+  }
+  /* The failed command left its state as it was (it rolled its own sub-commands
+   * forward); redo the ones this pass undid. Their redo mustn't see the undo's error. */
+  for (int j = failed == n ? 0 : failed + 1; j < n; j++) {
+    if (Status r = subs_[j]->redo(ctx); !r.ok()) {
+      failure = combine(failure, "; rolling forward, a redo failed too: ", r);
+      report = {UndoOutcome::Partial, false};
+      break;
+    }
+  }
+  rt.setStickyError(std::move(failure));
+  return report;
 }
 
 Status detail::withSticky(Context &ctx, Status s)
@@ -163,38 +238,54 @@ Status detail::withSticky(Context &ctx, Status s)
   return s.ok() ? sticky : combine(s, "; also: ", sticky);
 }
 
-Status CommandRecord::redo(Context &ctx)
+Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
 {
+  UndoOutcome ignored;
+  UndoOutcome &how = outcome ? *outcome : ignored;
+  how = UndoOutcome::Done;
+  Status s;
   if (!cmd_.get().hasRedo()) {
-    for (CommandRecord *s : subs_) {
-      s->discard();
-      litestl::alloc::Delete(s);
+    for (CommandRecord *sub : subs_) {
+      sub->discard();
+      litestl::alloc::Delete(sub);
     }
     subs_.clear();
     /* exec runs its sub-commands again; ctx's executor must collect them. */
     CommandExecutor *ex = ctx.executor();
-    Status s = withSticky(ctx, ex ? ex->execFrame(ctx, *this) : exec(ctx));
-    if (!s.ok()) {
-      rollBackSubs(ctx);
+    s = withSticky(ctx, ex ? ex->execFrame(ctx, *this) : exec(ctx));
+    if (s.ok()) {
+      return s;
     }
-    return s;
-  }
-  int done = 0;
-  Status s;
-  for (; done < int(subs_.size()); done++) {
-    s = subs_[done]->redo(ctx);
-    if (!s.ok()) {
-      break;
+    rollBackSubs(ctx);
+  } else {
+    int done = 0;
+    UndoOutcome subHow = UndoOutcome::Done;
+    for (; done < int(subs_.size()); done++) {
+      s = subs_[done]->redo(ctx, &subHow);
+      if (!s.ok()) {
+        break;
+      }
     }
-  }
-  if (s.ok()) {
-    BagScope scope(ctx, *this);
-    s = withSticky(ctx, cmd_.get().redo(ctx));
-  }
-  if (!s.ok()) {
+    if (s.ok()) {
+      BagScope scope(ctx, *this);
+      s = withSticky(ctx, cmd_.get().redo(ctx));
+    }
+    if (s.ok()) {
+      return s;
+    }
     for (int i = done - 1; i >= 0; i--) {
-      subs_[i]->undo(ctx);
+      subs_[i]->undo(ctx, RollForward::Off);
     }
+    if (subHow == UndoOutcome::Partial) {
+      how = UndoOutcome::Partial;
+    }
+  }
+  if (Status back = withSticky(ctx, Status()); !back.ok()) {
+    how = UndoOutcome::Partial;
+    return combine(s, "; undoing what it had redone failed too: ", back);
+  }
+  if (how != UndoOutcome::Partial) {
+    how = UndoOutcome::RolledBack;
   }
   return s;
 }
@@ -202,7 +293,7 @@ Status CommandRecord::redo(Context &ctx)
 void CommandRecord::rollBackSubs(Context &ctx)
 {
   for (int i = int(subs_.size()) - 1; i >= 0; i--) {
-    subs_[i]->undo(ctx);
+    subs_[i]->undo(ctx, RollForward::Off);
     subs_[i]->discard();
     litestl::alloc::Delete(subs_[i]);
   }

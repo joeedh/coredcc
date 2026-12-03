@@ -398,7 +398,7 @@ static void test_undo()
   test_assert(w.run("test.opaque").ok());
   test_assert(w.s.ex.undo(w.s.ctx).ok() && w.state.value == 4);
   test_assert(hasMsg(w.s.ex.redo(w.s.ctx), "redo: no snapshot was taken"));
-  test_assert(!w.s.history.canRedo());
+  test_assert(w.s.history.canRedo()); /* rolled back, and kept */
 }
 
 /* Every slot is told the document, also at the discard of a failed command. */

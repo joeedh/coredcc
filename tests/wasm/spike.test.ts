@@ -467,9 +467,11 @@ describe('coredcc wasm-st spike', () => {
     assert.throws(() => cdcc.invoke(ctx, 'ts.throwRefuse'), fails(StatusCode.FailedPrecondition, /locked/))
     assert.equal(spike.historySize(hostOf(ctx)), 0)
     cdcc.invoke(ctx, 'ts.badUndo')
-    /* The throw became the undo's error; the command was dropped, not left redoable. */
-    assert.throws(() => cdcc.undo(ctx), fails(StatusCode.Internal, /Busy.*dropped/s))
-    assert.ok(!cdcc.canRedo(ctx))
+    /* The throw became the undo's error. The command rolled forward (it is applied, not
+     * left redoable), and without a checkUndo it became a barrier. */
+    assert.throws(() => cdcc.undo(ctx), fails(StatusCode.Internal, /Busy.*nothing before it can be undone/s))
+    assert.ok(!cdcc.canRedo(ctx) && !cdcc.canUndo(ctx))
+    assert.match(cdcc.historyNotice(ctx) ?? '', /ts.badUndo/)
   })
 
   test('T2: a slot returning a Promise fails instead of passing', () => {

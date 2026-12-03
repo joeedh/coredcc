@@ -232,7 +232,8 @@ static void test_history_ids()
   test_assert(moved() && s.history.size() == 2 && st.undoId == newest);
   test_assert(st.oldestId > oldest && st.oldestId == s.history.at(0).historyId());
   test_assert(s.history.validate().ok());
-  /* A failed undo drops it and what follows: redoId 0, and nothing above undoId. */
+  /* A failed undo rolls forward; AddCount has no checkUndo, so it becomes a barrier: the
+   * record and those below it go, and undoId is 0. */
   s.history.setMemoryBudget(uint64_t(1) << 30);
   test_assert(s.ex.undo(s.ctx).ok() && moved() && st.redoId == newest);
   test_assert(s.runAdd(1).ok() && moved());
@@ -240,7 +241,7 @@ static void test_history_ids()
   g_failUndo = true;
   test_assert(!s.ex.undo(s.ctx).ok() && moved());
   g_failUndo = false;
-  test_assert(st.redoId == 0 && st.undoId < top && s.history.size() == 1);
+  test_assert(st.redoId == 0 && st.undoId == 0 && top != 0 && s.history.size() == 0);
 
   /* A history that gives no ids reports 0. */
   struct Plain final : UndoHistory {

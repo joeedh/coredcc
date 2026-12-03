@@ -37,6 +37,35 @@ private:
   std::vector<std::pair<const void *, int64_t>> counters_;
 };
 
+/** How CommandRecord::undo or redo ended. The error itself is the sticky error (undo)
+ * or the returned Status (redo). */
+enum class UndoOutcome : uint8_t {
+  /** It all ran. */
+  Done,
+  /** An undo failed, and what it had undone was redone: the record is applied, as
+   * before the undo. */
+  RolledForward,
+  /** A redo failed, and what it had redone was undone: the record is undone, as before
+   * the redo. */
+  RolledBack,
+  /** A failure, and putting things back failed too, or was off (RollForward::Off): what
+   * is applied is unknown. */
+  Partial,
+};
+
+/** What CommandRecord::undo did. */
+struct UndoReport {
+  UndoOutcome outcome = UndoOutcome::Done;
+  /** For RolledForward: the command whose own undo failed has a `checkUndo` slot, so a
+   * later undo, preflighted again, may pass. Without one nothing predicts that. */
+  bool checked = false;
+};
+
+/** Whether a failed undo redoes what it undid (CommandRecord::undo). Off where the undo
+ * must act whatever happens: cancelling an interactive command, the executor's
+ * destructor, and the roll-back of a failed exec or redo. */
+enum class RollForward : uint8_t { On, Off };
+
 /**
  * One run of a command: the instance, its bags, and the sub-commands its exec ran
  * (undone in reverse before its own undo). Owned by the executor while running, then by
@@ -106,12 +135,29 @@ public:
   Status preflightRedo(Context &ctx);
   Status preflightRedo(Context &ctx, UndoPreflight &pass);
   Status exec(Context &ctx);
-  /** Sub-commands in reverse, then the command. */
-  void undo(Context &ctx);
-  /** The `redo` slot after redoing the sub-commands in order; without one, the
+  /**
+   * Sub-commands in reverse, then the command. A failure is the sticky error, as from
+   * any slot; a stray sticky error from before the call stays, and isn't taken as this
+   * undo's.
+   *
+   * With RollForward::On, a failure redoes what this undo had undone, so the record ends
+   * applied (RolledForward): when sub-command `i` fails, the newer ones are redone in
+   * order; when the command's own undo fails, all of them are. It is recursive, since a
+   * failing sub-command rolls its own sub-commands forward first. It assumes the failing
+   * command left its state as it was and that the redos are exact. A redo that fails
+   * while rolling forward makes it Partial, and the error names both failures.
+   *
+   * With RollForward::Off every command is undone even after a failure, and any failure
+   * makes it Partial.
+   */
+  UndoReport undo(Context &ctx, RollForward rf = RollForward::On);
+  /**
+   * The `redo` slot after redoing the sub-commands in order; without one, the
    * sub-commands are dropped and `exec` runs again (it makes new ones). A failure undoes
-   * what this redo applied before returning. */
-  Status redo(Context &ctx);
+   * what this redo applied before returning (RolledBack); if that undo fails too, the
+   * outcome is Partial and the error names both. `outcome`, when given, says which.
+   */
+  Status redo(Context &ctx, UndoOutcome *outcome = nullptr);
   /** Undoes and drops the sub-commands only (a failed exec). */
   void rollBackSubs(Context &ctx);
   /** Tells the command and its sub-commands they leave the history. */
@@ -230,8 +276,8 @@ public:
   {
     return HistoryState();
   }
-  /** Why the last undo or redo did less than asked though it returned ok (LinearHistory:
-   * a lost history became a barrier); empty when it didn't. */
+  /** Why the last undo or redo did less than asked (LinearHistory: a lost history, or a
+   * failed undo that rolled forward, became a barrier); empty when it didn't. */
   virtual std::string_view lastNotice() const
   {
     return {};
@@ -257,10 +303,21 @@ public:
  *   the reason in lastNotice(). On redo, the record and the redo side above it are
  *   dropped, and redo returns ok with a notice too. The next undo, redo, push or clear
  *   clears the notice.
- * - A failed redo has undone its own partial work; that command and everything after it
- *   are dropped.
- * - A failed undo (one that leaves a sticky error) drops that command and everything
- *   after it too: what it left behind is unknown, so redoing over it isn't safe.
+ * - A failed undo rolls forward (CommandRecord::undo): the record is applied again, the
+ *   cursor and the redo side stay, and undo returns the error. Whether the record stays
+ *   undoable depends on whether its failure can pass:
+ *   - when the command whose undo failed has no `checkUndo` slot, nothing predicts that
+ *     its undo will ever succeed: the history sets a barrier above the record, as for
+ *     HistoryLost (the record and everything older are released), with a notice;
+ *   - when it has one (its check passed), the record is kept, so a later undo can try
+ *     again;
+ *   - when the same record rolls forward again on the next undo, with no push, redo,
+ *     clear, barrier or pop in between, the history sets the barrier then.
+ * - A failed redo has undone its own partial work (RolledBack): the record and the redo
+ *   side stay, and redo returns the error.
+ * - An undo or redo that failed and couldn't put things back (Partial) drops that command
+ *   and everything after it: what it left behind is unknown, so redoing over it isn't
+ *   safe.
  * - Not reentrant: a slot that calls back into the history is refused (Busy) or aborts.
  */
 class LinearHistory final : public UndoHistory {
@@ -307,6 +364,8 @@ private:
   void drop(CommandRecord *r);
   /** HistoryLost on undo: a barrier above the record at the cursor's left. */
   void loseBelowCursor(const Status &why);
+  /** After a failed undo: what CommandRecord::undo reported, and its error. */
+  Status afterFailedUndo(CommandRecord &rec, const UndoReport &report, Status failure);
 
   litestl::util::Vector<CommandRecord *> entries_;
   int cursor_ = 0;
@@ -322,6 +381,9 @@ private:
   uint64_t serial_ = 1;
   uint64_t lastId_ = 0;
   std::string notice_;
+  /** The historyId of the record the last undo rolled forward, until anything else
+   * changes the history; 0 for none. */
+  uint64_t rolledForward_ = 0;
 };
 
 /**
@@ -410,6 +472,9 @@ public:
    * the drag) and for commands made by runInstance (setValueUndo: their state isn't in
    * the inputs), and when the old run's undo preflight refuses (a HistoryLost answer is
    * returned as an error, with no barrier set).
+   *
+   * If undoing the old run fails and rolls forward, it stays at the head, applied, and
+   * the error is returned; if it fails and can't be rolled forward, it is dropped.
    */
   Status rerunHead(Context &ctx, PropertyBag newInputs);
 
@@ -418,7 +483,9 @@ public:
    * newest first, until one isn't: a drag that is cancelled. They can't be redone. Each
    * one's undo preflight runs first: a refusal (or HistoryLost, with no barrier set)
    * stops there and is returned, leaving that one and those older as they were. If
-   * undoing one leaves an error, it is dropped, and that is the end.
+   * undoing one fails and rolls forward, it stays where it was, applied, and the error
+   * is returned; if it fails and can't be rolled forward, it is dropped, and that is the
+   * end.
    */
   Status revertHead(Context &ctx,
                     litestl::util::function_ref<bool(CommandRecord &rec)> which);

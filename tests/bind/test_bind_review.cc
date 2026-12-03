@@ -96,8 +96,9 @@ static void test_core_ids_are_reserved()
   test_assert(host.allReleasedOnce());
 }
 
-/* B2: a failed undo drops the command, so redo can't re-apply it over the un-undone
- * state. */
+/* B2: a failed undo rolls forward, so redo can't re-apply the command over the un-undone
+ * state; the script has no checkUndo, so nothing predicts a retry would pass, and the
+ * record becomes a barrier. */
 static void test_failed_undo_drops_the_command()
 {
   Host host;
@@ -111,7 +112,8 @@ static void test_failed_undo_drops_the_command()
     Status u = sc::undo(s.ctx);
     k.failUndo = false;
     test_assert(!u.ok() && strstr(u.message(), "undo failed") != nullptr);
-    test_assert(strstr(u.message(), "dropped") != nullptr);
+    test_assert(strstr(u.message(), "nothing before it can be undone") != nullptr);
+    test_assert(s.history.lastNotice().find("undo failed") != std::string_view::npos);
     test_assert(!s.history.canRedo() && !s.history.canUndo() && s.history.size() == 0);
     test_assert(!sc::redo(s.ctx).ok() && count(s.ctx) == c0 + 2 && k.execs == 1);
     test_assert(s.history.validate().ok() && !s.w.rt.hasStickyError());
