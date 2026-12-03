@@ -1,6 +1,7 @@
 # Block snapshot undo: the blocks a command changed, shared between steps (2026-12-02)
 
-- **Status:** draft v3, after two fresh-context reviews (§9). Open questions in §8.
+- **Status:** draft v3, after two fresh-context reviews (§9). The owner renamed `touch` to `willChange`
+  (2026-12-02); the review records in §9 keep the old name. Open questions in §8.
 - **Origin:** the owner's decision on OQ-R3 of `2026-12-02-rerun-determinism.md`: a command that makes blocks
   needs undo and redo handlers. `CreatedBlocks` covers the blocks it makes. This plan covers the blocks it
   changes but didn't make.
@@ -95,35 +96,35 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 
 ### 4.2 `BlockSnapshot`, a member of the command
 
-- **`touch(ctx, h)`:** serializes `h`'s data and its persistent attachments' data as the block's *before*
+- **`willChange(ctx, h)`:** serializes `h`'s data and its persistent attachments' data as the block's *before*
   image, and holds a `HistoryBlock` on `h` itself, so a purge can't collect it while the step needs it.
-  Touching the same block again does nothing.
-- **Every `touch` comes before the record's first sub-command.** A `touch` after one fails
-  (FailedPrecondition, "touch every block before running sub-commands").
+  Calling it again for the same block does nothing.
+- **Every `willChange` comes before the record's first sub-command.** A `willChange` after one fails
+  (FailedPrecondition, "call willChange for every block before running sub-commands").
   - Otherwise the before image could hold a sub-command's change, and undo would put it back after the
     sub-command had undone it (§9, review 1, scenario 2).
   - **Blocks a sub-command makes, or changes, are edited in a later sub-command,** as
     `executor.h:73-75` already advises. For example: a duplicate sub-command, then a `BlockSnapshot`
     sub-command or a `SetProperty` that edits the copy. This replaces v2's creation serial, which most creation
     paths didn't stamp (§9, review 2).
-  - **Interactive commands** touch every block they will change in `exec`, before any sub-command. They can't
-    touch lazily during the drag if their exec ran a sub-command.
-- **`end(ctx)`:** called last in `exec`. It serializes each touched block again as its *after* image. A block
+  - **Interactive commands** call `willChange` in `exec` for every block they will change, before any
+    sub-command. They can't call it lazily during the drag if their exec ran a sub-command.
+- **`end(ctx)`:** called last in `exec`. It serializes each listed block again as its *after* image. A block
   whose images are identical (the same version, bytes and ref table) is dropped from undo and redo, but keeps
   its before image while an interactive command is still open (§4.8).
 - **The command forwards its slots to it:** `undo`, `redo`, `byteSize`, `discard`, `foldFrom`, `checkUndo`,
   `checkRedo`.
-- **`exec` fails after a `touch`:** it calls `rollback`, which restores the before images now, and again at the
+- **`exec` fails after a `willChange`:** it calls `rollback`, which restores the before images now, and again at the
   discard after the sub-commands that ran have been undone, as `SnapshotUndo::rollback` does.
 - **Transient attachments** aren't in an image. Their own provider sees the owner notice after a restore.
 
 ### 4.3 Restoring
 
 - **In place, through `assign`,** into blocks that have their data: Live, and InHistory from Live.
-  - Restoring into an InHistory block is needed. A parent that touches B, edits it, and then runs a
+  - Restoring into an InHistory block is needed. A parent that lists B with `willChange`, edits it, and then runs a
     sub-command that deletes B is redone in this order: the sub-command's redo deletes B first, then the
     parent's redo restores its after image into the InHistory B.
-- **Order:** undo restores the before images, newest touch first. Redo restores the after images, oldest first.
+- **Order:** undo restores the before images, newest `willChange` first. Redo restores the after images, oldest first.
 - **A failure part-way:**
   - **All or nothing** for an ordinary undo, redo or rollback. Just before each `assign`, the block's current
     state is serialized. If block `k` fails, the blocks already restored in this call get *that* state back,
@@ -133,7 +134,7 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
     its own, and the errors are gathered. `Context` gets a read-only `undoMode()` that `CommandRecord::undo`
     sets around the slot call, so the command can tell.
 - **Afterwards, even after a failure:**
-  - `ChangeBus::notify` for each block the call touched;
+  - `ChangeBus::notify` for each block the call restored;
   - `Library::noteRefsChanged()` if a restored block's refs (read with `forEachDataRef` before the restore)
     differ from the image's. Comparing with the *live* refs, not with the other image, also catches a change
     made by a `NoUndo` command or the host.
@@ -159,7 +160,7 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
     budget are its own.
   - A custom history that doesn't override it gets a Runtime-level store, and its records count their chunks
     at full size. That over-counts, which is safe: eviction comes earlier.
-  - A `BlockSnapshot` finds its store through `ctx.executor()->history()` at its first `touch`.
+  - A `BlockSnapshot` finds its store through `ctx.executor()->history()` at its first `willChange`.
 - **Folding moves keys, and decides first.** `foldFrom` checks every condition before moving anything. A
   `false` after a partial move would leave `next`, which is then pushed alone, without its keys
   (`record.cc:325-337`). Then it moves `next`'s after-image keys, and `next`'s discard releases only the keys
@@ -181,11 +182,11 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 ### 4.6 Preflight (D3)
 
 - **`checkUndo`/`checkRedo`** answer:
-  - **HistoryLost** when a touched block:
+  - **HistoryLost** when a listed block:
     - is destroyed, or belongs to another Library (`sameLibrary`);
     - has a type that no longer has `assign`, or a registered payload version older than the image's;
     - has a persistent attachment set that differs from the image's.
-  - **a refusal** when a touched block has no data now (Detached, or a Placeholder), which may pass later;
+  - **a refusal** when a listed block has no data now (Detached, or a Placeholder), which may pass later;
   - **ok** for a Live block, and for an InHistory block from Live.
 - Restores can still fail while acting. D5's roll-forward, and the all-or-nothing restore above, are the
   backstop.
@@ -195,7 +196,7 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 - **Off by default,** even in debug builds: it serializes the whole Library at every sub-command boundary. Tests
   turn it on with `Runtime::setSnapshotAudit(true)`.
 - **What it checks:** a record using a `BlockSnapshot` changes, in its own windows (outside its sub-commands'),
-  only blocks it touched or made.
+  only blocks it listed or made.
   - Commands with their own undo aren't audited.
   - The attachment-set check skips sub-command windows too, since attach and detach run as sub-commands.
 - **Blocks it can't judge:**
@@ -214,18 +215,18 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 
 ### 4.9 Scripts
 
-- TS commands get `cdcc.touchBlock(ctx, path)`, with a `BlockSnapshot` behind the facade. The rule about
-  touching before sub-commands applies. (OQ-B3.)
+- TS commands get `cdcc.willChange(ctx, path)`, with a `BlockSnapshot` behind the facade. The rule about
+  calling it before sub-commands applies. (OQ-B3.)
 
 ## 5. Edge cases
 
 1. **A block changed by a `NoUndo` command or by the host between steps:** an undo restores the before image,
    which loses that change. This is the same as `SnapshotUndo`, and documented. Refs are compared with the live
    block, so the epoch still moves when they differ.
-2. **A block whose payload is larger than `kMaxRaw`:** `touch` fails with OutOfRange.
+2. **A block whose payload is larger than `kMaxRaw`:** `willChange` fails with OutOfRange.
 3. **Record-level state** (name, slots, overrides, the attachment set) isn't in an image. Changes to it need
    their own undo. Today only commands with their own undo change it.
-4. **The cost:** each `touch` and `end` serializes the block, and an all-or-nothing restore serializes it once
+4. **The cost:** each `willChange` and `end` serializes the block, and an all-or-nothing restore serializes it once
    more. A command that edits a small part of a large block should have its own undo.
 5. **A `BlockSnapshot` command under a parent without a `redo` slot** must be `RerunSafe`, as any command with
    a `redo` slot must (`2026-12-02-rerun-determinism.md`).
@@ -234,10 +235,10 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 
 | Stage | What | Tests |
 |---|---|---|
-| S1 | `assign` (provider and attachment) for Object, Scene, graph and driver list, with each type's invalidation; `BlockSnapshot` (`touch`, `end`, `undo`, `redo`, `rollback`, `discard`, `byteSize`); `Context::undoMode()`; `SnapshotStore` owned by `LinearHistory`, whole-image chunks | Round trips through `assign` keep the top-level address, a Scene's evaluator and change version, and an Object's file data; a graph restore is seen by the evaluator (the value and the topology), with no stale `GraphNode*`; touch, change, undo and redo restore bytes and refs; an unchanged block is dropped; an image shared with the next step's is stored once; a restore that fails part-way puts back the state from before the call, including after a sub-command changed a touched block; a best-effort cancel restores what it can; `touch` after a sub-command is refused; a restore into an InHistory block; a touched block survives a purge; notices on failure; `noteRefsChanged` after a `NoUndo` change of refs |
-| S2 | Preflight slots; folding that decides before moving keys; interactive use; the opt-in audit | HistoryLost for a destroyed block, another Library, a newer payload version, or another attachment set; refusal for a Detached block; a fold keeps the first before image, and a refused fold leaves `next` whole; `end` mid-drag, a return to start, and a later move are undone; the audit flags an untouched change, not a sub-command's, and skips a pending Object |
+| S1 | `assign` (provider and attachment) for Object, Scene, graph and driver list, with each type's invalidation; `BlockSnapshot` (`willChange`, `end`, `undo`, `redo`, `rollback`, `discard`, `byteSize`); `Context::undoMode()`; `SnapshotStore` owned by `LinearHistory`, whole-image chunks | Round trips through `assign` keep the top-level address, a Scene's evaluator and change version, and an Object's file data; a graph restore is seen by the evaluator (the value and the topology), with no stale `GraphNode*`; `willChange`, change, undo and redo restore bytes and refs; an unchanged block is dropped; an image shared with the next step's is stored once; a restore that fails part-way puts back the state from before the call, including after a sub-command changed a listed block; a best-effort cancel restores what it can; `willChange` after a sub-command is refused; a restore into an InHistory block; a listed block survives a purge; notices on failure; `noteRefsChanged` after a `NoUndo` change of refs |
+| S2 | Preflight slots; folding that decides before moving keys; interactive use; the opt-in audit | HistoryLost for a destroyed block, another Library, a newer payload version, or another attachment set; refusal for a Detached block; a fold keeps the first before image, and a refused fold leaves `next` whole; `end` mid-drag, a return to start, and a later move are undone; the audit flags a change to an unlisted block, not a sub-command's, and skips a pending Object |
 | S3 | Content-defined chunking; the budget on the store's total | A large block with one changed range stores only the changed chunks; eviction brings the total under the budget; a custom history's records count chunks at full size |
-| S4 | The TS facade (per OQ-B3) | A script command touches a block, edits it with `cdcc.set`, and undoes |
+| S4 | The TS facade (per OQ-B3) | A script command calls `willChange` for a block, edits it with `cdcc.set`, and undoes |
 
 ## 7. Claims this design depends on
 
@@ -258,7 +259,7 @@ Unchanged bytes are shared between undo steps, which is the useful part of Blend
 - **OQ-B1:** should `end` drop blocks whose images are equal? (Proposed: yes.)
 - **OQ-B2 (proposed answer in v3):** budget on the store's total (§4.5), rather than re-measured per-record
   shares.
-- **OQ-B3:** expose `touchBlock` to TS in S4, or wait for a script that needs it?
+- **OQ-B3:** expose `willChange` to TS in S4, or wait for a script that needs it?
 - **OQ-B4:** can `SnapshotUndo` (the host-provider blob) later be built on `SnapshotStore` too?
 - **OQ-B5 (proposed answer in v3):** no creation serial. Blocks a sub-command makes are edited in a later
   sub-command (§4.2).
