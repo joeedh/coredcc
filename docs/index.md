@@ -49,6 +49,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Optional properties](plans/2026-12-02-optional-props.md): one absence value, `Undefined`, in place of `None`
   and the null pointer; any property can be Optional, and a non-Optional Pointer without a default is a required
   input; an audit of the Pointer defs; script commands get Pointer, Optional and `fromContext` inputs, typed in TS.
+  - [Optional audit](optional-audit.md): which Pointer defs may be empty, and the evidence. Preliminary until its
+    stage O3.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
