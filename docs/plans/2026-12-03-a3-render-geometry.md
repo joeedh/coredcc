@@ -94,6 +94,8 @@ struct RenderGeometry : IfaceRef {
   and `.cc` (§3.3). `scene/capabilities.h` keeps what it has.
 - **Finding it:** `geometryOwner(lib, object)` returns the block that carries the capability and the
   interface: the object's data block if that has it, else the object. A script object type carries its own.
+  - Either way the geometry is in the data's space and is placed with `ObjectEval::dataWorld()`, as the
+    object's `Spatial` bounds and its `OverlayDrawable` are (`scene/evaluated.h:16-36`, `draw/overlay.h:28`).
 - **The version's rule** is what makes polling with `!=` safe: equal versions mean equal content. A counter
   that only grows satisfies it, and so does a value computed from the content. An undo depth doesn't.
 
@@ -139,8 +141,9 @@ One for each block that carries the capability. It is the storage, and what a re
   - An attribute the block doesn't have is filled with its default, for the vertices that are new.
   - Without `normal` from the block, all normals are computed again whenever positions or indices changed:
     area-weighted from the triangles, 0, 0, 1 for a vertex with none. The whole attribute is then marked.
-  - Bounds: the block's if it gave them in this fill. Otherwise, if positions were written, they are computed
-    from all positions.
+  - Bounds: the block's if it gave them in this fill, widened to `float`. Every position written in that
+    fill must lie inside them, or the update fails; positions the fill didn't write aren't looked at again.
+    Without bounds from the block, if positions were written, they are computed from all positions.
 - **A failed update empties the buffers.** `valid()` is false, `error()` holds the Status, and the version
   that failed is remembered so that the block isn't asked again until it changes. The renderer draws nothing
   for the block and reports the error.
@@ -201,6 +204,11 @@ A view of one `GeometryBuffers` and of what this call wants.
 - **`update` marks the runs that were listed,** not what `fill` wrote. A block that ignores the request and
   writes everything is correct, and costs a copy but no upload. A block whose `changes` leaves something out
   gets a stale picture: that is the block's bug.
+  - **A tail that grew is marked as runs** in `changedPositions()`, in every attribute's list and in
+    `changedIndices()`, though the block didn't list it. An uploader that writes only listed runs then
+    writes the tail.
+  - **A report of nothing the caller holds leaves `changed()` false:** an attribute it didn't ask for, and
+    nothing else.
 - **Without the slot,** every version change is a fill of everything.
 - **The saving is in the upload first.** A block may still walk all its geometry to answer a run. What it
   gains from the runs is its own business.
@@ -327,8 +335,11 @@ The pressure test read the code for each (§11).
   skips objects without data today; `geometryOwner` gives the block to key by.
 - **`skipped` and `approximated`** come from the buffers, for the render result.
 - **What `update` guarantees** matches what `RenderMesh::validate` checks, so a mesh from it passes: finite
-  values, unit normals, bounds around the positions when `update` computed them. A block's own bounds are
-  taken as given.
+  values, unit normals, and bounds around the positions. A block's own bounds are checked against the
+  positions it wrote with them.
+- **Checked by forgedcc's session, 2026-12-03** (its C2 plan, "For forge-planner", "A3's plan, §9", forgedcc
+  `69a1005`): the rest of this section matches its code. Its four points are in §3.1 (the matrix), §3.3 (the
+  bounds check) and §3.5 (the grown tail, and an attribute nobody asked for).
 - **Until UberTopo implements the capability,** keep `GeometrySource` for the complex, and add the capability
   as the first thing the extractor asks. The complex's source goes when UberTopo's implementation arrives.
   - Draft 1 suggested forgedcc register the implementation with `registerAdaptor`. That fails: UberTopo's
