@@ -201,6 +201,63 @@ Status CommandExecutor::clearHistory(Context &ctx)
   return collect(Status());
 }
 
+namespace {
+
+Status rewindError(const char *what, const Status &s)
+{
+  return Status::error(s.code(),
+                       (std::string("rewindGroup: ") + what + s.message()).c_str());
+}
+
+} // namespace
+
+Status CommandExecutor::rewindGroup(Context &ctx)
+{
+  CDCC_TRY(rt_.busyIfEvaluating("rewindGroup"));
+  CDCC_TRY(refuseNested("rewindGroup"));
+  if (open_) {
+    return busy("rewindGroup");
+  }
+  if (!group_) {
+    return Status::error(StatusCode::FailedPrecondition, "rewindGroup: no group is open");
+  }
+  Binding bind(ctx, this);
+  CDCC_TRY(bind.status());
+  CommandRecord &group = *group_;
+  const int from = groupMarks_.last();
+  {
+    /* One pass over the span, so the checks see what earlier undos in it would do. */
+    UndoPreflight pass;
+    SlotScope slot(slotDepth_);
+    for (int i = group.subCount() - 1; i >= from; i--) {
+      if (Status pre = group.subs_[i]->preflightUndo(ctx, pass); !pre.ok()) {
+        return rewindError("", pre);
+      }
+    }
+  }
+  UndoReport undone;
+  {
+    SlotScope slot(slotDepth_);
+    undone = group.undoFrom(ctx, from, RollForward::On, false);
+  }
+  const Status u = collect(Status());
+  if (undone.outcome == UndoOutcome::RolledForward) {
+    return rewindError("an undo failed, so what it had undone was redone: ", u);
+  }
+  while (group.subCount() > from) {
+    RecordPtr rec(group.subs_.last());
+    group.subs_.pop_back();
+    discardRecord(*rec);
+  }
+  groupFoldable_ = false;
+  if (!u.ok()) {
+    return collect(rewindError("an undo failed and couldn't be rolled forward, so the "
+                               "commands it was rewinding were dropped: ",
+                               u));
+  }
+  return collect(Status());
+}
+
 CommandRecord *CommandExecutor::revertTarget()
 {
   if (group_ && group_->subCount() > 0) {

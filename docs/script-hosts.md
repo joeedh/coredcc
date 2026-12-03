@@ -173,5 +173,6 @@ Every transition, what `historyState` shows after it, and what the host does:
 | A barrier (an `UndoBarrier` command) | `undoId` and `oldestId` 0, the redo side dropped | drops every entry |
 | `clearHistory` | all 0 but the serial | drops every entry |
 | Commands recorded while an undo group is open (`CommandExecutor::beginGroup`, native only) | nothing: the history sees them at the outermost `endGroup` | nothing |
+| `rewindGroup` (native only): the open group's newest level is undone and dropped | nothing: those commands never reached the history | nothing |
 | The outermost `endGroup` | as one push for all its commands (a group of one is pushed alone, and may fold); a group of none changes nothing | as for a push |
 | A coredcc command run behind the host's back (a script, a coredcc hotkey) | a new `undoId` the host didn't add | the next entry's undo finds another `undoId` and refuses; the host may add an entry when it notices |

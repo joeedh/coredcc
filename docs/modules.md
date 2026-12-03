@@ -66,7 +66,7 @@ A module uses those above it, and no others.
 
 ### `command/`
 - `command.h`: `Command` and `CommandDef`. `executor.h`: running them, `UndoHistory` and `LinearHistory`,
-  and undo groups (`beginGroup`, `UndoGroup`). Its sources are in `executor/`: `record.cc` (a run and its
+  and undo groups (`beginGroup`, `rewindGroup`, `UndoGroup`). Its sources are in `executor/`: `record.cc` (a run and its
   sub-commands), `history.cc` (`LinearHistory`), `executor.cc`, `groups.cc` and `invoke.cc`.
 - `set_property.h`: setting a path, undoably. `last_used.h`: the inputs of the last run.
 - `undo_strategies.h`: what a command may use to undo, such as `SnapshotProvider`.

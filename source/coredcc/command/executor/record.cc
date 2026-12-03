@@ -176,13 +176,18 @@ private:
 
 UndoReport CommandRecord::undo(Context &ctx, RollForward rf)
 {
+  return undoFrom(ctx, 0, rf, true);
+}
+
+UndoReport CommandRecord::undoFrom(Context &ctx, int from, RollForward rf, bool self)
+{
   Runtime &rt = ctx.runtime();
   const StrayScope stray(rt);
   const int n = int(subs_.size());
   UndoReport report;
   Status failure;
   int failed = -1; /* the sub-command that failed first, or n for this command */
-  for (int i = n - 1; i >= 0; i--) {
+  for (int i = n - 1; i >= from; i--) {
     const UndoReport sub = subs_[i]->undo(ctx, rf);
     if (rt.hasStickyError()) {
       gather(failure, "; also: ", rt.takeStickyError());
@@ -195,7 +200,7 @@ UndoReport CommandRecord::undo(Context &ctx, RollForward rf)
       }
     }
   }
-  if (failed < 0 || rf == RollForward::Off) {
+  if (self && (failed < 0 || rf == RollForward::Off)) {
     {
       BagScope scope(ctx, *this);
       cmd_.get().undo(ctx);
@@ -217,7 +222,7 @@ UndoReport CommandRecord::undo(Context &ctx, RollForward rf)
   }
   /* The failed command left its state as it was (it rolled its own sub-commands
    * forward); redo the ones this pass undid. Their redo mustn't see the undo's error. */
-  for (int j = failed == n ? 0 : failed + 1; j < n; j++) {
+  for (int j = failed == n ? from : failed + 1; j < n; j++) {
     if (Status r = subs_[j]->redo(ctx); !r.ok()) {
       failure = combine(failure, "; rolling forward, a redo failed too: ", r);
       report = {UndoOutcome::Partial, false};
