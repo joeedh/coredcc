@@ -1,7 +1,8 @@
 # A3b: active attributes (2026-12-03)
 
-- **Status:** draft 2, revised after one pressure test (§9). The revision has not been tested again, and
-  nothing is built.
+- **Status:** draft 2, revised after one pressure test (§9). The owner settled its four questions on
+  2026-12-03 (§8). The revision has not been tested again, and nothing is built: claims 10 to 12 (§7) are
+  checked before stage B1 starts.
 - **Origin:** the owner, 2026-12-03, while deciding how attributes are named in
   [A3](2026-12-03-a3-render-geometry.md): each role needs an active attribute, kept in the document and not in
   the consumers that need it.
@@ -211,13 +212,13 @@ The pressure test read the code for the first nine as draft 1 had them (§9). Cl
 12. A pointer member can answer with data that isn't the attachment's (the block's own record, say) when the
     members it leads to are all accessors.
 
-## 8. Questions for the owner
-1. **Three members: `uvSet`, `colorSet`, `normalSet`,** with `tangent` following `uvSet`. Recommended.
-2. **The path is `<data block>.activeAttributes.uvSet`,** and objects don't have it. Recommended.
-3. **`core.attribute.setActive` doesn't check the set exists.** Recommended until blocks can list their sets.
+## 8. The owner's answers (2026-12-03)
+The owner took the recommendation on each of the four questions draft 2 asked.
+1. **Three members: `uvSet`, `colorSet`, `normalSet`.** `tangent` follows `uvSet`.
+2. **The path is `<data block>.activeAttributes.uvSet`.** Objects don't have it.
+3. **`core.attribute.setActive` doesn't check that the set exists,** until blocks can list their sets.
 4. **A block with one unnamed set still answers a bare role** (A3 §3.2), so a simple block needs no names and
-   no active set. The stricter reading of "named sets only" would make every block name its sets.
-   Recommended: keep the bare answer.
+   no active set.
 
 ## 9. Pressure test record
 One test, 2026-12-03, of draft 1, by a fresh agent given the plan, the A3 plan and the repositories, and not
