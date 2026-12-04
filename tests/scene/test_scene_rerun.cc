@@ -10,6 +10,7 @@
 #include "coredcc/graph/commands.h"
 #include "coredcc/graph/ops.h"
 #include "coredcc/scene/builtins.h"
+#include "coredcc/scene/render_geometry.h"
 #include "coredcc/tool/builtins.h"
 
 #include <cstring>
@@ -55,6 +56,7 @@ const Decision kDecisions[] = {
     {"core.graph.interface.move", false, "not yet decided: a candidate, untested"},
     {"core.graph.interface.setType", false, "not yet decided: a candidate, untested"},
     {"core.graph.edit", false, "its edits are the caller's, and may make ids"},
+    {"core.attribute.setActive", true, ""},
     {"core.scene.new", false, "makes a block"},
     {"core.scene.link", true, ""},
     {"core.scene.unlink", true, ""},
@@ -124,10 +126,33 @@ struct RerunParent {
 };
 
 /* A CommandDoc with every built-in, and the parent. */
+/* Data that carries geometry, for core.attribute.setActive: test.Geo. */
+struct Geo {
+  double version() const
+  {
+    return 1.0;
+  }
+  Status fill(GeometrySink &sink) const
+  {
+    return sink.begin(0, 0);
+  }
+  static lbt::Struct<Geo> *defineBindings()
+  {
+    auto *st = new lbt::Struct<Geo>("test::Geo", sizeof(Geo));
+    BIND_STRUCT_METHOD(st, version, MARGS());
+    BIND_STRUCT_METHOD(st, fill, MARGS("sink"));
+    return st;
+  }
+};
+
 struct AllDoc : CommandDoc {
   const CommandDef *parent = nullptr;
+  BlockHandle geo;
   AllDoc()
   {
+    addSlotType("test.Geo");
+    must(registerImpl<RenderGeometry, Geo>(rt, "test.Geo"));
+    geo = addSlot<Geo>("test.Geo", "geo");
     must(registerGraphCommands(rt));
     must(registerDriveTypes(rt));
     must(registerToolBuiltins(rt));
@@ -281,6 +306,10 @@ std::vector<Case> cases()
       {"core.block.rename",
        [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle, BlockHandle) {
          return In{{"block", d.ptr(a)}, {"name", text("renamed")}};
+       }},
+      {"core.attribute.setActive",
+       [](AllDoc &d, BlockHandle, BlockHandle, BlockHandle, BlockHandle) {
+         return In{{"block", d.ptr(d.geo)}, {"set", text("lightmap")}};
        }},
       {"core.scene.link",
        [](AllDoc &d, BlockHandle, BlockHandle, BlockHandle, BlockHandle l) {

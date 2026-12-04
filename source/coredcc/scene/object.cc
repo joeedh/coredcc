@@ -3,6 +3,7 @@
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/lib/provider.h"
+#include "coredcc/scene/active_attributes.h"
 #include "coredcc/scene/builtins.h"
 
 #include "litestl/binding/binding.h"
@@ -590,8 +591,10 @@ Status registerObjectType(Runtime &rt)
   CDCC_TRY(registerInterface<Invalidation>(rt));
   CDCC_TRY(registerInterface<ElementAccess>(rt));
   ApiRegistry &api = rt.ext<ApiRegistry>();
+  CDCC_TRY(registerActiveAttributes(rt));
   ApiStruct dataStruct(kObjectDataStruct);
   dataStruct.uiName("Object Data");
+  addActiveAttributesMember(dataStruct);
   CDCC_TRY(api.add(std::move(dataStruct)).status());
   CDCC_TRY(api.add(sceneObjectStruct()).status());
   CDCC_TRY(api.add(objectStruct()).status());

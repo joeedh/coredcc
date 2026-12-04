@@ -8,6 +8,7 @@
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/set_property.h"
+#include "coredcc/scene/active_attributes.h"
 #include "coredcc/scene/commands.h"
 
 #include <initializer_list>
@@ -119,6 +120,15 @@ struct CommandDoc : Doc {
           const double v = c.get(i);
           memcpy(&bits, &v, 8);
           out += " " + std::to_string(bits);
+        }
+        out += "\n";
+      }
+      if (lib->hasAttachment(h, TypeId::of(kActiveAttributesType))) {
+        out += " active";
+        for (const GeometryRole role :
+             {GeometryRole::Uv, GeometryRole::Color, GeometryRole::Normal})
+        {
+          out += " '" + std::string(activeAttribute(*lib, h, role)) + "'";
         }
         out += "\n";
       }

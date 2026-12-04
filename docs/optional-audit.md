@@ -87,6 +87,8 @@ UberTopo decides these before it takes O2 and O3 (paths under UberTopo's `source
 | `blockInputDef` inputs (`scene/membership_commands.cc:860-903`) | `object` or `objects`; `parent` and `data` may be absent | Optional, per input |
 | New Scene's `scene` and Add Object's `object` outputs, also made by `blockInputDef` (`scene/membership_commands.cc:854`, `:905`) | to check, after splitting the helper into an input and an output helper | to decide |
 | `scene` (`bind/document.cc:47`, `testapp/host.cc:226`), `activeObject` (`scene/scene.cc:619`), `parent`, `data`, `transform` (`scene/object_struct.cc:140-161`, `:216-238`), `group` (`graph/api.cc:693`), test app `other` and `activeItem` (`testapp/items.cc:143`, `:203`) | getters that can return nothing | Optional |
+| `activeAttributes` of `coredcc.ObjectData` (`scene/active_attributes.cc`, added 2026-12-03) | always a target: it answers for the block, with or without the attachment | non-Optional |
+| `block` of `core.attribute.setActive` (`scene/active_attributes.cc`, added 2026-12-03) | `blockInput` fails on null | required |
 | `evaluated` (`scene/evaluated.cc:208`) | null while the evaluated owner isn't registered (`:194`, `:206`) | Optional |
 | `units` (`api/format.cc:354`), `addPart` members (`graph/api.cc:627`) | always a target | non-Optional |
 | `object` param (`drive/node_types.cc:73`), script `pointerParam` | a param nobody set | Optional (§4.2) |

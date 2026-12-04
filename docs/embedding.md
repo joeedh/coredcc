@@ -192,6 +192,7 @@ coredcc adds one global of its own, in N-API addons only:
 - A block type that implements `Transformable` is an object, and one that implements `Spatial` has
   geometry. coredcc asks them when it evaluates or picks, and keeps nothing that it can't ask again.
 - A block type that implements `RenderGeometry` can be drawn by a renderer ([render-geometry.md](render-geometry.md)).
+  Its struct gets the member `activeAttributes` from `coredcc.ObjectData`, so it can't have one of its own.
 - **Graphs and `evaluateScene` don't ask again** unless they hear of a change. What a block answers to `queryBlock` (whether it
   implements an interface, and everything the interface's slots return) may change only with one of:
   - a notification of the block: what `setValue` and the commands do, `writeTransform`, `writeParent`, and

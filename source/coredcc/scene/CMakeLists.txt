@@ -1,5 +1,6 @@
 coredcc_library(coredcc_scene
   SOURCES
+    active_attributes.cc
     apply_delta.cc
     bindings.cc
     builtins.cc

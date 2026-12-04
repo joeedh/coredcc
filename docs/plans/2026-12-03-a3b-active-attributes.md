@@ -1,8 +1,7 @@
 # A3b: active attributes (2026-12-03)
 
 - **Status:** draft 3, revised after two pressure tests (§9). The owner settled its four questions on
-  2026-12-03 (§8). Nothing is built. The second test read the code for every claim; what draft 3 changed
-  because of it has not been tested again, and stage B1's tests are where it is.
+  2026-12-03 (§8). **Stage B1 is built** (§11); B2 and B3 are left.
 - **Origin:** the owner, 2026-12-03, while deciding how attributes are named in
   [A3](2026-12-03-a3-render-geometry.md): each role needs an active attribute, kept in the document and not in
   the consumers that need it.
@@ -389,3 +388,27 @@ the author's reasoning. Both read code and ran nothing. The first was of draft 1
   (§5).
 - **forgedcc:** the renderer resolves names each update and keeps a map from a material's name to a buffer
   attribute (§4.6).
+
+## 11. What building it found
+- **B1** (2026-12-03): `scene/active_attributes.h` and `.cc`, with `tests/scene/test_scene_active_attributes.cc`
+  and `test_scene_active_attributes_io.cc`.
+  - **Claims 10, 11 and 12 hold when run,** not only when read: the accessors find the block by the owner
+    from both addresses, a member's handler comes before a block type's own, and the pointer answers for a
+    block without the attachment.
+  - **What draft 3 added holds too:** the refusing setter leaves the member writable in its metadata; a
+    gesture's writes fold into one step, and a cancelled gesture puts the first name back; the member writes
+    in a Runtime that only registered the scene's types.
+  - **`tests/scene/test_scene_rerun.cc` wants a decision for every built-in with a redo slot,** and tests each
+    RerunSafe one under a parent without `redo`. The command is in it. The test document's description of a
+    document now includes the active names, so undo and redo are compared on them.
+  - **An omitted input is no value at all,** not the def's default: reading `role` or `set` as their type
+    aborted. The command reads them as "given or not".
+  - **Not tested, and why:**
+    - *A write during an interactive command.* It reaches the same setter as a raw write, which is tested.
+    - *A block snapshot of a block with names, and a snapshot step followed by a first set.* Both need a
+      block type that carries geometry and can be snapshotted, which no test has; the block-snapshot plan's
+      stage S2 is where the second matters, and its session was told.
+    - *A payload from a newer coredcc.* It needs a file with a higher payload version, which nothing here can
+      write. The check is one line (`unread`), read and not run.
+    - *The strict Runtime and "twice".* The existing kit tests register the scene's types and commands under
+      a strict Runtime, and twice, and they pass.

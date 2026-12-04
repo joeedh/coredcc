@@ -1,3 +1,4 @@
+#include "coredcc/scene/active_attributes.h"
 #include "coredcc/scene/commands.h"
 
 #include "coredcc/api/change_bus.h"
@@ -913,6 +914,7 @@ Status registerSceneCommands(Runtime &rt)
   CDCC_TRY(registerSceneTypes(rt));
   CDCC_TRY(registerBlockCommands(rt));
   CDCC_TRY(detail::registerMembershipCommands(rt));
+  CDCC_TRY(registerActiveAttributeCommands(rt));
   return detail::registerTransformCommands(rt);
 }
 

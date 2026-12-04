@@ -25,7 +25,7 @@ How a block gives a renderer its triangles, and how a renderer takes them. The p
 - **Any other name is the block's own** (`weights`), with the count the renderer states.
 - `parseGeometryName` takes a name apart.
 - **A role with no set** is answered by a block that has one unnamed set, and not by a block whose sets all
-  have names.
+  have names. Which named set a bare role means for a block is its active set ("Active attributes", below).
 - **A block's vertices don't depend on what is asked for.** A block with several sets splits its vertices
   wherever any of them has a seam.
 
@@ -227,6 +227,43 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
 - **Cost:** about 300 bytes for each triangle while it runs, and a hundred times the fill ("What it costs").
   It runs only for a renderer that asks for a tangent the block doesn't write.
 - **A block's own tangents are taken as written:** finite, and otherwise unchecked.
+
+## Active attributes
+A material may ask for `uv` without naming a set. For a block whose sets all have names, something has to say
+which one that is. It is said per block, kept with the block, and so saved, undone and seen by agents
+(`scene/active_attributes.h`).
+
+- **Three names for each block that carries geometry:** `uvSet`, `colorSet` and `normalSet`. Tangents have
+  none of their own: `tangent:<set>` belongs to `uv:<set>`, so the active tangents are the active UV set's.
+- **By path:** `<data block>.activeAttributes.uvSet`, for example
+  `scene.activeObject.data.activeAttributes.uvSet`. It always resolves, and reads empty for none.
+  - Every struct that derives from `coredcc.ObjectData` has the member. The name `activeAttributes` is
+    reserved: a data type's own struct can't have a member called that.
+  - Objects don't have it. An object type that carries its own geometry uses the command.
+- **By command:** `core.attribute.setActive(block=…, role=UV|COLOR|NORMAL, set="…")`. An empty `set` clears,
+  an omitted `role` is `UV`, and nothing is remembered between runs.
+  - `block` has to carry geometry. For an object with a data block that is the data block:
+    `geometryOwner` names it.
+  - It doesn't ask whether the block has such a set. A name the block doesn't have shows as a missing
+    attribute (`attributeSource` says `Default`, or `Computed` for a normal).
+- **Writing a name:**
+  - With undo (`setValueUndo`, a script's `set`): it runs the command, so it is one undo step with a redo,
+    also on a block type that undoes its own members itself. Writes of one gesture are one step.
+  - Without undo (`setValue`, a script's `write`, a write during a drag): refused. A name that appeared or
+    went outside the history would break the undo of earlier steps on that block.
+- **In C++:** `activeAttribute(lib, block, role)` reads; `setActiveAttribute(lib, block, role, set)` writes
+  with no undo.
+  - The second is for a host that saves its own blocks (UberTopo's complex, a script's objects): it reads the
+    three names when it saves and puts them back when it makes or restores the block, before the history
+    holds a step of that block.
+- **Where they are kept:** in an attachment of coredcc's, `coredcc.ActiveAttributes`, which a block has
+  exactly while one of its names is set. coredcc saves it with a block it saves, copies it with a
+  duplicate, and brings it with an append. `core.block.attach` can't make one.
+- **A command that renames or deletes a set** runs `core.attribute.setActive` too, as a sub-command, so that
+  one undo covers both. It may do so even if it has no `redo`.
+- **Not built yet:** a renderer turning a bare role into the active set's name (`resolveGeometryName`) and
+  giving its buffers another name (`GeometryBuffers::retarget`), and functions for scripts. They are stages
+  B2 and B3 of [the plan](plans/2026-12-03-a3b-active-attributes.md).
 
 ## What it costs
 Measured on 2026-12-03 with `node tools/bench.mjs geometry` (clang, RelWithDebInfo, one thread, on a machine
