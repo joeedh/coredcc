@@ -37,8 +37,10 @@ void testSaveAndLoad()
   /* A block without names has no attachment, in memory or in the file. */
   test_assert(!l.lib.hasAttachment(l.byName("plain"), kActive));
   test_assert(!d.lib->hasAttachment(plain, kActive));
-  /* Saved again, it is the same file. */
-  test_assert(save(l.lib).size() == bytes.size());
+  /* Saved again, the names are still there. */
+  Loaded again(d, save(l.lib));
+  test_assert(active(again.lib, again.byName("a"), GeometryRole::Normal) == "hard:edge");
+  test_assert(!again.lib.hasAttachment(again.byName("plain"), kActive));
 }
 
 void testAppend()

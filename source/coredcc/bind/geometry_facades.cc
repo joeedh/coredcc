@@ -3,6 +3,8 @@
 #include "coredcc/bind/checked.h"
 #include "coredcc/api/ref_text.h"
 #include "coredcc/bind/detail.h"
+#include "coredcc/lib/provider.h"
+#include "coredcc/lib/registry.h"
 #include "coredcc/scene/active_attributes.h"
 
 #include "litestl/binding/binding.h"
@@ -113,12 +115,26 @@ struct ActiveTarget {
   Status status;
 };
 
-ActiveTarget activeTarget(Context &ctx, const char *what, const string &block, const string &role)
+ActiveTarget activeTarget(Context &ctx,
+                          const char *what,
+                          const string &block,
+                          const string &role,
+                          const char *roles)
 {
   ActiveTarget t;
-  const GeometryName parsed = parseGeometryName(view(role));
+  /* The command's keys are upper case (UV); either spelling is taken. */
+  std::string lower(view(role));
+  for (char &c : lower) {
+    c = c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+  }
+  const GeometryName parsed = parseGeometryName(lower);
   t.role = parsed.set.empty() ? parsed.role : GeometryRole::None;
   Library *lib = ctx.library();
+  if (!lib) {
+    t.status = error(StatusCode::FailedPrecondition,
+                     std::string(what) + ": the context has no library");
+    return t;
+  }
   Result<StableRef> ref = parseRef(ctx.runtime(), view(block));
   t.block = lib && ref.ok() && ref->owner.kind == OwnerKey::Kind::Block && ref->key.size() == 0
                 ? lib->find(ref->owner.block)
@@ -128,8 +144,7 @@ ActiveTarget activeTarget(Context &ctx, const char *what, const string &block, c
                      std::string(what) + ": '" + block.c_str() + "' isn't a block");
   } else if (t.role == GeometryRole::None) {
     t.status = error(StatusCode::InvalidArgument,
-                     std::string(what) + ": '" + role.c_str() +
-                         "' isn't a role (uv, color, normal, tangent)");
+                     std::string(what) + ": '" + role.c_str() + "' isn't a role (" + roles + ")");
   }
   return t;
 }
@@ -141,7 +156,8 @@ StringResult activeAttribute(Context &ctx, const string &block, const string &ro
   if (Status s = detail::slotGate(ctx, "activeAttribute", {}, detail::Gate::Read); !s.ok()) {
     return detail::failed<StringResult>(std::move(s));
   }
-  ActiveTarget t = activeTarget(ctx, "activeAttribute", block, role);
+  ActiveTarget t =
+      activeTarget(ctx, "activeAttribute", block, role, "uv, color, normal, tangent");
   if (!t.status.ok()) {
     return detail::failed<StringResult>(std::move(t.status));
   }
@@ -156,8 +172,23 @@ Status setActiveAttribute(Context &ctx,
 {
   CDCC_TRY(detail::slotGate(ctx, "setActiveAttribute", {}));
   CDCC_TRY(ctx.runtime().busyIfEvaluating("setActiveAttribute"));
-  ActiveTarget t = activeTarget(ctx, "setActiveAttribute", block, role);
+  ActiveTarget t = activeTarget(ctx, "setActiveAttribute", block, role, "uv, color, normal");
   CDCC_TRY(t.status);
+  if (t.role == GeometryRole::Tangent) {
+    return error(StatusCode::InvalidArgument,
+                 "setActiveAttribute: 'tangent' has no set of its own: it reads the UV set's");
+  }
+  /* A block coredcc saves has its names saved with it, and may have steps in the history
+   * that a name appearing or going outside it would break. Only a host's own are restored
+   * this way. */
+  const Library &lib = *ctx.library();
+  const BlockProvider provider =
+      ctx.runtime().ext<BlockTypeRegistry>().provider(lib.get(t.block)->type());
+  if (provider && provider.hasSerialize()) {
+    return error(StatusCode::FailedPrecondition,
+                 "setActiveAttribute: coredcc saves this block, and its active attributes "
+                 "with it; change them with undo (core.attribute.setActive, or set the path)");
+  }
   return coredcc::setActiveAttribute(*ctx.library(), t.block, t.role, view(set));
 }
 

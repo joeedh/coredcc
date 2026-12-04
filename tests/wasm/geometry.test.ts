@@ -550,7 +550,12 @@ test('active attributes from a script: by path, in a command, and for a host\'s 
   assert.equal(cdcc.activeAttribute(ctx, o, 'uv'), 'restored')
   cdcc.setActiveAttribute(ctx, o, 'uv', '')
   assert.equal(cdcc.activeAttribute(ctx, o, 'uv'), '')
-  assert.throws(() => cdcc.setActiveAttribute(ctx, o, 'tangent' as never, 'x'), thrown(StatusCode.InvalidArgument, /role/))
+  assert.throws(() => cdcc.setActiveAttribute(ctx, o, 'tangent' as never, 'x'), thrown(StatusCode.InvalidArgument, /no set of its own/))
+  /* A block that coredcc saves has its names saved with it: there they change with undo only. */
+  assert.throws(() => cdcc.setActiveAttribute(ctx, box, 'uv', 'x'), thrown(StatusCode.FailedPrecondition, /coredcc saves this block/))
+  assert.equal(cdcc.activeAttribute(ctx, box, 'uv'), 'lightmap')
+  /* The command's spelling of a role is taken too. */
+  assert.equal(cdcc.activeAttribute(ctx, box, 'UV' as never), 'lightmap')
   assert.throws(() => cdcc.activeAttribute(ctx, o, 'weights' as never), thrown(StatusCode.InvalidArgument, /isn't a role/))
   assert.throws(() => cdcc.activeAttribute(ctx, new Ref('nonsense'), 'uv'), thrown(StatusCode.NotFound, /isn't a block/))
 })

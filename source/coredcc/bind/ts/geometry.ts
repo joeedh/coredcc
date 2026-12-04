@@ -219,6 +219,9 @@ export function activeAttribute(ctx: Context, block: Ref, role: AttributeRole | 
  * For a host that saves its own objects: it reads the names with `activeAttribute` when it saves, and puts
  * them back with this when it makes or restores the object, before anything else is done to it. To change a
  * name as an edit, run `core.attribute.setActive`, or `set` the path: those can be undone.
+ *
+ * Refused for a block of a type that coredcc saves, such as a C++ host's data block: its names are saved
+ * with it.
  */
 export function setActiveAttribute(ctx: Context, block: Ref, role: AttributeRole, set: string) {
   check(cd.setActiveAttribute(ctx, block.text, role, set))

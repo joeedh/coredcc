@@ -63,7 +63,9 @@ public:
    * update fills everything again, whatever the block's version, and also after a failed
    * update; until then the attribute holds the old name's values.
    *
-   * - The name it has already is ok, and changes nothing.
+   * - The name it has already is ok, and changes nothing. A name given and taken back
+   * before the next update costs no fill.
+   * - An attribute of the block's own (`weights`) may take another name of the block's own.
    * - InvalidArgument for a name of another role, an empty name, a name another attribute
    * has, and an attribute that doesn't exist. FailedPrecondition before `init`.
    */
@@ -211,6 +213,8 @@ private:
     GeometryAttribute info;
     GeometryRole role = GeometryRole::None;
     litestl::util::Vector<float> values;
+    /* The name the values are of: the one at the last fill of everything. */
+    litestl::util::string filled;
     GeometryRuns changed;
     bool given = false;
     bool computed = false;

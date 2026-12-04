@@ -6,6 +6,7 @@
 #include "coredcc/api/resolve.h"
 #include "coredcc/bind/catalog.h"
 #include "coredcc/command/attachment_commands.h"
+#include "coredcc/command/block_commands.h"
 #include "coredcc/scene/active_attributes.h"
 #include "coredcc/scene/render_geometry.h"
 
@@ -111,6 +112,94 @@ static void test_functions()
   /* A name with a colon is kept as given. */
   must(setActiveAttribute(*d.lib, d.geo, GeometryRole::Color, "a:b"));
   test_assert(d.active(GeometryRole::Color) == "a:b");
+  /* One with a NUL is refused: a file couldn't hold it. */
+  test_assert(setActiveAttribute(*d.lib, d.geo, GeometryRole::Uv, std::string_view("a\0b", 3))
+                  .code() == StatusCode::InvalidArgument);
+  test_assert(setActiveAttribute(*d.lib, d.geo, GeometryRole::Uv, std::string_view("\0", 1))
+                  .code() == StatusCode::InvalidArgument);
+  test_assert(d.active(GeometryRole::Uv).empty());
+}
+
+/* What the feature review found (docs/reports/feature-report-active-attributes). */
+static void test_review()
+{
+  {
+    /* Undo and redo put back the name a step changed, and leave the others: a host may
+     * have written those since, with no undo. */
+    ActiveDoc d;
+    must(d.set("UV", "a").status());
+    must(d.set("UV", "b").status());
+    must(setActiveAttribute(*d.lib, d.geo, GeometryRole::Color, "paint"));
+    d.undo();
+    test_assert(d.active(GeometryRole::Uv) == "a" && d.active(GeometryRole::Color) == "paint");
+    d.redo();
+    test_assert(d.active(GeometryRole::Uv) == "b" && d.active(GeometryRole::Color) == "paint");
+  }
+  {
+    /* The attachment taken off by core.block.detach, between steps of this command. */
+    ActiveDoc d;
+    must(detail::registerAttachmentCommands(d.rt));
+    must(d.set("UV", "a").status());
+    must(d.run(kDetachBlockCommand,
+               {{"block", d.ptr(d.geo)}, {"type", PropValue::ofString(kActiveAttributesType)}})
+             .status());
+    test_assert(!d.attached() && d.active(GeometryRole::Uv).empty());
+    must(d.set("COLOR", "paint").status());
+    d.undo();
+    test_assert(!d.attached());
+    d.undo();
+    test_assert(d.active(GeometryRole::Uv) == "a" && d.active(GeometryRole::Color).empty());
+    d.undo();
+    test_assert(!d.attached());
+    d.redo();
+    d.redo();
+    d.redo();
+    test_assert(d.active(GeometryRole::Color) == "paint" && d.active(GeometryRole::Uv).empty());
+  }
+  {
+    /* One step that clears a name and sets another: undone and redone, the block keeps
+     * its attachment throughout, since names are set before names are cleared. */
+    ActiveDoc d;
+    must(d.set("UV", "a").status());
+    const uint64_t gesture = beginGesture(d.rt);
+    must(setValueUndo(*d.ctx, d.path + "uvSet", PropValue::ofString(""), gesture));
+    must(setValueUndo(*d.ctx, d.path + "colorSet", PropValue::ofString("b"), gesture));
+    int comings = 0;
+    ScopedConnection listening =
+        d.rt.ext<ChangeBus>().addChangeListener([&](const BusChange &change) {
+          comings += change.member == "attachments";
+        });
+    d.undo();
+    test_assert(d.active(GeometryRole::Uv) == "a" && d.active(GeometryRole::Color).empty());
+    d.redo();
+    test_assert(d.active(GeometryRole::Uv).empty() && d.active(GeometryRole::Color) == "b");
+    test_assert(comings == 0);
+  }
+  {
+    /* A deleted block comes back with its names. */
+    ActiveDoc d;
+    must(d.set("NORMAL", "hard").status());
+    must(d.lib->writeRef(d.obj(d.object_).data.cell(), BlockId()));
+    must(d.run(kDeleteBlockCommand, {{"block", d.ptr(d.geo)}}).status());
+    d.undo();
+    test_assert(d.active(GeometryRole::Normal) == "hard");
+  }
+  {
+    /* An attachment of this type that the build couldn't read is left alone: nothing
+     * reads it, and nothing writes over it. */
+    ActiveDoc d;
+    OpaqueAttachment unread;
+    unread.typeName = kActiveAttributesType;
+    unread.payload.version = 99;
+    must(d.lib->attachOpaque(d.geo, unread));
+    test_assert(d.attached() && d.active(GeometryRole::Uv).empty());
+    test_assert(d.read("uvSet").empty());
+    Status s = d.set("UV", "a").status();
+    test_assert(s.code() == StatusCode::FailedPrecondition && strstr(s.message(), "can't be read"));
+    test_assert(setActiveAttribute(*d.lib, d.geo, GeometryRole::Uv, "a").code() ==
+                StatusCode::FailedPrecondition);
+    test_assert(d.history->size() == 0);
+  }
 }
 
 static void test_command()
@@ -220,6 +309,30 @@ static void test_gesture()
   must(setValueUndo(*d.ctx, d.path + "uvSet", PropValue::ofString("xy"), second));
   must(cancelGesture(*d.ctx, second));
   test_assert(d.read("uvSet") == "light" && d.history->size() == before + 1);
+
+  /* Two names in one gesture are one step, which puts both back. */
+  const uint64_t both = beginGesture(d.rt);
+  must(setValueUndo(*d.ctx, d.path + "uvSet", PropValue::ofString("u"), both));
+  must(setValueUndo(*d.ctx, d.path + "colorSet", PropValue::ofString("c"), both));
+  test_assert(d.history->size() == before + 2);
+  d.undo();
+  test_assert(d.read("uvSet") == "light" && d.read("colorSet").empty());
+  d.redo();
+  test_assert(d.read("uvSet") == "u" && d.read("colorSet") == "c");
+
+  /* What doesn't fold: another gesture, and a write with none after a gesture's. */
+  const int here = d.history->size();
+  const uint64_t third = beginGesture(d.rt), fourth = beginGesture(d.rt);
+  must(setValueUndo(*d.ctx, d.path + "uvSet", PropValue::ofString("3"), third));
+  must(setValueUndo(*d.ctx, d.path + "uvSet", PropValue::ofString("4"), fourth));
+  must(setValueUndo(*d.ctx, d.path + "uvSet", PropValue::ofString("5")));
+  must(setValueUndo(*d.ctx, d.path + "uvSet", PropValue::ofString("6")));
+  test_assert(d.history->size() == here + 4);
+  d.undo();
+  d.undo();
+  test_assert(d.read("uvSet") == "4");
+  d.undo();
+  test_assert(d.read("uvSet") == "3");
 }
 
 /* The member writes in a Runtime where only the scene's types were registered. */
@@ -359,18 +472,35 @@ static void test_watcher()
         heard.push_back(s.ok() ? v.asString().c_str() : "error");
       });
   must(watch.status());
+  /* Listeners are told of the member, and of `attachments` when the attachment comes or
+   * goes. */
+  std::vector<std::string> told;
+  const OwnerKey owner = OwnerKey::ofBlock(d.idOf(d.geo));
+  ScopedConnection listening = bus.addChangeListener([&](const BusChange &change) {
+    if (change.owner && *change.owner == owner) {
+      told.push_back(std::string(change.member));
+    }
+  });
   bus.flush();
   test_assert(heard.empty());
   must(d.set("UV", "a").status()); /* attaches */
+  test_assert((told == std::vector<std::string>{"attachments", "uvSet"}));
   bus.flush();
+  told.clear();
   must(d.set("UV", "b").status());
+  test_assert((told == std::vector<std::string>{"uvSet"}));
+  must(d.set("UV", "b").status()); /* the same name: nothing to tell */
+  test_assert(told.size() == 1);
   bus.flush();
   must(d.set("COLOR", "c").status()); /* another member */
   bus.flush();
-  d.undo();
+  d.undo(); /* the color */
+  d.undo(); /* the step that changed nothing */
   d.undo(); /* back to a */
   bus.flush();
+  told.clear();
   d.undo(); /* detaches */
+  test_assert((told == std::vector<std::string>{"attachments", "uvSet"}));
   bus.flush();
   test_assert((heard == std::vector<std::string>{"a", "b", "a", ""}));
 }
@@ -397,6 +527,7 @@ static void test_catalog()
 int main()
 {
   test_functions();
+  test_review();
   test_command();
   test_path();
   test_gesture();

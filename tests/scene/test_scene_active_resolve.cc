@@ -181,6 +181,15 @@ static void test_renderer()
   test_assert(n.fills == 4 && !r.b.attributeGiven(0) && r.b.attribute(0)[0] == 0.0f);
   test_assert(r.b.attributeSource(0) == AttributeSource::Default);
 
+  /* A name given and taken back before the next frame costs no fill. */
+  {
+    const int fills = n.fills;
+    must(r.b.retarget(0, "uv:detail"));
+    must(r.b.retarget(0, "uv:gone"));
+    must(r.b.update(*d.ctx, d.block));
+    test_assert(n.fills == fills);
+  }
+
   /* Back to none: the bare name again. */
   must(setActiveAttribute(*d.lib, d.block, GeometryRole::Uv, ""));
   must(r.frame(d));
@@ -226,6 +235,15 @@ static void test_refusals()
   test_assert(b.retarget(0, "").code() == StatusCode::InvalidArgument);
   /* A name another attribute has. */
   test_assert(b.retarget(0, "uv:detail").code() == StatusCode::InvalidArgument);
+  /* An attribute of the block's own takes another name of the block's own, and no role's. */
+  {
+    GeometryBuffers own;
+    GeometryAttribute weights = attribute("weights");
+    weights.componentCount = 1;
+    must(own.init(std::span<const GeometryAttribute>(&weights, 1)));
+    must(own.retarget(0, "bones"));
+    test_assert(own.retarget(0, "uv").code() == StatusCode::InvalidArgument);
+  }
   /* Its own name is fine, and so is another set. */
   must(b.retarget(0, "uv"));
   must(b.retarget(0, "uv:lightmap"));

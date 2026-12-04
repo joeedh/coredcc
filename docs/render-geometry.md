@@ -238,7 +238,10 @@ which one that is. It is said per block, kept with the block, and so saved, undo
 - **By path:** `<data block>.activeAttributes.uvSet`, for example
   `scene.activeObject.data.activeAttributes.uvSet`. It always resolves, and reads empty for none.
   - Every struct that derives from `coredcc.ObjectData` has the member. The name `activeAttributes` is
-    reserved: a data type's own struct can't have a member called that.
+    reserved: a data type's own struct must not have a member called that. Nothing checks this yet, and such
+    a member would hide coredcc's.
+  - It is there, and says it can be written, also on data that carries no geometry (a camera's): a write
+    then fails and says why.
   - Objects don't have it. An object type that carries its own geometry uses the command.
 - **By command:** `core.attribute.setActive(block=…, role=UV|COLOR|NORMAL, set="…")`. An empty `set` clears,
   an omitted `role` is `UV`, and nothing is remembered between runs.
@@ -248,7 +251,9 @@ which one that is. It is said per block, kept with the block, and so saved, undo
     attribute (`attributeSource` says `Default`, or `Computed` for a normal).
 - **Writing a name:**
   - With undo (`setValueUndo`, a script's `set`): it runs the command, so it is one undo step with a redo,
-    also on a block type that undoes its own members itself. Writes of one gesture are one step.
+    also on a block type that undoes its own members itself. Writes of one gesture to one block are one
+    step.
+  - Undo and redo put back the names the step changed, and leave the block's other names as they are.
   - Without undo (`setValue`, a script's `write`, a write during a drag): refused. A name that appeared or
     went outside the history would break the undo of earlier steps on that block.
 - **In C++:** `activeAttribute(lib, block, role)` reads; `setActiveAttribute(lib, block, role, set)` writes
@@ -256,9 +261,19 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   - The second is for a host that saves its own blocks (UberTopo's complex, a script's objects): it reads the
     three names when it saves and puts them back when it makes or restores the block, before the history
     holds a step of that block.
+  - A set's name can't hold a NUL. Any other text is kept as given, a colon too.
+  - The view `activeAttribute` returns is for copying at once.
 - **Where they are kept:** in an attachment of coredcc's, `coredcc.ActiveAttributes`, which a block has
   exactly while one of its names is set. coredcc saves it with a block it saves, copies it with a
   duplicate, and brings it with an append. `core.block.attach` can't make one.
+  - `core.block.detach` of it clears the three names, and can be undone. Listeners are then told of
+    `attachments` and not of the three members; watchers read again either way.
+  - One in a file that can't be read (from a newer coredcc, or damaged, or with no names at all) is kept as
+    it is and written back. The block's names then read empty and can't be set.
+  - **A block type that isn't saved** (Transient) gets a record in the file once it has names, since the
+    attachment is saved. It loads as a placeholder that holds the names. A host that makes such blocks anew
+    under new ids at each load leaves that placeholder in every later save: such a host saves the names
+    itself, and clears them before a save.
 - **A command that renames or deletes a set** runs `core.attribute.setActive` too, as a sub-command, so that
   one undo covers both. It may do so even if it has no `redo`.
 - **What a renderer does with them.** A block is never asked which of its sets is the default: a bare role
@@ -267,7 +282,8 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   std::string name;
   for (size_t i = 0; i < asked.size(); i++) {           /* the names the materials asked for */
     resolveGeometryName(lib, owner.block, asked[i], name);
-    buffers.retarget(int(i), name);                      /* nothing, when it has that name */
+    Status s = buffers.retarget(int(i), name);           /* nothing, when it has that name */
+    if (!s.ok()) { /* two asked names became one: make new buffers (below) */ }
   }
   Status s = buffers.update(ctx, owner.block);
   ```
@@ -287,8 +303,10 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   - A script's own object has no such path. `activeAttribute(ctx, block, role)` reads its names, and the
     command sets them.
   - `setActiveAttribute(ctx, block, role, set)` writes with no undo, for a script host that saves its own
-    objects: it puts the names back when it makes or restores an object.
-- The plan, with its two pressure tests, is [A3b](plans/2026-12-03-a3b-active-attributes.md).
+    objects: it puts the names back when it makes or restores an object. It is refused for a block of a
+    type that coredcc saves, whose names are saved with it.
+- The plan, with its two pressure tests, is [A3b](plans/2026-12-03-a3b-active-attributes.md); the review of
+  what was built is [here](reports/feature-report-active-attributes-2026-12-04.md).
 
 ## What it costs
 Measured on 2026-12-03 with `node tools/bench.mjs geometry` (clang, RelWithDebInfo, one thread, on a machine

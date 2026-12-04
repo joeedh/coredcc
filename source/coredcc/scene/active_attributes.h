@@ -35,7 +35,8 @@ inline constexpr const char *kSetActiveAttributeCommand = "core.attribute.setAct
 /**
  * The active set of `role` on `block`, or empty: for none, for a block without the
  * attachment, and for GeometryRole::None. Tangent reads the UV set: `tangent:<set>`
- * belongs to `uv:<set>`. The view lasts until the block's active sets next change.
+ * belongs to `uv:<set>`. Copy the view before anything else is done to the block: a
+ * change of its names, or a restore of the block, ends it.
  */
 std::string_view activeAttribute(const Library &lib, BlockHandle block, GeometryRole role);
 
@@ -49,8 +50,9 @@ std::string_view activeAttribute(const Library &lib, BlockHandle block, Geometry
  * last one changes which attachments the block has, and a block-snapshot step recorded
  * before that can no longer be undone.
  * - It doesn't ask whether the block carries geometry, or has such a set.
- * - InvalidArgument for Tangent and None; NotFound for no such block; FailedPrecondition
- * for a block whose attachment was written by a newer coredcc and is kept unread.
+ * - InvalidArgument for Tangent and None, and for a name with a NUL; NotFound for no such
+ * block; FailedPrecondition for a block whose attachment this build couldn't read (from a
+ * newer coredcc, or damaged) and keeps as it is.
  */
 Status
 setActiveAttribute(Library &lib, BlockHandle block, GeometryRole role, std::string_view set);

@@ -428,8 +428,20 @@ the author's reasoning. Both read code and ran nothing. The first was of draft 1
     refused; `setActiveAttribute` leaves the history as it was.
   - `setActiveAttribute` is Busy inside a slot and while a scene evaluates, as other writes are.
   - **Not tested from a script:** a watcher of the path. The native test has it.
+- **The feature review** (2026-12-04, `docs/reports/feature-report-active-attributes-2026-12-04.md`): no
+  crash or leak, and nineteen findings at the edges. What changed in the design:
+  - **The record keeps the names it changed,** not all three (§4.3 had "the block's three names from before
+    and after"). Undo of a UV step wrote over a color a host had set since.
+  - **`checkUndo` and `checkRedo` ask only whether the document is there,** and answer HistoryLost when it
+    is gone. Asking about an unread attachment broke the rule that a check doesn't read what an earlier
+    step of the same redo changes.
+  - **A payload of no names is refused,** and so kept unread (§4.1 had it "taken as it comes"): kept as an
+    attachment, the undo of a first name removed an attachment that was there before it.
+  - **A name with a NUL is refused.** A file can't hold one.
+  - **The script `setActiveAttribute` is for a host's own blocks:** refused for a type coredcc saves. It
+    was the door the refusing setter had closed.
+  - **`retarget` to a name and back costs no fill.**
 - **Left for later, and written down:**
-  - A feature review of the three stages together.
   - The tests §11's B1 entry lists as not written.
   - UberTopo's side (§10), which is that session's: its host saving the three names, and its layout rename
     and delete commands running `core.attribute.setActive`.

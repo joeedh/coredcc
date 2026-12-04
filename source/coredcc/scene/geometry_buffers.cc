@@ -135,6 +135,7 @@ Status GeometryBuffers::init(std::span<const GeometryAttribute> attributes)
     }
     Attribute a;
     a.info = info;
+    a.filled = info.name;
     a.role = parseGeometryName(name).role;
     const int own = geometryRoleComponentCount(a.role);
     if (info.componentCount < 1 || info.componentCount > 4 ||
@@ -177,7 +178,11 @@ Status GeometryBuffers::retarget(int attribute, std::string_view name)
     }
   }
   a.info.name = litestl::util::string(std::string(name).c_str());
-  refillNext_ = true;
+  /* Back to the names of the last fill, and there is nothing to fill again. */
+  refillNext_ = false;
+  for (const Attribute &other : attributes_) {
+    refillNext_ = refillNext_ || !(other.info.name == other.filled);
+  }
   return Status();
 }
 
@@ -298,6 +303,7 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
   refillNext_ = false;
   for (Attribute &a : attributes_) {
     a.given = false;
+    a.filled = a.info.name;
   }
   GeometrySink sink(*this);
   Status status = geometry.fill(sink);

@@ -91,6 +91,12 @@ struct ActiveAttributesProvider {
     for (std::string &set : made->sets) {
       set = std::string(in.bytes().str());
     }
+    if (made->none()) {
+      /* No names is no attachment, and coredcc never writes one: the file is damaged, or
+       * made by hand. The loader keeps what it can't read as it is. */
+      litestl::alloc::Delete(made);
+      return Status::error(StatusCode::InvalidArgument, "active attributes with no names");
+    }
     in.setData(made);
     return Status();
   }
@@ -101,6 +107,9 @@ struct ActiveAttributesProvider {
       set = std::string(in.bytes().str());
     }
     CDCC_TRY(in.finished());
+    if (read.none()) {
+      return Status::error(StatusCode::InvalidArgument, "active attributes with no names");
+    }
     *static_cast<ActiveAttributes *>(data) = std::move(read);
     return Status();
   }
@@ -137,8 +146,8 @@ bool unread(const Library &lib, BlockHandle block)
 Status unreadError()
 {
   return Status::error(StatusCode::FailedPrecondition,
-                       "the block's active attributes were written by a newer coredcc, "
-                       "and are kept as they are");
+                       "the block's active attributes can't be read (written by a newer "
+                       "coredcc, or damaged), and are kept as they are");
 }
 
 /* The block a struct instance belongs to: the data block's own struct, or this type's. */
@@ -165,6 +174,11 @@ setActiveAttribute(Library &lib, BlockHandle block, GeometryRole role, std::stri
   if (slot < 0) {
     return Status::error(StatusCode::InvalidArgument,
                          "setActiveAttribute: the role is uv, color or normal");
+  }
+  if (set.find('\0') != std::string_view::npos) {
+    /* A file can't hold one, so the name would be another after a save. */
+    return Status::error(StatusCode::InvalidArgument,
+                         "setActiveAttribute: a set's name can't hold a NUL");
   }
   const Datablock *b = lib.get(block);
   if (!b) {
@@ -193,16 +207,23 @@ setActiveAttribute(Library &lib, BlockHandle block, GeometryRole role, std::stri
   if (data->sets[slot] == set) {
     return Status();
   }
-  data->sets[slot] = std::string(set);
-  if (data->none()) {
-    /* The last name went: no names is no attachment. */
-    Result<void *> detached = lib.detach(block, kType);
-    if (!detached.ok()) {
-      return detached.status();
-    }
-    litestl::alloc::Delete(static_cast<ActiveAttributes *>(*detached));
-    bus.notify(owner, "attachments");
+  bool last = set.empty();
+  for (int other = 0; other < kSlots; other++) {
+    last = last && (other == slot || data->sets[other].empty());
   }
+  if (!last) {
+    data->sets[slot] = std::string(set);
+    bus.notify(owner, kMembers[slot]);
+    return Status();
+  }
+  /* The last name goes: no names is no attachment. Detached first, so that a refused
+   * detach leaves the name. */
+  Result<void *> detached = lib.detach(block, kType);
+  if (!detached.ok()) {
+    return detached.status();
+  }
+  litestl::alloc::Delete(static_cast<ActiveAttributes *>(*detached));
+  bus.notify(owner, "attachments");
   bus.notify(owner, kMembers[slot]);
   return Status();
 }
@@ -228,11 +249,14 @@ void resolveGeometryName(const Library &lib,
 
 namespace {
 
-/* Owns its undo: the block's three names before and after. Undo and redo put them back
- * through setActiveAttribute, which attaches and detaches as needed. */
+/* Owns its undo: the names it changed, before and after. Undo and redo put those back
+ * through setActiveAttribute, which attaches and detaches as needed, and leave the other
+ * names as they are: a host may have written them since, with no undo. */
 struct SetActiveAttribute {
   HistoryBlock block;
   std::string before[kSlots], after[kSlots];
+  /* Which of them this record changed: one, or more after a fold. */
+  bool touched[kSlots] = {false, false, false};
   /* The gesture it was run with by a write by path; 0 for none. */
   uint64_t gesture = 0;
 
@@ -268,20 +292,15 @@ struct SetActiveAttribute {
                : Status::error(StatusCode::InvalidArgument,
                                "role: the role is UV, COLOR or NORMAL");
   }
-  void read(const Library &lib, BlockHandle h, std::string *into) const
-  {
-    for (int slot = 0; slot < kSlots; slot++) {
-      into[slot] = std::string(activeAttribute(lib, h, kRoles[slot]));
-    }
-  }
   Status exec(Context &ctx)
   {
     CDCC_TRY(canRun(ctx));
     const BlockHandle h = *target(ctx);
     Library &lib = *ctx.library();
     block = HistoryBlock(lib, h);
-    read(lib, h, before);
     const int slot = int(roleInput(ctx));
+    touched[slot] = true;
+    before[slot] = std::string(activeAttribute(lib, h, kRoles[slot]));
     /* No `set` clears. */
     const litestl::util::string *set = ctx.inputs()->get("set")->tryString();
     CDCC_TRY(setActiveAttribute(
@@ -289,7 +308,7 @@ struct SetActiveAttribute {
         h,
         kRoles[slot],
         set ? std::string_view(set->c_str(), size_t(set->size())) : std::string_view()));
-    read(lib, h, after);
+    after[slot] = std::string(activeAttribute(lib, h, kRoles[slot]));
     return Status();
   }
   Status apply(Context &ctx, const std::string *names)
@@ -298,8 +317,14 @@ struct SetActiveAttribute {
     if (!lib.ok()) {
       return lib.status();
     }
-    for (int slot = 0; slot < kSlots; slot++) {
-      CDCC_TRY(setActiveAttribute(**lib, block.get(), kRoles[slot], names[slot]));
+    /* Names that are set come before names that are cleared, so that a block with a name
+     * before and after doesn't lose its attachment in between. */
+    for (const bool clears : {false, true}) {
+      for (int slot = 0; slot < kSlots; slot++) {
+        if (touched[slot] && names[slot].empty() == clears) {
+          CDCC_TRY(setActiveAttribute(**lib, block.get(), kRoles[slot], names[slot]));
+        }
+      }
     }
     return Status();
   }
@@ -313,17 +338,18 @@ struct SetActiveAttribute {
   {
     return apply(ctx, after);
   }
-  /* The names can't be put back on a block whose attachment was replaced by one this
-   * build can't read. Whether the block is Live isn't asked: an earlier step of the same
-   * undo may bring it back. */
+  /* Only whether the document is there. What the block has now isn't asked: an earlier
+   * step of the same undo or redo may change it (bring the block back, take an unread
+   * attachment off). */
   Status check(Context &ctx) const
   {
     Result<Library *> lib = detail::libraryOf(ctx, block.library());
-    if (!lib.ok()) {
-      return lib.status();
+    if (lib.ok()) {
+      return Status();
     }
-    const BlockHandle h = block.get();
-    return h && unread(**lib, h) ? unreadError() : Status();
+    /* Gone for good, or only a Context of another document: that one can pass. */
+    return !block.library() ? Status::error(StatusCode::HistoryLost, lib.status().message())
+                            : lib.status();
   }
   Status checkUndo(Context &ctx) const
   {
@@ -350,6 +376,13 @@ struct SetActiveAttribute {
       return false;
     }
     for (int slot = 0; slot < kSlots; slot++) {
+      if (!n->touched[slot]) {
+        continue;
+      }
+      if (!touched[slot]) {
+        touched[slot] = true;
+        before[slot] = n->before[slot];
+      }
       after[slot] = n->after[slot];
     }
     return true;

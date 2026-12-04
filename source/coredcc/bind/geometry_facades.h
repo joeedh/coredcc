@@ -72,6 +72,9 @@ StringResult activeAttribute(Context &ctx, const string &block, const string &ro
  * setActiveAttribute: writes it, with no undo; an empty `set` clears. For a script host
  * that saves its own objects, when it makes or restores one. `role` is `uv`, `color` or
  * `normal`. Busy inside a script's slot and while a scene evaluates.
+ *
+ * FailedPrecondition for a block of a type coredcc saves: its names are saved with it, and
+ * a name that appeared or went outside the history could break the undo of earlier steps.
  */
 Status setActiveAttribute(Context &ctx,
                           const string &block,
