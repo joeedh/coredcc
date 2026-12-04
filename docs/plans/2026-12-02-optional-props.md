@@ -1,7 +1,9 @@
 # Optional properties and one absence value (2026-12-02)
 
-- **Status:** draft v4, after three fresh-context reviews (§9). The owner has decided every open question
-  (2026-12-02), OQ-O10 for now. There is no lenient mode, and no transition code or build support stays in the
+- **Status:** draft v4, after three fresh-context reviews (§9). Review 4 (2026-12-04) found that v4 must change
+  before anyone builds it. The biggest change is that A2's V0–V5 now land first. Its findings and proposed answers
+  are in §9; the text above §9 isn't revised yet, and four answers wait on the owner. The owner had decided every
+  earlier open question (2026-12-02), OQ-O10 for now. There is no lenient mode, and no transition code or build support stays in the
   final code (§4.4), so O4 was folded into O3. The audit's method, decisions and host checklist are in
   `docs/optional-audit.md`.
 - **Split (2026-12-02):** `2026-12-02-script-inputs.md` now holds script input specs, `fromContext` and TS
@@ -428,4 +430,105 @@ accepted.
   - **Minor:** `isRefField` and old `Null` fields (§4.2, claim 1); `graphCommand`'s `graph` targets
     `kGraphDefType` (§4.2).
 
-v4 hasn't been reviewed.
+### Review 4 (2026-12-04, of v4 at master `33ebb4a`; fresh-context agent; read the code, UberTopo and forgedcc, no experiments)
+
+The reviewer was told that A2's V0–V5 land before O1 (owner, 2026-12-04). The coordinator checked B1
+(`bind/ts/layout.ts:75`) and B5 (forgedcc `kits/renderkit/src/camera.cc:432-438`). The plan text isn't revised yet.
+The answers below are proposals, and four of them wait on the owner (marked **owner**).
+- **Held:**
+  - the §3.1 counts;
+  - claim 2: `ofPointer` is the only place a null ref is normalized, and A2's makers must keep using it;
+  - claims 4, 6 and 7, including the two `pointerTo` sites added since `2aadbec`;
+  - the C++ Pointer reader list (all 9 `asPointer()` and 21 `tryPointer()` sites);
+  - no existing def is Optional with an explicit default;
+  - the audit covers every `pointerProp`, including `scene/active_attributes.cc`;
+  - `bagFor` refuses `""` before `start`;
+  - run inputs apply last-used values before explicit ones.
+- **Broke:**
+  - **B1, the TS `conditionHolds`:** `bind/ts/layout.ts:75` returns false for type `'None'` even when the
+    condition is negated.
+    - After O1, `!activeItem` is false in TS but true in C++ (`layout/layout.cc:29`, `layout/layout.h:134`).
+      `tests/wasm/ui.test.ts:296-306` fails, but only CI runs WASM.
+    - → Add it to O1's reader list. Define "`Undefined`" versus "the path errored" once for both languages, and
+      test `!activeItem` in each.
+  - **B2:** an enum-key read (`mode[EDIT]`) calls `asEnum()` on an `Undefined` Optional Enum or Flags member and
+    aborts. → In O2, that read is NotFound.
+  - **B3, the output latch's place has moved:** re-run C1 put "the run fails after exec applied edits" into
+    `execFrame` (`checkMadeBlocks`). Redo without a redo slot re-runs exec through `execFrame`
+    (`executor/record.cc:270`), so a latch read only in `execRecord` is never checked on redo.
+    - → Check the latch in `execFrame` next to `checkMadeBlocks`, with one shared clean-up (one undo even when
+      blocks were also made).
+    - → Say what redo does with the latch.
+    - → Update `command.h:29-31` and `block_snapshot.h`.
+  - **B4, non-Optional doesn't mean "holds a value":**
+    - A non-Optional Pointer output that exec never writes holds the def's default, which is `Undefined` after
+      O1. Callers that use `asPointer()` then abort: UberTopo `test_dcc_serialize.cc:142` and
+      `test_dcc_spatial.cc:762`.
+    - An explicit `defaultValue(PropValue())` on a non-Optional def passes the O1 `validate` clause, yet the
+      input then holds `Undefined`. That makes it Optional under another name.
+    - → `validate` refuses an explicit `Undefined` default on a non-Optional def.
+    - → **owner:** either fail a run that leaves a non-Optional output unset, or document that callers read
+      outputs with `tryX`.
+  - **B5, forgedcc is a host with "empty means none" Pointers** (§4.4 names only UberTopo):
+    - renderkit's `render.scene.setCamera` `camera` input and Assign Material's `material` input;
+    - the `camera` and slot `material` members;
+    - look_at's `object`, the `object` and `material` outputs;
+    - the host's `scene` member.
+
+    The audit's UberTopo list also misses `ubertopo.complex.drag`'s `block` input (`dcc/complex_drag.h:136`).
+    → Add forgedcc to §4.4 and to the audit's host section. O3 lands with both hosts.
+  - **B6:** "each stage's commit leaves nothing a later stage removes" is false. O1 and O2 keep a `coerce`
+    branch that O3 removes, and O1's `RefOf<T> | undefined` typing is narrowed by O3. → Reword it so it promises
+    only that nothing transitional is left at the end.
+  - **B7:** the O3 table still names the old `optional.audit` grep, and the inventory has two sources of truth:
+    the audit doc, and a golden file in `tests/`. → Fix the table and pick the golden file.
+  - **B8:** line references are stale (`executor.h:452` is now `executor.cc:423`, and so on). V0–V5 rewrite the
+    props files. → Re-verify every reference when O1 starts.
+- **A2 landing first:** plan 13 gives none of the four things A2's §8 asks for. These belong in O2's scope,
+  because P1 waits on O2.
+  - **A1, an absent item in a list of pointers:** A2 §3.9 needs one; for example, an item whose weak target was
+    deleted reads `Undefined`. O3's rule refuses it unless the item def is Optional. If P1 lands before O3,
+    undoing a whole-list write refuses the old list and sets a sticky error.
+    - → Items of Pointer lists are allowed to be absent, whatever the item def says.
+    - → **owner:** does O3 land before or after P1 and P2? Each one breaks hosts, so one landing for all of
+      them is cheaper.
+  - **A2, a required field inside a struct-value input:** `coerce` fills a missing field with its default before
+    `start` runs, and `wasSet` is tracked per bag entry, not per field. So `isRequired && !wasSet` can't see a
+    missing field. Refusing it in `coerce` would also refuse the field in members and files, where A2 §3.3 gives
+    it its default.
+    - → **owner:** a coerce mode for inputs, or a per-field "given" mask. This needs its own design.
+  - **A3:** `coerce(rt, …)` narrowing and `test_optional_inventory` look only at the top level. → Both recurse
+    into item and field defs.
+  - **A4:** an absent field could be either present as `Undefined` or omitted. Then `==` and hash disagree, so
+    watchers fire spuriously. → An absent field is omitted.
+  - **A5:** `toJs` gives `undefined` for an absent item or field, but `fromJs(undefined)` is a TypeError. So a
+    struct value read and written back unchanged throws. → `fromJs` reads `undefined` inside arrays and objects
+    as absent.
+  - **A6:** nothing says what paths into an `Undefined` Optional List do (`stops.length`, `stops[0].position`) or
+    what `core.list.insert`, `remove` and `move` do with one. → Add rules for both.
+  - **A7:** A2 §3.9 says "a null pointer in the value has a cell too", but after O1 no null Pointer value
+    exists. → State where `Undefined` sits inside values. Cells line up with item positions, not with the
+    values' types.
+  - **A8:** add List, Struct and Bytes to O2's tests. The implicit defaults (an empty list, a struct of field
+    defaults, empty bytes) don't count towards "required". Add `holdsPointer`, `listItem(`, `structValue(` and
+    `field(` to the O1 reader searches.
+- **Other gaps, with proposed answers:**
+  - `rerunHead` undoes and redoes the head before `start` refuses a missing required input, and a failed redo
+    drops the head record. → Check the conformed bag before the undo.
+  - Instance runs (`runSub(cmd, def)`, `runInstance`) already hold the instance when `start` refuses. → Discard
+    it, as the `conformInputs` failure branch does (`executor.cc:177-182`).
+  - `writeProperty` (`bind/meta.cc:248-252`) writes the implicit default for a required input, so a UI that
+    pre-fills from it defeats "required". → **owner:** omit `default` when no explicit default is set? Proposed:
+    yes.
+  - `ApiRegistry::validate()` runs only from `Runtime::validateAll`, so a script struct whose override disagrees
+    on Optional isn't refused at registration. → Check in `ApiRegistry::add`.
+  - A member with a `PointerAccessor::cell` can read null once a weak target is deleted. → `validate` requires
+    it to be Optional. Today all of them are.
+  - Block snapshot undo (S1): exec calls `rollback`, then O3 calls the command's own `undo`, and the discard
+    restores again. The before images are restored three times, which is harmless. → Write the "undo after a
+    failed exec" rule into `block_snapshot.h`.
+  - `parseValue` can't clear an Optional value member, and invocation text has no literal meaning "unset" for
+    kinds other than Pointer.
+  - OQ-O10: an explicit `null` on an Optional input isn't recorded, so `run(id, lastCommand().inputs)` gets the
+    remembered value back. → Note it in `docs/script-hosts.md`.
+  - TS `PathChange.type` stays `'None'` while C++ becomes `Undefined`. → Rename it in O1.

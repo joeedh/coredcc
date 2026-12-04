@@ -1,7 +1,9 @@
 # Script inputs and `fromContext` (2026-12-02)
 
-- **Status:** draft v4, after three fresh-context reviews of the joint plan (§9). The owner has decided every
-  open question (2026-12-02).
+- **Status:** draft v4, after three fresh-context reviews of the joint plan (§9). Review 4 (2026-12-04) found that
+  v4 must change before anyone builds it; one reason is that A2's V0–V5 now land first. Its findings and proposed
+  answers are in §9; the text above §9 isn't revised yet, and two answers wait on the owner. The owner had decided
+  every earlier open question (2026-12-02).
 - **Split (2026-12-02)** out of `2026-12-02-optional-props.md`, which keeps `Undefined`, Optional on any kind,
   required inputs and the audit (O1–O3). This plan holds the script input specs, `fromContext` and TS typing
   (O5, O6). The stage names, the claim numbers and the OQ numbers stay as they were.
@@ -319,4 +321,84 @@ has been reviewed.
     required script value input. → Both flags, the exception, `required(kind)` (§4.1, §4.3).
   - **Minor:** `refine`/`candidates` members (§4.2, claim 8); the `domain` attribution (§4.2).
 
-v4 hasn't been reviewed.
+### Review 4 (2026-12-04, of v4 at master `33ebb4a`; fresh-context agent; read the code, ran one tsc 5.9.3 experiment)
+
+The reviewer was told that A2's V0–V5 land before O1 (owner, 2026-12-04). The coordinator checked finding 2
+(`tool/elements.cc:504-505`, `bind/tool_facades.cc:418-429`) and finding 8 (`tool/settings.cc`). The plan text
+isn't revised yet. The answers below are proposals, and two of them wait on the owner (marked **owner**).
+- **Held:**
+  - claim 7: every run path reaches `start`;
+  - the `SlotScope` is needed (`refuseNested` checks only `running() || slotDepth_`);
+  - StaticResolver widens to subtypes, and `.active` needs the "declared target" field;
+  - the Document registers its commands before its root;
+  - OQ-O5 (a leading `/`);
+  - a read through a null pointer, or of an empty trailing Pointer, behaves as §4.2 says;
+  - LastUsedStore drops an old preferences line for an input that becomes `fromContext`;
+  - `rerunLast` copies the head's bag;
+  - no `refine`/`candidates` pointers exist in `source/` or UberTopo;
+  - gen-paths and `Items`;
+  - `scriptProp`'s kinds;
+  - the first users exist as described;
+  - claim 10 (cost);
+  - re-run C2 can hash the captures.
+- **Broke:**
+  1. **"NotFound captures nothing" can't tell a wrong path from an empty context** (§4.2, §5.2). A missing
+     member, collection key or enum key is NotFound too (`api/struct.cc:205-211`, `resolve.cc:228`). So a typo,
+     or a Context whose root has no `scene`, runs an Optional input with `Undefined` silently. That contradicts
+     §5.2. → At capture, tell "a missing member, key or root" apart from "a null pointer, or nothing active", and
+     fail the run on the first. For example, resolve statically against the root's type on the first capture,
+     and cache that per root type.
+  2. **The transform gizmo is the wrong first user.**
+     - The gizmo reads `domain` and `symmetry` from its own tool, which scripts choose with
+       `addGizmo(..., settingsOf)` (`bind/tool_facades.cc:418-429`). A capture from
+       `toolSettings["core.tool.transform"]` would ignore that tool.
+     - The input is in `elementsDef`, which also builds the public `core.element.applyDelta`
+       (`tool/elements.cc:504-505`).
+     - → **owner:** drop the gizmo as a first user (it keeps passing both inputs), or bind the drag-only command
+       to a path for the gizmo's own tool. Either way, never put `fromContext` on `elementsDef`.
+  3. **Typed `pointer('coredcc.SceneObject')` doesn't accept real refs.** gen-paths types a Pointer's target as
+     the family union `AnyX`. In tsc 5.9.3, `RefOf<AnySceneObject>` isn't assignable to
+     `RefOf<Structs['coredcc.SceneObject']>`, so the O5 test doesn't compile. → gen-paths emits a family map,
+     `pointer<T>` uses `RefOf<family>`, and a tsc test covers it.
+  4. **An explicit `null` or `""` on a required `fromContext` input.** This plan says it means "capture again",
+     but optional-props §5.1 and its O3 `bagFor` test refuse it. Invocations go through `setAt`.
+     - → **owner:** `PropertyBag::setAt` treats `Undefined` on a `fromContext` def as "clear the value and the
+       captured flag", for every caller.
+     - → Amend optional-props §5.1 and its test to exempt `fromContext` inputs.
+  5. **Refusing members that disagree on target conflicts with optional-props §4.2,** which lets an override
+     narrow its target. → Use the declared struct's own member, and refuse only on a difference in kind, unit
+     or items.
+  6. **The O6 test's `flags["HIDE"]` is a StringKey.** → It should be `flags[HIDE]`.
+  7. **`conformInputs` skips unset entries** (`executor.cc:33-35`). An Optional input that captured nothing is
+     unset, so it is dropped on a re-run and captured again. → `conformInputs` copies unset entries that have
+     the captured flag.
+  8. **`ToolSettingsStore::get` returns a value for every declared setting,** so the stroke tool always passes
+     all seven. Optional-props' "explicit defaults until O6" are then unneeded transition code. → Drop them.
+- **A2 landing first:**
+  - **No script form for List, Struct or Bytes inputs**, although A2 §3.6 and §8 defer them here.
+    - After A2, `scriptProp` refuses those defaults.
+    - `SpecValue` types `[1,2,3,4,5]` as a 5-tuple while the runtime makes a List.
+    - Per-field required, optional or default needs nested specs.
+    - A2 already uses the name `list(x)`.
+    - → `listOf(spec)`, `structOf({...})`, `bytes()`, with `scriptProp` rules and `SpecValue` shapes for each.
+  - **`fromContext` paths into a value** (`ramp.stops[2].position`, `.length`):
+    - the capture checks against the list member's def;
+    - a step past the end is OutOfRange, which fails the run;
+    - an index is "a place, not an identity" (A2 §3.7).
+    - → Refuse these paths, at define time for scripts and at capture for C++, and in `At`-based typing too.
+  - **Deriving a def from a List or Struct member** must copy the item and field defs and the count range. Enum
+    values inside a list or struct are compared by key with a `sameAs`-like check.
+  - **After P1,** narrowing rewrites each ref's type, so "the coerced value equals the value read" fails for a
+    list of pointers. → Compare refs by handle.
+  - **`storable()` becomes A2's `holdsPointer()`.** → Rebase onto it.
+- **Other gaps, with proposed answers:**
+  - **Static resolution can come back `unknown`.** → Refuse the define.
+  - **`.fromContext` on an output, a struct member, a tool setting or a graph param.** → `CommandDef::output`,
+    `ApiStruct::add`, `ToolDef::setting` and node params refuse it.
+  - **O6 is missing three things:** converting the stroke tool, the metadata and catalog `fromContext` field,
+    and a hook for C2.
+  - **`captured` in `lastCommand()` breaks the `deepEqual` checks** at `tests/wasm/ui.test.ts:348` and `:682`.
+    → Return it only when non-empty.
+  - **Scripts can't make an Optional value `fromContext` input from a non-Optional member.**
+  - **C++ dynamic Enum or Flags members** can't be mapped by key with the static def.
+  - **Keyed collection items type as a union in TS,** so a bad key doesn't fail to compile there.

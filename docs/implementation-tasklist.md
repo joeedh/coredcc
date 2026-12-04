@@ -31,8 +31,8 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 12d | [A3b: active attributes](plans/2026-12-03-a3b-active-attributes.md) | Track A, with step 3 (B1–B3) | 12b | reviewed (2026-12-04): B1 `2cd8c8c`, B2 `3fd8864`, B3 `89a26ad`, the review's fixes `a816a98` | [active attributes](reports/feature-report-active-attributes-2026-12-04.md) |
 | 12e | [A2: list, struct and bytes values](plans/2026-12-04-a2-list-struct-bytes-values.md) | Track A, step 2 (V0–V5, P1, P2, V7) | P1 and P2 on 13 (O2); V0–V5 on the owner's answer (its §9) | V0 in progress; draft 2 under its second pressure test; the owner answered §9 on 2026-12-04 (yes to all) | — |
 | 12c | Aspects of a datapath write (no plan yet; "Tracked, without a plan yet" below) | Track A, step 7 | 13 (O2) | todo | — |
-| 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | planned; waits on one more pressure test, which the owner will call | — |
-| 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | planned; waits on the same pressure test | — |
+| 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | review 4 done (2026-12-04): v4 needs revising, mainly for A2 landing first; four answers wait on the owner (§9) | — |
+| 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | review 4 done (2026-12-04): v4 needs revising; two answers wait on the owner (§9) | — |
 | 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | C1 done (`3ba5424`, 2026-12-03); C2 and C3 wait on O6 | — |
 | 16 | [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md) | S1–S4 | — | S1 done (`16e1958`, 2026-12-03); S2 to S4 can start, unclaimed | — |
 
