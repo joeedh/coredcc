@@ -45,8 +45,9 @@ Status probeMemory(uint64_t bytes)
   if (bytes < (uint64_t(1) << 20)) {
     return Status(); /* the budget bounds how many of these there are */
   }
+  /* tryAlloc, since alloc ends the process when the memory can't be had. */
   void *p = bytes < SIZE_MAX / 2
-                ? litestl::alloc::alloc("coredcc load probe", size_t(bytes))
+                ? litestl::alloc::tryAlloc("coredcc load probe", size_t(bytes))
                 : nullptr;
   if (!p) {
     return Status::error(StatusCode::OutOfRange, "not enough memory for the data");

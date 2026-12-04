@@ -706,6 +706,11 @@ static void test_probe()
   test_assert(detail::libio::probeMemory(1 << 20).ok());
   test_assert(detail::libio::probeMemory(UINT64_MAX / 2).code() ==
               StatusCode::OutOfRange);
+  /* One that reaches the allocator, which must refuse and not end the process. */
+  if (sizeof(size_t) == 8) {
+    test_assert(detail::libio::probeMemory(uint64_t(1) << 60).code() ==
+                StatusCode::OutOfRange);
+  }
 }
 
 int main()

@@ -452,6 +452,9 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   - What fails after the big allocation is not known. No "allocation error" line from litestl's allocator
     comes first, which points at the stack failing to grow: when Windows can't commit the next stack page,
     the thread loses its guard page and a deeper call faults.
+  - Since litestl `6571a5b` (coredcc's pin from 2026-12-03) a failed `alloc::alloc` prints that line and
+    aborts, where it used to return null to containers that didn't look. A probe that may fail uses
+    `alloc::tryAlloc`, as the loader's does.
 - **Fix:** none in the loader. Every native test now reports a crash on stderr (`tests/support/no_dialogs.cc`),
   and forgedcc runs this test alone.
 - **How to spot it next time:** read the report.

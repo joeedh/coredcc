@@ -210,7 +210,7 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
   | `NoUvArea` | No triangle counts: no triangles, or UVs that are all one value |
   | `TooDense` | More than 1024 corners at one position, or a mesh crowded with large fans (below) |
   | `TooLarge` | More than 2^24 triangles (`kTangentMaxTriangles`), or three times as many vertices |
-  | `OutOfMemory` | MikkTSpace couldn't allocate. coredcc's own arrays for it are not covered: as everywhere in coredcc, a failed allocation of those ends the process |
+  | `OutOfMemory` | MikkTSpace couldn't allocate. coredcc's own arrays for it are not covered: as everywhere in coredcc, a failed allocation of those ends the process, with litestl's "allocation error" line on stderr |
 
   - A renderer warns for a `Default` tangent on a mesh that has triangles, and reports conflicts above 0.
   - `TooDense` is there because MikkTSpace recurses once for each triangle around a vertex, and compares

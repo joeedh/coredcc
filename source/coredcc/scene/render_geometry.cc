@@ -130,8 +130,9 @@ GeometrySink::fits(uint32_t first, size_t count, uint32_t size, const char *what
 
 namespace {
 
-/* Whether arrays of these sizes in bytes can be had at once. litestl's Vector doesn't
- * look at a failed allocation, so one is tried first; it asks for half as much again. */
+/* Whether arrays of these sizes in bytes can be had at once. litestl's allocator ends
+ * the process when it can't give a Vector its memory, so the sizes are tried first, with
+ * half as much again. */
 bool memoryFor(std::initializer_list<size_t> sizes)
 {
   void *held[8] = {};
