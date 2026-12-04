@@ -45,7 +45,7 @@ export class CdpClient {
   }
 
   /** Connect to the app's page target on `port`, retrying until it appears. */
-  static async connect(port, {timeoutMs = 20000} = {}) {
+  static async connect(port, {timeoutMs = 60000} = {}) {
     const deadline = Date.now() + timeoutMs
     let lastErr
     while (Date.now() < deadline) {

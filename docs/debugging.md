@@ -546,6 +546,11 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** `run-tests.mjs`, which `pnpm test` and the ctests use, runs the files four at a
   time, then those in its `alone` list (now `ta3.test.ts`) each by itself. If another file
   does this, add it to `alone`.
+- **Again, 2026-12-04:** `ta0`, `ta1` and `ta2` all failed this way in one run of CI's `wasm-st-debug`
+  (run 47235468101, `2cd8c8c`), on a runner that had been queued for forty minutes. `alone` is for one slow
+  file, and this was the first batch of four.
+  - **Fix:** on CI (`CI` is set) the files run two at a time, and `CdpClient.connect` waits 60 s for the page.
+    A page that never comes now takes a minute to fail.
 - **How to spot it next time:** the error names the connect, not an assertion, and the same
   file passes when re-run.
 

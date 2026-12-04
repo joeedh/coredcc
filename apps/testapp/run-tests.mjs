@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs the test app's test files under `node --test`: four at a time, then each file in
- * `alone` by itself, with no other NW.js running. `pnpm test` runs this, and so do the
+ * Runs the test app's test files under `node --test`: four at a time (two on CI, whose
+ * machines are small), then each file in `alone` by itself, with no other NW.js running. `pnpm test` runs this, and so do the
  * ctests (ctest.mjs), so a file in `alone` never shares the machine with another file's
  * NW.js. Build the page first (`pnpm run build`).
  *
@@ -28,7 +28,9 @@ export function runTests(env = {}) {
     const args = ['--test', `--test-concurrency=${jobs}`, '--test-reporter=spec', ...names.map((f) => `tests/${f}`)]
     return spawnSync(process.execPath, args, {cwd: here, stdio: 'inherit', env: {...process.env, ...env}}).status ?? 1
   }
-  const statuses = [run(files.filter((f) => !alone.includes(f)), 4)]
+  /* Four NW.js starting at once on a CI runner have taken more than CDP's connect timeout
+   * to show their pages, in three files of one run (docs/debugging.md). */
+  const statuses = [run(files.filter((f) => !alone.includes(f)), process.env.CI ? 2 : 4)]
   for (const f of alone.filter((f) => files.includes(f))) statuses.push(run([f], 1))
   return statuses.find((s) => s !== 0) ?? 0
 }
