@@ -1,6 +1,7 @@
 #include "coredcc/props/value.h"
 
 #include "litestl/tests/test_util.h"
+#include "litestl/util/alloc.h"
 
 #include <cmath>
 #include <cstring>
@@ -120,6 +121,61 @@ static void test_storage()
   test_assert(a.asInt() == 3);
 }
 
+static void test_heap_parts()
+{
+  /* A String, a Pointer and a Mat4 each allocate their own part and nothing more. */
+  test_assert(PropValue::ofString("x").heapBytes() == sizeof(litestl::util::string));
+  test_assert(PropValue::nullPointer().heapBytes() == sizeof(StableRef));
+  test_assert(PropValue::identityMat4().heapBytes() == 16 * sizeof(double));
+  test_assert(PropValue::ofVec4(1, 2, 3, 4).heapBytes() == 0);
+  test_assert(PropValue::ofQuat(0, 0, 0, 1).heapBytes() == 0);
+  test_assert(PropValue().heapBytes() == 0 && PropValue::ofInt(1).heapBytes() == 0);
+
+  /* What the allocator gives out agrees, for a value and for its copy. */
+  const size_t before = litestl::alloc::getMemorySize();
+  auto held = [before]() { return litestl::alloc::getMemorySize() - before; };
+  {
+    PropValue p = PropValue::nullPointer();
+    const size_t one = held();
+    test_assert(one >= sizeof(StableRef) && one < sizeof(StableRef) + 64);
+    PropValue q = p;
+    test_assert(held() == 2 * one && q == p);
+    PropValue moved = std::move(q);
+    test_assert(held() == 2 * one && q.isNone() && q.heapBytes() == 0);
+  }
+  test_assert(held() == 0);
+  {
+    PropValue m = PropValue::identityMat4();
+    test_assert(held() >= 128 && held() < 128 + 64);
+  }
+  test_assert(held() == 0);
+
+  /* Assigning another type frees the old part as what it was. */
+  StableRef r;
+  r.owner = OwnerKey::ofRuntime(0x10);
+  r.key.append(KeySegment::stringKey("a key long enough to be kept outside the segment"));
+  {
+    PropValue v = PropValue::ofString("text long enough that the string keeps it on the heap");
+    v = PropValue::identityMat4();
+    test_assert(v.component(5) == 1.0);
+    v = PropValue::ofPointer(r);
+    test_assert(v.asPointer() == r);
+    PropValue w = v;
+    v = PropValue::ofString("again");
+    test_assert(w.asPointer() == r && strcmp(v.asString().c_str(), "again") == 0);
+    w = v;
+    test_assert(w == v);
+    v = PropValue::ofInt(1);
+    PropValue gone = std::move(w);
+    w = PropValue::identityMat4(); /* a moved-from value takes a new one */
+    test_assert(w.component(0) == 1.0 && gone == PropValue::ofString("again"));
+    w = PropValue();
+    test_assert(w.isNone() && w.heapBytes() == 0);
+  }
+  r = StableRef();
+  test_assert(held() == 0);
+}
+
 static void test_null_pointers()
 {
   /* Every spelling of null is the one null Pointer. */
@@ -162,6 +218,7 @@ static void test_null_pointers()
 int main()
 {
   test_storage();
+  test_heap_parts();
   test_null_pointers();
   test_types_and_accessors();
   test_equality_and_hash();

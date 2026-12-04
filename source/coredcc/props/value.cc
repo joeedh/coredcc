@@ -100,12 +100,84 @@ int valueComponentCount(PropValue::Type type)
   }
 }
 
-PropValue::PropValue(const PropValue &b) : type_(b.type_), heap_(nullptr)
+void *PropValue::cloneHeap() const
+{
+  switch (type_) {
+  case Type::String:
+    return litestl::alloc::New<string>("coredcc::PropValue string", str());
+  case Type::Pointer:
+    return litestl::alloc::New<StableRef>("coredcc::PropValue ref", ref());
+  case Type::Mat4:
+    return litestl::alloc::New<Mat>("coredcc::PropValue mat4", *static_cast<Mat *>(heap_));
+  case Type::None:
+  case Type::Bool:
+  case Type::Int:
+  case Type::Float:
+  case Type::Vec2:
+  case Type::Vec3:
+  case Type::Vec4:
+  case Type::Quat:
+  case Type::Enum:
+  case Type::Flags:
+    return nullptr;
+  }
+  return nullptr;
+}
+
+void PropValue::freeHeap()
+{
+  switch (type_) {
+  case Type::String:
+    litestl::alloc::Delete(static_cast<string *>(heap_));
+    break;
+  case Type::Pointer:
+    litestl::alloc::Delete(static_cast<StableRef *>(heap_));
+    break;
+  case Type::Mat4:
+    litestl::alloc::Delete(static_cast<Mat *>(heap_));
+    break;
+  case Type::None:
+  case Type::Bool:
+  case Type::Int:
+  case Type::Float:
+  case Type::Vec2:
+  case Type::Vec3:
+  case Type::Vec4:
+  case Type::Quat:
+  case Type::Enum:
+  case Type::Flags:
+    break;
+  }
+  heap_ = nullptr;
+}
+
+size_t PropValue::heapBytes() const
+{
+  switch (type_) {
+  case Type::String:
+    return sizeof(string);
+  case Type::Pointer:
+    return sizeof(StableRef);
+  case Type::Mat4:
+    return sizeof(Mat);
+  case Type::None:
+  case Type::Bool:
+  case Type::Int:
+  case Type::Float:
+  case Type::Vec2:
+  case Type::Vec3:
+  case Type::Vec4:
+  case Type::Quat:
+  case Type::Enum:
+  case Type::Flags:
+    return 0;
+  }
+  return 0;
+}
+
+PropValue::PropValue(const PropValue &b) : type_(b.type_), heap_(b.cloneHeap())
 {
   memcpy(d_, b.d_, sizeof(d_));
-  if (b.heap_) {
-    heap_ = litestl::alloc::New<Heap>("coredcc::PropValue::Heap", *b.heap_);
-  }
 }
 
 PropValue::PropValue(PropValue &&b) noexcept : type_(b.type_), heap_(b.heap_)
@@ -127,9 +199,7 @@ PropValue &PropValue::operator=(const PropValue &b)
 PropValue &PropValue::operator=(PropValue &&b) noexcept
 {
   if (this != &b) {
-    if (heap_) {
-      litestl::alloc::Delete(heap_);
-    }
+    freeHeap();
     type_ = b.type_;
     memcpy(d_, b.d_, sizeof(d_));
     heap_ = b.heap_;
@@ -141,9 +211,7 @@ PropValue &PropValue::operator=(PropValue &&b) noexcept
 
 PropValue::~PropValue()
 {
-  if (heap_) {
-    litestl::alloc::Delete(heap_);
-  }
+  freeHeap();
 }
 
 PropValue PropValue::ofBool(bool v)
@@ -174,8 +242,7 @@ PropValue PropValue::ofString(std::string_view v)
 {
   PropValue p;
   p.type_ = Type::String;
-  p.heap_ = litestl::alloc::New<Heap>("coredcc::PropValue::Heap");
-  p.heap_->str = lsString(v);
+  p.heap_ = litestl::alloc::New<string>("coredcc::PropValue string", lsString(v));
   return p;
 }
 
@@ -211,8 +278,8 @@ PropValue PropValue::ofComponents(Type type, const double *components)
   p.type_ = type;
   double *dst = p.d_;
   if (type == Type::Mat4) {
-    p.heap_ = litestl::alloc::New<Heap>("coredcc::PropValue::Heap");
-    dst = p.heap_->m;
+    p.heap_ = litestl::alloc::New<Mat>("coredcc::PropValue mat4");
+    dst = p.mat();
   }
   for (int i = 0; i < n; i++) {
     dst[i] = components[i];
@@ -247,11 +314,10 @@ PropValue PropValue::ofPointer(StableRef ref)
 {
   PropValue p;
   p.type_ = Type::Pointer;
-  p.heap_ = litestl::alloc::New<Heap>("coredcc::PropValue::Heap");
   /* One spelling of null, so every null Pointer compares equal. */
-  if (!ref.isNull()) {
-    p.heap_->ref = std::move(ref);
-  }
+  p.heap_ = ref.isNull()
+                ? litestl::alloc::New<StableRef>("coredcc::PropValue ref")
+                : litestl::alloc::New<StableRef>("coredcc::PropValue ref", std::move(ref));
   return p;
 }
 
@@ -279,7 +345,7 @@ double PropValue::asFloat() const
 const string &PropValue::asString() const
 {
   CDCC_PROPVALUE_EXPECT(Type::String);
-  return heap_->str;
+  return str();
 }
 
 int64_t PropValue::asEnum() const
@@ -297,7 +363,7 @@ uint64_t PropValue::asFlags() const
 const StableRef &PropValue::asPointer() const
 {
   CDCC_PROPVALUE_EXPECT(Type::Pointer);
-  return heap_->ref;
+  return ref();
 }
 
 int PropValue::componentCount() const
@@ -328,7 +394,7 @@ std::optional<double> PropValue::tryFloat() const
 
 const string *PropValue::tryString() const
 {
-  return type_ == Type::String ? &heap_->str : nullptr;
+  return type_ == Type::String ? &str() : nullptr;
 }
 
 std::optional<int64_t> PropValue::tryEnum() const
@@ -343,7 +409,7 @@ std::optional<uint64_t> PropValue::tryFlags() const
 
 const StableRef *PropValue::tryPointer() const
 {
-  return type_ == Type::Pointer ? &heap_->ref : nullptr;
+  return type_ == Type::Pointer ? &ref() : nullptr;
 }
 
 bool PropValue::operator==(const PropValue &b) const
@@ -362,9 +428,9 @@ bool PropValue::operator==(const PropValue &b) const
   case Type::Flags:
     return u_ == b.u_;
   case Type::String:
-    return strcmp(heap_->str.c_str(), b.heap_->str.c_str()) == 0;
+    return strcmp(str().c_str(), b.str().c_str()) == 0;
   case Type::Pointer:
-    return heap_->ref == b.heap_->ref;
+    return ref() == b.ref();
   default:
     return memcmp(comps(), b.comps(), sizeof(double) * componentCount()) == 0;
   }
@@ -391,10 +457,10 @@ uint64_t PropValue::computeHash() const
     bytes(&u_, sizeof(u_));
     break;
   case Type::String:
-    bytes(heap_->str.c_str(), strlen(heap_->str.c_str()));
+    bytes(str().c_str(), strlen(str().c_str()));
     break;
   case Type::Pointer: {
-    const uint64_t r = heap_->ref.computeHash();
+    const uint64_t r = ref().computeHash();
     bytes(&r, sizeof(r));
     break;
   }
@@ -441,10 +507,10 @@ std::string PropValue::toString() const
     return buf;
   }
   case Type::String:
-    appendQuoted(out, heap_->str.c_str());
+    appendQuoted(out, str().c_str());
     return out;
   case Type::Pointer:
-    return heap_->ref.toString();
+    return ref().toString();
   case Type::Float:
     appendDouble(out, d_[0]);
     return out;

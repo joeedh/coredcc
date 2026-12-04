@@ -123,6 +123,10 @@ public:
    * the PropertyDef (enum keys), and lives in command/. */
   std::string toString() const;
 
+  /** Bytes this value keeps outside itself: a String's, Pointer's or Mat4's part, and 0
+   * for the rest. What a string or a key allocates in turn isn't counted. */
+  size_t heapBytes() const;
+
   /** Bound with its copy constructor, type() and componentCount(): the `as*` accessors
    * abort on the wrong type, so scripts read values through bind/'s checked facades. */
   static const litestl::binding::types::Struct<PropValue> *defineBindings();
@@ -134,17 +138,31 @@ public:
   ~PropValue();
 
 private:
-  /* String, Pointer and Mat4 payloads, out of line so a scalar or vector value stays
-   * small (48 bytes) and allocation-free. */
-  struct Heap {
-    litestl::util::string str;
-    StableRef ref;
+  /* A String, Pointer or Mat4 keeps its part out of line, so a scalar or vector value
+   * stays small (48 bytes) and allocation-free. Each allocates only its own part: which
+   * of the three heap_ points to follows from type_. */
+  struct Mat {
     double m[16] = {};
   };
+  litestl::util::string &str() const
+  {
+    return *static_cast<litestl::util::string *>(heap_);
+  }
+  StableRef &ref() const
+  {
+    return *static_cast<StableRef *>(heap_);
+  }
+  double *mat() const
+  {
+    return static_cast<Mat *>(heap_)->m;
+  }
   const double *comps() const
   {
-    return type_ == Type::Mat4 ? heap_->m : d_;
+    return type_ == Type::Mat4 ? mat() : d_;
   }
+  /** A copy of the out-of-line part, or null when the type has none. */
+  void *cloneHeap() const;
+  void freeHeap();
 
   Type type_ = Type::None;
   union {
@@ -153,7 +171,7 @@ private:
     uint64_t u_;
     double d_[4] = {};
   };
-  Heap *heap_ = nullptr;
+  void *heap_ = nullptr;
 };
 
 const char *propValueTypeName(PropValue::Type type);
