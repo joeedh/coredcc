@@ -359,6 +359,10 @@ namespace detail {
 /** validate() and coerce() for List, StructValue and Bytes (def_compound.cc). */
 Status validateCompound(const PropertyDef &def, std::string &why);
 Result<PropValue> coerceCompound(const PropertyDef &def, const PropValue &value);
+/** An error from inside a list or struct, with the place in front of it. The inner def's
+ * message starts with its own name ("item: ...", "position: ..."), which the place
+ * replaces: "stops[3]: ...", "stops[3].position: ...". Suggestions are kept. */
+Status placedError(const Status &inner, const std::string &place, const char *innerName);
 } // namespace detail
 
 } // namespace coredcc

@@ -3,6 +3,9 @@
 /** \file
  * Property values as invocation literals: the text form command logs, LastUsed files and
  * `invoke` use. formatLiteral and parseLiteral round-trip for every kind but Collection.
+ *
+ * A sequence, `(a, b)` or `[a, b]`, is what the def makes of it: a vector for a Vec, Quat
+ * or Mat4 def, a list for a List def, and keys for a Flags def.
  */
 
 #include "coredcc/api/context.h"
@@ -20,14 +23,18 @@ namespace coredcc {
  * - String: a quoted string;
  * - Enum: the item's key; Flags: `"A|B"`, or `0` for none;
  * - vectors, Quat and Mat4: a tuple of numbers;
- * - Pointer: its text (api/ref_text.h), quoted; `""` for null.
+ * - Pointer: its text (api/ref_text.h), quoted; `""` for null;
+ * - List: `[a, b]`, each item as its def writes it; StructValue: `{name=value name=value}`;
+ *   Bytes: `x"00ff"`.
  * Collection is Unsupported. An Enum value with no item is InvalidArgument.
  */
 Result<std::string>
 formatLiteral(const Runtime &rt, const PropertyDef &def, const PropValue &value);
 
 /** A parsed literal as a value of `def`, coerced (so clamped). A dynamic def must be
- * resolved for its owner first. */
+ * resolved for its owner first. An error inside a list or struct names the place:
+ * `stops[1].position: expected a number, got 'x'`. A struct's field that isn't given gets
+ * its default. */
 Result<PropValue>
 parseLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw);
 

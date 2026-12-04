@@ -19,17 +19,51 @@ bool RawScalar::operator==(const RawScalar &b) const
          strcmp(text.c_str(), b.text.c_str()) == 0;
 }
 
+RawValue RawValue::of(RawScalar s)
+{
+  RawValue v;
+  v.scalar = std::move(s);
+  return v;
+}
+
+const char *RawValue::describe() const
+{
+  switch (kind) {
+  case Kind::Scalar:
+    return scalar.kind == RawScalar::Kind::Number   ? "a number"
+           : scalar.kind == RawScalar::Kind::String ? "a string"
+                                                    : "an identifier";
+  case Kind::Sequence:
+    return "a sequence";
+  case Kind::Struct:
+    return "a struct";
+  case Kind::Bytes:
+    return "bytes";
+  }
+  return "a value";
+}
+
 bool RawValue::operator==(const RawValue &b) const
 {
-  if (isTuple != b.isTuple || items.size() != b.items.size()) {
+  if (kind != b.kind || items.size() != b.items.size() ||
+      bytes.size() != b.bytes.size() || names.size() != b.names.size())
+  {
     return false;
   }
-  for (int i = 0; i < int(items.size()); i++) {
+  if (kind == Kind::Scalar) {
+    return scalar == b.scalar;
+  }
+  for (size_t i = 0; i < items.size(); i++) {
     if (!(items[i] == b.items[i])) {
       return false;
     }
   }
-  return true;
+  for (int i = 0; i < int(names.size()); i++) {
+    if (strcmp(names[i].c_str(), b.names[i].c_str()) != 0) {
+      return false;
+    }
+  }
+  return bytes.size() == 0 || memcmp(bytes.data(), b.bytes.data(), bytes.size()) == 0;
 }
 
 const InvocationArg *Invocation::find(std::string_view name) const
@@ -68,6 +102,43 @@ void appendScalar(std::string &out, const RawScalar &s)
   }
 }
 
+void appendValue(std::string &out, const RawValue &v)
+{
+  switch (v.kind) {
+  case RawValue::Kind::Scalar:
+    appendScalar(out, v.scalar);
+    break;
+  case RawValue::Kind::Sequence:
+    out += '(';
+    for (size_t i = 0; i < v.items.size(); i++) {
+      out += i ? ", " : "";
+      appendValue(out, v.items[i]);
+    }
+    out += ')';
+    break;
+  case RawValue::Kind::Struct:
+    out += '{';
+    for (size_t i = 0; i < v.items.size(); i++) {
+      const char *name = v.names[int(i)].c_str();
+      out += i ? " " : "";
+      if (isIdentifier(name)) {
+        out += name;
+      } else {
+        appendQuoted(out, name);
+      }
+      out += '=';
+      appendValue(out, v.items[i]);
+    }
+    out += '}';
+    break;
+  case RawValue::Kind::Bytes:
+    out += "x\"";
+    appendHex(out, v.bytes.data(), v.bytes.size());
+    out += '"';
+    break;
+  }
+}
+
 } // namespace
 
 std::string Invocation::toString() const
@@ -83,19 +154,7 @@ std::string Invocation::toString() const
     }
     out += args[i].name.c_str();
     out += '=';
-    const RawValue &v = args[i].value;
-    if (v.isTuple) {
-      out += '(';
-    }
-    for (int j = 0; j < int(v.items.size()); j++) {
-      if (j) {
-        out += ", ";
-      }
-      appendScalar(out, v.items[j]);
-    }
-    if (v.isTuple) {
-      out += ')';
-    }
+    appendValue(out, args[i].value);
   }
   out += ')';
   return out;
@@ -160,44 +219,113 @@ bool separator(Lexer &lx)
   return lx.pos() != start;
 }
 
-bool parseValue(Lexer &lx, RawValue &out, Failure &fail)
+int hexDigit(char c)
 {
-  const char open = lx.peek();
-  if (open != '(' && open != '[') {
-    RawScalar s;
-    if (!parseScalar(lx, s, fail)) {
+  return c >= '0' && c <= '9'   ? c - '0'
+         : c >= 'a' && c <= 'f' ? c - 'a' + 10
+         : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                : -1;
+}
+
+/* x"00ff10": the lexer is at the x. */
+bool parseBytes(Lexer &lx, RawValue &out, Failure &fail)
+{
+  const size_t start = lx.pos();
+  lx.eat('x');
+  std::string hex;
+  if (!lx.quoted(hex, fail)) {
+    return false;
+  }
+  if (hex.size() % 2 != 0) {
+    fail = Failure{start, "bytes are hex digits in pairs, and this has an odd one"};
+    return false;
+  }
+  out.kind = RawValue::Kind::Bytes;
+  for (size_t i = 0; i < hex.size(); i += 2) {
+    const int hi = hexDigit(hex[i]), lo = hexDigit(hex[i + 1]);
+    if (hi < 0 || lo < 0) {
+      fail = Failure{start, "bytes are hex digits in pairs, and '" + hex.substr(i, 2) +
+                                "' isn't one"};
       return false;
     }
-    out.items.append(std::move(s));
-    return true;
+    out.bytes.append(uint8_t(hi * 16 + lo));
   }
-  const char close = open == '(' ? ')' : ']';
+  return true;
+}
+
+/* What follows an item of a sequence or struct: its end, or a separator and more. */
+bool closedOrSeparated(Lexer &lx, char close, bool &closed, Failure &fail)
+{
+  const bool sep = separator(lx);
+  closed = lx.eat(close); /* a trailing separator is fine */
+  if (!closed && !sep) {
+    fail = lx.failHere(std::string("expected ',' or '") + close + "', got " +
+                       lx.describeHere());
+    return false;
+  }
+  return true;
+}
+
+bool parseValue(Lexer &lx, RawValue &out, Failure &fail, int depth = 0)
+{
+  const char open = lx.peek();
+  if (open == 'x' && (lx.peek(1) == '"' || lx.peek(1) == '\'')) {
+    return parseBytes(lx, out, fail);
+  }
+  if (open != '(' && open != '[' && open != '{') {
+    return parseScalar(lx, out.scalar, fail);
+  }
+  if (depth == kRawValueMaxDepth) {
+    fail = lx.failHere("a value nested more than " + std::to_string(kRawValueMaxDepth) +
+                       " levels");
+    return false;
+  }
+  const char close = open == '(' ? ')' : (open == '[' ? ']' : '}');
   lx.eat(open);
-  out.isTuple = true;
+  out.kind = open == '{' ? RawValue::Kind::Struct : RawValue::Kind::Sequence;
   lx.skipSpace();
   if (lx.eat(close)) {
     return true;
   }
-  while (true) {
-    if (lx.peek() == '(' || lx.peek() == '[') {
-      fail = lx.failHere("tuples can't nest");
+  std::unordered_set<std::string> names;
+  for (bool closed = false; !closed;) {
+    if (open == '{') {
+      const size_t at = lx.pos();
+      std::string name;
+      std::string_view ident;
+      if (lx.peek() == '"' || lx.peek() == '\'') {
+        if (!lx.quoted(name, fail)) {
+          return false;
+        }
+      } else if (lx.identifier(ident)) {
+        name = ident;
+      } else {
+        fail = lx.failHere("expected a field name, got " + lx.describeHere());
+        return false;
+      }
+      if (name.empty() || !names.insert(name).second) {
+        fail = Failure{at, name.empty() ? std::string("a field needs a name")
+                                        : "field '" + name + "' given twice"};
+        return false;
+      }
+      lx.skipSpace();
+      if (!lx.eat('=')) {
+        fail = lx.failHere("expected '=' after '" + name + "', got " + lx.describeHere());
+        return false;
+      }
+      lx.skipSpace();
+      out.names.append(toLs(name));
+    }
+    RawValue item;
+    if (!parseValue(lx, item, fail, depth + 1)) {
       return false;
     }
-    RawScalar s;
-    if (!parseScalar(lx, s, fail)) {
-      return false;
-    }
-    out.items.append(std::move(s));
-    const bool sep = separator(lx);
-    if (lx.eat(close)) {
-      return true; /* a trailing separator is fine */
-    }
-    if (!sep) {
-      fail = lx.failHere(std::string("expected ',' or '") + close + "', got " +
-                         lx.describeHere());
+    out.items.push_back(std::move(item));
+    if (!closedOrSeparated(lx, close, closed, fail)) {
       return false;
     }
   }
+  return true;
 }
 
 bool parseArgs(Lexer &lx, Invocation &out, Failure &fail)

@@ -84,10 +84,62 @@ formatLiteral(const Runtime &rt, const PropertyDef &def, const PropValue &value)
   case PropKind::Pointer:
     appendQuoted(out, formatRef(rt, value.asPointer()));
     return out;
+  case PropKind::List: {
+    const ListMeta *m = def.listMeta();
+    if (value.type() != PropValue::Type::List || !m->item) {
+      return bad(def, "not a list of its item def");
+    }
+    out += '[';
+    for (size_t i = 0; i < value.listSize(); i++) {
+      Result<std::string> item = formatLiteral(rt, *m->item, value.listItem(i));
+      if (!item.ok()) {
+        return detail::placedError(item.status(),
+                                   std::string(def.apiName().c_str()) + "[" +
+                                       std::to_string(i) + "]",
+                                   "item");
+      }
+      out += i ? ", " : "";
+      out += *item;
+    }
+    out += ']';
+    return out;
+  }
+  case PropKind::StructValue: {
+    if (value.type() != PropValue::Type::Struct) {
+      return bad(def, "not a struct value");
+    }
+    out += '{';
+    for (size_t i = 0; i < value.structSize(); i++) {
+      const char *name = value.structName(i).c_str();
+      const PropertyDef *field = def.structMeta()->find(name);
+      if (!field) {
+        return bad(def, std::string("no field '") + name + "'");
+      }
+      Result<std::string> item = formatLiteral(rt, *field, value.structValue(i));
+      if (!item.ok()) {
+        return detail::placedError(
+            item.status(), std::string(def.apiName().c_str()) + "." + name, name);
+      }
+      /* Bare: a def's field names are identifiers. */
+      out += i ? " " : "";
+      out += name;
+      out += '=';
+      out += *item;
+    }
+    out += '}';
+    return out;
+  }
+  case PropKind::Bytes: {
+    const std::optional<std::span<const uint8_t>> bytes = value.tryBytes();
+    if (!bytes) {
+      return bad(def, "not bytes");
+    }
+    out += "x\"";
+    appendHex(out, bytes->data(), bytes->size());
+    out += '"';
+    return out;
+  }
   case PropKind::Collection:
-  case PropKind::List:
-  case PropKind::StructValue:
-  case PropKind::Bytes:
     break;
   }
   return Status::error(StatusCode::Unsupported,
@@ -139,18 +191,85 @@ Result<double> number(const PropertyDef &def, const RawScalar &s)
 
 namespace {
 
+static_assert(kRawValueMaxDepth == kValueMaxDepth);
+
+Result<PropValue>
+literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw);
+
+/* A sequence as a list: each item is a literal of the item def. */
+Result<PropValue>
+listLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
+{
+  const ListMeta *m = def.listMeta();
+  if (!raw.isSequence() || !m->item) {
+    return bad(def, std::string("expected a list, as [a, b], got ") + raw.describe());
+  }
+  litestl::util::Vector<PropValue> items;
+  for (size_t i = 0; i < raw.items.size(); i++) {
+    Result<PropValue> v = literalValue(rt, *m->item, raw.items[i]);
+    if (!v.ok()) {
+      return detail::placedError(
+          v.status(),
+          std::string(def.apiName().c_str()) + "[" + std::to_string(i) + "]",
+          "item");
+    }
+    items.append(std::move(*v));
+  }
+  return PropValue::makeList(std::move(items));
+}
+
+/* A struct as a struct value: each field is a literal of the field's def. A field that
+ * isn't given is left out, and coerce() gives it its default. */
+Result<PropValue>
+structLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
+{
+  const StructMeta *m = def.structMeta();
+  if (raw.kind != RawValue::Kind::Struct) {
+    return bad(def,
+               std::string("expected a struct, as {name=value}, got ") + raw.describe());
+  }
+  litestl::util::Vector<PropValue::Field> fields;
+  for (size_t i = 0; i < raw.items.size(); i++) {
+    const char *name = raw.names[int(i)].c_str();
+    const PropertyDef *field = m->find(name);
+    if (!field) {
+      std::string msg = std::string(def.apiName().c_str()) + ": no field ";
+      appendQuoted(msg, name);
+      Status err = Status::error(StatusCode::InvalidArgument, msg.c_str());
+      Suggester sg(name);
+      for (int j = 0; j < m->count(); j++) {
+        sg.consider(m->at(j).apiName().c_str());
+      }
+      sg.addTo(err);
+      return err;
+    }
+    Result<PropValue> v = literalValue(rt, *field, raw.items[i]);
+    if (!v.ok()) {
+      return detail::placedError(
+          v.status(), std::string(def.apiName().c_str()) + "." + name, name);
+    }
+    fields.append({raw.names[int(i)], std::move(*v)});
+  }
+  return PropValue::makeStruct(std::move(fields));
+}
+
 /* A literal as a value of the def's kind, whatever its range, items and length are. */
 Result<PropValue>
 literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
 {
   const int comps = componentCount(def.kind());
   if (comps > 1) {
-    if (!raw.isTuple || int(raw.items.size()) != comps) {
-      return bad(def, "expected a tuple of " + std::to_string(comps) + " numbers");
+    const std::string want = "expected a tuple of " + std::to_string(comps) + " numbers";
+    if (!raw.isSequence() || int(raw.items.size()) != comps) {
+      return bad(def, want);
     }
     double c[16];
     for (int i = 0; i < comps; i++) {
-      Result<double> d = number(def, raw.items[i]);
+      const RawScalar *item = raw.items[size_t(i)].asScalar();
+      if (!item) {
+        return bad(def, want);
+      }
+      Result<double> d = number(def, *item);
       if (!d.ok()) {
         return d.status();
       }
@@ -158,19 +277,36 @@ literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
     }
     return PropValue::ofComponents(valueTypeFor(def.kind()), c);
   }
-  if (def.kind() == PropKind::List || def.kind() == PropKind::StructValue ||
-      def.kind() == PropKind::Bytes)
-  {
-    /* Before the tuple test: `[1, 2]` for a list is a tuple to the parser. */
-    return Status::error(StatusCode::Unsupported,
-                         (std::string(def.apiName().c_str()) + ": " +
-                          propKindName(def.kind()) + " values have no literal form")
-                             .c_str());
+  if (def.kind() == PropKind::List) {
+    return listLiteral(rt, def, raw);
   }
-  if (raw.isTuple || raw.items.size() != 1) {
-    return bad(def, "expected a single value, not a tuple");
+  if (def.kind() == PropKind::StructValue) {
+    return structLiteral(rt, def, raw);
   }
-  const RawScalar &s = raw.items[0];
+  if (def.kind() == PropKind::Bytes) {
+    if (raw.kind != RawValue::Kind::Bytes) {
+      return bad(def, std::string("expected bytes, as x\"00ff\", got ") + raw.describe());
+    }
+    return PropValue::makeBytes({raw.bytes.data(), size_t(raw.bytes.size())});
+  }
+  if (def.kind() == PropKind::Flags && raw.isSequence()) {
+    /* [A, B]: the keys, which coerce() turns into the flags. */
+    litestl::util::Vector<PropValue> keys;
+    for (const RawValue &item : raw.items) {
+      const RawScalar *key = item.asScalar();
+      if (!key || key->kind == RawScalar::Kind::Number) {
+        return bad(def, "expected flag keys, as [A, B]");
+      }
+      keys.append(PropValue::ofString(key->text.c_str()));
+    }
+    return PropValue::makeList(std::move(keys));
+  }
+  if (!raw.asScalar()) {
+    return bad(def,
+               std::string("expected a single value, not ") +
+                   (raw.isSequence() ? "a tuple" : raw.describe()));
+  }
+  const RawScalar &s = raw.scalar;
   const char *text = s.text.c_str();
   switch (def.kind()) {
   case PropKind::Bool:
@@ -260,12 +396,10 @@ Status checkLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &r
 Result<PropValue> parsePointer(Context &ctx, const PropertyDef &def, const RawValue &raw)
 {
   Runtime &rt = ctx.runtime();
-  if (raw.isTuple || raw.items.size() != 1 ||
-      raw.items[0].kind != RawScalar::Kind::String)
-  {
+  if (!raw.asString()) {
     return parseLiteral(rt, def, raw); /* says why not */
   }
-  const std::string_view s = raw.items[0].text.c_str();
+  const std::string_view s = raw.scalar.text.c_str();
   const size_t start = s.find_first_not_of(" \t");
   Result<PropValue> value = PropValue();
   if (start == std::string_view::npos || s[start] == '@') {

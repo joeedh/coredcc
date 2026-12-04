@@ -169,10 +169,11 @@ Status checkPart(const PropertyDef &part, const std::string &what, std::string &
   return Status::error(StatusCode::InvalidArgument, why.c_str());
 }
 
-/* An error from inside a list or struct, with the place in front of it. The inner def's
- * message starts with its own name ("item: ...", "position: ..."), which the place
- * replaces: "stops[3]: ...", "stops[3].position: ...". */
-Status placed(const Status &inner, const std::string &place, const char *innerName)
+} // namespace
+
+Status detail::placedError(const Status &inner,
+                           const std::string &place,
+                           const char *innerName)
 {
   std::string_view msg = inner.message();
   const std::string_view own = innerName;
@@ -191,6 +192,13 @@ Status placed(const Status &inner, const std::string &place, const char *innerNa
     out.suggest(s.c_str());
   }
   return out;
+}
+
+namespace {
+
+Status placed(const Status &inner, const std::string &place, const char *innerName)
+{
+  return detail::placedError(inner, place, innerName);
 }
 
 Status mismatch(const PropertyDef &def, const PropValue &v)
@@ -329,21 +337,21 @@ Status validateCompound(const PropertyDef &def, std::string &why)
     {
       return fail("the count range must be ordered and within 0 to 2^24");
     }
-  } else if (const StructMeta *m = def.structMeta()) {
-    if (size_t(m->count()) > kStructMaxFields) {
+  } else if (const StructMeta *st = def.structMeta()) {
+    if (size_t(st->count()) > kStructMaxFields) {
       return fail("more than 2^16 fields");
     }
-    for (int i = 0; i < m->count(); i++) {
-      const std::string field = m->at(i).apiName().c_str();
-      CDCC_TRY(checkPart(m->at(i), "field '" + field + "'", why));
+    for (int i = 0; i < st->count(); i++) {
+      const std::string field = st->at(i).apiName().c_str();
+      CDCC_TRY(checkPart(st->at(i), "field '" + field + "'", why));
       for (int j = 0; j < i; j++) {
-        if (m->at(j).apiName() == m->at(i).apiName()) {
+        if (st->at(j).apiName() == st->at(i).apiName()) {
           return fail("two fields are called '" + field + "'");
         }
       }
     }
-  } else if (const BytesMeta *m = def.bytesMeta()) {
-    if (m->maxSize < 0 || m->maxSize > int64_t(kBytesMaxSize)) {
+  } else if (const BytesMeta *bytes = def.bytesMeta()) {
+    if (bytes->maxSize < 0 || bytes->maxSize > int64_t(kBytesMaxSize)) {
       return fail("maxSize must be within 0 to 64 MiB");
     }
     return Status();

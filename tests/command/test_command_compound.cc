@@ -1,8 +1,9 @@
 /* Commands with list, struct and bytes inputs and outputs: they run, aren't remembered,
- * have no literal form yet, and show in a UI by their parts. */
+ * are written as literals, and show in a UI by their parts. */
 #include "command_fixture.h"
 
 #include "coredcc/api/format.h"
+#include "coredcc/parse/invocation.h"
 
 #include <cstring>
 #include <string>
@@ -109,17 +110,31 @@ static void test_run_and_remember()
   items.append(PropValue::ofString("two"));
   test_assert(hasText(bad.set("faces", PropValue::ofList(std::move(items))), "faces[1]"));
 
-  /* No literal form yet, in either direction. */
-  Result<PropertyBag> text = invoke(s.ctx, "compound.take(faces=[1, 2])");
-  test_assert(text.status().code() == StatusCode::Unsupported &&
-              hasText(text.status(), "List values have no literal form"));
-  test_assert(formatLiteral(s.w.rt, facesDef(), PropValue::ofInts(ids)).status().code() ==
-              StatusCode::Unsupported);
-  test_assert(formatLiteral(s.w.rt, stopDef(), stopDef().defaultValue()).status().code() ==
-              StatusCode::Unsupported);
-  test_assert(formatLiteral(s.w.rt, PropertyDef::bytesProp("b"), PropValue::ofBytes({}))
-                  .status()
-                  .code() == StatusCode::Unsupported);
+  /* By text: a sequence is a list for a List input, in either bracket. */
+  test_assert(invoke(s.ctx, "compound.take(faces=[1, 2] stop={weight=5})").ok());
+  const int64_t two[2] = {1, 2};
+  test_assert(g_faces == PropValue::ofInts(two));
+  test_assert(*g_stop.field("weight") == PropValue::ofInt(5) &&
+              *g_stop.field("position") == PropValue::ofFloat(0));
+  test_assert(invoke(s.ctx, "compound.take(faces=(4 5 6))").ok() && g_faces.listSize() == 3);
+  test_assert(invoke(s.ctx, "compound.take(faces=[])").ok() && g_faces.listSize() == 0);
+  Result<PropertyBag> text = invoke(s.ctx, "compound.take(faces=[1, x])");
+  test_assert(hasText(text.status(), "faces[1]: expected a number, got 'x'"));
+  text = invoke(s.ctx, "compound.take(faces=3)");
+  test_assert(hasText(text.status(), "faces: expected a list, as [a, b], got a number"));
+  text = invoke(s.ctx, "compound.take(stop={positon=1})");
+  test_assert(hasText(text.status(), "stop: no field \"positon\"") &&
+              text.status().suggestions().size() > 0);
+  text = invoke(s.ctx, "compound.take(stop={position=(1, 2)})");
+  test_assert(hasText(text.status(), "stop.position: expected a single value, not a tuple"));
+  text = invoke(s.ctx, "compound.take(stop=[1])");
+  test_assert(hasText(text.status(), "expected a struct, as {name=value}, got a sequence"));
+  text = invoke(s.ctx, "compound.take(amount=[1])");
+  test_assert(hasText(text.status(), "expected a single value, not a tuple"));
+  text = invoke(s.ctx, "compound.take(amount={a=1})");
+  test_assert(hasText(text.status(), "expected a single value, not a struct"));
+  text = invoke(s.ctx, "compound.take(amount=x'00')");
+  test_assert(hasText(text.status(), "expected a single value, not bytes"));
   /* The globals would hold their payloads past the leak check. */
   g_faces = PropValue();
   g_stop = PropValue();
@@ -160,9 +175,109 @@ static void test_display()
               StatusCode::Unsupported);
 }
 
+/* Each kind as a literal, there and back. */
+static void test_literals()
+{
+  Setup s;
+  const Runtime &rt = s.w.rt;
+  const auto raw = [](const std::string &literal) {
+    Result<Invocation> inv = parseInvocation("c(v=" + literal + ")");
+    test_assert(inv.ok());
+    return inv.ok() ? inv->args[0].value : RawValue();
+  };
+  const auto round = [&](const PropertyDef &def, const PropValue &v, const char *want) {
+    Result<std::string> text = formatLiteral(rt, def, v);
+    if (!text.ok() || *text != want) {
+      fprintf(stderr, "literal was: %s\n", text.ok() ? text->c_str() : text.status().message());
+      return false;
+    }
+    Result<PropValue> back = parseLiteral(rt, def, raw(*text));
+    return back.ok() && *back == v;
+  };
+  const int64_t ids[3] = {3, 7, 12};
+  test_assert(round(facesDef(), PropValue::ofInts(ids), "[3, 7, 12]"));
+  test_assert(round(facesDef(), PropValue::ofInts({}), "[]"));
+
+  /* A list of structs with every kind of field: a vector is (...), a list [...]. */
+  litestl::util::Vector<PropertyDef> fields;
+  fields.append(PropertyDef::floatProp("position"));
+  fields.append(PropertyDef::vecProp("color", 3));
+  fields.append(PropertyDef::enumProp("mode").item("A", 0).item("B", 1));
+  fields.append(PropertyDef::flagsProp("flags").item("X", 1).item("Y", 2));
+  fields.append(PropertyDef::stringProp("label"));
+  fields.append(PropertyDef::boolProp("on"));
+  fields.append(PropertyDef::bytesProp("key"));
+  fields.append(PropertyDef::listProp("weights", PropertyDef::floatProp("w")));
+  const PropertyDef ramp = PropertyDef::listProp(
+      "stops", PropertyDef::structProp("stop", std::move(fields)));
+  test_assert(ramp.validate().ok());
+  const uint8_t key[2] = {0xab, 0x01};
+  const double w[2] = {0.5, 2};
+  litestl::util::Vector<PropValue::Field> f;
+  f.append({litestl::util::string("position"), PropValue::ofFloat(0.25)});
+  f.append({litestl::util::string("color"), PropValue::ofVec3(1, 0, 0.5)});
+  f.append({litestl::util::string("mode"), PropValue::ofEnum(1)});
+  f.append({litestl::util::string("flags"), PropValue::ofFlags(3)});
+  f.append({litestl::util::string("label"), PropValue::ofString("a \"b\"")});
+  f.append({litestl::util::string("on"), PropValue::ofBool(true)});
+  f.append({litestl::util::string("key"), PropValue::ofBytes(key)});
+  f.append({litestl::util::string("weights"), PropValue::ofNumbers(w)});
+  litestl::util::Vector<PropValue> stops;
+  stops.append(PropValue::ofStruct(std::move(f)));
+  stops.append(*coerce(*ramp.listMeta()->item, PropValue::ofStruct({})));
+  test_assert(round(ramp,
+                    PropValue::ofList(std::move(stops)),
+                    "[{position=0.25 color=(1, 0, 0.5) mode=B flags=\"X|Y\" label=\"a \\\"b\\\"\" "
+                    "on=true key=x\"ab01\" weights=[0.5, 2]}, "
+                    "{position=0 color=(0, 0, 0) mode=A flags=0 label=\"\" on=false key=x\"\" "
+                    "weights=[]}]"));
+
+  /* A sequence is what the def makes of it. */
+  const PropertyDef vec = PropertyDef::vecProp("offset", 3);
+  test_assert(*parseLiteral(rt, vec, raw("[0, 0, 1]")) == PropValue::ofVec3(0, 0, 1));
+  test_assert(*parseLiteral(rt, vec, raw("(0, 0, 1)")) == PropValue::ofVec3(0, 0, 1));
+  test_assert(hasText(parseLiteral(rt, vec, raw("[0, [0], 1]")).status(),
+                      "expected a tuple of 3 numbers"));
+  test_assert(hasText(parseLiteral(rt, vec, raw("{x=0}")).status(), "expected a tuple of 3"));
+  const PropertyDef flags = PropertyDef::flagsProp("modes").item("A", 1).item("B", 2);
+  test_assert(*parseLiteral(rt, flags, raw("[A, B]")) == PropValue::ofFlags(3));
+  test_assert(*parseLiteral(rt, flags, raw("['A']")) == PropValue::ofFlags(1));
+  test_assert(*parseLiteral(rt, flags, raw("[]")) == PropValue::ofFlags(0));
+  test_assert(*parseLiteral(rt, flags, raw("\"A|B\"")) == PropValue::ofFlags(3));
+  test_assert(hasText(parseLiteral(rt, flags, raw("[A, C]")).status(), "no flag 'C'"));
+  test_assert(hasText(parseLiteral(rt, flags, raw("[1]")).status(), "expected flag keys"));
+  /* An Enum takes a key, not a sequence of one. */
+  const PropertyDef mode = PropertyDef::enumProp("mode").item("A", 0).item("B", 1);
+  test_assert(!parseLiteral(rt, mode, raw("[B]")).ok());
+  /* A list of lists, and errors that name the place. */
+  const PropertyDef grid = PropertyDef::listProp("grid", facesDef());
+  Result<PropValue> g = parseLiteral(rt, grid, raw("[[1, 2], [], (3)]"));
+  test_assert(g.ok() && g->listSize() == 3 && g->listItem(2).listSize() == 1);
+  test_assert(hasText(parseLiteral(rt, grid, raw("[[1], [2, a]]")).status(),
+                      "grid[1][1]: expected a number, got 'a'"));
+  test_assert(hasText(parseLiteral(rt, grid, raw("[[1], 2]")).status(),
+                      "grid[1]: expected a list"));
+  /* The def's limits apply to a literal, by coerce. */
+  test_assert(hasText(
+      parseLiteral(rt, PropertyDef(facesDef()).countRange(0, 1), raw("[1, 2]")).status(),
+      "2 items, and it takes 0 to 1"));
+  const PropertyDef small = PropertyDef::bytesProp("key").maxSize(1);
+  test_assert(hasText(parseLiteral(rt, small, raw("x'0000'")).status(), "2 bytes"));
+  test_assert(hasText(parseLiteral(rt, small, raw("'00'")).status(),
+                      "expected bytes, as x\"00ff\", got a string"));
+  /* checkLiteral agrees, for a layout's validation. */
+  test_assert(checkLiteral(rt, facesDef(), raw("[1, 2]")).ok());
+  test_assert(!checkLiteral(rt, facesDef(), raw("[1, {}]")).ok());
+  /* A value that isn't of its def is an error, not a failed check. */
+  test_assert(!formatLiteral(rt, facesDef(), PropValue::ofInt(1)).ok());
+  test_assert(!formatLiteral(rt, stopDef(), PropValue::ofInts({})).ok());
+  test_assert(!formatLiteral(rt, small, PropValue::ofInt(1)).ok());
+}
+
 int main()
 {
   test_run_and_remember();
   test_display();
+  test_literals();
   return test_end();
 }

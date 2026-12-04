@@ -291,12 +291,11 @@ private:
   Status
   argument(int i, const LayoutAttr &a, const PropertyDef &in, const InvocationArg &arg)
   {
-    const bool text = !arg.value.isTuple && arg.value.items.size() == 1 &&
-                      arg.value.items[0].kind == RawScalar::Kind::String;
+    const bool text = arg.value.asString() != nullptr;
     if (in.kind() != PropKind::Pointer || !text) {
       return checkLiteral(rt_, in, arg.value);
     }
-    const std::string_view s = arg.value.items[0].text.c_str();
+    const std::string_view s = arg.value.scalar.text.c_str();
     const size_t first = s.find_first_not_of(" \t");
     if (first == std::string_view::npos || s[first] == '@') {
       Result<StableRef> ref = parseRef(rt_, s);

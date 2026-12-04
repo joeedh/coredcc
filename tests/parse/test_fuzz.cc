@@ -31,10 +31,12 @@ static const char *const kInvocationCorpus[] = {
     "c(v=[1 2,3,] s=\"a\\tb\" e=X)",
     "view.frame",
     "c(x=-0 y=1e10 z=() w=.5e-3)",
+    "ramp.add(stop={position=0.5 color=(1, 0, 0, 1)} faces=[3, 7, 12] key=x\"00ff10\")",
+    "c(g=[[1, 2], (3), []] s=[{p=0}, {p=1 'my name'={}}] k=x'')",
 };
 
 /* Bytes that matter to the grammars, so mutations reach deep states. */
-static const char kInteresting[] = "abzAZ_09#.[]()\"'\\=,+-eE \t\n";
+static const char kInteresting[] = "abzAZ_09#.[](){}x\"'\\=,+-eE \t\n";
 
 static std::string mutate(SplitMix64 &rng, std::string s)
 {
