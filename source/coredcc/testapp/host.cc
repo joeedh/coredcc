@@ -128,6 +128,10 @@ struct Data {
   double level = 0;
   int64_t focus = 0;
   RefCell active{RefKind::Weak};
+  /* A list of struct values, a list of numbers, and bytes. */
+  PropValue stops = PropValue::ofList({});
+  litestl::util::Vector<double> weights;
+  litestl::util::Vector<uint8_t> blob;
 };
 
 inline const StructId kData = StructId::of("TestApp");
@@ -318,6 +322,17 @@ private:
     s.addCollection(PropertyDef::collectionProp("graphs", StructId::of(kGraphDefType)),
                     graphsAccessor());
     s.addField(PropertyDef::intProp("big"), &Data::big);
+    {
+      litestl::util::Vector<PropertyDef> stop;
+      stop.append(PropertyDef::floatProp("position").range(0, 1));
+      stop.append(PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1));
+      s.addField(PropertyDef::listProp(
+                     "stops", PropertyDef::structProp("stop", std::move(stop))),
+                 &Data::stops);
+      s.addField(PropertyDef::listProp("weights", PropertyDef::floatProp("weight")),
+                 &Data::weights);
+      s.addField(PropertyDef::bytesProp("blob").maxSize(1 << 16), &Data::blob);
+    }
     addItemMembers(s, data_.active);
     s.addField(PropertyDef::floatProp("level").range(0, 1).dynamic(
                    [](PropertyDef &d, const void *owner) {

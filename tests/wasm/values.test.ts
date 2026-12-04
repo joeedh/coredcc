@@ -230,6 +230,47 @@ test('a property that takes a list of keys', () => {
   assert.deepEqual(cdcc.get(ctx, 'offset'), [1, 2, 3])
 })
 
+test('members by path, and the path reader', () => {
+  cdcc.set(ctx, 'weights', [0.5, 1.5, 2.5, 3.5, 4.5])
+  assert.deepEqual(cdcc.get(ctx, 'weights'), [0.5, 1.5, 2.5, 3.5, 4.5])
+  cdcc.set(ctx, 'weights', [1, 2, 3]) /* a vector, which a list of numbers takes */
+  assert.deepEqual(cdcc.get(ctx, 'weights'), [1, 2, 3])
+  cdcc.set(ctx, 'stops', [{position: 0.25, mode: 'NEGATE'}, {position: 2}])
+  const stops = cdcc.get(ctx, 'stops') as {[name: string]: Value}[]
+  assert.deepEqual(stops.map((s) => [s.position, s.mode]), [
+    [0.25, 1],
+    [1, 0], /* clamped, and the default */
+  ])
+  cdcc.set(ctx, 'blob', new Uint8Array([1, 2, 255]))
+  assert.deepEqual(Array.from(cdcc.get(ctx, 'blob') as Uint8Array), [1, 2, 255])
+  assert.throws(
+    () => cdcc.set(ctx, 'stops', [{position: 'x'}] as unknown as Writable),
+    (e: unknown) => e instanceof ScriptError && e.message.includes('stops[0].position')
+  )
+
+  /* The reader's packed form nests: a list of numbers, a list of struct values, bytes. */
+  const reader = new cdcc.PathReader(ctx, ['weights', 'stops', 'blob', 'count'])
+  reader.read()
+  assert.deepEqual(reader.value(0), [1, 2, 3])
+  const read = reader.value(1) as {[name: string]: Value}[]
+  assert.equal(read.length, 2)
+  assert.equal(Object.getPrototypeOf(read[0]), null)
+  assert.deepEqual(read.map((s) => [s.position, s.mode]), [
+    [0.25, 1],
+    [1, 0],
+  ])
+  const blob = reader.value(2)
+  assert.ok(blob instanceof Uint8Array)
+  assert.deepEqual(Array.from(blob as Uint8Array), [1, 2, 255])
+  /* What it reads again after a change. */
+  cdcc.set(ctx, 'weights', [])
+  cdcc.set(ctx, 'blob', new Uint8Array(0))
+  reader.read()
+  assert.deepEqual(reader.value(0), [])
+  assert.equal((reader.value(2) as Uint8Array).length, 0)
+  reader[Symbol.dispose]()
+})
+
 test('large lists cross in one call each way', () => {
   const n = 100000
   const floats = Float64Array.from({length: n}, (_, i) => i + 0.5)

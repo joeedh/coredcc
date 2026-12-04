@@ -274,9 +274,106 @@ static void test_literals()
   test_assert(!formatLiteral(rt, small, PropValue::ofInt(1)).ok());
 }
 
+/* Struct members of the three kinds: read and written whole by path, undone, watched. */
+static void test_members()
+{
+  Setup s;
+  Context &ctx = s.ctx;
+  const auto stopOf = [](double position, PropValue mode) {
+    litestl::util::Vector<PropValue::Field> f;
+    f.append({litestl::util::string("position"), PropValue::ofFloat(position)});
+    f.append({litestl::util::string("mode"), std::move(mode)});
+    return PropValue::ofStruct(std::move(f));
+  };
+  const auto listOf = [](std::initializer_list<PropValue> items) {
+    litestl::util::Vector<PropValue> v;
+    for (const PropValue &p : items) {
+      v.append(p);
+    }
+    return PropValue::ofList(std::move(v));
+  };
+  /* A member that keeps its value: what is read is what the def made of what was set. */
+  test_assert(getValue(ctx, "tool.stops")->listSize() == 0);
+  test_assert(
+      setValue(ctx, "tool.stops", listOf({stopOf(0.25, PropValue::ofString("NEGATE"))})).ok());
+  Result<PropValue> stops = getValue(ctx, "tool.stops");
+  test_assert(stops.ok() && stops->listSize() == 1);
+  const PropValue first = stops->listItem(0);
+  test_assert(first.structSize() == 3 && *first.field("mode") == PropValue::ofEnum(1));
+  test_assert(*first.field("color") == PropValue::ofVec3(0, 0, 0));
+  /* Two reads share the payload the member keeps. */
+  test_assert(getValue(ctx, "tool.stops")->sharesPayload(*stops));
+  test_assert(stops->sharesPayload(s.w.tool.stops));
+  /* A value the def refuses leaves the member as it was, and names the place. */
+  Status bad = setValue(ctx, "tool.stops", listOf({stopOf(0.5, PropValue::ofString("UP"))}));
+  test_assert(hasText(bad, "stops[0].mode") && getValue(ctx, "tool.stops")->sharesPayload(*stops));
+
+  /* Vectors in the struct, made into values at each read. */
+  const double w[3] = {0.5, 1.5, 2};
+  test_assert(setValue(ctx, "tool.weights", PropValue::ofNumbers(w)).ok());
+  test_assert(s.w.tool.weights.size() == 3 && s.w.tool.weights[2] == 2.0);
+  test_assert(*getValue(ctx, "tool.weights") == PropValue::ofNumbers(w));
+  test_assert(setValue(ctx, "tool.weights", PropValue::ofVec2(7, 8)).ok()); /* a script's array */
+  test_assert(s.w.tool.weights.size() == 2 && s.w.tool.weights[0] == 7.0);
+  const int64_t ids[2] = {5, -6};
+  test_assert(setValue(ctx, "tool.ids", PropValue::ofInts(ids)).ok());
+  test_assert(s.w.tool.ids.size() == 2 && s.w.tool.ids[1] == -6);
+  test_assert(*getValue(ctx, "tool.ids") == PropValue::ofInts(ids));
+  /* An Int that the field's type can't hold is refused, and the field keeps what it had. */
+  const int64_t wide[2] = {1, int64_t(1) << 40};
+  test_assert(setValue(ctx, "tool.ids", PropValue::ofInts(wide)).code() ==
+              StatusCode::OutOfRange);
+  test_assert(s.w.tool.ids.size() == 2 && s.w.tool.ids[0] == 5);
+  test_assert(setValue(ctx, "tool.tags", listOf({PropValue::ofString("a"), PropValue::ofString("")}))
+                  .ok());
+  test_assert(s.w.tool.tags.size() == 2 && strcmp(s.w.tool.tags[0].c_str(), "a") == 0);
+  test_assert(getValue(ctx, "tool.tags")->listItem(1) == PropValue::ofString(""));
+  const uint8_t raw[3] = {1, 2, 3};
+  test_assert(setValue(ctx, "tool.blob", PropValue::ofBytes(raw)).ok());
+  test_assert(s.w.tool.blob.size() == 3 && s.w.tool.blob[2] == 3);
+  test_assert(*getValue(ctx, "tool.blob") == PropValue::ofBytes(raw));
+  uint8_t big[17] = {};
+  test_assert(hasText(setValue(ctx, "tool.blob", PropValue::ofBytes(big)), "17 bytes"));
+  test_assert(setValue(ctx, "tool.blob", PropValue::ofBytes({})).ok() && s.w.tool.blob.size() == 0);
+  test_assert(!setValue(ctx, "tool.weights", PropValue::ofBytes(raw)).ok());
+
+  /* With undo: one step each, and the old value comes back whole. */
+  const PropValue two = listOf({stopOf(0, PropValue::ofEnum(0)), stopOf(1, PropValue::ofEnum(1))});
+  test_assert(setValueUndo(ctx, "tool.stops", two).ok());
+  test_assert(getValue(ctx, "tool.stops")->listSize() == 2);
+  test_assert(setValueUndo(ctx, "tool.weights", PropValue::ofNumbers(w)).ok());
+  test_assert(s.ex.undo(ctx).ok() && s.w.tool.weights.size() == 2);
+  test_assert(s.ex.undo(ctx).ok() && *getValue(ctx, "tool.stops") == *stops);
+  test_assert(s.ex.redo(ctx).ok() && getValue(ctx, "tool.stops")->listSize() == 2);
+  test_assert(s.ex.redo(ctx).ok() && s.w.tool.weights.size() == 3);
+
+  /* A watcher hears a change of the whole value, and not a set of an equal one. */
+  ChangeBus &bus = s.w.rt.ext<ChangeBus>();
+  int heard = 0;
+  PropValue last;
+  Result<ScopedConnection> watch =
+      bus.watch(ctx, "tool.weights", [&](const PropValue &v, const Status &) {
+        heard++;
+        last = v;
+      });
+  test_assert(watch.ok());
+  bus.flush();
+  const int before = heard;
+  test_assert(setValue(ctx, "tool.weights", PropValue::ofNumbers(w)).ok());
+  bus.flush();
+  test_assert(heard == before); /* the same numbers */
+  test_assert(setValue(ctx, "tool.weights", PropValue::ofVec2(1, 2)).ok());
+  bus.flush();
+  test_assert(heard == before + 1 && last.listSize() == 2);
+  last = PropValue();
+  /* The values the fixture holds are freed before the leak check. */
+  s.w.tool.stops = PropValue();
+}
+
 int main()
 {
   test_run_and_remember();
+  test_members();
   test_display();
   test_literals();
   return test_end();

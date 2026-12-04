@@ -53,6 +53,12 @@ struct Tool {
   int activeBrush = 0;
   bool locked = false;
   int guarded = 0;
+  /* One member of each compound kind, and each way of keeping one. */
+  PropValue stops = PropValue::ofList({});
+  litestl::util::Vector<double> weights;
+  litestl::util::Vector<int32_t> ids;
+  litestl::util::Vector<litestl::util::string> tags;
+  litestl::util::Vector<uint8_t> blob;
 };
 
 struct Scene {
@@ -204,6 +210,21 @@ inline void registerStructs(Runtime &rt, Scene &scene, Tool &tool)
         def.range(0, static_cast<Tool *>(self.data)->count - 1);
       });
   t.addField(PropertyDef::boolProp("locked"), &Tool::locked);
+  {
+    litestl::util::Vector<PropertyDef> stop;
+    stop.append(PropertyDef::floatProp("position").range(0, 1));
+    stop.append(PropertyDef::vecProp("color", 3));
+    stop.append(PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1));
+    t.addField(PropertyDef::listProp(
+                   "stops", PropertyDef::structProp("stop", std::move(stop))),
+               &Tool::stops);
+    t.addField(PropertyDef::listProp("weights", PropertyDef::floatProp("w")),
+               &Tool::weights);
+    t.addField(PropertyDef::listProp("ids", PropertyDef::intProp("id")), &Tool::ids);
+    t.addField(PropertyDef::listProp("tags", PropertyDef::stringProp("tag")),
+               &Tool::tags);
+    t.addField(PropertyDef::bytesProp("blob").maxSize(16), &Tool::blob);
+  }
   t.addField(PropertyDef::intProp("guarded"), &Tool::guarded)
       .dynamic([](PropertyDef &def, const PointerRef &self, Context &) {
         if (static_cast<Tool *>(self.data)->locked) {

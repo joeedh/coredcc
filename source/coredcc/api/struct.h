@@ -15,7 +15,9 @@
 #include "litestl/util/map.h"
 #include "litestl/util/vector.h"
 
+#include <cstring>
 #include <limits>
+#include <span>
 #include <string_view>
 #include <type_traits>
 
@@ -236,7 +238,12 @@ public:
 
   ApiMember &add(PropertyDef def, ValueAccessor accessor);
   /** A value member stored in a field of T: bool, an integer, an enum, float, double,
-   * litestl string, or a float/double array of the def's component count. */
+   * litestl string, or a float/double array of the def's component count.
+   *
+   * For a List, StructValue or Bytes def: a PropValue field, which keeps the value as it
+   * is set (the def has coerced it); a litestl Vector of doubles, floats, integers,
+   * bools or strings for a list of those, which is made into a value at each read; and a
+   * Vector<uint8_t> for bytes. */
   template <class T, class M> ApiMember &addField(PropertyDef def, M T::*field);
   ApiMember &addPointer(PropertyDef def, PointerAccessor accessor);
   ApiMember &addCollection(PropertyDef def, CollectionAccessor accessor);
@@ -351,6 +358,15 @@ private:
 
 namespace detail {
 
+/* The item type of a litestl Vector field, or void. */
+template <class M> struct VectorItem {
+  using type = void;
+};
+template <class E, int N> struct VectorItem<litestl::util::Vector<E, N>> {
+  using type = E;
+};
+
+
 template <class M> PropValue fieldToValue(const M &field, PropKind kind)
 {
   if constexpr (std::is_array_v<M>) {
@@ -359,6 +375,30 @@ template <class M> PropValue fieldToValue(const M &field, PropKind kind)
       c[i] = double(field[i]);
     }
     return PropValue::ofComponents(valueTypeFor(kind), c);
+  } else if constexpr (std::is_same_v<M, PropValue>) {
+    /* A member that keeps its value: a read is a copy, which for a list, a struct value
+     * and bytes is a count. */
+    return field;
+  } else if constexpr (std::is_same_v<M, litestl::util::Vector<uint8_t>>) {
+    return PropValue::ofBytes({field.data(), size_t(field.size())});
+  } else if constexpr (!std::is_void_v<typename VectorItem<M>::type>) {
+    /* A list made at each read: for a member read often, keep a PropValue instead. */
+    using E = typename VectorItem<M>::type;
+    litestl::util::Vector<PropValue> items;
+    for (const E &item : field) {
+      if constexpr (std::is_same_v<E, litestl::util::string>) {
+        items.append(PropValue::ofString(item.c_str()));
+      } else if constexpr (std::is_same_v<E, bool>) {
+        items.append(PropValue::ofBool(item));
+      } else if constexpr (std::is_floating_point_v<E>) {
+        items.append(PropValue::ofFloat(double(item)));
+      } else if constexpr (std::is_integral_v<E>) {
+        items.append(PropValue::ofInt(int64_t(item)));
+      } else {
+        static_assert(sizeof(E) == 0, "unsupported item type for a Vector field");
+      }
+    }
+    return PropValue::ofList(std::move(items));
   } else if constexpr (std::is_same_v<M, litestl::util::string>) {
     return PropValue::ofString(field.c_str());
   } else if constexpr (std::is_same_v<M, bool>) {
@@ -387,6 +427,23 @@ template <class M> Status valueToField(const PropValue &v, M &field)
     for (int i = 0; i < arrayLength<M>(); i++) {
       field[i] = std::remove_extent_t<M>(v.component(i));
     }
+  } else if constexpr (std::is_same_v<M, PropValue>) {
+    field = v;
+  } else if constexpr (std::is_same_v<M, litestl::util::Vector<uint8_t>>) {
+    const std::span<const uint8_t> bytes = v.asBytes();
+    field.resize(bytes.size());
+    if (!bytes.empty()) {
+      memcpy(field.data(), bytes.data(), bytes.size());
+    }
+  } else if constexpr (!std::is_void_v<typename VectorItem<M>::type>) {
+    using E = typename VectorItem<M>::type;
+    M items;
+    for (size_t i = 0; i < v.listSize(); i++) {
+      E item{};
+      CDCC_TRY(valueToField(v.listItem(i), item)); /* an Int too large for E is refused */
+      items.append(std::move(item));
+    }
+    field = std::move(items);
   } else if constexpr (std::is_same_v<M, litestl::util::string>) {
     field = v.asString();
   } else if constexpr (std::is_same_v<M, bool>) {
