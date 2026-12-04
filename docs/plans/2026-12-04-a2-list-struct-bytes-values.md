@@ -1,7 +1,8 @@
 # A2: list, struct and bytes values (2026-12-04)
 
 - **Status:** draft 2, revised after one pressure test (§10), which broke seven of draft 1's twelve claims.
-  The revision has not been tested again, and nothing is built. Four questions for the owner are in §9.
+  The owner answered the four questions of §9 on 2026-12-04, each as recommended. The revision is under a
+  second pressure test; V0 is being built meanwhile, since it changes no behaviour.
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
 - **Verified against:** coredcc master `1345679`, by a survey that read every use of `PropValue` and `PropKind`,
@@ -362,6 +363,11 @@
   form, and aren't in V4.
 
 ## 9. Questions for the owner
+**Answered 2026-12-04: "Yes to all", each as recommended.** So: V0 to V5 start before the optional-properties
+plan, which then rebases and covers three more kinds; the type is `Struct`, "struct value" in prose; P2
+changes the id-text inputs and outputs to lists, with the hosts told a stage ahead and landing together; an
+array of strings from a script becomes a list, and a `Uint8Array` becomes bytes at every length.
+
 1. **May V0 to V5 start before the optional-properties plan?** They hold no pointers and change no rule that
    plan changes, but they touch the same files, so plan 13 then rebases and covers three more kinds. P1
    and P2 wait for its O2 either way. Recommended: yes, if that plan's pressure test isn't called soon;
