@@ -16,6 +16,7 @@
 #include "coredcc/lib/library.h"
 #include "coredcc/scene/render_geometry.h"
 
+#include <string>
 #include <string_view>
 
 namespace coredcc {
@@ -53,6 +54,23 @@ std::string_view activeAttribute(const Library &lib, BlockHandle block, Geometry
  */
 Status
 setActiveAttribute(Library &lib, BlockHandle block, GeometryRole role, std::string_view set);
+
+/**
+ * The name to ask `block` for when a material asks for `name`, into `out`:
+ *
+ * - a name with a set (`uv:detail`), or one that isn't a role's, as it is;
+ * - a bare role whose active set is named: `uv` becomes `uv:lightmap`, and `tangent`
+ * becomes `tangent:lightmap`, the tangents of the active UV set;
+ * - a bare role with no active set, as it is. A block with one unnamed set answers that.
+ *
+ * A renderer calls it for each name before each update, and gives its GeometryBuffers the
+ * result when that differs from the name they have (GeometryBuffers::retarget). The
+ * block's version doesn't change with its active set, so this is what notices.
+ */
+void resolveGeometryName(const Library &lib,
+                         BlockHandle block,
+                         std::string_view name,
+                         std::string &out);
 
 /** Registers `core.attribute.setActive`, once. registerSceneCommands calls it, and so
  * does the first write of a name by path. */

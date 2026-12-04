@@ -261,9 +261,27 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   duplicate, and brings it with an append. `core.block.attach` can't make one.
 - **A command that renames or deletes a set** runs `core.attribute.setActive` too, as a sub-command, so that
   one undo covers both. It may do so even if it has no `redo`.
-- **Not built yet:** a renderer turning a bare role into the active set's name (`resolveGeometryName`) and
-  giving its buffers another name (`GeometryBuffers::retarget`), and functions for scripts. They are stages
-  B2 and B3 of [the plan](plans/2026-12-03-a3b-active-attributes.md).
+- **What a renderer does with them.** A block is never asked which of its sets is the default: a bare role
+  is turned into a named set before the block is asked.
+  ```cpp
+  std::string name;
+  for (size_t i = 0; i < asked.size(); i++) {           /* the names the materials asked for */
+    resolveGeometryName(lib, owner.block, asked[i], name);
+    buffers.retarget(int(i), name);                      /* nothing, when it has that name */
+  }
+  Status s = buffers.update(ctx, owner.block);
+  ```
+  - `resolveGeometryName` gives `uv:lightmap` for `uv` when `lightmap` is active, `tangent:lightmap` for
+    `tangent`, and the name itself when it has a set, isn't a role's, or the block has no active set.
+  - `GeometryBuffers::retarget(i, name)` gives an attribute another name of the same role. The next update
+    then fills everything, whatever the block's version: a block's version doesn't change with its active
+    set, so this comparison each frame is what notices.
+  - Two names a material asks for can resolve to one (`uv` and `uv:lightmap`). `init` and `retarget` refuse
+    a name twice, so the renderer keeps a map from each asked name to one attribute. When the number of
+    distinct names changes, it makes new buffers.
+  - A bare `tangent` goes with a bare `uv`: a material that reads `uv:detail` asks for `tangent:detail`.
+- **Not built yet:** functions for scripts (stage B3 of
+  [the plan](plans/2026-12-03-a3b-active-attributes.md)).
 
 ## What it costs
 Measured on 2026-12-03 with `node tools/bench.mjs geometry` (clang, RelWithDebInfo, one thread, on a machine

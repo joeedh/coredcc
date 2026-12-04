@@ -207,6 +207,23 @@ setActiveAttribute(Library &lib, BlockHandle block, GeometryRole role, std::stri
   return Status();
 }
 
+void resolveGeometryName(const Library &lib,
+                         BlockHandle block,
+                         std::string_view name,
+                         std::string &out)
+{
+  out.assign(name);
+  const GeometryName parsed = parseGeometryName(name);
+  if (parsed.role == GeometryRole::None || !parsed.set.empty()) {
+    return;
+  }
+  const std::string_view set = activeAttribute(lib, block, parsed.role);
+  if (!set.empty()) {
+    out += ':';
+    out += set;
+  }
+}
+
 /* ---- core.attribute.setActive ---- */
 
 namespace {

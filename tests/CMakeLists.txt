@@ -40,6 +40,8 @@ coredcc_test(test_scene_active_attributes SOURCES scene/test_scene_active_attrib
   DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_active_attributes_io SOURCES scene/test_scene_active_attributes_io.cc
   DEPS coredcc_bind coredcc_scene)
+coredcc_test(test_scene_active_resolve SOURCES scene/test_scene_active_resolve.cc
+  DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_geometry_tangents SOURCES scene/test_scene_geometry_tangents.cc
   DEPS coredcc_bind coredcc_scene coredcc_mikktspace)
 coredcc_test(test_scene_queries SOURCES scene/test_scene_queries.cc DEPS coredcc_bind coredcc_scene)

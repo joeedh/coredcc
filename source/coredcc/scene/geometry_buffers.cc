@@ -151,6 +151,36 @@ Status GeometryBuffers::init(std::span<const GeometryAttribute> attributes)
   return Status();
 }
 
+Status GeometryBuffers::retarget(int attribute, std::string_view name)
+{
+  if (!inited_) {
+    return bufferError(StatusCode::FailedPrecondition, "retarget before init");
+  }
+  if (attribute < 0 || attribute >= attributeCount()) {
+    return bufferError(StatusCode::InvalidArgument, "retarget: no such attribute");
+  }
+  Attribute &a = attributes_[attribute];
+  const std::string_view old(a.info.name.c_str(), a.info.name.size());
+  if (name == old) {
+    return Status();
+  }
+  const GeometryRole role = parseGeometryName(name).role;
+  if (name.empty() || role != a.role) {
+    return bufferError(StatusCode::InvalidArgument,
+                       "retarget: '" + std::string(name) + "' isn't of the role of '" +
+                           std::string(old) + "'");
+  }
+  for (const Attribute &other : attributes_) {
+    if (std::string_view(other.info.name.c_str(), other.info.name.size()) == name) {
+      return bufferError(StatusCode::InvalidArgument,
+                         "retarget: another attribute is '" + std::string(name) + "'");
+    }
+  }
+  a.info.name = litestl::util::string(std::string(name).c_str());
+  refillNext_ = true;
+  return Status();
+}
+
 void GeometryBuffers::clearChanged()
 {
   changed_ = false;
@@ -242,15 +272,18 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
                 geometry.table(),
                 0.0);
   }
-  if (same && valid_ && version == version_) {
+  /* After a retarget none of the three short ways will do: whether the block has the
+   * attribute under its new name is only known from a fill of everything. */
+  if (!refillNext_ && same && valid_ && version == version_) {
     return Status();
   }
-  if (same && !valid_ && failedVersion_ != 0.0 && version == failedVersion_) {
+  if (!refillNext_ && same && !valid_ && failedVersion_ != 0.0 && version == failedVersion_)
+  {
     return error_;
   }
   /* From no vertices there is nothing to compare with: which attributes the block has is
    * only known from a fill of everything. */
-  if (same && valid_ && vertexCount_ != 0 && geometry.hasChanges()) {
+  if (!refillNext_ && same && valid_ && vertexCount_ != 0 && geometry.hasChanges()) {
     bool refill = false;
     Status changed = updateChanged(rt, geometry, refill);
     if (!refill) {
@@ -262,6 +295,7 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
     }
   }
 
+  refillNext_ = false;
   for (Attribute &a : attributes_) {
     a.given = false;
   }

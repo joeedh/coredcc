@@ -1,7 +1,7 @@
 # A3b: active attributes (2026-12-03)
 
 - **Status:** draft 3, revised after two pressure tests (§9). The owner settled its four questions on
-  2026-12-03 (§8). **Stage B1 is built** (§11); B2 and B3 are left.
+  2026-12-03 (§8). **Stages B1 and B2 are built** (§11); B3 is left.
 - **Origin:** the owner, 2026-12-03, while deciding how attributes are named in
   [A3](2026-12-03-a3-render-geometry.md): each role needs an active attribute, kept in the document and not in
   the consumers that need it.
@@ -412,3 +412,10 @@ the author's reasoning. Both read code and ran nothing. The first was of draft 1
       write. The check is one line (`unread`), read and not run.
     - *The strict Runtime and "twice".* The existing kit tests register the scene's types and commands under
       a strict Runtime, and twice, and they pass.
+- **B2** (2026-12-03): `resolveGeometryName` (`scene/active_attributes`), `GeometryBuffers::retarget`, and
+  `tests/scene/test_scene_active_resolve.cc`.
+  - Built as §4.6 has it. `retarget` sets a flag that `update` reads before its three short ways, and clears
+    when it fills everything.
+  - The test's renderer is the loop of §4.6: resolve each asked name, retarget, update. It fills again when an
+    active set changes and not otherwise, and a block that can say what changed isn't asked.
+  - `resolveGeometryName` returns nothing: it can't fail.

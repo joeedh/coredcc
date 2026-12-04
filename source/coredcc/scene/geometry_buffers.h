@@ -58,6 +58,18 @@ public:
   Status init(std::span<const GeometryAttribute> attributes);
 
   /**
+   * Gives an attribute another name of the same role, and so the same count: `uv` becomes
+   * `uv:lightmap` when a block's active UV set changes (resolveGeometryName). The next
+   * update fills everything again, whatever the block's version, and also after a failed
+   * update; until then the attribute holds the old name's values.
+   *
+   * - The name it has already is ok, and changes nothing.
+   * - InvalidArgument for a name of another role, an empty name, a name another attribute
+   * has, and an attribute that doesn't exist. FailedPrecondition before `init`.
+   */
+  Status retarget(int attribute, std::string_view name);
+
+  /**
    * Brings the buffers up to date with `block`, which geometryOwner named.
    *
    * - FailedPrecondition, with nothing touched, before `init` and while a sticky error is
@@ -238,6 +250,8 @@ private:
   Status takeBounds(const GeometrySink &sink);
 
   bool inited_ = false;
+  /* A name changed: the next update fills everything, whatever the versions say. */
+  bool refillNext_ = false;
   bool valid_ = false;
   bool changed_ = false;
   bool changedAll_ = false;
