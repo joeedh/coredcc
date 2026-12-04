@@ -71,6 +71,30 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **An invocation is still at most 1 MiB,** and bytes take two characters each. A script that passes a
   large set passes a value.
 
+## In files
+- **Tags:** 13 List, 14 Struct, 15 Bytes. A list is a count and then each item as its tag and body; a
+  struct is a count and then each field as its name, tag and body; bytes are a length and the bytes.
+- **Enums and flags inside a value are written as keys,** as top-level ones are, so an item that is
+  renumbered still loads.
+- **What a load forgives** when a def has changed since the save:
+  - a field the struct def has gained: the value is kept, with the field at its default;
+  - a key in place of an enum's value, which is the stored form.
+- **Anything else leaves the entry unread, whole:** a field the def no longer has, more items than the
+  count range allows, a number outside its hard range, an item of the wrong type. The property is at its
+  default, and the entry is written back as it was, so a build that doesn't fit it loses nothing.
+  - So a host that removes a field from a struct def hides the saved values until it migrates them.
+- **An item of a tag this build doesn't know,** inside a list or struct, leaves the whole entry as bytes
+  with its references, written back the same. Dropping the one item would shift every later index.
+  - A pointer inside a value will be written with a tag of its own, 16, when pointers inside values exist.
+    Today's builds keep such an entry whole.
+- **A graph definition with such a parameter** becomes a placeholder, as it does for any value of an
+  unknown type, and is kept and written back.
+- **A pointer inside a list or struct** can't be written yet: the write fails and says so.
+- **A load's budget is charged** for a list's items, a struct's fields and bytes before they are made, so
+  a file can't make a load allocate far more than its size.
+- **A build from before these tags** keeps a block entry of them as bytes and writes it back, and can't
+  open a graph definition that has a parameter of these kinds: the graph is a placeholder there.
+
 ## What works today, and what doesn't yet
 | Where | State |
 |---|---|
@@ -78,12 +102,11 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 | Display (`formatValue`) | a list as `[a, b, c]`, a struct as `{name: value}`, bytes as their size, cut after 64 parts |
 | A property's metadata JSON | the item def, the fields, the limits, and the default (a list as an array, a struct as an object, bytes as hex) |
 | Text: an invocation, a layout argument | works: see "In text" below |
-| Files: a block's properties, a graph definition | the write fails and names the type, and so do a duplicate and an undo that snapshots the block: stage V3 |
+| Files: a block's properties and entries, a graph definition's parameters, a duplicate, a block snapshot | works: see "In files" below |
 | Scripts: reading and writing the values | `toJs` throws and names the type: stage V4 |
 | The datapath: a struct member of these kinds, paths into a value | stage V5 |
 | A pointer inside a list or struct | refused by `validate`: stage P1, after the optional-properties plan |
 | Remembered inputs and tool settings | never: a list, struct or bytes input starts each run at its default |
 
-- **Until V3, don't put a property of these kinds on a block that is saved, duplicated or snapshotted.**
 - **An input of these kinds isn't remembered** because the next run without one would get the last set
   again: `mesh.extrude(faces=[3, 7, 12])` and then `mesh.extrude()`.

@@ -1,7 +1,7 @@
 # A2: list, struct and bytes values (2026-12-04)
 
 - **Status:** draft 3, after two pressure tests (§10, §11). The owner answered the four questions of §9 on
-  2026-12-04, each as recommended. **V0, V1 and V2 are built** (`aaab2b2`, `028713c`, `c10e3ac`); §12 says what building
+  2026-12-04, each as recommended. **V0 to V3 are built** (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`); §12 says what building
   finds. What works so far is in [values.md](../values.md).
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
@@ -378,7 +378,7 @@
 | V0 | The heap part split by type. No change of behaviour. **Built** | The existing tests; what a String, a Pointer and a Mat4 allocate, by litestl's memory counter |
 | V1 | **Built.** The three types and kinds in memory: payloads, the makers and their checked forms, readers, equality, hash, `toString`, depth, `deepBytes`, the def metas and makers, `validate`, `sameAs`, `coerce`, the bag, `holdsPointer`, `holdsEnum`. Every switch exhaustive. The TS `PropKind` and `PathKind` unions; `toJs` refuses the three by name. Defs that hold a pointer inside are refused. The three kinds are not remembered (`storable`, the `CommandDefaults` members), not tool settings, and not saved (`valueTag` has none: Unsupported, naming the kind) | Each type made, copied, compared and hashed; a copy shares its payload; `sizeof` is 48; coerce of each kind, with errors that name the index or field; a conforming list comes back with its own payload; a Vec3 into a list of numbers, of enums and not into a list of Vec3; keys and the empty list into Flags and Enum; depth 32 and 33; a struct with two fields of one name is an error from `makeStruct`; a bag with all three; a def with a pointer inside refused; a list input isn't remembered |
 | V2 | **Built.** Text: the parser's value as a tree, with a depth count; sequences by def, structs, bytes; `formatLiteral`, `literalValue`, `formatValue`; layout arguments | Every form parses and prints back; `[1, 2, 3]` for a Vec3 and `(1, 2, 3)` for a list still work; `[A, B]` for flags; a nested sequence for a Vec is an error; hostile and deep text through the fuzzer. `tests/parse/test_invocation.cc`'s flat tuple and "tuples can't nest" change |
-| V3 | Files, without pointers: tags 13 to 15, the nested bodies, the general charge, `keptValue` for the three kinds, enum keys inside a value, graph definitions and their stored coerced parameters | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list, tag 16 too, leaves the whole entry unread and written back the same bytes; a struct def that gained a field (kept), one that lost one and an item out of range (unread); a graph parameter whose def changed; a file that claims a huge count refused within the budget; duplicate and block-snapshot undo of a block with the three kinds |
+| V3 | **Built.** Files, without pointers: tags 13 to 15, the nested bodies, the general charge, `keptValue` for the three kinds, enum keys inside a value, graph definitions and their stored coerced parameters | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list, tag 16 too, leaves the whole entry unread and written back the same bytes; a struct def that gained a field (kept), one that lost one and an item out of range (unread); a graph parameter whose def changed; a file that claims a huge count refused within the budget; duplicate and block-snapshot undo of a block with the three kinds |
 | V4 | Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
 | V5 | The datapath: members of the three kinds, `addField` for vectors, paths into a value and their metadata, watchers, the three list commands | A member read and written whole; `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
 | P1 | Pointers inside values (§3.9), after O2 | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted; undo of a whole-list write over an absent item; pins of 100,000 blocks in linear time; a graph parameter with a pointer inside refused |
@@ -637,3 +637,27 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **V1 failed CI on both MSVC jobs** (C4456: a name declared in an `if`'s condition and again in its
     `else if`), which the clang gate can't see. Fixed in this commit; `docs/debugging.md` has it, with the
     rule to build what changed with MSVC before pushing new files.
+- **V3** (`d687486`, 2026-12-04): files.
+  - **Items have no length prefix.** §3.5 gave each item one so that a reader could skip an item it didn't
+    know; draft 3 then made such an entry unread as a whole, and the entry's own length is what finds
+    its end. An item is its tag and its body, which saves four bytes an item.
+  - **The top-level Pointer's tag, 12, inside a list is treated as unknown,** like 16: nothing writes it,
+    and parsing it would give every pointer the entry's first reference.
+  - **`readValueBody` answers Unsupported for an unknown item, and for nothing else.** The block reader
+    keeps the entry whole on that code alone; a body that is short, has bytes left over, repeats a field
+    name or nests past 32 levels still fails the read.
+  - **An entry kept whole carries the List's or Struct's own tag** in `unknownTag`, with its bytes in `raw`.
+    The writer takes raw bytes under those two tags and still refuses them under the tag of a type it
+    reads whole.
+  - **Graph parameters keep the rule they had,** and §3.3's "stored as coerced" is not built. A parameter
+    is coerced at each read; one that doesn't coerce reads as its default, stays in the node as it was
+    loaded, and is written back, so nothing is lost. What that costs for a list that holds enum keys,
+    which is rebuilt at each read, is for V7 to measure. Claim 19 goes with it.
+  - **`keptValue` needs no def:** in a struct it asks about each field the file has, so a field the def
+    gained is no loss, and a field the def lost never gets there, since `coerce` refuses it.
+  - **Sixteen deliberate faults:** thirteen caught at first. Two gaps closed: the block reader's budget
+    for these values, and the charge for bytes. The third fault removed a check for a NUL in a field's
+    name, which the byte reader already refuses for every string; the check was redundant and is gone.
+  - **Two existing tests said tag 13 was unknown,** and now say 16.
+  - **Not built:** an issues channel for `BlockReader::bag`. Nothing is dropped any more, so there is
+    nothing to report. The budget for preferences bags, which has no caller outside tests.
