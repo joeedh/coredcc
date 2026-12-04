@@ -424,6 +424,13 @@ UI uses.
   - **One cache, one owner** (the owner decided UberTopo's OI-UV-5, 2026-12-02). In `dcc/` the block owns it
     and is its only updater. Its spatial index, the render source and `FaceBvh` read it. `FaceBvh` keeps the
     per-tree bounds, tree count and bounds-changed signal coredcc uses.
+    - **Revised by the owner, 2026-12-04** (UberTopo `b34ad0e`, the UV plan's §4.3, W1c and §13): one shared
+      cache is the default, and a second copy of a face's triangles needs a reason written in the plan.
+      `FaceGrid` moves to the cache too, and the copy the frozen caches kept is deleted. The type is
+      `topo/tess_cache.h`; the editor owns the instance, which in `dcc/` is the block's one cache.
+    - `changed_since` and the per-face box and normal (W1b), and the readers' move (W1c), are scheduled in
+      UV phase 3, before the UV API, and wait on nothing.
+    - Nothing A3 asked for changes.
   - **One owning thread,** which runs every update and takes every copy: the thread coredcc calls the
     block's slots from. A copy, once taken, is never disturbed by a later update.
   - **An entry per face,** found through a per-face table: its corner positions, its triangles as `uint32`
@@ -789,8 +796,11 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
      that neither serializes nor says it is Transient.
    - **`serialize` is done** (UberTopo `b54d580`, 2026-12-03, its plan `2026-12-03-complex-serialize.md`): the
      complex is saved and loaded by `saveLibrary` and `loadLibrary`, and coredcc saves its active attribute
-     names with it. Open there: a read budget in litestl, so that a crafted file can't make a load allocate
-     far more than its size. `Spatial` and render tessellation are as UberTopo's task list says.
+     names with it. A load charges what it allocates to a read budget (UberTopo `c30e43b`, litestl `3e9bbb9`,
+     2026-12-04), so a crafted file can't make it allocate far more than its size. `Spatial` and render
+     tessellation are as UberTopo's task list says.
+   - UberTopo builds coredcc `c78209c` since its `d73ffd3`, and litestl `3e9bbb9`, one commit past coredcc's
+     pin. That commit is in litestl's `attr/`, which coredcc doesn't use.
 4. The first operators and queries.
 
 **Track C, forgedcc**
