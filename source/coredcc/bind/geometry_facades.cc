@@ -1,7 +1,9 @@
 #include "coredcc/bind/geometry_facades.h"
 
 #include "coredcc/bind/checked.h"
+#include "coredcc/api/ref_text.h"
 #include "coredcc/bind/detail.h"
+#include "coredcc/scene/active_attributes.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/binding/manager.h"
@@ -102,6 +104,63 @@ Status geometryChangesAttribute(GeometryChangeSink &sink,
   return sink.attribute(view(name), first, count);
 }
 
+namespace {
+
+/* The block that pointer text names, and the role a name is: null and None for neither. */
+struct ActiveTarget {
+  BlockHandle block;
+  GeometryRole role = GeometryRole::None;
+  Status status;
+};
+
+ActiveTarget activeTarget(Context &ctx, const char *what, const string &block, const string &role)
+{
+  ActiveTarget t;
+  const GeometryName parsed = parseGeometryName(view(role));
+  t.role = parsed.set.empty() ? parsed.role : GeometryRole::None;
+  Library *lib = ctx.library();
+  Result<StableRef> ref = parseRef(ctx.runtime(), view(block));
+  t.block = lib && ref.ok() && ref->owner.kind == OwnerKey::Kind::Block && ref->key.size() == 0
+                ? lib->find(ref->owner.block)
+                : BlockHandle();
+  if (!t.block) {
+    t.status = error(StatusCode::NotFound,
+                     std::string(what) + ": '" + block.c_str() + "' isn't a block");
+  } else if (t.role == GeometryRole::None) {
+    t.status = error(StatusCode::InvalidArgument,
+                     std::string(what) + ": '" + role.c_str() +
+                         "' isn't a role (uv, color, normal, tangent)");
+  }
+  return t;
+}
+
+} // namespace
+
+StringResult activeAttribute(Context &ctx, const string &block, const string &role)
+{
+  if (Status s = detail::slotGate(ctx, "activeAttribute", {}, detail::Gate::Read); !s.ok()) {
+    return detail::failed<StringResult>(std::move(s));
+  }
+  ActiveTarget t = activeTarget(ctx, "activeAttribute", block, role);
+  if (!t.status.ok()) {
+    return detail::failed<StringResult>(std::move(t.status));
+  }
+  const std::string_view set = coredcc::activeAttribute(*ctx.library(), t.block, t.role);
+  return detail::ok<StringResult>(string(std::string(set).c_str()));
+}
+
+Status setActiveAttribute(Context &ctx,
+                          const string &block,
+                          const string &role,
+                          const string &set)
+{
+  CDCC_TRY(detail::slotGate(ctx, "setActiveAttribute", {}));
+  CDCC_TRY(ctx.runtime().busyIfEvaluating("setActiveAttribute"));
+  ActiveTarget t = activeTarget(ctx, "setActiveAttribute", block, role);
+  CDCC_TRY(t.status);
+  return coredcc::setActiveAttribute(*ctx.library(), t.block, t.role, view(set));
+}
+
 void addGeometryBindings(litestl::binding::BindingManager *mgr)
 {
   using litestl::binding::Bind;
@@ -140,6 +199,14 @@ void addGeometryBindings(litestl::binding::BindingManager *mgr)
               "coredcc::geometryChangesAttribute",
               script::geometryChangesAttribute,
               MARGS("sink", "name", "first", "count"));
+  BIND_FACADE(mgr,
+              "coredcc::activeAttribute",
+              script::activeAttribute,
+              MARGS("ctx", "block", "role"));
+  BIND_FACADE(mgr,
+              "coredcc::setActiveAttribute",
+              script::setActiveAttribute,
+              MARGS("ctx", "block", "role", "set"));
 }
 
 } // namespace coredcc::script

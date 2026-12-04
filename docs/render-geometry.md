@@ -280,8 +280,15 @@ which one that is. It is said per block, kept with the block, and so saved, undo
     a name twice, so the renderer keeps a map from each asked name to one attribute. When the number of
     distinct names changes, it makes new buffers.
   - A bare `tangent` goes with a bare `uv`: a material that reads `uv:detail` asks for `tangent:detail`.
-- **Not built yet:** functions for scripts (stage B3 of
-  [the plan](plans/2026-12-03-a3b-active-attributes.md)).
+- **From a script:**
+  - For a data block nothing new is needed: `get(ctx, path + '.activeAttributes.uvSet')` reads, `set` writes
+    with undo, and `write` is refused. `invoke(ctx, 'core.attribute.setActive(…)')` reaches any block that
+    carries geometry.
+  - A script's own object has no such path. `activeAttribute(ctx, block, role)` reads its names, and the
+    command sets them.
+  - `setActiveAttribute(ctx, block, role, set)` writes with no undo, for a script host that saves its own
+    objects: it puts the names back when it makes or restores an object.
+- The plan, with its two pressure tests, is [A3b](plans/2026-12-03-a3b-active-attributes.md).
 
 ## What it costs
 Measured on 2026-12-03 with `node tools/bench.mjs geometry` (clang, RelWithDebInfo, one thread, on a machine

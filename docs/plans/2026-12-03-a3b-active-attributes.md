@@ -1,7 +1,7 @@
 # A3b: active attributes (2026-12-03)
 
 - **Status:** draft 3, revised after two pressure tests (§9). The owner settled its four questions on
-  2026-12-03 (§8). **Stages B1 and B2 are built** (§11); B3 is left.
+  2026-12-03 (§8). **All three stages are built** (§11).
 - **Origin:** the owner, 2026-12-03, while deciding how attributes are named in
   [A3](2026-12-03-a3-render-geometry.md): each role needs an active attribute, kept in the document and not in
   the consumers that need it.
@@ -419,3 +419,17 @@ the author's reasoning. Both read code and ran nothing. The first was of draft 1
   - The test's renderer is the loop of §4.6: resolve each asked name, retarget, update. It fills again when an
     active set changes and not otherwise, and a block that can say what changed isn't asked.
   - `resolveGeometryName` returns nothing: it can't fail.
+- **B3** (2026-12-03): the facades `activeAttribute` and `setActiveAttribute` (`bind/geometry_facades`), their
+  TS functions (`bind/ts/geometry.ts`), and a test in `tests/wasm/geometry.test.ts` that runs on both
+  backends.
+  - The test app's box is the data block: by path it reads, sets with undo and redo, and refuses `write`.
+  - A script command without `redo` sets a name in its `exec`, and redo runs the exec again.
+  - On a script's own object the command sets and `activeAttribute` reads; a type that gives no geometry is
+    refused; `setActiveAttribute` leaves the history as it was.
+  - `setActiveAttribute` is Busy inside a slot and while a scene evaluates, as other writes are.
+  - **Not tested from a script:** a watcher of the path. The native test has it.
+- **Left for later, and written down:**
+  - A feature review of the three stages together.
+  - The tests §11's B1 entry lists as not written.
+  - UberTopo's side (§10), which is that session's: its host saving the three names, and its layout rename
+    and delete commands running `core.attribute.setActive`.

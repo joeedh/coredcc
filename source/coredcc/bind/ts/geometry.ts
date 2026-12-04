@@ -12,7 +12,9 @@ import type {GeometryChangeSink as BoundChangeSink} from 'coredcc-gen/coredcc/Ge
 import type {GeometrySink as BoundSink} from 'coredcc-gen/coredcc/GeometrySink'
 import * as cd from 'coredcc-gen/coredcc/functions'
 
-import {check} from './core.ts'
+import type {Context} from 'coredcc-gen/coredcc/Context'
+
+import {check, take, type Ref} from './core.ts'
 
 /** A run of vertices, or of indices. */
 export interface GeometryRun {
@@ -193,6 +195,33 @@ export class GeometryChangeSink {
   indices(first: number, count: number) {
     check(this.sink.indices(whole('first', first), whole('count', count)))
   }
+}
+
+/* ---- active attributes ---- */
+
+/** What an attribute is for. A `tangent` has no active set of its own: it reads the UV one's. */
+export type AttributeRole = 'uv' | 'color' | 'normal'
+
+/**
+ * The active set of `role` on `block`: which named set a bare `uv`, `color` or `normal` means for it
+ * (docs/render-geometry.md, "Active attributes"). Empty for none.
+ *
+ * For a data block the same is at `<data block>.activeAttributes.uvSet` (and `colorSet`, `normalSet`), which
+ * `get` reads and `set` writes with undo. This is for a block that has no such path: a script's own object.
+ */
+export function activeAttribute(ctx: Context, block: Ref, role: AttributeRole | 'tangent'): string {
+  return take(cd.activeAttribute(ctx, block.text, role), (s) => s)
+}
+
+/**
+ * Writes the active set of `role` on `block`, with no undo; an empty `set` clears it.
+ *
+ * For a host that saves its own objects: it reads the names with `activeAttribute` when it saves, and puts
+ * them back with this when it makes or restores the object, before anything else is done to it. To change a
+ * name as an edit, run `core.attribute.setActive`, or `set` the path: those can be undone.
+ */
+export function setActiveAttribute(ctx: Context, block: Ref, role: AttributeRole, set: string) {
+  check(cd.setActiveAttribute(ctx, block.text, role, set))
 }
 
 export type {BoundChangeSink, BoundSink}

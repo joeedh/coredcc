@@ -62,6 +62,22 @@ Status geometryChangesAttribute(GeometryChangeSink &sink,
                                 uint32_t first,
                                 uint32_t count);
 
+/**
+ * activeAttribute (scene/active_attributes.h): the active set of `role` on `block`
+ * (pointer text), empty for none. `role` is `uv`, `color`, `normal` or `tangent`.
+ * NotFound for no such block, InvalidArgument for another role.
+ */
+StringResult activeAttribute(Context &ctx, const string &block, const string &role);
+/**
+ * setActiveAttribute: writes it, with no undo; an empty `set` clears. For a script host
+ * that saves its own objects, when it makes or restores one. `role` is `uv`, `color` or
+ * `normal`. Busy inside a script's slot and while a scene evaluates.
+ */
+Status setActiveAttribute(Context &ctx,
+                          const string &block,
+                          const string &role,
+                          const string &set);
+
 /** Adds the two sinks and the facades above to the bindings (manager.cc). */
 void addGeometryBindings(litestl::binding::BindingManager *mgr);
 

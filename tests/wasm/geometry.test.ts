@@ -489,3 +489,68 @@ test('measure: a fill from a script, and a frame over 1,000 unchanged script obj
       `a frame over ${count} unchanged script objects ${frame.toFixed(2)} ms`
   )
 })
+
+test('active attributes from a script: by path, in a command, and for a host\'s own objects', () => {
+  const thrown = (code: StatusCode, re: RegExp) => (e: unknown) => e instanceof ScriptError && e.code === code && re.test(e.detail)
+  cdcc.setScene(ctx, cdcc.newScene(ctx, 'Scene'))
+  /* A data block that carries geometry: the test app's box. */
+  const box = new Ref(app.addBox(host, 0.5))
+  cdcc.invoke(ctx, `core.object.new(data="${box.text}")`)
+  const path = 'scene.objects[0].data.activeAttributes.'
+
+  /* By path: it reads empty for none, and a write with undo is one step with a redo. */
+  assert.equal(cdcc.get(ctx, path + 'uvSet'), '')
+  cdcc.set(ctx, path + 'uvSet', 'lightmap')
+  assert.equal(cdcc.get(ctx, path + 'uvSet'), 'lightmap')
+  assert.equal(cdcc.activeAttribute(ctx, box, 'uv'), 'lightmap')
+  assert.equal(cdcc.activeAttribute(ctx, box, 'tangent'), 'lightmap')
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, path + 'uvSet'), '')
+  cdcc.redo(ctx)
+  assert.equal(cdcc.get(ctx, path + 'uvSet'), 'lightmap')
+  /* A write without undo is refused. */
+  assert.throws(() => cdcc.write(ctx, path + 'uvSet', 'other'), thrown(StatusCode.FailedPrecondition, /with undo/))
+  assert.equal(cdcc.get(ctx, path + 'uvSet'), 'lightmap')
+
+  /* A script command without `redo` may set a name in its exec; redo runs the exec again. */
+  cdcc.defineCommand(
+    ctx,
+    {id: 'ts.paint'},
+    class implements cdcc.ScriptCommand {
+      exec(c: Context) {
+        cdcc.set(c, path + 'colorSet', 'paint')
+      }
+      undo() {}
+    }
+  )
+  cdcc.invoke(ctx, 'ts.paint()')
+  assert.equal(cdcc.get(ctx, path + 'colorSet'), 'paint')
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, path + 'colorSet'), '')
+  cdcc.redo(ctx)
+  assert.equal(cdcc.get(ctx, path + 'colorSet'), 'paint')
+
+  /* A script's own object has no such path: the command sets, and activeAttribute reads. */
+  const o = make('host.mesh', 7)
+  cdcc.invoke(ctx, `core.attribute.setActive(block="${o.text}" role=NORMAL set="hard")`)
+  assert.equal(cdcc.activeAttribute(ctx, o, 'normal'), 'hard')
+  cdcc.undo(ctx)
+  assert.equal(cdcc.activeAttribute(ctx, o, 'normal'), '')
+  /* One that gives no geometry is refused. */
+  const plain = make('host.plain', 8)
+  assert.throws(
+    () => cdcc.invoke(ctx, `core.attribute.setActive(block="${plain.text}" set="x")`),
+    thrown(StatusCode.FailedPrecondition, /geometry/)
+  )
+
+  /* A host that saves its own objects puts the names back with no undo step. */
+  const before = cdcc.historyState(ctx)
+  cdcc.setActiveAttribute(ctx, o, 'uv', 'restored')
+  assert.deepEqual(cdcc.historyState(ctx), before)
+  assert.equal(cdcc.activeAttribute(ctx, o, 'uv'), 'restored')
+  cdcc.setActiveAttribute(ctx, o, 'uv', '')
+  assert.equal(cdcc.activeAttribute(ctx, o, 'uv'), '')
+  assert.throws(() => cdcc.setActiveAttribute(ctx, o, 'tangent' as never, 'x'), thrown(StatusCode.InvalidArgument, /role/))
+  assert.throws(() => cdcc.activeAttribute(ctx, o, 'weights' as never), thrown(StatusCode.InvalidArgument, /isn't a role/))
+  assert.throws(() => cdcc.activeAttribute(ctx, new Ref('nonsense'), 'uv'), thrown(StatusCode.NotFound, /isn't a block/))
+})

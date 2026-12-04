@@ -101,6 +101,9 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
 - **Triangles for a renderer** come from the optional `renderGeometry`: `version(key)`, `fill(key, sink)` and
   optionally `changes(key, since, sink)`. [render-geometry.md](render-geometry.md), "From a script", has the
   rules.
+- **Which named set a bare `uv` means for an object** (its active attributes) is coredcc's to keep, and the
+  host's to save with its objects: `activeAttribute` to read, `setActiveAttribute` to put back
+  ([render-geometry.md](render-geometry.md), "Active attributes").
   A throw refuses the change: the command fails and coredcc keeps what it had.
 - **Inside a slot,** every coredcc call that takes a Context is Busy. A host whose own change listeners call
   coredcc must keep `writeChannels` from reaching them.
