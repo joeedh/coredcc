@@ -95,6 +95,59 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **A build from before these tags** keeps a block entry of them as bytes and writes it back, and can't
   open a graph definition that has a parameter of these kinds: the graph is a placeholder there.
 
+## From a script
+- **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`
+  that is a copy. Items are what they would be alone: an Int past 2^53 is a bigint, a pointer a `Ref`,
+  an enum its number.
+- **Written,** in this order:
+  1. a `Ref`, `float()`, `quat()` and a bound value: as before;
+  2. `list(x)`: a list of `x`'s items, whatever its length;
+  3. a `Uint8Array`, a Node `Buffer` among them: bytes, at any length;
+  4. an array or typed array of 2, 3, 4 or 16 numbers, bigints or booleans: a vector or a matrix, as
+     before. A List property of numbers, enums or booleans takes those, so `faces: [3, 7, 12]` works;
+  5. any other array, the empty one too: a list of its items, each made as it would be alone;
+  6. a plain object: a struct value of its own enumerable properties, without those that are undefined.
+- **A Flags property takes a list of its keys,** so `set(ctx, 'flags', ['SELECT', 'HIDE'])` and `[]` work as
+  they did. An Enum property takes a list of one key.
+- **What changed for scripts that worked:**
+  - An array of strings is a list. Written to a String property it is refused; it used to be the text
+    `"A|B"`.
+  - A `Uint8Array` of 2, 3, 4 or 16 bytes is bytes, where it was a vector.
+  - `[1, '2']` and `[null, 0]` at a vector's lengths are lists, where they were vectors.
+  - What isn't a key of a Flags property (`['']`, `['A|B']`), an array of another length given to a vector,
+    and a plain object given to a scalar are refused by the property with a ScriptError; they were
+    TypeErrors from the conversion.
+- **Arrays, typed arrays and plain objects are told by their tag,** not by `instanceof`, so one made in
+  NW.js's other realm is taken. An object of a class isn't a value.
+- **Lists of numbers cross in one call each way:** 100,000 take about 13 ms on N-API. A list whose items
+  are all Floats, or all Ints that a number holds exactly, is read into a `Float64Array`; an array whose
+  numbers are all whole, or none whole, is written from one. Anything else goes item by item.
+- **Not yet:** `{names: true}` for enums inside a value (they read as numbers), typed item and field types
+  in the typed paths, and script-defined inputs of these kinds, which wait for the script-inputs plan.
+
+## On the datapath
+- **A struct member may be of the three kinds.** It is read and written whole: `getValue(ctx, "tool.stops")`
+  gives the list, and `setValue` takes one, which the member's def coerces first.
+- **`addField` takes these field types:**
+  | Field | For a def of | Reads |
+  |---|---|---|
+  | `PropValue` | a List, a StructValue or Bytes | give the value the member keeps: a count, no copy |
+  | `Vector<double>`, `Vector<float>`, `Vector<int64_t>`, `Vector<int32_t>` and other integers, `Vector<bool>`, `Vector<string>` | a List of those | make a list at each read |
+  | `Vector<uint8_t>` | Bytes | copy the bytes at each read |
+  - **A member that is read often keeps a `PropValue`.** A watcher re-reads its path at each flush, and a
+    vector field allocates the whole list each time.
+  - An Int that the field's item type can't hold (2^40 into a `Vector<int32_t>`) is refused, and the field
+    keeps what it had.
+  - A `PropValue` field should start as its def's default (`PropValue::ofList({})`), since a read gives
+    what the field holds.
+- **Any other storage** goes through `ApiStruct::add` with a `ValueAccessor`, which gets and takes the whole
+  value.
+- **With undo** (`setValueUndo`, a script's `set`), a write is one step that keeps the old and the new
+  value, which for these kinds are two counts.
+- **A watcher** of such a member hears a change of the whole value, and not a set of an equal one.
+- **A path into a value doesn't resolve yet:** `tool.stops[2].position` is an error. Read the list, and
+  write the whole list back.
+
 ## What works today, and what doesn't yet
 | Where | State |
 |---|---|
@@ -103,8 +156,9 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 | A property's metadata JSON | the item def, the fields, the limits, and the default (a list as an array, a struct as an object, bytes as hex) |
 | Text: an invocation, a layout argument | works: see "In text" below |
 | Files: a block's properties and entries, a graph definition's parameters, a duplicate, a block snapshot | works: see "In files" below |
-| Scripts: reading and writing the values | `toJs` throws and names the type: stage V4 |
-| The datapath: a struct member of these kinds, paths into a value | stage V5 |
+| Scripts: reading and writing the values | works: see "From a script" below |
+| The datapath: a struct member of these kinds, read and written whole, with undo and watchers | works: see "On the datapath" below |
+| The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | not yet: the second part of stage V5 |
 | A pointer inside a list or struct | refused by `validate`: stage P1, after the optional-properties plan |
 | Remembered inputs and tool settings | never: a list, struct or bytes input starts each run at its default |
 

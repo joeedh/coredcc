@@ -1,7 +1,9 @@
 # A2: list, struct and bytes values (2026-12-04)
 
 - **Status:** draft 3, after two pressure tests (§10, §11). The owner answered the four questions of §9 on
-  2026-12-04, each as recommended. **V0 to V3 are built** (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`); §12 says what building
+  2026-12-04, each as recommended. **V0 to V5a are built** (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`). Next is
+  V5b, paths into a value and the list commands; then V7, and P1 and P2 after the optional-properties
+  plan; §12 says what building
   finds. What works so far is in [values.md](../values.md).
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
@@ -379,8 +381,9 @@
 | V1 | **Built.** The three types and kinds in memory: payloads, the makers and their checked forms, readers, equality, hash, `toString`, depth, `deepBytes`, the def metas and makers, `validate`, `sameAs`, `coerce`, the bag, `holdsPointer`, `holdsEnum`. Every switch exhaustive. The TS `PropKind` and `PathKind` unions; `toJs` refuses the three by name. Defs that hold a pointer inside are refused. The three kinds are not remembered (`storable`, the `CommandDefaults` members), not tool settings, and not saved (`valueTag` has none: Unsupported, naming the kind) | Each type made, copied, compared and hashed; a copy shares its payload; `sizeof` is 48; coerce of each kind, with errors that name the index or field; a conforming list comes back with its own payload; a Vec3 into a list of numbers, of enums and not into a list of Vec3; keys and the empty list into Flags and Enum; depth 32 and 33; a struct with two fields of one name is an error from `makeStruct`; a bag with all three; a def with a pointer inside refused; a list input isn't remembered |
 | V2 | **Built.** Text: the parser's value as a tree, with a depth count; sequences by def, structs, bytes; `formatLiteral`, `literalValue`, `formatValue`; layout arguments | Every form parses and prints back; `[1, 2, 3]` for a Vec3 and `(1, 2, 3)` for a list still work; `[A, B]` for flags; a nested sequence for a Vec is an error; hostile and deep text through the fuzzer. `tests/parse/test_invocation.cc`'s flat tuple and "tuples can't nest" change |
 | V3 | **Built.** Files, without pointers: tags 13 to 15, the nested bodies, the general charge, `keptValue` for the three kinds, enum keys inside a value, graph definitions and their stored coerced parameters | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list, tag 16 too, leaves the whole entry unread and written back the same bytes; a struct def that gained a field (kept), one that lost one and an item out of range (unread); a graph parameter whose def changed; a file that claims a huge count refused within the budget; duplicate and block-snapshot undo of a block with the three kinds |
-| V4 | Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
-| V5 | The datapath: members of the three kinds, `addField` for vectors, paths into a value and their metadata, watchers, the three list commands | A member read and written whole; `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
+| V4 | **Built.** Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
+| V5a | **Built.** The datapath, whole values: members of the three kinds, `addField` for a kept `PropValue` and for vectors, undo and watchers of the whole member; such members on the test app, and the path reader's nested form read by a script | A member read and written whole, by C++ and by a script; a refused write leaves it; an Int too wide for the field; undo and redo; a watcher that hears a change and not an equal set; the path reader's list, struct and bytes |
+| V5b | The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
 | P1 | Pointers inside values (§3.9), after O2 | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted; undo of a whole-list write over an absent item; pins of 100,000 blocks in linear time; a graph parameter with a pointer inside refused |
 | P2 | Commands that take sets of blocks (§3.10) | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
@@ -661,3 +664,32 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **Two existing tests said tag 13 was unknown,** and now say 16.
   - **Not built:** an issues channel for `BlockReader::bag`. Nothing is dropped any more, so there is
     nothing to report. The budget for preferences bags, which has no caller outside tests.
+- **V4** (`7102b5e`, 2026-12-04): scripts. Six deliberate faults: five caught at first, and the sixth, a
+  facade's own check that the TS layer never trips, has a direct test now. CI ran the suite on WASM too.
+  - **One builder, `ValueParts`,** for a list's items and a struct's fields, in place of §3.6's two: an
+    item is a part with no name. `valueListMake` and `valueStructMake` take what was added.
+  - **No `int64` span is needed.** Whole numbers within 2^53 go and come as doubles in one call
+    (`valueListOfInts`, `valueListNumbers`); `valueListNumberKind` says when that loses nothing. A list
+    with an Int past 2^53 goes item by item, and keeps every digit.
+  - **A number in an array is what it would be alone:** whole, an Int; otherwise a Float. An array that
+    mixes the two goes item by item.
+  - **`list(x)`** makes a list at a vector's lengths, and of items that would make a vector.
+  - **The test app has a native command, `testapp.echo`,** with a list of Ints, a list of struct values,
+    bytes and a list of enums as inputs and outputs, since script-defined inputs of these kinds wait
+    for plan 14.
+  - **Another realm is tested with `node:vm`,** not in NW.js: the tags are what is tested.
+  - **Four existing script tests changed,** each a case §3.6 lists: `['']` and `['A|B']` for flags, `[1]`
+    for a vector, and `{}` for a Float input, twice, are ScriptErrors now. One test said every command's
+    kit is `core`, and now allows the test app's.
+  - **Not built, and written in `docs/values.md`:** `{names: true}` inside a value, and typed item and
+    field types for the typed paths. The metadata they need has been there since V1.
+  - **Still without a test:** the path reader's nested form and its TS decoder, until a datapath member
+    can hold one of these values (V5).
+- **V5a** (`1935864`, 2026-12-04): members of the three kinds, whole. Three deliberate faults, all caught. V5 is split: paths into a value and the list
+  commands are V5b.
+  - **`addField` takes a `PropValue` field,** which keeps the value its def coerced, and litestl Vectors of
+    numbers, bools and strings, and of bytes. A struct value has no field type of its own but `PropValue`.
+  - **Nothing else had to change:** `setValue`, `setValueUndo`, the change bus and the path reader already
+    carry whole values, whatever their type.
+  - **The path reader's nested form and its TS decoder have their test now,** through members on the test
+    app (`stops`, `weights`, `blob`).
