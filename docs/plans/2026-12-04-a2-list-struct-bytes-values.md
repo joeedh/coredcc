@@ -1,7 +1,8 @@
 # A2: list, struct and bytes values (2026-12-04)
 
 - **Status:** draft 3, after two pressure tests (§10, §11). The owner answered the four questions of §9 on
-  2026-12-04, each as recommended. **V0 is built** (`aaab2b2`); §12 says what building finds.
+  2026-12-04, each as recommended. **V0 and V1 are built** (`aaab2b2`, `028713c`); §12 says what building
+  finds. What works so far is in [values.md](../values.md).
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
 - **Verified against:** coredcc master `1345679`, by a survey that read every use of `PropValue` and `PropKind`,
@@ -256,10 +257,14 @@
 - **Types:** `Value` and `Writable` gain the three, and the typed paths follow.
   - **The `PropKind` and `PathKind` unions gain them in V1,** since a test that the pre-commit gate runs
     requires the union to match the bound enum (`tests/wasm/enums.types.ts:16`).
-  - **The packed form of `PathReader` and the JSON of metadata** nest the letter coding they have: an entry
-    of the three kinds has the letter `l`, `t` or `y`, and each value inside is a pair of its own letter
-    and its payload. Bytes are base64.
-  - **The catalog JSON carries item and field defs,** which the typed paths need.
+  - **The packed form of `PathReader`** nests the letter coding it has: an entry of the three kinds has the
+    letter `l`, `t` or `y`. A list's payload is an array of pairs, each a value's own letter and payload; a
+    struct's is an array of triples that start with the field's name. Enums inside come without keys.
+  - **The JSON of metadata,** which has the def: a list is an array, a struct value an object, and enums
+    inside are keys.
+  - **Bytes are hex in both,** as in the text form. Scripts read bytes of any size through the facades.
+  - **A property's metadata carries its item def, its fields, the count range and the bytes' limits**
+    (built in V1), which the typed paths need.
   - `{names: true}` gives keys for enums and flags inside a value too, where a def is known.
 - **Between V1 and V4 a script can't read the three kinds:** `toJs` throws, and says which type. No command
   of coredcc returns one before V4. A host's C++ command that does is not for scripts until then.
@@ -371,7 +376,7 @@
 | Stage | What | Tests |
 |---|---|---|
 | V0 | The heap part split by type. No change of behaviour. **Built** | The existing tests; what a String, a Pointer and a Mat4 allocate, by litestl's memory counter |
-| V1 | The three types and kinds in memory: payloads, the makers and their checked forms, readers, equality, hash, `toString`, depth, `deepBytes`, the def metas and makers, `validate`, `sameAs`, `coerce`, the bag, `holdsPointer`, `holdsEnum`. Every switch exhaustive. The TS `PropKind` and `PathKind` unions; `toJs` refuses the three by name. Defs that hold a pointer inside are refused. The three kinds are not remembered (`storable`, the `CommandDefaults` members), not tool settings, and not saved (`valueTag` has none: Unsupported, naming the kind) | Each type made, copied, compared and hashed; a copy shares its payload; `sizeof` is 48; coerce of each kind, with errors that name the index or field; a conforming list comes back with its own payload; a Vec3 into a list of numbers, of enums and not into a list of Vec3; keys and the empty list into Flags and Enum; depth 32 and 33; a struct with two fields of one name is an error from `makeStruct`; a bag with all three; a def with a pointer inside refused; a list input isn't remembered |
+| V1 | **Built.** The three types and kinds in memory: payloads, the makers and their checked forms, readers, equality, hash, `toString`, depth, `deepBytes`, the def metas and makers, `validate`, `sameAs`, `coerce`, the bag, `holdsPointer`, `holdsEnum`. Every switch exhaustive. The TS `PropKind` and `PathKind` unions; `toJs` refuses the three by name. Defs that hold a pointer inside are refused. The three kinds are not remembered (`storable`, the `CommandDefaults` members), not tool settings, and not saved (`valueTag` has none: Unsupported, naming the kind) | Each type made, copied, compared and hashed; a copy shares its payload; `sizeof` is 48; coerce of each kind, with errors that name the index or field; a conforming list comes back with its own payload; a Vec3 into a list of numbers, of enums and not into a list of Vec3; keys and the empty list into Flags and Enum; depth 32 and 33; a struct with two fields of one name is an error from `makeStruct`; a bag with all three; a def with a pointer inside refused; a list input isn't remembered |
 | V2 | Text: the parser's value as a tree, with a depth count; sequences by def, structs, bytes; `formatLiteral`, `literalValue`, `formatValue`; layout arguments | Every form parses and prints back; `[1, 2, 3]` for a Vec3 and `(1, 2, 3)` for a list still work; `[A, B]` for flags; a nested sequence for a Vec is an error; hostile and deep text through the fuzzer. `tests/parse/test_invocation.cc`'s flat tuple and "tuples can't nest" change |
 | V3 | Files, without pointers: tags 13 to 15, the nested bodies, the general charge, `keptValue` for the three kinds, enum keys inside a value, graph definitions and their stored coerced parameters | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list, tag 16 too, leaves the whole entry unread and written back the same bytes; a struct def that gained a field (kept), one that lost one and an item out of range (unread); a graph parameter whose def changed; a file that claims a huge count refused within the budget; duplicate and block-snapshot undo of a block with the three kinds |
 | V4 | Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
@@ -582,3 +587,30 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
     so an allocation larger than the part fails it.
   - Three deliberate faults were each caught: a Mat4 not freed, a Pointer copied as null, a String copied
     as empty.
+- **V1** (`028713c`, 2026-12-04): the three types and kinds in memory. Twelve deliberate faults were each
+  caught by its tests.
+  - **New files:** `props/value_compound.cc` (payloads, makers, readers) and `props/def_compound.cc` (the
+    def makers, `validate` and `coerce` for the three kinds), so that `value.cc` and `def.cc` stay small.
+  - **Payload sizes:** a list's is 224 bytes and a struct's 448, since litestl's `Vector` keeps four
+    elements inline. V7 measures whether lists of one or two items want a smaller one.
+  - **A list item is read by value, so `coerce` of a conforming list still copies each item once** to look
+    at it: free for numbers, an allocation for a String, Mat4 or Pointer item. The list that comes back is
+    the one given, with its payload, as planned. A reference to an item would rule out the flat payload of
+    §7.
+  - **An item def's UI name becomes "Item"** with its API name, unless one was given: two list defs that
+    differ only in the name their item def was made with are `sameAs`.
+  - **A literal for the three kinds is refused before the tuple test,** since `[1, 2]` is a tuple to
+    today's parser and the error would have been about tuples.
+  - **`holdsPointer()` exists and nothing asks it yet but `validate`.** The fifteen top-level "is it a
+    Pointer" tests stay as they are until P1, since no def can hold a pointer inside before then.
+  - **Built ahead of its stage, in C++ only:** the metadata JSON of the three kinds (values and defs) and
+    the path reader's nested packed form. The first is tested; the second has no test until V4, where
+    the TS reader decodes it, because no datapath member can be of the three kinds before V5.
+  - **Not tested:** a struct name with a NUL (coredcc's own string maker refuses to make one), the limits
+    of 2^24 items, 2^16 fields and 64 MiB, and `toJs`'s refusal, which needs a script to be handed such a
+    value.
+  - **Switches:** the compiler found four that had to change (`value_io.cc` twice, `api/format.cc`,
+    `command/literal.cc`). Of those with a `default:`, the ones that would have done something wrong for
+    the new types lost it (`bind/meta.cc`, `bind/path_reader.cc`, `layout/layout.cc`, `command/literal.cc`,
+    `props/value.cc`). Those whose default refuses or answers "none" keep it: the graph's conversions, a
+    script's property def, and the animation channels.

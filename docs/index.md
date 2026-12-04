@@ -8,6 +8,8 @@
   and kits in scripts.
 - [Render geometry](render-geometry.md): how a block gives a renderer its triangles and attributes, and how a
   renderer keeps them up to date.
+- [List, struct and bytes values](values.md): the three compound value types and their defs, what `coerce`
+  takes, and which parts of coredcc handle them so far.
 - [Script hosts](script-hosts.md): the rules for a TS host: Node and NW.js, `openDocument`, watching paths, a
   script's object types, following coredcc's history.
 - [Debugging](debugging.md): problems that took effort to find, techniques, the build cache.
