@@ -5,13 +5,16 @@
  * them around (architecture §4).
  */
 
+#include "coredcc/base/status.h"
 #include "coredcc/props/kind.h"
 #include "coredcc/props/ref.h"
 
 #include "litestl/util/string.h"
+#include "litestl/util/vector.h"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -25,9 +28,20 @@ template <typename T> struct Struct;
 
 namespace coredcc {
 
+/** How deep a list or struct value may nest: a list of scalars is 1. */
+inline constexpr int kValueMaxDepth = 32;
+inline constexpr size_t kListMaxItems = size_t(1) << 24;
+inline constexpr size_t kStructMaxFields = size_t(1) << 16;
+inline constexpr size_t kBytesMaxSize = size_t(64) << 20;
+
 /**
  * An opaque tagged value. Vectors, matrices and quaternions are doubles; Mat4 is
  * column-major, Quat is xyzw.
+ *
+ * A List is values in order, a Struct named values in order (a "struct value": not a
+ * registered struct of the datapath), and Bytes a run of bytes coredcc doesn't look
+ * into. They are immutable like every value: code builds a Vector and makes the value
+ * from it. Their copies share one constant payload, so a copy costs a count.
  *
  * operator== and hash() compare floating-point components bitwise, so NaN equals
  * itself and -0.0 differs from 0.0. That keeps the two consistent with each other, and
@@ -53,7 +67,13 @@ public:
     Enum,
     Flags,
     Pointer,
+    List,
+    Struct,
+    Bytes,
   };
+
+  /** One named value of a Struct. */
+  struct Field;
 
   PropValue() = default;
 
@@ -75,6 +95,25 @@ public:
   {
     return ofPointer(StableRef());
   }
+
+  /**
+   * The makers of the three compound types. `make*` is for input from outside (text, a
+   * file, a script) and answers InvalidArgument or OutOfRange; `of*` is the same with a
+   * failed check, for input the caller built.
+   * - A list: at most kListMaxItems items.
+   * - A struct: at most kStructMaxFields fields; names unique, not empty, without a NUL.
+   * - Bytes: at most kBytesMaxSize.
+   * - Nesting: at most kValueMaxDepth levels.
+   */
+  static Result<PropValue> makeList(litestl::util::Vector<PropValue> items);
+  static PropValue ofList(litestl::util::Vector<PropValue> items);
+  /** A list of Floats, and one of Ints. */
+  static PropValue ofNumbers(std::span<const double> numbers);
+  static PropValue ofInts(std::span<const int64_t> ints);
+  static Result<PropValue> makeStruct(litestl::util::Vector<Field> fields);
+  static PropValue ofStruct(litestl::util::Vector<Field> fields);
+  static Result<PropValue> makeBytes(std::span<const uint8_t> bytes);
+  static PropValue ofBytes(std::span<const uint8_t> bytes);
 
   Type type() const
   {
@@ -99,6 +138,35 @@ public:
   /** Component `i` of a Float, vector, Mat4 or Quat. */
   double component(int i) const;
 
+  /* ---- List: items are read by index, by value, or all at once as numbers ---- */
+  size_t listSize() const;
+  PropValue listItem(size_t i) const;
+  /** Every item into `out`, which has listSize() places. False, with `out` unspecified,
+   * unless each item is a Float or an Int. */
+  bool listNumbers(std::span<double> out) const;
+  /** As listNumbers, for a list whose items are all Ints. */
+  bool listInts(std::span<int64_t> out) const;
+
+  /* ---- Struct ---- */
+  size_t structSize() const;
+  const litestl::util::string &structName(size_t i) const;
+  PropValue structValue(size_t i) const;
+  /** The index of the field called `name`, or -1. */
+  int fieldIndex(std::string_view name) const;
+  /** The value of the field called `name`, if there is one. */
+  std::optional<PropValue> field(std::string_view name) const;
+
+  /* ---- Bytes ---- */
+  std::span<const uint8_t> asBytes() const;
+  std::optional<std::span<const uint8_t>> tryBytes() const;
+
+  /** 0 for a scalar, a vector and Bytes; 1 for a list or struct of those; and so on. */
+  int depth() const;
+  /** Whether this is a Pointer, or holds one at any depth. */
+  bool holdsPointer() const;
+  /** Whether both are of one compound type and share a payload. Equal then, at no cost. */
+  bool sharesPayload(const PropValue &b) const;
+
   std::optional<bool> tryBool() const;
   std::optional<int64_t> tryInt() const;
   std::optional<double> tryFloat() const;
@@ -119,13 +187,18 @@ public:
   bool approxEqual(const PropValue &b, double eps) const;
 
   /** A readable form: `true`, `3`, `0.5`, `"text"`, `(1, 2, 3)`, `#4` for an enum,
-   * `0x5` for flags, or a StableRef's debug form. Not an invocation literal: that needs
-   * the PropertyDef (enum keys), and lives in command/. */
+   * `0x5` for flags, or a StableRef's debug form; `[a, b]` for a list, `{name=value}`
+   * for a struct and `x"00ff"` for bytes, each cut short with a count when long. Not an
+   * invocation literal: that needs the PropertyDef (enum keys), and lives in command/. */
   std::string toString() const;
 
-  /** Bytes this value keeps outside itself: a String's, Pointer's or Mat4's part, and 0
-   * for the rest. What a string or a key allocates in turn isn't counted. */
+  /** Bytes this value keeps outside itself: a String's, Pointer's or Mat4's part, a
+   * compound type's payload without its items, and 0 for the rest. What a string or a
+   * key allocates in turn isn't counted. */
   size_t heapBytes() const;
+  /** heapBytes(), with everything a compound value holds: each item with its own
+   * deepBytes(), names and bytes. A shared payload counts once for each holder. */
+  size_t deepBytes() const;
 
   /** Bound with its copy constructor, type() and componentCount(): the `as*` accessors
    * abort on the wrong type, so scripts read values through bind/'s checked facades. */
@@ -163,6 +236,18 @@ private:
   /** A copy of the out-of-line part, or null when the type has none. */
   void *cloneHeap() const;
   void freeHeap();
+  bool isCompound() const
+  {
+    return type_ == Type::List || type_ == Type::Struct || type_ == Type::Bytes;
+  }
+  /* The compound types' share of the above and of ==, hash and toString
+   * (value_compound.cc). heap_ is their payload, counted and constant. */
+  void *compoundShare() const;
+  void compoundRelease();
+  size_t compoundHeapBytes() const;
+  bool compoundEquals(const PropValue &b) const;
+  uint64_t compoundHash() const;
+  void compoundToString(std::string &out) const;
 
   Type type_ = Type::None;
   union {
@@ -174,9 +259,15 @@ private:
   void *heap_ = nullptr;
 };
 
+struct PropValue::Field {
+  litestl::util::string name;
+  PropValue value;
+};
+
 const char *propValueTypeName(PropValue::Type type);
 
-/** The value type a property of `kind` stores (None for Collection). */
+/** The value type a property of `kind` stores (None for Collection; Struct for
+ * StructValue). */
 PropValue::Type valueTypeFor(PropKind kind);
 
 /** Component count of a value type (see PropValue::componentCount). Differs from

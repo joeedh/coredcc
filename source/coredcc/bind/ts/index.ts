@@ -68,8 +68,9 @@ export * from './typed.ts'
 /** A property's kind: the names of the bound enum PropKind (tests/wasm/enums.types.ts checks them). */
 export type PropKind =
   | 'Bool' | 'Int' | 'Float' | 'String' | 'Enum' | 'Flags' | 'Vec2' | 'Vec3' | 'Vec4'
-  | 'Mat4' | 'Quat' | 'Pointer' | 'Collection'
-/** What a path is: a PropKind for a member, or what the rest can name. */
+  | 'Mat4' | 'Quat' | 'Pointer' | 'Collection' | 'List' | 'StructValue' | 'Bytes'
+/** What a path is: a PropKind for a member, or what the rest can name. 'Struct' is a struct
+ * instance of the datapath; a member that holds a struct value is 'StructValue'. */
 export type PathKind = PropKind | 'Struct' | 'Component' | 'EnumKey' | 'Length'
 /** A property's subtype: the names of the bound enum PropSubtype. */
 export type PropSubtype =

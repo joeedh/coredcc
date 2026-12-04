@@ -342,6 +342,10 @@ export function toJs(ctx: Context | undefined, v: PropValue): Value {
       const text = take(cd.pointerText(pointerCtx(ctx), v), (x) => x)
       return text === '' ? null : new Ref(text)
     }
+    case PropValueType.List:
+    case PropValueType.Struct:
+    case PropValueType.Bytes:
+      throw new TypeError(`toJs: a ${PropValueType[v.type()]} value can't be read from a script yet`)
     default:
       throw new TypeError(`toJs: a value of an unknown type (${v.type()})`)
   }

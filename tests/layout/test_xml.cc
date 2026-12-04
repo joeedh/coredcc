@@ -503,6 +503,12 @@ static void test_conditions()
   ref.owner = OwnerKey::ofRuntime(1);
   test_assert(holds(PropValue::ofPointer(ref)) && !holds(PropValue::nullPointer()));
   test_assert(!holds(PropValue()) && !holds(PropValue::ofFloat(1)));
+  /* A list with items and bytes that aren't empty hold; a struct value doesn't. */
+  const double one[1] = {0};
+  const uint8_t byte[1] = {0};
+  test_assert(holds(PropValue::ofNumbers(one)) && !holds(PropValue::ofNumbers({})));
+  test_assert(holds(PropValue::ofBytes(byte)) && !holds(PropValue::ofBytes({})));
+  test_assert(!holds(PropValue::ofStruct({})));
   test_assert(containerIsThere(PropValue::ofPointer(ref)));
   test_assert(!containerIsThere(PropValue::nullPointer()));
   test_assert(!containerIsThere(Status::error(StatusCode::NotFound, "none")));

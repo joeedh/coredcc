@@ -17,6 +17,7 @@
 #include "litestl/util/vector.h"
 
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <variant>
 
@@ -77,6 +78,30 @@ struct TargetMeta {
 
 class PropertyDef;
 
+/** List properties: every item is of one def, whose own name is "item". The def is
+ * shared by the copies of the def that holds it, and can't be dynamic. */
+struct ListMeta {
+  std::shared_ptr<const PropertyDef> item;
+  int64_t minCount = 0;
+  int64_t maxCount = int64_t(kListMaxItems);
+};
+
+/** StructValue properties: the fields, in order, shared like a list's item def. */
+struct StructMeta {
+  std::shared_ptr<const litestl::util::Vector<PropertyDef>> fields;
+
+  int count() const;
+  const PropertyDef &at(int i) const;
+  const PropertyDef *find(std::string_view name) const;
+};
+
+/** Bytes properties. */
+struct BytesMeta {
+  int64_t maxSize = int64_t(kBytesMaxSize);
+  /** What the bytes are, e.g. "image/png". coredcc keeps it and doesn't read them. */
+  litestl::util::string format;
+};
+
 /** Patches a copy of a def at read time, for owner-dependent ranges, items or flags.
  * `owner` is the struct instance the property belongs to (a PropertyBag for bag
  * entries); never null: validate() checks the static def without calling the hook. */
@@ -132,6 +157,17 @@ public:
   }
   static PropertyDef pointerProp(std::string_view name, StructId target);
   static PropertyDef collectionProp(std::string_view name, StructId element);
+  /** A list of `item`s: any kind but Collection, a list's included. The default is the
+   * empty list. */
+  static PropertyDef listProp(std::string_view name, PropertyDef item);
+  /** A struct value of `fields`, any kind but Collection. The default is the fields'
+   * defaults. */
+  static PropertyDef
+  structProp(std::string_view name, litestl::util::Vector<PropertyDef> fields);
+  static PropertyDef bytesProp(std::string_view name)
+  {
+    return {PropKind::Bytes, name};
+  }
 
   /* ---- builder ---- */
   PropertyDef &uiName(std::string_view s);
@@ -158,6 +194,11 @@ public:
                     std::string_view icon = {});
   /* String only. */
   PropertyDef &maxLength(int64_t n);
+  /* List only: how many items it may have, both ends included. */
+  PropertyDef &countRange(int64_t min, int64_t max);
+  /* Bytes only. */
+  PropertyDef &maxSize(int64_t n);
+  PropertyDef &format(std::string_view tag);
 
   /* ---- reading ---- */
   PropKind kind() const
@@ -219,6 +260,23 @@ public:
   {
     return std::get_if<TargetMeta>(&meta_);
   }
+  const ListMeta *listMeta() const
+  {
+    return std::get_if<ListMeta>(&meta_);
+  }
+  const StructMeta *structMeta() const
+  {
+    return std::get_if<StructMeta>(&meta_);
+  }
+  const BytesMeta *bytesMeta() const
+  {
+    return std::get_if<BytesMeta>(&meta_);
+  }
+
+  /** Whether this is a Pointer, or a list or struct value with one at any depth. */
+  bool holdsPointer() const;
+  /** The same for Enum and Flags, which are stored as keys. */
+  bool holdsEnum() const;
 
   bool isDynamic() const
   {
@@ -235,6 +293,8 @@ public:
    * the hard one, precision 0-15, a unit that the subtype can have (a Distance is a
    * Length), enum items with unique identifier keys and unique values (single bits for
    * Flags, at least one item), and a default value that coerce() accepts unchanged.
+   * A List's item def and a StructValue's fields are checked the same way; they can't be
+   * Collections or dynamic, and for now can't hold a Pointer.
    */
   Status validate() const;
 
@@ -248,7 +308,15 @@ private:
   PropAccess access_ = PropAccess::None;
   PropUi ui_;
   PropValue default_;
-  std::variant<std::monostate, NumericMeta, EnumMeta, StringMeta, TargetMeta> meta_;
+  std::variant<std::monostate,
+               NumericMeta,
+               EnumMeta,
+               StringMeta,
+               TargetMeta,
+               ListMeta,
+               StructMeta,
+               BytesMeta>
+      meta_;
   PropDynamicFn dynamic_;
   bool defaultSet_ = false;
 
@@ -272,9 +340,25 @@ std::string uiNameFromApiName(std::string_view apiName);
  * - Pointer <- Pointer (of the target struct type, when both are known), or None as
  *   the null pointer.
  * - String <- String, within maxLength.
+ * - List <- a List whose items the item def takes, within the count range; or a Vec2,
+ *   Vec3, Vec4 or Mat4 when the item def is Int, Float, Bool, Enum or Flags (scripts
+ *   send short arrays of numbers as those). A list that already conforms comes back as
+ *   it is, sharing its payload.
+ * - StructValue <- a Struct. A field it lacks gets the field's default; one the def
+ *   lacks is an error. The result has the def's fields in the def's order.
+ * - Bytes <- Bytes, within maxSize.
+ * - Flags also <- a List of Strings, its keys (the empty list is no flags), and Enum a
+ *   List of one String.
+ * An error inside a list or struct names the place: `stops[3].position: ...`.
  * Numeric components are then clamped to the hard range. A Collection takes no value.
  * A dynamic def is FailedPrecondition: resolve it for its owner first (resolved()).
  */
 Result<PropValue> coerce(const PropertyDef &def, const PropValue &value);
+
+namespace detail {
+/** validate() and coerce() for List, StructValue and Bytes (def_compound.cc). */
+Status validateCompound(const PropertyDef &def, std::string &why);
+Result<PropValue> coerceCompound(const PropertyDef &def, const PropValue &value);
+} // namespace detail
 
 } // namespace coredcc

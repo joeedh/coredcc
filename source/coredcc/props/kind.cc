@@ -31,6 +31,12 @@ const char *propKindName(PropKind kind)
     return "Pointer";
   case PropKind::Collection:
     return "Collection";
+  case PropKind::List:
+    return "List";
+  case PropKind::StructValue:
+    return "StructValue";
+  case PropKind::Bytes:
+    return "Bytes";
   }
   return "?";
 }

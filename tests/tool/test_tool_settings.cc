@@ -99,6 +99,19 @@ static void test_layouts()
                       .setting(PropertyDef::pointerProp("obj", StructId::of("Object"))))
                   .status()
                   .code() == StatusCode::InvalidArgument);
+  /* So are list, struct and bytes settings, by name. */
+  const PropertyDef kinds[3] = {
+      PropertyDef::listProp("faces", PropertyDef::intProp("f")),
+      PropertyDef::structProp("stop", {}),
+      PropertyDef::bytesProp("key"),
+  };
+  for (const PropertyDef &kind : kinds) {
+    Status refused =
+        addNativeTool<NopTool>(rt, ToolDef("test.tool.e").setting(kind)).status();
+    test_assert(refused.code() == StatusCode::InvalidArgument);
+    test_assert(std::string(refused.message()).find(propKindName(kind.kind())) !=
+                std::string::npos);
+  }
 }
 
 /* An old tool id is taken for the current one by find, and so by the settings' lines and

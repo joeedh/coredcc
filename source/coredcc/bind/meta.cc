@@ -1,6 +1,7 @@
 #include "coredcc/bind/meta.h"
 
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/text.h"
 #include "coredcc/props/units.h"
 
 #include <cmath>
@@ -123,12 +124,46 @@ void writeValue(JsonWriter &out,
       out.string(formatRef(rt, v.asPointer()));
     }
     return;
-  default:
+  case PropValue::Type::List: {
+    /* An array, each item as the item def writes it. */
+    const ListMeta *m = def.listMeta();
+    out.beginArray();
+    for (size_t i = 0; i < v.listSize(); i++) {
+      writeValue(out, rt, m && m->item ? *m->item : def, v.listItem(i));
+    }
+    out.endArray();
+    return;
+  }
+  case PropValue::Type::Struct: {
+    const StructMeta *m = def.structMeta();
+    out.beginObject();
+    for (size_t i = 0; i < v.structSize(); i++) {
+      const char *name = v.structName(i).c_str();
+      const PropertyDef *field = m ? m->find(name) : nullptr;
+      out.key(name);
+      writeValue(out, rt, field ? *field : def, v.structValue(i));
+    }
+    out.endObject();
+    return;
+  }
+  case PropValue::Type::Bytes: {
+    /* Hex, as in the text form. */
+    std::string hex;
+    appendHex(hex, v.asBytes().data(), v.asBytes().size());
+    out.string(hex);
+    return;
+  }
+  case PropValue::Type::Vec2:
+  case PropValue::Type::Vec3:
+  case PropValue::Type::Vec4:
+  case PropValue::Type::Mat4:
+  case PropValue::Type::Quat:
     out.beginArray();
     for (int i = 0; i < v.componentCount(); i++) {
       out.number(v.component(i));
     }
     out.endArray();
+    return;
   }
 }
 
@@ -245,6 +280,28 @@ static void writeProperty(JsonWriter &out,
   }
   if (const TargetMeta *t = def.target()) {
     writeStructName(out, rt, "target", t->target);
+  }
+  if (const ListMeta *m = def.listMeta(); m && m->item) {
+    out.key("item").beginObject();
+    writePropertyMeta(out, rt, *m->item);
+    out.endObject();
+    out.key("minCount").integer(m->minCount);
+    out.key("maxCount").integer(m->maxCount);
+  }
+  if (const StructMeta *m = def.structMeta()) {
+    out.key("fields").beginArray();
+    for (int i = 0; i < m->count(); i++) {
+      out.beginObject();
+      writePropertyMeta(out, rt, m->at(i));
+      out.endObject();
+    }
+    out.endArray();
+  }
+  if (const BytesMeta *m = def.bytesMeta()) {
+    out.key("maxSize").integer(m->maxSize);
+    if (m->format.size() > 0) {
+      out.key("format").string(m->format.c_str());
+    }
   }
   if (!fallback.isNone()) {
     out.key("default");

@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/ref_text.h"
+#include "coredcc/base/text.h"
 #include "coredcc/api/resolve.h"
 #include "coredcc/base/json_writer.h"
 #include "coredcc/bind/detail.h"
@@ -194,8 +195,10 @@ static void writeKeys(JsonWriter &out, Context &ctx, const Path &path, const Pro
   out.endArray();
 }
 
+/* One value as its letter and then its payload. `path` is null inside a list or struct
+ * value, where each value is an array of the two and enums come without their keys. */
 static void
-writeEntry(JsonWriter &out, Context &ctx, const Path &path, const PropValue &v)
+writeEntry(JsonWriter &out, Context &ctx, const Path *path, const PropValue &v)
 {
   switch (v.type()) {
   case PropValue::Type::None:
@@ -215,11 +218,15 @@ writeEntry(JsonWriter &out, Context &ctx, const Path &path, const PropValue &v)
     return;
   case PropValue::Type::Enum:
     out.string("e").integer(v.asEnum());
-    writeKeys(out, ctx, path, v);
+    if (path) {
+      writeKeys(out, ctx, *path, v);
+    }
     return;
   case PropValue::Type::Flags:
     out.string("g").unsignedInteger(v.asFlags());
-    writeKeys(out, ctx, path, v);
+    if (path) {
+      writeKeys(out, ctx, *path, v);
+    }
     return;
   case PropValue::Type::Pointer:
     out.string("p");
@@ -229,12 +236,43 @@ writeEntry(JsonWriter &out, Context &ctx, const Path &path, const PropValue &v)
       out.string(formatRef(ctx.runtime(), v.asPointer()));
     }
     return;
-  default:
+  case PropValue::Type::List:
+    out.string("l").beginArray();
+    for (size_t i = 0; i < v.listSize(); i++) {
+      out.beginArray();
+      writeEntry(out, ctx, nullptr, v.listItem(i));
+      out.endArray();
+    }
+    out.endArray();
+    return;
+  case PropValue::Type::Struct:
+    /* Each field is its name, then its value's letter and payload. */
+    out.string("t").beginArray();
+    for (size_t i = 0; i < v.structSize(); i++) {
+      out.beginArray();
+      out.string(v.structName(i).c_str());
+      writeEntry(out, ctx, nullptr, v.structValue(i));
+      out.endArray();
+    }
+    out.endArray();
+    return;
+  case PropValue::Type::Bytes: {
+    std::string hex;
+    appendHex(hex, v.asBytes().data(), v.asBytes().size());
+    out.string("y").string(hex);
+    return;
+  }
+  case PropValue::Type::Vec2:
+  case PropValue::Type::Vec3:
+  case PropValue::Type::Vec4:
+  case PropValue::Type::Mat4:
+  case PropValue::Type::Quat:
     out.string("v").beginArray();
     for (int i = 0; i < v.componentCount(); i++) {
       out.number(v.component(i));
     }
     out.endArray();
+    return;
   }
 }
 
@@ -262,7 +300,7 @@ StringResult readerTake(Context &ctx, const PathReader &reader, bool all)
     out.beginArray().integer(i).integer(int(changed.contains(i)) +
                                         2 * int(changedMeta.contains(i)));
     if (status.ok()) {
-      writeEntry(out, ctx, path, value);
+      writeEntry(out, ctx, &path, value);
     } else {
       out.string("!").integer(int(status.code())).string(status.message());
       out.string(status.toString().c_str());

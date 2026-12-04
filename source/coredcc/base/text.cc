@@ -130,6 +130,15 @@ void appendQuoted(std::string &out, std::string_view s)
   out += '"';
 }
 
+void appendHex(std::string &out, const uint8_t *bytes, size_t count)
+{
+  static constexpr char kHex[] = "0123456789abcdef";
+  for (size_t i = 0; i < count; i++) {
+    out += kHex[bytes[i] >> 4];
+    out += kHex[bytes[i] & 15];
+  }
+}
+
 void appendDouble(std::string &out, double v)
 {
   if (std::isnan(v)) {

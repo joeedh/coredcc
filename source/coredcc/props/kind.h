@@ -25,6 +25,13 @@ enum class PropKind : uint8_t {
   Quat,
   Pointer,
   Collection,
+  /** A list value: items of one def, in order. */
+  List,
+  /** A struct value: named fields, by value. Not a struct of the datapath, which a
+   * Pointer or a Collection refers to; scripts are told "Struct" for a path to one. */
+  StructValue,
+  /** Bytes coredcc doesn't look into. */
+  Bytes,
 };
 
 /** Stable name of a kind, e.g. "Float". */
@@ -43,7 +50,7 @@ constexpr bool isVector(PropKind k)
 }
 
 /** Number of scalar components: 1 for scalars, 2-4 for vectors and Quat, 16 for Mat4,
- * and 0 for String, Pointer and Collection. */
+ * and 0 for String, Pointer, Collection, List, StructValue and Bytes. */
 constexpr int componentCount(PropKind k)
 {
   switch (k) {
@@ -65,6 +72,9 @@ constexpr int componentCount(PropKind k)
   case PropKind::String:
   case PropKind::Pointer:
   case PropKind::Collection:
+  case PropKind::List:
+  case PropKind::StructValue:
+  case PropKind::Bytes:
     return 0;
   }
   return 0;

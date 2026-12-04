@@ -44,6 +44,12 @@ const char *propValueTypeName(PropValue::Type type)
     return "Flags";
   case PropValue::Type::Pointer:
     return "Pointer";
+  case PropValue::Type::List:
+    return "List";
+  case PropValue::Type::Struct:
+    return "Struct";
+  case PropValue::Type::Bytes:
+    return "Bytes";
   }
   return "?";
 }
@@ -77,6 +83,12 @@ PropValue::Type valueTypeFor(PropKind kind)
     return PropValue::Type::Pointer;
   case PropKind::Collection:
     return PropValue::Type::None;
+  case PropKind::List:
+    return PropValue::Type::List;
+  case PropKind::StructValue:
+    return PropValue::Type::Struct;
+  case PropKind::Bytes:
+    return PropValue::Type::Bytes;
   }
   return PropValue::Type::None;
 }
@@ -95,9 +107,19 @@ int valueComponentCount(PropValue::Type type)
     return 4;
   case PropValue::Type::Mat4:
     return 16;
-  default:
+  case PropValue::Type::None:
+  case PropValue::Type::Bool:
+  case PropValue::Type::Int:
+  case PropValue::Type::String:
+  case PropValue::Type::Enum:
+  case PropValue::Type::Flags:
+  case PropValue::Type::Pointer:
+  case PropValue::Type::List:
+  case PropValue::Type::Struct:
+  case PropValue::Type::Bytes:
     return 0;
   }
+  return 0;
 }
 
 void *PropValue::cloneHeap() const
@@ -109,6 +131,10 @@ void *PropValue::cloneHeap() const
     return litestl::alloc::New<StableRef>("coredcc::PropValue ref", ref());
   case Type::Mat4:
     return litestl::alloc::New<Mat>("coredcc::PropValue mat4", *static_cast<Mat *>(heap_));
+  case Type::List:
+  case Type::Struct:
+  case Type::Bytes:
+    return compoundShare();
   case Type::None:
   case Type::Bool:
   case Type::Int:
@@ -136,6 +162,11 @@ void PropValue::freeHeap()
   case Type::Mat4:
     litestl::alloc::Delete(static_cast<Mat *>(heap_));
     break;
+  case Type::List:
+  case Type::Struct:
+  case Type::Bytes:
+    compoundRelease();
+    break;
   case Type::None:
   case Type::Bool:
   case Type::Int:
@@ -160,6 +191,10 @@ size_t PropValue::heapBytes() const
     return sizeof(StableRef);
   case Type::Mat4:
     return sizeof(Mat);
+  case Type::List:
+  case Type::Struct:
+  case Type::Bytes:
+    return compoundHeapBytes();
   case Type::None:
   case Type::Bool:
   case Type::Int:
@@ -431,9 +466,19 @@ bool PropValue::operator==(const PropValue &b) const
     return strcmp(str().c_str(), b.str().c_str()) == 0;
   case Type::Pointer:
     return ref() == b.ref();
-  default:
+  case Type::List:
+  case Type::Struct:
+  case Type::Bytes:
+    return compoundEquals(b);
+  case Type::Float:
+  case Type::Vec2:
+  case Type::Vec3:
+  case Type::Vec4:
+  case Type::Mat4:
+  case Type::Quat:
     return memcmp(comps(), b.comps(), sizeof(double) * componentCount()) == 0;
   }
+  return false;
 }
 
 uint64_t PropValue::computeHash() const
@@ -464,8 +509,21 @@ uint64_t PropValue::computeHash() const
     bytes(&r, sizeof(r));
     break;
   }
-  default:
+  case Type::List:
+  case Type::Struct:
+  case Type::Bytes: {
+    const uint64_t r = compoundHash();
+    bytes(&r, sizeof(r));
+    break;
+  }
+  case Type::Float:
+  case Type::Vec2:
+  case Type::Vec3:
+  case Type::Vec4:
+  case Type::Mat4:
+  case Type::Quat:
     bytes(comps(), sizeof(double) * componentCount());
+    break;
   }
   return h;
 }
@@ -514,7 +572,16 @@ std::string PropValue::toString() const
   case Type::Float:
     appendDouble(out, d_[0]);
     return out;
-  default:
+  case Type::List:
+  case Type::Struct:
+  case Type::Bytes:
+    compoundToString(out);
+    return out;
+  case Type::Vec2:
+  case Type::Vec3:
+  case Type::Vec4:
+  case Type::Mat4:
+  case Type::Quat:
     out += '(';
     for (int i = 0; i < componentCount(); i++) {
       if (i) {
@@ -525,6 +592,7 @@ std::string PropValue::toString() const
     out += ')';
     return out;
   }
+  return out;
 }
 
 } // namespace coredcc

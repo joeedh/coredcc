@@ -21,9 +21,23 @@ bool valueHolds(const PropValue &value)
     return value.asString().size() > 0;
   case PropValue::Type::Pointer:
     return !value.asPointer().isNull();
-  default:
+  case PropValue::Type::List:
+    return value.listSize() > 0;
+  case PropValue::Type::Bytes:
+    return !value.asBytes().empty();
+  case PropValue::Type::None:
+  case PropValue::Type::Float:
+  case PropValue::Type::Vec2:
+  case PropValue::Type::Vec3:
+  case PropValue::Type::Vec4:
+  case PropValue::Type::Mat4:
+  case PropValue::Type::Quat:
+  case PropValue::Type::Enum:
+  case PropValue::Type::Flags:
+  case PropValue::Type::Struct:
     return false;
   }
+  return false;
 }
 
 bool conditionHolds(const LayoutCondition &condition, const Result<PropValue> &value)

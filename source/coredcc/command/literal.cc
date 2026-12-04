@@ -85,6 +85,9 @@ formatLiteral(const Runtime &rt, const PropertyDef &def, const PropValue &value)
     appendQuoted(out, formatRef(rt, value.asPointer()));
     return out;
   case PropKind::Collection:
+  case PropKind::List:
+  case PropKind::StructValue:
+  case PropKind::Bytes:
     break;
   }
   return Status::error(StatusCode::Unsupported,
@@ -155,6 +158,15 @@ literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
     }
     return PropValue::ofComponents(valueTypeFor(def.kind()), c);
   }
+  if (def.kind() == PropKind::List || def.kind() == PropKind::StructValue ||
+      def.kind() == PropKind::Bytes)
+  {
+    /* Before the tuple test: `[1, 2]` for a list is a tuple to the parser. */
+    return Status::error(StatusCode::Unsupported,
+                         (std::string(def.apiName().c_str()) + ": " +
+                          propKindName(def.kind()) + " values have no literal form")
+                             .c_str());
+  }
   if (raw.isTuple || raw.items.size() != 1) {
     return bad(def, "expected a single value, not a tuple");
   }
@@ -208,11 +220,19 @@ literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
                     : Result<PropValue>(bad(def, ref.status().message()));
   }
   case PropKind::Collection:
+  case PropKind::List:
+  case PropKind::StructValue:
+  case PropKind::Bytes:
     return Status::error(StatusCode::Unsupported,
                          (std::string(def.apiName().c_str()) + ": " +
                           propKindName(def.kind()) + " values have no literal form")
                              .c_str());
-  default:
+  case PropKind::Float:
+  case PropKind::Vec2:
+  case PropKind::Vec3:
+  case PropKind::Vec4:
+  case PropKind::Mat4:
+  case PropKind::Quat:
     break;
   }
   Result<double> d = number(def, s);

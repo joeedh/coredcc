@@ -14,7 +14,7 @@ litestl::binding::Binder<coredcc::PropValue::Type>::bind()
   if (!e) {
     alloc::PermanentGuard guard;
     e = new types::Enum("coredcc::PropValueType", sizeof(T));
-    for (int i = 0; i <= int(T::Pointer); i++) {
+    for (int i = 0; i <= int(T::Bytes); i++) {
       e->addItem(coredcc::propValueTypeName(T(i)), i);
     }
   }
@@ -37,7 +37,7 @@ bindNamedEnum(const char *name, E last, const char *(*nameOf)(E))
 const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::PropKind>::bind()
 {
   static const BindingBase *e = bindNamedEnum(
-      "coredcc::PropKind", coredcc::PropKind::Collection, coredcc::propKindName);
+      "coredcc::PropKind", coredcc::PropKind::Bytes, coredcc::propKindName);
   return e;
 }
 

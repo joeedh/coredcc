@@ -168,6 +168,18 @@ PropertyDef::PropertyDef(PropKind kind, std::string_view apiName)
   case PropKind::Collection:
     meta_ = TargetMeta{};
     break;
+  case PropKind::List:
+    meta_ = ListMeta{};
+    default_ = PropValue::ofList({});
+    break;
+  case PropKind::StructValue:
+    meta_ = StructMeta{};
+    default_ = PropValue::ofStruct({});
+    break;
+  case PropKind::Bytes:
+    meta_ = BytesMeta{};
+    default_ = PropValue::ofBytes({});
+    break;
   }
 }
 
@@ -371,6 +383,26 @@ bool same(const TargetMeta &a, const TargetMeta &b)
   return a.target == b.target;
 }
 
+bool same(const ListMeta &a, const ListMeta &b)
+{
+  return a.minCount == b.minCount && a.maxCount == b.maxCount &&
+         (a.item && b.item ? a.item->sameAs(*b.item) : a.item == b.item);
+}
+
+bool same(const StructMeta &a, const StructMeta &b)
+{
+  bool out = a.count() == b.count();
+  for (int i = 0; out && i < a.count(); i++) {
+    out = a.at(i).sameAs(b.at(i));
+  }
+  return out;
+}
+
+bool same(const BytesMeta &a, const BytesMeta &b)
+{
+  return a.maxSize == b.maxSize && a.format == b.format;
+}
+
 /* Both or neither, and the same. */
 template <class T> bool sameOrNone(const T *a, const T *b)
 {
@@ -387,7 +419,10 @@ bool PropertyDef::sameAs(const PropertyDef &b) const
          ui_.expand == b.ui_.expand && ui_.slider == b.ui_.slider &&
          ui_.multiline == b.ui_.multiline && default_ == b.default_ &&
          sameOrNone(numeric(), b.numeric()) && sameOrNone(enumMeta(), b.enumMeta()) &&
-         sameOrNone(stringMeta(), b.stringMeta()) && sameOrNone(target(), b.target());
+         sameOrNone(stringMeta(), b.stringMeta()) && sameOrNone(target(), b.target()) &&
+         sameOrNone(listMeta(), b.listMeta()) &&
+         sameOrNone(structMeta(), b.structMeta()) &&
+         sameOrNone(bytesMeta(), b.bytesMeta());
 }
 
 PropertyDef PropertyDef::resolved(const void *owner) const
@@ -469,6 +504,9 @@ Status PropertyDef::validate() const
   }
   if (kind_ == PropKind::Collection) {
     return default_.isNone() ? Status() : fail("a Collection has no default value");
+  }
+  if (std::string why; !detail::validateCompound(*this, why).ok()) {
+    return fail(why);
   }
   if (default_.type() != valueTypeFor(kind_)) {
     return fail(std::string("the default value is a ") +
@@ -582,6 +620,12 @@ Result<PropValue> coerceEnum(const PropertyDef &def, const PropValue &v)
     sg.addTo(err);
     return err;
   }
+  if (v.type() == PropValue::Type::List && v.listSize() == 1) {
+    /* One key, as a script's array of one string arrives. */
+    if (const PropValue item = v.listItem(0); item.tryString()) {
+      return coerceEnum(def, item);
+    }
+  }
   return mismatch(def, v);
 }
 
@@ -606,6 +650,24 @@ Result<PropValue> coerceFlags(const PropertyDef &def, const PropValue &v)
                                .c_str());
     }
     return PropValue::ofFlags(*bits);
+  }
+  if (v.type() == PropValue::Type::List) {
+    /* Its keys, as a script's array of strings arrives. The empty list is no flags. */
+    std::string joined;
+    for (size_t i = 0; i < v.listSize(); i++) {
+      const PropValue item = v.listItem(i);
+      const string *key = item.tryString();
+      if (!key || strchr(key->c_str(), '|') || key->size() == 0) {
+        return key ? Status::error(StatusCode::NotFound,
+                                   (std::string(def.apiName().c_str()) + ": no flag '" +
+                                    key->c_str() + "'")
+                                       .c_str())
+                   : mismatch(def, v);
+      }
+      joined += i ? "|" : "";
+      joined += key->c_str();
+    }
+    return coerceFlags(def, PropValue::ofString(joined));
   }
   if (const string *keys = v.tryString()) {
     uint64_t out = 0;
@@ -761,6 +823,10 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
         StatusCode::Unsupported,
         (std::string(def.apiName().c_str()) + ": a Collection can't be set as a value")
             .c_str());
+  case PropKind::List:
+  case PropKind::StructValue:
+  case PropKind::Bytes:
+    return detail::coerceCompound(def, v);
   }
   return mismatch(def, v);
 }

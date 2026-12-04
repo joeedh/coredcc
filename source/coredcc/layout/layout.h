@@ -141,7 +141,8 @@ struct LayoutCondition {
 };
 
 /** Whether a condition holds whose path reads as `value`: of a Bool, a pointer, a number
- * or a String, as LayoutCondition says. Other values don't. */
+ * or a String, as LayoutCondition says; a List with items, and Bytes that aren't empty.
+ * Other values don't. */
 bool valueHolds(const PropValue &value);
 /** Whether the condition holds, if its path reads as `value`. */
 bool conditionHolds(const LayoutCondition &condition, const Result<PropValue> &value);

@@ -13,10 +13,31 @@ namespace coredcc {
 
 namespace {
 
+/* A list, struct or bytes input isn't remembered: a later run that passes no set must
+ * not get the last one, and an older build can't read their text. */
 bool storable(const PropertyDef &def)
 {
-  return def.kind() != PropKind::Pointer && def.kind() != PropKind::Collection &&
-         !def.hasAccess(PropAccess::NotRemembered);
+  switch (def.kind()) {
+  case PropKind::Pointer:
+  case PropKind::Collection:
+  case PropKind::List:
+  case PropKind::StructValue:
+  case PropKind::Bytes:
+    return false;
+  case PropKind::Bool:
+  case PropKind::Int:
+  case PropKind::Float:
+  case PropKind::String:
+  case PropKind::Enum:
+  case PropKind::Flags:
+  case PropKind::Vec2:
+  case PropKind::Vec3:
+  case PropKind::Vec4:
+  case PropKind::Mat4:
+  case PropKind::Quat:
+    return !def.hasAccess(PropAccess::NotRemembered);
+  }
+  return false;
 }
 
 constexpr const char *kItemBase = "coredcc.CommandDefaults";

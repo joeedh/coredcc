@@ -175,6 +175,11 @@ ValueTag valueTag(PropValue::Type type)
     return ValueTag::Flags;
   case PropValue::Type::Pointer:
     return ValueTag::Pointer;
+  case PropValue::Type::List:
+  case PropValue::Type::Struct:
+  case PropValue::Type::Bytes:
+    /* No tag yet: writeValueBody fails the writer for these. */
+    return ValueTag::None;
   }
   return ValueTag::None;
 }
@@ -293,6 +298,14 @@ void writeValueBody(BytesWriter &out, const PropValue &v, ValueCodec &codec)
     break;
   case PropValue::Type::Pointer:
     writeRef(out, v.asPointer(), codec);
+    break;
+  case PropValue::Type::List:
+  case PropValue::Type::Struct:
+  case PropValue::Type::Bytes:
+    out.fail(Status::error(StatusCode::Unsupported,
+                           (std::string("a ") + propValueTypeName(v.type()) +
+                            " value can't be written to a file yet")
+                               .c_str()));
     break;
   }
 }

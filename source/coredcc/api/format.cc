@@ -195,6 +195,39 @@ formatValue(const PropertyDef &def, const PropValue &value, const UnitSettings &
   if (const litestl::util::string *s = value.tryString()) {
     return s->c_str();
   }
+  /* A list and a struct value show their parts as the part's def does, the first 64 of
+   * them; bytes show how many they are. */
+  constexpr size_t kShown = 64;
+  if (const ListMeta *m = def.listMeta();
+      m && m->item && value.type() == PropValue::Type::List)
+  {
+    std::string out = "[";
+    for (size_t i = 0; i < value.listSize() && i < kShown; i++) {
+      out += i ? ", " : "";
+      out += formatValue(*m->item, value.listItem(i), settings);
+    }
+    if (value.listSize() > kShown) {
+      out += ", ... (" + std::to_string(value.listSize()) + " items)";
+    }
+    return out + "]";
+  }
+  if (const StructMeta *m = def.structMeta();
+      m && value.type() == PropValue::Type::Struct)
+  {
+    std::string out = "{";
+    for (size_t i = 0; i < value.structSize() && i < kShown; i++) {
+      const char *name = value.structName(i).c_str();
+      const PropertyDef *field = m->find(name);
+      out += i ? ", " : "";
+      out += std::string(name) + ": ";
+      out += field ? formatValue(*field, value.structValue(i), settings)
+                   : value.structValue(i).toString();
+    }
+    return out + "}";
+  }
+  if (const std::optional<std::span<const uint8_t>> b = value.tryBytes()) {
+    return std::to_string(b->size()) + " bytes";
+  }
   return value.toString();
 }
 
@@ -230,6 +263,9 @@ parseValue(const PropertyDef &def, std::string_view text, const UnitSettings &se
     return parseFlags(def, s);
   case PropKind::Pointer:
   case PropKind::Collection:
+  case PropKind::List:
+  case PropKind::StructValue:
+  case PropKind::Bytes:
     break;
   }
   return Status::error(StatusCode::Unsupported,

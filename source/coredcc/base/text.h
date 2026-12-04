@@ -8,6 +8,8 @@
 
 #include "litestl/util/string.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -53,6 +55,8 @@ void appendQuoted(std::string &out, std::string_view s);
 /** Appends the shortest decimal form of `v` that parses back to the same double, or
  * "nan", "inf", "-inf" on every platform. */
 void appendDouble(std::string &out, double v);
+/** Appends each byte as two lowercase hex digits. */
+void appendHex(std::string &out, const uint8_t *bytes, size_t count);
 
 /** A litestl string from a view. litestl strings end at NUL, so `s` must not contain
  * one (checked: a NUL would silently truncate the name or key). */

@@ -39,8 +39,11 @@ Result<std::string> pathMeta(Context &ctx, std::string_view path);
  * `icon` if any;
  * - String: `maxLength`, if any;
  * - Pointer and Collection: `target`, the struct's name, if it's static;
+ * - List: `item`, the item def as an object of these fields, with `minCount` and
+ * `maxCount`; StructValue: `fields`, an array of such objects; Bytes: `maxSize`, and
+ * `format` if any;
  * - `default`: as scripts write it (an enum's key, a flags' keys, a pointer's text or
- * null). An infinite bound is left out, and integers past 2^53 are strings.
+ * null; a list as an array, a struct value as an object, bytes as hex). An infinite bound is left out, and integers past 2^53 are strings.
  */
 void writePropertyMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def);
 

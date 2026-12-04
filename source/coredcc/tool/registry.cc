@@ -148,10 +148,13 @@ Status ToolRegistry::checkDef(const ToolDef &def) const
   PropertyBag bag;
   for (int i = 0; i < def.settingCount(); i++) {
     const PropertyDef &s = def.settingDef(i);
-    if (s.kind() == PropKind::Pointer || s.kind() == PropKind::Collection) {
+    if (s.kind() == PropKind::Pointer || s.kind() == PropKind::Collection ||
+        s.kind() == PropKind::List || s.kind() == PropKind::StructValue ||
+        s.kind() == PropKind::Bytes)
+    {
       return refuse(name,
-                    std::string("setting '") + s.apiName().c_str() +
-                        "': Pointer and Collection settings aren't kept");
+                    std::string("setting '") + s.apiName().c_str() + "': " +
+                        propKindName(s.kind()) + " settings aren't kept");
     }
     if (Status st = bag.add(s); !st.ok()) {
       return refuse(name, std::string("setting: ") + st.message());

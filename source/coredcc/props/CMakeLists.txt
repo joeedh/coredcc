@@ -3,11 +3,13 @@ coredcc_library(coredcc_props
     bag.cc
     bindings.cc
     def.cc
+    def_compound.cc
     kind.cc
     ref.cc
     unit_settings.cc
     units.cc
     value.cc
+    value_compound.cc
     value_io.cc
   DEPS
     coredcc_base
