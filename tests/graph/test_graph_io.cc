@@ -483,6 +483,62 @@ void testEnums()
   test_assert(evaluates(b.rt, b.lib, kResult) && same(save(a.lib), save(b.lib)));
 }
 
+/* A list of struct values, and bytes, as parameters: an enum inside is a key in the file
+ * too. */
+void addRamp(Runtime &rt, int64_t base)
+{
+  litestl::util::Vector<PropertyDef> stop;
+  stop.append(PropertyDef::floatProp("position").range(0, 1));
+  stop.append(
+      PropertyDef::enumProp("mode").item("KEEP", base + 1).item("NEGATE", base + 2));
+  NodeTypeDef t("io.ramp");
+  t.param(PropertyDef::listProp("stops", PropertyDef::structProp("stop", std::move(stop))))
+      .param(PropertyDef::bytesProp("key"))
+      .output("value", "float");
+  addType<noneKernel>(rt, t, "io.ramp");
+}
+
+void testCompoundParams()
+{
+  IoDoc a, b(20);
+  addRamp(a.rt, 0);
+  addRamp(b.rt, 20);
+  Content c(a.lib);
+  GraphDef &r = *c.root.def;
+  const NodeId ramp = add(r, "io.ramp");
+  const auto stopOf = [](double position, PropValue mode) {
+    litestl::util::Vector<PropValue::Field> f;
+    f.append({litestl::util::string("position"), PropValue::ofFloat(position)});
+    f.append({litestl::util::string("mode"), std::move(mode)});
+    return PropValue::ofStruct(std::move(f));
+  };
+  litestl::util::Vector<PropValue> stops;
+  stops.append(stopOf(0.25, PropValue::ofString("NEGATE")));
+  stops.append(stopOf(1, PropValue::ofEnum(1)));
+  const uint8_t raw[3] = {0x00, 0xff, 0x10};
+  test_assert(r.setParam(ramp, "stops", PropValue::ofList(std::move(stops))).ok());
+  test_assert(r.setParam(ramp, "key", PropValue::ofBytes(raw)).ok());
+  /* A wrong item is refused, and the error names the place. */
+  litestl::util::Vector<PropValue> bad;
+  bad.append(PropValue::ofInt(1));
+  Status refused = r.setParam(ramp, "stops", PropValue::ofList(std::move(bad)));
+  test_assert(!refused.ok() && strstr(refused.message(), "stops[0]"));
+  const PropValue before = r.paramValue(*r.node(ramp), "stops");
+  test_assert(before.listSize() == 2 &&
+              *before.listItem(0).field("mode") == PropValue::ofEnum(2));
+
+  load(b.ctx, save(a.lib));
+  const Graph root = byName(b.lib, "root");
+  const GraphNode &n = *root.def->node(ramp);
+  const PropValue got = root.def->paramValue(n, "stops");
+  test_assert(got.listSize() == 2);
+  test_assert(*got.listItem(0).field("mode") == PropValue::ofEnum(22) &&
+              *got.listItem(1).field("mode") == PropValue::ofEnum(21));
+  test_assert(*got.listItem(0).field("position") == PropValue::ofFloat(0.25));
+  test_assert(root.def->paramValue(n, "key") == PropValue::ofBytes(raw));
+  test_assert(same(save(a.lib), save(b.lib)));
+}
+
 /* Targets that aren't saved. */
 void testTargets()
 {
@@ -746,6 +802,7 @@ int main()
   testVersions();
   testExtraRefs();
   testEnums();
+  testCompoundParams();
   testTargets();
   testCycles();
   testDuplicate();

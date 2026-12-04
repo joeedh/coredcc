@@ -170,7 +170,7 @@ static void test_golden()
     test_assert(int(tags[i]) == i && valueTag(PropValue::Type(i)) == tags[i]);
     test_assert(isKnownValueTag(uint8_t(i)));
   }
-  test_assert(!isKnownValueTag(13) && !isKnownValueTag(255));
+  test_assert(isKnownValueTag(15) && !isKnownValueTag(16) && !isKnownValueTag(255));
 }
 
 static void test_round_trip()
@@ -268,7 +268,7 @@ static void test_bad_values()
     const bool none = readValue(r, codec).isNone();
     return none && !r.ok() && hasMsg(r.status(), msg);
   };
-  test_assert(fails({13}, "unknown type"));
+  test_assert(fails({16}, "unknown type"));
   test_assert(fails({255}, "unknown type"));
   test_assert(fails({12, 3}, "kind of owner"));
   test_assert(fails({12, 2, 3}, "form of name"));

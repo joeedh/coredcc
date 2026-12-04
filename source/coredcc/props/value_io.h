@@ -34,6 +34,14 @@ enum class ValueTag : uint8_t {
   Enum = 10,
   Flags = 11,
   Pointer = 12,
+  /** A count, then each item as a tag and a body. */
+  List = 13,
+  /** A count, then each field as a name, a tag and a body. */
+  Struct = 14,
+  /** A length and the bytes. */
+  Bytes = 15,
+  /* 16 is kept for a pointer inside a List or Struct. A build that doesn't know it
+   * keeps the whole entry as bytes (lib/block_io.h), where a 12 would be parsed. */
 };
 
 ValueTag valueTag(PropValue::Type type);
@@ -61,6 +69,9 @@ public:
   /** Called before a pointer's `n` key segments are read: fails `in` when they need more
    * memory than there is. */
   virtual void chargeKey(BytesReader &in, uint32_t n);
+  /** Called before a list's items, a struct's fields or bytes are read, with what they
+   * will take in memory: fails `in` when that is more than there is. */
+  virtual void charge(BytesReader &in, uint64_t bytes);
 
   void writeName(BytesWriter &out, IdDomain domain, uint64_t id) const;
   /** 0 for a null id. A name that hashes to an id the Runtime or the table has under
@@ -77,9 +88,12 @@ inline constexpr uint32_t kMaxKeySegments = 1024;
 
 /** A tag byte, then the body. Fails the writer for a Pointer that can't be read back:
  * with a negative handle in its key (InvalidArgument), which no path can address, or more
- * than kMaxKeySegments (OutOfRange). */
+ * than kMaxKeySegments (OutOfRange); and for a Pointer inside a List or Struct
+ * (Unsupported), which has no form in a file yet. */
 void writeValue(BytesWriter &out, const PropValue &v, ValueCodec &codec);
-/** None after a failure, an unknown tag among them. */
+/** None after a failure, an unknown tag among them. A List or Struct that holds an item
+ * of an unknown tag fails with Unsupported, and with no other code: a reader that keeps
+ * unknown entries as bytes keeps such a one whole. */
 PropValue readValue(BytesReader &in, ValueCodec &codec);
 
 /** The body alone, for callers that write the tag themselves. */
@@ -108,7 +122,7 @@ void readBag(BytesReader &in,
              litestl::util::Vector<BagIssue> &issues);
 
 /** A value of `def` (not a dynamic one) as it is stored: an Enum or Flags as its keys
- * where it has them. */
+ * where it has them, inside a List or Struct too. */
 PropValue storedValue(const PropertyDef &def, const PropValue &v);
 /** The same for entry `i` of `bag`. */
 PropValue storedBagValue(const PropertyBag &bag, int i);

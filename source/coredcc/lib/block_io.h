@@ -33,7 +33,8 @@ struct BlockEntry {
   /** The blocks the entry references. For a Pointer into a block, the first is the truth
    * for which block; the value's id is a copy. Report these from forEachRef. */
   litestl::util::Vector<RefCell, 1> refs;
-  /** Not 0: a type tag this build doesn't know, with its bytes in `raw`. */
+  /** Not 0: a type tag this build doesn't know, with its bytes in `raw`; or the tag of a
+   * List or Struct that holds an item of a tag this build doesn't know, kept whole. */
   uint8_t unknownTag = 0;
   litestl::util::Vector<uint8_t> raw;
 };
@@ -46,6 +47,7 @@ public:
   void writeBlockId(BytesWriter &out, const BlockId &id) override;
   void readBlockId(BytesReader &in, BlockId &id) override;
   void chargeKey(BytesReader &in, uint32_t n) override;
+  void charge(BytesReader &in, uint64_t bytes) override;
   const BlockEntry *entry = nullptr;
   /** Null: no bound. */
   uint64_t *budget = nullptr;

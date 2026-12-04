@@ -39,6 +39,9 @@ struct DocHost {
   Runtime *rt = nullptr;
   DocFault fault = DocFault::None;
   bool bagHasExtra = true;
+  /** Which def `stops` has: 0, a stop is {position 0..1, mode A|B}; 1, it has gained
+   * `weight`; 2, it has lost `mode`; 3, position is 0..0.2. */
+  int stopsDef = 0;
   int destroyed = 0;
   uint32_t lastVersion = 0;
   litestl::util::function<void(BlockReader &)> onDeserialize;
@@ -62,6 +65,20 @@ inline PropertyBag makeDocBag(const DocHost &host)
     test_assert(bag.add(PropertyDef::stringProp("extra")).ok());
     test_assert(
         bag.add(PropertyDef::pointerProp("other", StructId::of("acme.Mesh"))).ok());
+    /* One of each compound kind. */
+    test_assert(bag.add(PropertyDef::listProp("faces", PropertyDef::intProp("f"))).ok());
+    Vector<PropertyDef> stop;
+    stop.append(PropertyDef::floatProp("position").range(0, host.stopsDef == 3 ? 0.2 : 1));
+    if (host.stopsDef != 2) {
+      stop.append(PropertyDef::enumProp("mode").item("A", 0).item("B", 1));
+    }
+    if (host.stopsDef == 1) {
+      stop.append(PropertyDef::intProp("weight").defaultValue(PropValue::ofInt(2)));
+    }
+    test_assert(bag.add(PropertyDef::listProp(
+                            "stops", PropertyDef::structProp("stop", std::move(stop))))
+                    .ok());
+    test_assert(bag.add(PropertyDef::bytesProp("key")).ok());
   }
   return bag;
 }

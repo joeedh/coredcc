@@ -47,6 +47,12 @@ PropValue::Type valueType(ValueTag tag)
     return PropValue::Type::Flags;
   case ValueTag::Pointer:
     return PropValue::Type::Pointer;
+  case ValueTag::List:
+    return PropValue::Type::List;
+  case ValueTag::Struct:
+    return PropValue::Type::Struct;
+  case ValueTag::Bytes:
+    return PropValue::Type::Bytes;
   }
   return PropValue::Type::None;
 }
@@ -176,17 +182,18 @@ ValueTag valueTag(PropValue::Type type)
   case PropValue::Type::Pointer:
     return ValueTag::Pointer;
   case PropValue::Type::List:
+    return ValueTag::List;
   case PropValue::Type::Struct:
+    return ValueTag::Struct;
   case PropValue::Type::Bytes:
-    /* No tag yet: writeValueBody fails the writer for these. */
-    return ValueTag::None;
+    return ValueTag::Bytes;
   }
   return ValueTag::None;
 }
 
 bool isKnownValueTag(uint8_t tag)
 {
-  return tag <= uint8_t(ValueTag::Pointer);
+  return tag <= uint8_t(ValueTag::Bytes);
 }
 
 /* ---- ValueCodec ---- */
@@ -206,6 +213,10 @@ void ValueCodec::readBlockId(BytesReader &in, BlockId &id)
 }
 
 void ValueCodec::chargeKey(BytesReader &, uint32_t)
+{
+}
+
+void ValueCodec::charge(BytesReader &, uint64_t)
 {
 }
 
@@ -266,6 +277,25 @@ uint64_t ValueCodec::readName(BytesReader &in, IdDomain domain)
 
 /* ---- values ---- */
 
+namespace {
+
+/* An item of a list or a field's value: its tag and body. A pointer in here has no form
+ * yet: with the top-level tag, a build that keeps one cell for an entry would read every
+ * pointer of a list back as the first. */
+void writePart(BytesWriter &out, const PropValue &v, ValueCodec &codec)
+{
+  if (v.type() == PropValue::Type::Pointer) {
+    out.fail(Status::error(
+        StatusCode::Unsupported,
+        "a pointer inside a list or struct value can't be written to a file yet"));
+    return;
+  }
+  out.u8(uint8_t(valueTag(v.type())));
+  writeValueBody(out, v, codec);
+}
+
+} // namespace
+
 void writeValueBody(BytesWriter &out, const PropValue &v, ValueCodec &codec)
 {
   switch (v.type()) {
@@ -300,18 +330,108 @@ void writeValueBody(BytesWriter &out, const PropValue &v, ValueCodec &codec)
     writeRef(out, v.asPointer(), codec);
     break;
   case PropValue::Type::List:
+    out.u32(uint32_t(v.listSize()));
+    for (size_t i = 0; i < v.listSize(); i++) {
+      writePart(out, v.listItem(i), codec);
+    }
+    break;
   case PropValue::Type::Struct:
+    out.u32(uint32_t(v.structSize()));
+    for (size_t i = 0; i < v.structSize(); i++) {
+      out.str(v.structName(i).c_str());
+      writePart(out, v.structValue(i), codec);
+    }
+    break;
   case PropValue::Type::Bytes:
-    out.fail(Status::error(StatusCode::Unsupported,
-                           (std::string("a ") + propValueTypeName(v.type()) +
-                            " value can't be written to a file yet")
-                               .c_str()));
+    out.blob(v.asBytes());
     break;
   }
 }
 
+namespace {
+
+/* What a list item and a struct field take at least: a tag; a name's length and a tag. */
+constexpr size_t kMinItemBytes = 1;
+constexpr size_t kMinFieldBytes = 5;
+
+PropValue readBody(BytesReader &in, ValueTag tag, ValueCodec &codec, int depth);
+
+/* An item of a list or a field's value: its tag and body. */
+PropValue readPart(BytesReader &in, ValueCodec &codec, int depth)
+{
+  const uint8_t tag = in.u8();
+  if (!in.ok()) {
+    return PropValue();
+  }
+  /* A Pointer has another tag in here, which this build doesn't know. */
+  if (!isKnownValueTag(tag) || tag == uint8_t(ValueTag::Pointer)) {
+    in.fail(StatusCode::Unsupported, "a value of an unknown type");
+    return PropValue();
+  }
+  return readBody(in, ValueTag(tag), codec, depth);
+}
+
+PropValue readList(BytesReader &in, ValueCodec &codec, int depth)
+{
+  const uint32_t n = in.count(kMinItemBytes);
+  codec.charge(in, uint64_t(n) * sizeof(PropValue) * 2 + 256);
+  litestl::util::Vector<PropValue> items;
+  for (uint32_t i = 0; i < n && in.ok(); i++) {
+    items.append(readPart(in, codec, depth + 1));
+  }
+  if (!in.ok()) {
+    return PropValue();
+  }
+  Result<PropValue> v = PropValue::makeList(std::move(items));
+  if (!v.ok()) {
+    in.fail(v.status());
+    return PropValue();
+  }
+  return std::move(*v);
+}
+
+PropValue readStruct(BytesReader &in, ValueCodec &codec, int depth)
+{
+  const uint32_t n = in.count(kMinFieldBytes);
+  codec.charge(in, uint64_t(n) * sizeof(PropValue::Field) * 2 + 512);
+  litestl::util::Vector<PropValue::Field> fields;
+  for (uint32_t i = 0; i < n && in.ok(); i++) {
+    const std::string_view name = in.str(); /* which refuses a NUL */
+    codec.charge(in, name.size());
+    if (!in.ok()) {
+      break;
+    }
+    PropValue::Field f;
+    f.name = lsString(name);
+    f.value = readPart(in, codec, depth + 1);
+    fields.append(std::move(f));
+  }
+  if (!in.ok()) {
+    return PropValue();
+  }
+  Result<PropValue> v = PropValue::makeStruct(std::move(fields));
+  if (!v.ok()) {
+    in.fail(v.status());
+    return PropValue();
+  }
+  return std::move(*v);
+}
+
+} // namespace
+
 PropValue readValueBody(BytesReader &in, ValueTag tag, ValueCodec &codec)
 {
+  return readBody(in, tag, codec, 0);
+}
+
+namespace {
+
+PropValue readBody(BytesReader &in, ValueTag tag, ValueCodec &codec, int depth)
+{
+  if (depth > kValueMaxDepth) {
+    in.fail(StatusCode::InvalidArgument, "a value nested more than 32 levels");
+    return PropValue();
+  }
   PropValue v;
   switch (tag) {
   case ValueTag::None:
@@ -350,12 +470,34 @@ PropValue readValueBody(BytesReader &in, ValueTag tag, ValueCodec &codec)
   case ValueTag::Pointer:
     v = PropValue::ofPointer(readRef(in, codec));
     break;
+  case ValueTag::List:
+    v = readList(in, codec, depth);
+    break;
+  case ValueTag::Struct:
+    v = readStruct(in, codec, depth);
+    break;
+  case ValueTag::Bytes: {
+    const std::span<const uint8_t> bytes = in.blob();
+    codec.charge(in, bytes.size());
+    if (!in.ok()) {
+      break;
+    }
+    Result<PropValue> made = PropValue::makeBytes(bytes);
+    if (!made.ok()) {
+      in.fail(made.status());
+      break;
+    }
+    v = std::move(*made);
+    break;
+  }
   default:
     in.fail(StatusCode::Unsupported, "a value of an unknown type");
     break;
   }
   return in.ok() ? v : PropValue();
 }
+
+} // namespace
 
 void writeValue(BytesWriter &out, const PropValue &v, ValueCodec &codec)
 {
@@ -373,13 +515,33 @@ PropValue readValue(BytesReader &in, ValueCodec &codec)
 PropValue storedBagValue(const PropertyBag &bag, int i)
 {
   const PropValue &v = bag.value(i);
-  const bool keys =
-      v.type() == PropValue::Type::Enum || v.type() == PropValue::Type::Flags;
-  return keys ? storedValue(bag.def(i).resolved(&bag), v) : v;
+  /* Only a def that holds an enum has anything to turn into keys, so most lists are
+   * written as they are, without a copy. */
+  return bag.def(i).holdsEnum() ? storedValue(bag.def(i).resolved(&bag), v) : v;
 }
 
 PropValue storedValue(const PropertyDef &def, const PropValue &v)
 {
+  if (const ListMeta *m = def.listMeta();
+      m && m->item && m->item->holdsEnum() && v.type() == PropValue::Type::List)
+  {
+    litestl::util::Vector<PropValue> items;
+    for (size_t i = 0; i < v.listSize(); i++) {
+      items.append(storedValue(*m->item, v.listItem(i)));
+    }
+    return PropValue::ofList(std::move(items));
+  }
+  if (const StructMeta *m = def.structMeta();
+      m && def.holdsEnum() && v.type() == PropValue::Type::Struct)
+  {
+    litestl::util::Vector<PropValue::Field> fields;
+    for (size_t i = 0; i < v.structSize(); i++) {
+      const PropertyDef *field = m->find(v.structName(i).c_str());
+      const PropValue value = v.structValue(i);
+      fields.append({v.structName(i), field ? storedValue(*field, value) : value});
+    }
+    return PropValue::ofStruct(std::move(fields));
+  }
   if (v.type() != PropValue::Type::Enum && v.type() != PropValue::Type::Flags) {
     return v;
   }
@@ -449,6 +611,11 @@ void readBag(BytesReader &in,
     const PropValue v = readValueBody(body, ValueTag(tag), codec);
     if (body.ok() && !body.atEnd()) {
       body.fail(StatusCode::InvalidArgument, "a value with bytes left over");
+    }
+    if (body.status().code() == StatusCode::Unsupported) {
+      /* An item of a newer build's inside a list or struct: as an unknown tag. */
+      issue(name, body.status());
+      continue;
     }
     if (!body.ok()) {
       in.fail(body.status());

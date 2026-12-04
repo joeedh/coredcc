@@ -5,6 +5,7 @@
 #include "coredcc/lib/payload_access.h"
 
 #include <cmath>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <utility>
@@ -79,6 +80,17 @@ void detail::EntryCodec::chargeKey(BytesReader &in, uint32_t n)
   chargeBudget(budget, uint64_t(n) * sizeof(KeySegment) * 3, in);
 }
 
+void detail::EntryCodec::charge(BytesReader &in, uint64_t bytes)
+{
+  chargeBudget(budget, bytes, in);
+}
+
+/* A List or Struct, whose body may hold an item of a tag this build doesn't know. */
+static bool holdsParts(uint8_t tag)
+{
+  return tag == uint8_t(ValueTag::List) || tag == uint8_t(ValueTag::Struct);
+}
+
 /* ---- BlockWriter ---- */
 
 BlockWriter::BlockWriter(const Library &lib) : codec_(lib.runtime(), tableOf(lib))
@@ -95,7 +107,7 @@ void BlockWriter::ref(const RefCell &cell)
 
 void BlockWriter::writeEntry(const BlockEntry &e)
 {
-  if (e.unknownTag != 0 && isKnownValueTag(e.unknownTag)) {
+  if (e.unknownTag != 0 && isKnownValueTag(e.unknownTag) && !holdsParts(e.unknownTag)) {
     bytes_.fail(
         Status::error(StatusCode::Internal,
                       "a payload entry with raw bytes has the tag of a known type"));
@@ -228,12 +240,17 @@ bool BlockReader::readEntry(BlockEntry &e)
   if (!bytes_.ok()) {
     return false;
   }
-  if (!isKnownValueTag(tag)) {
+  const auto keepRaw = [&]() {
     e.unknownTag = tag;
-    for (uint8_t b : raw) {
-      e.raw.append(b);
+    e.value = PropValue();
+    if (!raw.empty()) {
+      e.raw.resize<false>(raw.size());
+      memcpy(e.raw.data(), raw.data(), raw.size());
     }
     return true;
+  };
+  if (!isKnownValueTag(tag)) {
+    return keepRaw();
   }
   BytesReader body(raw);
   codec_.entry = &e;
@@ -241,6 +258,11 @@ bool BlockReader::readEntry(BlockEntry &e)
   codec_.entry = nullptr;
   if (body.ok() && !body.atEnd()) {
     body.fail(StatusCode::InvalidArgument, "a value with bytes left over");
+  }
+  /* A list or struct with an item of a newer build's in it is kept whole, as an entry of
+   * an unknown tag is: dropping the item would shift the ones after it for good. */
+  if (holdsParts(tag) && body.status().code() == StatusCode::Unsupported) {
+    return charge(raw.size()) && keepRaw();
   }
   bytes_.fail(body.status());
   return bytes_.ok();
@@ -274,9 +296,37 @@ void BlockReader::entries(litestl::util::function<bool(BlockEntry &)> fn)
 }
 
 /* Whether coercing `from` to `to` lost nothing: an enum's key or a number of another type
- * is as good, a clamped number isn't. */
+ * is as good, a clamped number isn't. In a list each item is asked; in a struct value
+ * each field `from` has, so that a field the def has gained, which `to` has at its
+ * default, is no loss. */
 static bool keptValue(const PropValue &from, const PropValue &to)
 {
+  if (from.type() == PropValue::Type::List && to.type() == PropValue::Type::List) {
+    if (from.sharesPayload(to)) {
+      return true;
+    }
+    if (from.listSize() != to.listSize()) {
+      return false;
+    }
+    for (size_t i = 0; i < from.listSize(); i++) {
+      if (!keptValue(from.listItem(i), to.listItem(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (from.type() == PropValue::Type::Struct && to.type() == PropValue::Type::Struct) {
+    if (from.sharesPayload(to)) {
+      return true;
+    }
+    for (size_t i = 0; i < from.structSize(); i++) {
+      const std::optional<PropValue> kept = to.field(from.structName(i).c_str());
+      if (!kept || !keptValue(from.structValue(i), *kept)) {
+        return false;
+      }
+    }
+    return true;
+  }
   if (from.type() == to.type()) {
     return from == to;
   }
