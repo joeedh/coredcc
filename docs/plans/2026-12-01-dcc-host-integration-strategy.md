@@ -781,13 +781,17 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 1. The vocabulary: what an agent can build today, and the first tasks.
 2. The adapter on master, in three coordinate types, with block types for CSG.
 3. `serialize`, `Spatial`, render tessellation.
+   - `serialize` on the complex is what milestone 1's "saves it" waits for: forgedcc reported on 2026-12-04,
+     after building C3, that no document with geometry can be saved, since coredcc's save refuses a block
+     type that neither serializes nor says it is Transient.
 4. The first operators and queries.
 
 **Track C, forgedcc**
 1. The repository, the build and the one image (S3). **Done.**
 2. The offscreen PBR renderer on webgpu.h, with Dawn (S2, S4). **Done** (2026-12-02; §8, "What C2 built").
 3. The neutral material, light and camera blocks, as a portable kit. Their UI names and descriptions follow
-   §12, "Visual design".
+   §12, "Visual design". **Done** (2026-12-04, forgedcc `1537b7d`; its plan
+   `docs/plans/2026-12-03-c3-neutral-blocks.md`, "Outcome").
 4. Shading networks.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)

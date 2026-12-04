@@ -147,6 +147,14 @@ then.
   (EV), so that a property sheet shows and converts them as it does lengths. From the same plan; `props/units.h`
   is where they would go.
 
+- **`core.object.lookAt`.** forgedcc's kit has `render.lookAt`, one `core.object.applyDelta` sub-command
+  from the object's evaluated frame. Every host's cameras and lights want it, so it may belong in coredcc
+  (forgedcc's C3 plan, "Outcome", 2026-12-04).
+- **Remembered inputs of a command that makes a block.** A second `render.material.new` took the first
+  one's color: value inputs are remembered between runs unless they say `NotRemembered`. Either commands
+  with a block output default to not remembering, or `docs/embedding.md` says to mark them (same source).
+  The optional-properties plan's stage O3 is where input rules are being settled.
+
 ## Current focus
 - litestl #4-#6, #8-#11 and #14 merged; coredcc pins litestl master `e36c8fd` (2026-11-25).
 - P1 on master:
