@@ -18,10 +18,13 @@ import {
   wideNumber,
   type Disposable,
   type NamedValue,
+  type Value,
 } from './core.ts'
 
 /** The types of values, as C++ has them; 'None' without a value. */
-export type ValueType = 'None' | 'Bool' | 'Int' | 'Float' | 'String' | 'Enum' | 'Flags' | 'Vector' | 'Pointer'
+export type ValueType =
+  | 'None' | 'Bool' | 'Int' | 'Float' | 'String' | 'Enum' | 'Flags' | 'Vector' | 'Pointer'
+  | 'List' | 'Struct' | 'Bytes'
 
 /** What became of a path. */
 export interface PathChange {
@@ -41,9 +44,43 @@ type Entry = [index: number, what: number, kind: string, value: unknown, more?: 
 
 const types: Record<string, ValueType> = {
   b: 'Bool', i: 'Int', f: 'Float', s: 'String', e: 'Enum', g: 'Flags', v: 'Vector', p: 'Pointer',
+  l: 'List', t: 'Struct', y: 'Bytes',
 }
 const floats: Record<string, number> = {nan: NaN, inf: Infinity, '-inf': -Infinity}
 const toFloat = (x: unknown) => (typeof x === 'string' ? floats[x] : (x as number))
+
+/** A value inside a list or struct: its letter and payload. Enums and flags come as numbers. */
+function inner(kind: string, value: unknown): Value {
+  switch (kind) {
+    case 'n':
+      return undefined
+    case 'f':
+      return toFloat(value)
+    case 'v':
+      return (value as unknown[]).map(toFloat)
+    case 'i':
+    case 'e':
+    case 'g':
+      return wideNumber(value as number | string)
+    case 'p':
+      return value === null ? null : new Ref(value as string)
+    case 'l':
+      return (value as [string, unknown][]).map(([k, v]) => inner(k, v))
+    case 't': {
+      const fields: {[name: string]: Value} = Object.create(null)
+      for (const [name, k, v] of value as [string, string, unknown][]) fields[name] = inner(k, v)
+      return fields
+    }
+    case 'y': {
+      const hex = value as string
+      const bytes = new Uint8Array(hex.length / 2)
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16)
+      return bytes
+    }
+    default: /* 'b' and 's' */
+      return value as boolean | string
+  }
+}
 
 function decode([index, what, kind, value, more, text]: Entry, names: boolean): PathChange {
   const out: PathChange = {
@@ -71,6 +108,11 @@ function decode([index, what, kind, value, more, text]: Entry, names: boolean): 
     case 'e':
     case 'g':
       out.value = names && more !== undefined ? (more as string | string[]) : wideNumber(value as number | string)
+      break
+    case 'l':
+    case 't':
+    case 'y':
+      out.value = inner(kind, value)
       break
     case '!':
       out.error = new ScriptError(value as number, more as string, text)

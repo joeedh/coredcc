@@ -65,7 +65,7 @@ describe('kits', () => {
     assert.deepEqual(catalog.kits, list.kits)
     assert.ok(catalog.structs.length > 20 && catalog.commands.length > 20)
     for (const s of catalog.structs) assert.ok(s.kit === 'core' || s.kit === 'testapp', `${s.name}: ${s.kit}`)
-    for (const c of catalog.commands) assert.equal(c.kit, 'core', c.id)
+    for (const c of catalog.commands) assert.ok(c.kit === 'core' || c.kit === 'testapp', `${c.id}: ${c.kit}`)
     assert.equal(structKit(ctx, 'TestApp'), 'testapp')
     assert.equal(structKit(ctx, 'TestItem'), 'testapp')
     /* coredcc's, though the host asked for it while building its own root. */
@@ -235,7 +235,7 @@ describe('kits', () => {
     assert.equal(cdcc.get(ctx, 'toolSettings["ts.free.tool"].radius'), 1)
     const catalog = cdcc.apiCatalog(ctx)
     for (const s of catalog.structs) assert.ok(['core', 'testapp', 'ts.kit'].includes(s.kit ?? ''), `${s.name}: ${s.kit}`)
-    for (const c of catalog.commands) assert.ok(['core', 'ts.kit'].includes(c.kit ?? ''), `${c.id}: ${c.kit}`)
+    for (const c of catalog.commands) assert.ok(['core', 'testapp', 'ts.kit'].includes(c.kit ?? ''), `${c.id}: ${c.kit}`)
   })
 
   test('the facades under defineKit keep their rules', () => {

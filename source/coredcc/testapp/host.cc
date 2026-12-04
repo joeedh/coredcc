@@ -50,6 +50,69 @@ namespace testapp {
 using namespace coredcc;
 namespace lbt = litestl::binding::types;
 
+namespace {
+
+/* testapp.echo: gives back what it is given, for values that only commands carry so far
+ * (a list, a struct value, bytes). `count` is how many faces there were. */
+struct EchoCommand {
+  Status canRun(Context &) const
+  {
+    return Status();
+  }
+  Status exec(Context &ctx)
+  {
+    for (const char *name : {"faces", "stops", "key", "modes"}) {
+      CDCC_TRY(ctx.outputs()->set(name, *ctx.inputs()->get(name)));
+    }
+    return ctx.outputs()->set(
+        "count", PropValue::ofInt(int64_t(ctx.inputs()->get("faces")->listSize())));
+  }
+  void undo(Context &)
+  {
+  }
+  uint64_t byteSize() const
+  {
+    return 0;
+  }
+  void discard()
+  {
+  }
+  static lbt::Struct<EchoCommand> *defineBindings()
+  {
+    auto *st = new lbt::Struct<EchoCommand>("testapp::EchoCommand", sizeof(EchoCommand));
+    BIND_STRUCT_METHOD(st, canRun, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, exec, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, undo, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, byteSize, MARGS());
+    BIND_STRUCT_METHOD(st, discard, MARGS());
+    return st;
+  }
+};
+
+Status registerEcho(Runtime &rt)
+{
+  CommandDef def("testapp.echo");
+  for (const bool output : {false, true}) {
+    litestl::util::Vector<PropertyDef> stop;
+    stop.append(PropertyDef::floatProp("position").range(0, 1));
+    stop.append(PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1));
+    const PropertyDef defs[4] = {
+        PropertyDef::listProp("faces", PropertyDef::intProp("face")),
+        PropertyDef::listProp("stops", PropertyDef::structProp("stop", std::move(stop))),
+        PropertyDef::bytesProp("key").maxSize(1 << 20),
+        PropertyDef::listProp(
+            "modes", PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1)),
+    };
+    for (const PropertyDef &d : defs) {
+      output ? def.output(d) : def.input(d);
+    }
+  }
+  def.output(PropertyDef::intProp("count"));
+  return addNativeCommand<EchoCommand>(rt, std::move(def)).status();
+}
+
+} // namespace
+
 /* The context root: `count`, `strength`, and one member of each other value kind, with
  * the items (items.h). */
 struct Data {
@@ -273,6 +336,7 @@ private:
     CDCC_CHECK(registerDriveTypes(rt_).ok(), "testapp: registering drivers");
     addDriverGraphsMember(s);
     CDCC_CHECK(registerToolBuiltins(rt_).ok(), "testapp: registering tools");
+    CDCC_CHECK(registerEcho(rt_).ok(), "testapp: registering its echo command");
     registerBoxes(rt_);
     PointerAccessor scene;
     scene.target = StructId::of(kSceneType);

@@ -340,7 +340,8 @@ describe('coredcc wasm-st UI', () => {
     assert.equal(cdcc.get(ctx, ball), 7)
     assert.throws(() => cdcc.run(ctx, 'ts.weigh', {by: 4}, at), fails(StatusCode.FailedPrecondition, /too heavy/))
     assert.throws(() => cdcc.run(ctx, 'ts.weigh', {by: 'x'}, at), ScriptError)
-    assert.throws(() => cdcc.run(ctx, 'ts.weigh', {by: {} as never}, at), TypeError)
+    /* A plain object is a struct value, which a Float input doesn't take. */
+    assert.throws(() => cdcc.run(ctx, 'ts.weigh', {by: {} as never}, at), ScriptError)
     assert.throws(() => cdcc.run(ctx, 'ts.weigh', {note: 'a\0b'}, at), fails(StatusCode.InvalidArgument, /NUL/))
     /* Nothing to quote. */
     const note = `"it's" \\ )(`
@@ -452,7 +453,7 @@ describe('coredcc wasm-st UI', () => {
     assert.equal(await bytes(() => cdcc.canRun(ctx, 'ts.nope', inputs)), 0)
     assert.equal(await bytes(() => assert.throws(() => cdcc.run(ctx, 'ts.weigh', {'': 1}))), 0)
     const odd = {note: 'x', by: {} as never} /* refused before it runs */
-    assert.equal(await bytes(() => assert.throws(() => cdcc.run(ctx, 'ts.weigh', odd), TypeError)), 0)
+    assert.equal(await bytes(() => assert.throws(() => cdcc.run(ctx, 'ts.weigh', odd), ScriptError)), 0)
     const checks = (end: (tools: cdcc.InvocationChecks, other: Session) => void) => () => {
       const other = open()
       const tools = new cdcc.InvocationChecks(other.ctx)

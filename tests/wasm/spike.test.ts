@@ -152,8 +152,9 @@ describe('coredcc wasm-st spike', () => {
     cdcc.set(ctx, 'flags', [])
     assert.equal(cdcc.get(ctx, 'flags'), 0)
     assert.throws(() => cdcc.set(ctx, 'flags', ['HIDDEN']), ScriptError)
-    assert.throws(() => cdcc.set(ctx, 'flags', ['SELECT|HIDE']), TypeError)
-    assert.throws(() => cdcc.set(ctx, 'flags', ['']), TypeError)
+    /* An array of strings is a list of them, and the property says what isn't a key. */
+    assert.throws(() => cdcc.set(ctx, 'flags', ['SELECT|HIDE']), ScriptError)
+    assert.throws(() => cdcc.set(ctx, 'flags', ['']), ScriptError)
     assert.throws(() => cdcc.set(ctx, 'label', []), ScriptError)
     /* Other values are as without names. */
     assert.equal(cdcc.get(ctx, 'strength', {names: true}), 0.5)
@@ -592,7 +593,8 @@ describe('coredcc wasm-st spike', () => {
     assert.equal(cdcc.get(ctx, 'flags'), 3)
     cdcc.undo(ctx)
     assert.equal(cdcc.get(ctx, 'flags'), 0)
-    assert.throws(() => cdcc.set(ctx, 'offset', [1]), TypeError)
+    /* One number in an array is a list of one, which a vector doesn't take. */
+    assert.throws(() => cdcc.set(ctx, 'offset', [1]), ScriptError)
   })
 
   test('registration errors are ScriptErrors', () => {

@@ -8,6 +8,7 @@ coredcc_library(coredcc_bind
     foreign_object.cc
     foreign_transform.cc
     geometry_facades.cc
+    value_facades.cc
     graph_facades.cc
     graph_instance_facades.cc
     kit_facades.cc

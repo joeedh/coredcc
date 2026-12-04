@@ -38,7 +38,21 @@ export class Ref {
 
 /** A value as scripts read it. Vectors, quaternions and Mat4 are arrays; an Int past
  * 2^53 is a bigint; a pointer is a Ref, or null; None is `undefined`. */
-export type Value = boolean | number | bigint | string | number[] | Ref | null | undefined
+export type Value =
+  | boolean
+  | number
+  | bigint
+  | string
+  | number[]
+  | Ref
+  | null
+  | undefined
+  /** A list value: its items. */
+  | Value[]
+  /** A struct value: an object without a prototype, a property for each field. */
+  | {[name: string]: Value}
+  /** A bytes value: a copy. */
+  | Uint8Array
 /** With `{names: true}`: an enum's key, and a flags' keys. */
 export type NamedValue = Value | string[]
 
@@ -57,9 +71,20 @@ export class QuatValue {
 }
 export const quat = (x: number, y: number, z: number, w: number) => new QuatValue(x, y, z, w)
 
-/** A value scripts can write. A whole number is an Int (use `float()` for a Float); an array
- * of strings is flags by their keys (`[]` for none); null is the null pointer. Arrays of 2-4
- * numbers are vectors, and of 16 a Mat4 (column by column); `quat()` makes a Quat. */
+/** A list, whatever its length and items: `list([1, 2, 3])` is three Ints, where the bare array
+ * is a Vec3. */
+export class ListValue {
+  constructor(readonly items: ArrayLike<Writable>) {}
+}
+export const list = (items: ArrayLike<Writable>) => new ListValue(items)
+
+/** A value scripts can write. A whole number is an Int (use `float()` for a Float); null is the
+ * null pointer. Arrays of 2-4 numbers are vectors, and of 16 a Mat4 (column by column);
+ * `quat()` makes a Quat.
+ *
+ * Any other array is a list of its items, an array of strings among them: a Flags property
+ * takes a list of its keys (`[]` for none). A `Uint8Array` is bytes, and a plain object a struct
+ * value of its own properties. `list()` makes a list of an array that would be a vector. */
 export type Writable =
   | boolean
   | number
@@ -72,6 +97,10 @@ export type Writable =
   | Ref
   | null
   | PropValue
+  | ListValue
+  | readonly Writable[]
+  | Uint8Array
+  | {readonly [name: string]: Writable | undefined}
 
 /**
  * A failed coredcc call. `message` reads "Code: message (did you mean: ...)"; `detail`
@@ -342,10 +371,33 @@ export function toJs(ctx: Context | undefined, v: PropValue): Value {
       const text = take(cd.pointerText(pointerCtx(ctx), v), (x) => x)
       return text === '' ? null : new Ref(text)
     }
-    case PropValueType.List:
-    case PropValueType.Struct:
-    case PropValueType.Bytes:
-      throw new TypeError(`toJs: a ${PropValueType[v.type()]} value can't be read from a script yet`)
+    case PropValueType.List: {
+      const n = Number(take(cd.valueListSize(v), (x) => x))
+      /* Floats, or Ints a number holds exactly: all of them in one call. */
+      if (Number(take(cd.valueListNumberKind(v), (x) => x)) !== 0) {
+        const numbers = new Float64Array(n)
+        check(cd.valueListNumbers(v, numbers))
+        return Array.from(numbers)
+      }
+      const items: Value[] = []
+      for (let i = 0; i < n; i++) items.push(take(cd.valueListItem(v, i), (item) => toJs(ctx, item)))
+      return items
+    }
+    case PropValueType.Struct: {
+      /* No prototype: a field named __proto__ or toString is data. */
+      const fields: {[name: string]: Value} = Object.create(null)
+      const n = Number(take(cd.valueStructSize(v), (x) => x))
+      for (let i = 0; i < n; i++) {
+        const name = take(cd.valueStructName(v, i), (s) => s)
+        fields[name] = take(cd.valueStructValue(v, i), (field) => toJs(ctx, field))
+      }
+      return fields
+    }
+    case PropValueType.Bytes: {
+      const bytes = new Uint8Array(Number(take(cd.valueBytesSize(v), (x) => x)))
+      check(cd.valueBytesRead(v, bytes))
+      return bytes
+    }
     default:
       throw new TypeError(`toJs: a value of an unknown type (${v.type()})`)
   }
@@ -367,7 +419,54 @@ export function toNamed(ctx: Context, path: string, v: PropValue): NamedValue {
 
 const isBoundValue = (x: unknown): x is PropValue => getBindingBackend().typeName(x) === 'coredcc::PropValue'
 const isArrayLike = (x: unknown): x is ArrayLike<number> =>
-  Array.isArray(x) || (ArrayBuffer.isView(x) && !(x instanceof DataView))
+  Array.isArray(x) || (ArrayBuffer.isView(x) && tagOf(x) !== '[object DataView]')
+
+/* By tag, not instanceof: an array or object made in NW.js's other realm (its Node side and its
+ * page) has other constructors. */
+const tagOf = (x: unknown): string => Object.prototype.toString.call(x)
+const isBytes = (x: unknown): x is Uint8Array => tagOf(x) === '[object Uint8Array]'
+const isPlainObject = (x: unknown): x is {readonly [name: string]: Writable | undefined} => {
+  if (typeof x !== 'object' || x === null || tagOf(x) !== '[object Object]') return false
+  const proto = Object.getPrototypeOf(x)
+  return proto === null || Object.getPrototypeOf(proto) === null
+}
+/* What a vector's component may be given as. */
+const isComponent = (k: unknown) => typeof k === 'number' || typeof k === 'bigint' || typeof k === 'boolean'
+
+function listOf(ctx: Context | undefined, items: ArrayLike<Writable>): PropValue {
+  const n = items.length
+  /* Numbers that are all Ints, or all Floats, as they would be alone: in one call. */
+  let ints = n > 0
+  let floats = n > 0
+  for (let i = 0; i < n && (ints || floats); i++) {
+    const k = items[i]
+    const whole = typeof k === 'number' && Number.isSafeInteger(k)
+    ints = ints && whole
+    floats = floats && typeof k === 'number' && !whole
+  }
+  if (ints) return take(cd.valueListOfInts(Float64Array.from(items as ArrayLike<number>)), copyValue)
+  if (floats) return take(cd.valueListOfNumbers(Float64Array.from(items as ArrayLike<number>)), copyValue)
+  const parts = cd.newValueParts()
+  try {
+    for (let i = 0; i < n; i++) withValue(ctx, items[i], (pv) => check(cd.valuePartsAdd(parts, '', pv)))
+    return take(cd.valueListMake(parts), copyValue)
+  } finally {
+    parts[Symbol.dispose]()
+  }
+}
+
+function structOf(ctx: Context | undefined, fields: {readonly [name: string]: Writable | undefined}): PropValue {
+  const parts = cd.newValueParts()
+  try {
+    for (const name of Object.keys(fields)) {
+      const value = fields[name]
+      if (value !== undefined) withValue(ctx, value, (pv) => check(cd.valuePartsAdd(parts, name, pv)))
+    }
+    return take(cd.valueStructMake(parts), copyValue)
+  } finally {
+    parts[Symbol.dispose]()
+  }
+}
 
 const INT64_MIN = -(2n ** 63n)
 const INT64_MAX = 2n ** 63n - 1n
@@ -383,7 +482,12 @@ function mat4(c: number[]): PropValue {
 
 /** An owned PropValue for `x`. A whole number is an Int, unless it is past 2^53 (then
  * a Float, which C++ range-checks); `float()` makes a Float. Bound PropValues are
- * copied. */
+ * copied.
+ *
+ * An array, or a typed array, of 2, 3, 4 or 16 numbers, bigints or booleans is a vector or a
+ * Mat4. A Uint8Array is bytes at any length. Any other array is a list of its items, each made
+ * as it would be alone, and a plain object is a struct value of its own enumerable properties,
+ * without those that are undefined. */
 export function fromJs(ctx: Context | undefined, x: Writable): PropValue {
   if (x === null) return cd.makeNullPointer()
   if (x instanceof Ref) return take(cd.makePointer(pointerCtx(ctx), x.text), copyValue)
@@ -398,21 +502,21 @@ export function fromJs(ctx: Context | undefined, x: Writable): PropValue {
   if (typeof x === 'string') return take(cd.makeString(x), copyValue)
   if (x instanceof FloatValue) return cd.makeFloat(x.value)
   if (x instanceof QuatValue) return cd.makeQuat(x.value[0], x.value[1], x.value[2], x.value[3])
-  if (Array.isArray(x) && x.every((k) => typeof k === 'string')) {
-    if (x.length === 0) return cd.makeFlags(0n)
-    const odd = x.find((k) => k === '' || k.includes('|'))
-    if (odd !== undefined) throw new TypeError(`fromJs: '${odd}' is no flag's key`)
-    return take(cd.makeString(x.join('|')), copyValue)
-  }
+  if (x instanceof ListValue) return listOf(ctx, x.items)
+  if (isBytes(x)) return take(cd.valueBytesMake(x), copyValue)
   if (isArrayLike(x)) {
-    const c = Array.from(x as ArrayLike<number>, Number)
-    if (c.length === 2) return cd.makeVec2(c[0], c[1])
-    if (c.length === 3) return cd.makeVec3(c[0], c[1], c[2])
-    if (c.length === 4) return cd.makeVec4(c[0], c[1], c[2], c[3])
-    if (c.length === 16) return mat4(c)
-    throw new TypeError(`fromJs: a vector has 2-4 components, and a Mat4 16, not ${c.length}`)
+    const n = x.length
+    if ((n === 2 || n === 3 || n === 4 || n === 16) && Array.prototype.every.call(x, isComponent)) {
+      const c = Array.from(x as ArrayLike<number>, Number)
+      if (n === 2) return cd.makeVec2(c[0], c[1])
+      if (n === 3) return cd.makeVec3(c[0], c[1], c[2])
+      if (n === 4) return cd.makeVec4(c[0], c[1], c[2], c[3])
+      return mat4(c)
+    }
+    return listOf(ctx, x as ArrayLike<Writable>)
   }
   if (isBoundValue(x)) return copyValue(x)
+  if (isPlainObject(x)) return structOf(ctx, x)
   throw new TypeError(`fromJs: can't make a value of ${String(x)}`)
 }
 
