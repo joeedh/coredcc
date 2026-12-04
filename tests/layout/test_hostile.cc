@@ -326,8 +326,17 @@ static void test_random_layouts()
 /* The worst that 1 MiB of text can do. */
 static void test_bounds()
 {
+  /* A limit catches work that grows faster than the text, which takes minutes. A Debug
+   * build on a busy machine has been within 15% over the limit with nothing wrong, so it
+   * gets four times the room, and COREDCC_TEST_SCALE gives more. */
+#ifdef NDEBUG
+  static constexpr double kRoom = 1;
+#else
+  static constexpr double kRoom = 4;
+#endif
   const auto bounded =
-      [](const char *what, const std::string &xml, bool ok, double seconds) {
+      [](const char *what, const std::string &xml, bool ok, double limit) {
+        const double seconds = limit * kRoom * coredcc_test::testScale();
         test_assert(xml.size() <= LayoutLimits::kMaxBytes);
         const Watch watch;
         Result<Layout> r = parseLayout(xml);
