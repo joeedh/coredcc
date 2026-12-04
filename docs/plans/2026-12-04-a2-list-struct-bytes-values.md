@@ -1,8 +1,7 @@
 # A2: list, struct and bytes values (2026-12-04)
 
-- **Status:** draft 2, revised after one pressure test (§10), which broke seven of draft 1's twelve claims.
-  The owner answered the four questions of §9 on 2026-12-04, each as recommended. The revision is under a
-  second pressure test; V0 is being built meanwhile, since it changes no behaviour.
+- **Status:** draft 3, after two pressure tests (§10, §11). The owner answered the four questions of §9 on
+  2026-12-04, each as recommended. **V0 is built** (`aaab2b2`); §12 says what building finds.
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
 - **Verified against:** coredcc master `1345679`, by a survey that read every use of `PropValue` and `PropKind`,
@@ -89,6 +88,11 @@
 
 - **A value is still immutable.** There is no `append` or `setField`: code builds a `Vector` and makes the
   value from it.
+- **Each maker has a checked form for input from outside:** `makeList` and `makeStruct` return a `Result`.
+  `ofList` and `ofStruct` are the same with a failed check in place of the error, for code that built the
+  input itself. Text, files and scripts use the checked forms.
+  - A struct's names are unique, not empty and without a NUL. They need not be identifiers.
+  - Two struct values are equal when they have the same names in the same order, with equal values.
 - **The payload is shared.** A list, struct or bytes value points to a counted, constant payload, so a copy
   is a count and not a copy of the items. `PropValue` stays 48 bytes. The count is atomic.
   - Two values with one payload are equal without looking at the items, which is what a watcher's
@@ -96,9 +100,9 @@
 - **How a list keeps its items is not part of the API.** Items are read by index, by value, or in bulk as
   numbers; no call gives a span of `PropValue`s. A list of a million numbers can then be kept as an array
   of numbers later (§7) with no caller changed.
-- **The heap part is split by type first:** a String allocates a string, a Pointer a `StableRef`, a Mat4 its
-  doubles. This is a change of its own, with no change of behaviour, and it is what makes a list of
-  pointers affordable: about 450 bytes an item today.
+- **The heap part is split by type first** (V0, built): a String allocates a string (56 bytes), a Pointer a
+  `StableRef` (216), a Mat4 its doubles (128), where each allocated all 400 before. A Pointer item in a list
+  is still its 48 bytes, those 216 and an allocation of its own.
 - **Equality and hash go into the items.** Every `default:` switch over a type or kind loses its default,
   so that the next new type stops the build.
 - **Depth.** A payload knows how deep it is. More than 32 levels can't be made: `ofList` and `ofStruct` are
@@ -107,16 +111,25 @@
   struct, 64 MiB of bytes in one value.
 - **`PropValue::holdsPointer()` and `PropertyDef::holdsPointer()`** say whether there is a pointer at any
   depth. The fifteen top-level tests of §2 become these.
+- **`PropValue::deepBytes()`** counts a value with everything it holds, for the byte sizes that undo records
+  and payload fields report (`SetProperty::byteSize`, `detail::fieldsMemSize`).
+- **The hash is computed at each call,** not kept in the payload. V7 measures whether that is enough.
 
 ### 3.2 Three kinds of def
 - **`PropertyDef::listProp(name, item)`:** `item` is a def for each element, of any kind but Collection, a
   list's included. Its own name is `item`. Optional `countRange(min, max)`.
 - **`PropertyDef::structProp(name, fields)`:** `fields` are defs, with unique names.
+  - **The kind is `PropKind::StructValue`,** and the value type `PropValue::Type::Struct`. Scripts already
+    get the word `Struct` as the kind of a path that ends on a struct instance (`pathKindName`,
+    `bind/ts/index.ts:73`), and a test asserts it, so a kind of that name would make the two the same to
+    a script.
 - **`PropertyDef::bytesProp(name)`:** optional `maxSize(n)` and `format(tag)`. The tag is text that says what
   the bytes are (`"image/png"`); coredcc keeps it in the def and doesn't read the bytes.
 - **Defaults:** an empty list, a struct of its fields' defaults, no bytes.
 - **Item and field defs are shared, not copied,** by the defs that hold them, so that copying a def stays
   cheap. They can't be dynamic.
+  - A dynamic def of the three kinds may change its count range and nothing else: its item def and its
+    fields are fixed.
 - **`sameAs` compares item and field defs.**
 - **Lists are of one item def.** A command that takes mixed things takes a list of structs.
 - **Until stage P1, a def that holds a pointer inside a list or struct is refused** by `validate`. A bag
@@ -129,22 +142,31 @@
   (`stops[3]: …`). The count is checked.
   - **When no item changes, the result is the value given,** with its payload: nothing is allocated. A set
     of a list that conforms costs one pass.
-  - It also takes a Vec2, Vec3, Vec4 or Mat4 when the item def is Int or Float: scripts send short arrays
-    of numbers as those (§3.6). Not for any other item def: a Vec3 given to a list of Vec3 is an error,
-    not three vectors.
+  - It also takes a Vec2, Vec3, Vec4 or Mat4 when the item def is Int, Float, Bool, Enum or Flags: scripts
+    send short arrays of numbers as those (§3.6), and read enum and flags items as numbers. Each component
+    is coerced as a number given to the item def would be. Not for any other item def: a Vec3 given to a
+    list of Vec3 is an error, not three vectors.
 - **A Struct def** takes a Struct: each field of the def is coerced from the value's field of that name.
   - A field the value lacks: the field's default. Once the optional-properties plan lands, its rule for a
     missing input applies to each field (§8).
   - A field the def lacks is an error that names it.
 - **A Bytes def** takes Bytes, and checks the size.
 - **A Flags def also takes a List of Strings,** its keys, and an Enum def a List of one String. Scripts send
-  arrays of strings as lists (§3.6). The `|`-joined string stays for text.
+  arrays of strings as lists (§3.6). The `|`-joined string stays, in text too.
+  - An empty List is no flags. An Enum def doesn't take one.
 - **Vec, Quat and Mat4 defs don't take a List.**
-- **Strict for callers, lenient for files.** A value read from a file is kept when `coerce` succeeds, also
-  when it filled a field the def gained or turned a key into its enum value. `keptValue` asks that for the
-  three kinds, in place of "exactly as it was".
-  - A struct value in a file with a field the def no longer has: the field is dropped, the rest is kept,
-    and the load reports it. One stale field doesn't hide a color ramp.
+- **A value from a file is kept when it is what `coerce` gives back, apart from two things** that `keptValue`
+  forgives for the three kinds: a field the def has gained, filled with its default, and a key turned into
+  its enum or flags value, which is how those are stored.
+  - **Anything else leaves the entry unread, whole,** as a value of the wrong type is today: a field the def
+    doesn't have, an item past the count range, a number outside the hard range. The property has its
+    default, and the entry is written back as it was. Nothing is dropped by a build that doesn't know it.
+  - So a host that removes a field from a struct def hides the saved values until it migrates them. Renames
+    and removals are what schemas (step 5) are for.
+  - **A graph parameter is stored as coerced.** A parameter is coerced at each read today, and a failure
+    gives the default without a word (`graph/def.cc:343-350`). A loaded definition's parameters of the
+    three kinds are coerced once when it is loaded and kept so; a read of one then costs a pass and
+    allocates nothing. One that doesn't coerce is kept unread with the definition, and reported.
 
 ### 3.4 Text
 | Form | Is | Example |
@@ -155,34 +177,45 @@
 
 - **A sequence is what the def makes of it.** For a Vec, Quat or Mat4 def it is a vector, and its items
   must be numbers. For a List def it is a list, and its items may be any value. So `offset=[0, 0, 1]` and
-  `faces=(3, 7, 12)` both keep working.
+  `faces=(3, 7, 12)` both keep working. For a Flags def it is its keys: `modes=[A, B]`.
+  - Every literal is converted with a def today (`command/literal.cc`), from an invocation, a layout, a
+    tool setting and a remembered input alike.
+  - A struct's names are bare when they are identifiers, and quoted otherwise: `{"my name"=1}`.
+  - The parser counts depth, since it now recurses, and refuses more than 32 levels.
   - A vector is printed as `(…)` and a list as `[…]`.
   - The parser's value becomes a tree; today's is a flat tuple.
 - `{…}` and `x"…"` parse as nothing today, in an invocation, a path or a layout attribute.
-- **What is remembered as text** (last-used inputs, tool settings):
-  - only what an older build can read: scalars, vectors, and lists of scalars up to 4 KiB of text;
-  - not a struct, bytes, a nested list, or anything that holds a pointer. An older build drops a
-    command's whole remembered line when one argument doesn't parse.
-  - A value that isn't remembered clears what was remembered for that input, so a later run doesn't get an
-    old set.
+- **The three kinds are not remembered, and aren't tool settings.** An input of one starts each run at its
+  default, in memory as in the preferences file.
+  - A remembered set would be given to the next run that doesn't pass one: `mesh.extrude(faces=[3, 7, 12])`
+    and then `mesh.extrude()` would extrude 3, 7 and 12 again.
+  - An older build drops a command's whole remembered line when one argument doesn't parse.
+  - An input that should be remembered can opt in later, with its own rule for what an older build sees.
 - **`formatValue`** (for display) shows a list as `[a, b, c]`, cut after 64 items with the count, and bytes
-  as their size.
+  as their size. Numbers in a list are shown with the item def's unit. `parseValue`, which reads what a
+  person typed into a field, doesn't take the three kinds.
 - An invocation is still at most 1 MiB. A script that passes a large set passes a value, not text.
 
 ### 3.5 Files
 - **Tags:** 13 List, 14 Struct, 15 Bytes.
 - **Bodies:** a list is a count, then each item as a tag and a length-prefixed body. A struct is a count,
   then each field as a name, a tag and a body. Bytes are a length and the bytes.
-  - **An item or field with a tag the reader doesn't know** is skipped by its length, and the load reports
-    it. In a list that is an item less; in a struct, a field less.
+  - **An item or field with a tag the reader doesn't know leaves the whole entry unread:** kept as bytes
+    with its references and written back, as an entry of an unknown tag is. The length prefix is what lets
+    the reader find the entry's end. Dropping the one item would shift every later index, and a save
+    would make that permanent.
+  - **A pointer inside a value is written with a tag of its own, 16,** and not the top-level Pointer's 12. A
+    build from before P1 doesn't know it, so it keeps such an entry whole. With tag 12 it would have parsed
+    the list and written every pointer back as the entry's first reference
+    (`lib/block_io.cc:44-51`, `:114-118`).
 - **An older build:**
   - keeps a block entry of these tags as bytes and writes it back;
   - drops one from a preferences bag, with an issue (§3.4 keeps them out of preferences);
   - can't open a graph definition that has a parameter of these kinds: the graph becomes a placeholder,
     kept and written back. `docs/render-geometry.md`'s kind of note goes in the graph documentation.
-- **Budget.** The value codec gains a general charge, used for every item, field and byte read, and the
-  preferences reader gets a budget.
-- **Enum and flags inside a value are written as keys,** as top-level ones are.
+- **Budget.** The value codec gains a general charge, used for every item, field and byte read.
+- **Enum and flags inside a value are written as keys,** as top-level ones are. A def knows whether it holds
+  one (`holdsEnum()`), so a save rebuilds only the values that need it.
 - **References inside values** are stage P1 (§3.9).
 
 ### 3.6 Scripts
@@ -191,33 +224,54 @@
   - A list whose items are all Floats is read in one call, into a `Float64Array` that becomes the array.
 - **Writing,** tested in this order:
   1. a `Ref`, a `FloatValue`, a `QuatValue`, a bound value: as today;
-  2. a `Uint8Array`: Bytes. **Today one of length 2, 3, 4 or 16 is a vector.**
-  3. an array or other typed array of 2, 3, 4 or 16 numbers: a vector or a matrix, as today. Graph sockets
-     and node outputs convert values with no def to go by. A List def of numbers takes those (§3.3);
-  4. an array with a bigint in it: a List of Ints, at any length;
-  5. an array of strings: a List of Strings. **Today it is the String `"A|B"`.** A Flags def and an Enum
-     def take the list (§3.3); a String def no longer takes an array;
-  6. any other array: a List of its items, converted in turn;
-  7. an object whose prototype is `Object.prototype` or null: a Struct of its own enumerable properties.
-  - `list(x)` makes a List whatever `x`'s length, as `float(1)` makes a Float.
+  2. a `Uint8Array`, a Node `Buffer` among them: Bytes. **Today one of length 2, 3, 4 or 16 is a vector.**
+  3. an array or other typed array of 2, 3, 4 or 16 items that are all numbers, bigints or booleans: a
+     vector or a matrix, as today. Graph sockets and node outputs convert values with no def to go by. A
+     List def of numbers takes those (§3.3);
+  4. an array of strings, at any length but 0: a List of Strings. **Today it is the String `"A|B"`.** A Flags
+     def and an Enum def take the list (§3.3); a String def no longer takes an array;
+  5. any other array, the empty one too: a List of its items, converted in turn. A number is a Float and a
+     bigint an Int, as they are alone;
+  6. a plain object: a Struct of its own enumerable properties with string names.
+  - **Arrays, typed arrays and plain objects are told by their tag** (`Array.isArray`,
+    `Object.prototype.toString`), and a plain object also by a prototype that is null or has a null
+    prototype. `instanceof` fails for one made in NW.js's other realm (`bind/ts/geometry.ts:155-156`).
+  - `list(x)` makes a List whatever `x`'s length and items, as `float(1)` makes a Float. It is how a script
+    passes three Ints past 2^53.
+- **What changes for a script that works today,** beyond the two the owner accepted (question 4):
+  - `[]` is a List, where it was no flags. A Flags def takes it (§3.3), so `set('flags', [])` still works.
+  - `['']` given to a Flags def is refused by `coerce`, with a ScriptError; it was a TypeError.
+  - `[1, '2']` and `[null, 0]` at lengths 2, 3, 4 and 16 are Lists; they were vectors by accident.
 - **Facades.** A list is built with a builder object, since litestl can't take a vector of bound values as
   an argument on N-API:
-  - `newValueList()`, `valueListAdd(list, value)`, `makeList(list)`; `makeNumberList(span)` and
-    `makeIntList(span)` for a typed array in one call;
-  - `newValueFields()`, `valueFieldsSet(fields, name, value)`, `makeStruct(fields)`;
-  - `makeBytes(span)`;
-  - `listSize`, `listItem`, `listNumbers(out)`, `structSize`, `structName`, `structValue`, `bytesSize`,
-    `bytesRead`.
-- **Types:** `Value` and `Writable` gain the three; `PropKind`, the packed form of `PathReader` (letters `l`,
-  `t`, `y`), the JSON of metadata (a list as an array, a struct as an object, bytes as their size) and the
-  typed paths follow.
+  - `newValueList()`, `valueListAdd(list, value)`, `valueListMake(list)`; `valueListOfNumbers(span)` and
+    `valueListOfInts(span)` for a typed array in one call;
+  - `newValueFields()`, `valueFieldsSet(fields, name, value)`, `valueStructMake(fields)`;
+  - `valueBytesMake(span)`;
+  - `valueListSize`, `valueListItem`, `valueListItems(list)`, which says whether every item is a Float,
+    every item an Int, or neither, `valueListNumbers(out)`, `valueListInts(out)`, `valueStructSize`,
+    `valueStructName`, `valueStructValue`, `valueBytesSize`, `valueBytesRead`.
+  - The names start with `value` because `bytesRead` and `bytesByteSize` are a library's
+    (`bind/manager.cc:281`).
+- **Types:** `Value` and `Writable` gain the three, and the typed paths follow.
+  - **The `PropKind` and `PathKind` unions gain them in V1,** since a test that the pre-commit gate runs
+    requires the union to match the bound enum (`tests/wasm/enums.types.ts:16`).
+  - **The packed form of `PathReader` and the JSON of metadata** nest the letter coding they have: an entry
+    of the three kinds has the letter `l`, `t` or `y`, and each value inside is a pair of its own letter
+    and its payload. Bytes are base64.
+  - **The catalog JSON carries item and field defs,** which the typed paths need.
+  - `{names: true}` gives keys for enums and flags inside a value too, where a def is known.
+- **Between V1 and V4 a script can't read the three kinds:** `toJs` throws, and says which type. No command
+  of coredcc returns one before V4. A host's C++ command that does is not for scripts until then.
 - **Script-defined inputs and parameters of the three kinds** wait for the script-inputs plan's way of
   describing an input (§8). Until then a script takes and returns them through inputs that C++ defines.
 
 ### 3.7 The datapath
 - **A struct member may be of the three kinds,** through an accessor that gives and takes the whole value.
-  `addField` maps `Vector<double>`, `Vector<int64_t>`, `Vector<bool>`, `Vector<string>` and
-  `Vector<uint8_t>` fields.
+  `addField` maps `Vector<double>`, `Vector<float>`, `Vector<int64_t>`, `Vector<int32_t>`, `Vector<bool>`
+  and `Vector<string>` fields to lists, and a `Vector<uint8_t>` field to bytes.
+  - **Such a member builds its value at each read:** a watcher's re-read, a write of one item and an undo
+    each allocate the whole list. A member that is read often keeps a `PropValue` and gives that.
 - **Inside a value by path:** `ramp.stops[2]` is a list's item, `ramp.stops[2].position` a struct value's
   field, `ramp.stops.length` a list's count. A component or an enum key may come last:
   `ramp.stops[2].color[0]`.
@@ -226,14 +280,24 @@
   - `resolve` checks the steps against the def (a field's name, that a step fits the kind) and reads
     nothing. A step past a list's end is found when the value is read: `getValue` and `setValue` answer
     OutOfRange.
+  - **The metadata of such a path is its item's or field's def:** `getMeta`, the path's kind name, and the
+    keys of an enum item come from it. `.length` is a list's only; a struct value's field may be called
+    `length`.
+  - **An undo handler of a member is called with the whole member,** as it is for a component: the path it
+    gets is the canonical one. Those that exist (`scene/active_attributes.cc`, graph parameters,
+    UberTopo's `complex_set_undo`) are checked in V5.
   - Writing reads the whole value, replaces the item, and writes the whole value. Undo keeps the whole
     member, as it does for a component, so it stays right when the list's length changes in between.
   - A watcher of such a path compares the item, and hears OutOfRange once when the list shrinks past it.
   - **An index is a place, not an identity.** After an insert, `stops[2]` is another stop. A gesture that
     writes `stops[2].position` while something inserts a stop writes to the stop that is third now.
 - **Three commands edit a list member by path,** each a whole-value write with undo: `core.list.insert(path,
-  index, value)`, `core.list.remove(path, index)`, `core.list.move(path, from, to)`. A layout can then add
+  index, from)`, `core.list.remove(path, index)`, `core.list.move(path, from, to)`. A layout can then add
   a stop without a script.
+  - **`insert` takes no value.** A literal is converted by its input's def before the command runs
+    (`command/executor/invoke.cc:28-31`), and no def can say "an item of that path's list". It inserts the
+    item def's default, or a copy of the item at `from`; the caller then sets fields by path, in the same
+    gesture.
 
 ### 3.8 Undo
 - A set by path keeps the old and the new value, which the shared payload makes two counts. `byteSize`
@@ -249,13 +313,14 @@
   what a Pointer property does.
   - So a list of pointers may hold absent items whatever its item def says, and a reader skips them. This
     is one more case for the optional-properties plan (§8).
-- **In files** the entry codec gives out reference indices in the order the pointers are written, in place
-  of always 0. An older build sets such an entry aside as a newer build's, and writes it back.
+- **In files** a pointer inside a value has tag 16 (§3.5), and the entry codec gives out reference indices
+  in the order the pointers are written, in place of always 0. A build from before this step sets such an
+  entry aside for its reference count, and one from V3 to V5 for the tag; both write it back whole.
 - **Undo of a set** restores links to blocks that aren't Live, item by item, as it does for a Pointer member
   today (`oldTarget` and the cell in `command/set_property.cc`), and pins every block the values name. The
   pin list is a set: today's linear search would be quadratic for a large list.
 - **In an invocation,** an item of a list of pointers is resolved as a Pointer argument is: ref text or a
-  path.
+  path. A layout's validation of such an argument (`layout/validate.cc:294-333`) does the same per item.
 - **Graph parameters can't hold a pointer inside a list or struct.** A node type that asks for one is
   refused when it is registered, and an edit that would store one is refused too. A Pointer parameter
   stays the one way to refer to a block.
@@ -270,9 +335,12 @@
   a host that sets `objects` to `formatBlockIds(…)` text gets an error from the set, and one that reads an
   output with `asString()` fails a check. forgedcc has one such call in its kit and three in tests.
   - `blockList(lib, ids)` makes the value, so the change at each call is one line.
-  - **In text, the old form still works for one release:** an invocation's `objects="id;id"` is turned into
-    the list where invocations are converted, which has the Runtime. Agents and scripts that invoke by
-    text keep working.
+  - **In text, the old form still works for one release:** `objects="id;id"` is turned into the list where
+    literals are converted (`command/literal.cc`), which has the Runtime and which invocations and layout
+    validation both use. Agents, scripts that invoke by text, and saved layouts keep working.
+  - **coredcc's own callers change with it:** `bind/ts/scene.ts:374`, `tool/select_tool.cc:75`,
+    `scene/transform_commands.cc:503`, `scene/duplicate_commands.cc:79` and `:92`,
+    `command/library_commands.cc:86`.
 - Hosts are told a stage ahead, and it lands when both have a commit ready, as for the
   optional-properties plan's last stage.
 
@@ -285,30 +353,34 @@
 ## 4. Edge cases
 - **A list of lists, a struct in a struct:** allowed, to the depth limit.
 - **An empty list of pointers:** a List with no items. Not the same as an absent input.
-- **A struct value with two fields of one name,** or a name with a NUL: can't be made; `ofStruct` checks.
+- **A struct value with two fields of one name,** or a name with a NUL: can't be made. From a file, text or
+  a script it is an error (`makeStruct`), and never a failed check.
 - **A value from a file that breaks its def** beyond what §3.3 forgives (too many items, an item of the
-  wrong type): the entry is kept unread, as a value of the wrong type is today.
+  wrong type, a field the def lacks, a number out of range): the entry is kept unread, as a value of the
+  wrong type is today.
 - **Bytes in text** double in size, and are never remembered.
 - **Two values that share a payload, on two threads:** reading and dropping are safe. Nothing writes a
   payload.
 - **`toString` of a huge value:** cut, with the count.
-- **A block with a list property, saved between stages V1 and V3:** the save fails and names the kind. No
-  def in coredcc is a list before V3, so only a host that adopts V1 early sees it.
+- **A block with a property of the three kinds, between stages V1 and V3:** a save fails and names the
+  kind, and so do a duplicate and an undo that snapshots the block, which write the same payload
+  (`lib/duplicate.cc:132`, `command/block_snapshot.cc:170`). No def in coredcc is of the three kinds before
+  V3, so only a host that adopts V1 early sees it. Hosts are told to wait for V3.
 
 ## 5. Stages
 | Stage | What | Tests |
 |---|---|---|
-| V0 | The heap part split by type. No change of behaviour | The existing tests; the size of a Pointer value and of a String value, asserted |
-| V1 | The three types and kinds in memory: payloads, makers, readers, equality, hash, `toString`, depth, the def metas and makers, `validate`, `sameAs`, `coerce`, the bag, `holdsPointer`. Every switch exhaustive, with the JSON and packed forms chosen. Defs that hold a pointer inside are refused. The three kinds are not remembered, not tool settings, and not saved (Unsupported, naming the kind) | Each type made, copied, compared and hashed; a copy shares its payload; `sizeof` is 48; coerce of each kind, with errors that name the index or field; a conforming list comes back with its own payload; a Vec3 into a list of numbers and not into a list of Vec3; keys into Flags and Enum; depth 32 and 33; a bag with all three; a def with a pointer inside refused |
-| V2 | Text: the parser's value as a tree, sequences by def, structs, bytes; `formatLiteral`, `literalValue`, `formatValue`, `parseValue`; what is remembered; layout arguments | Every form parses and prints back; `[1, 2, 3]` for a Vec3 and `(1, 2, 3)` for a list still work; a nested sequence for a Vec is an error; hostile text through the fuzzer; a struct input isn't remembered and clears the old value; an older build's reading of what is remembered, checked by parsing it with the old rules |
-| V3 | Files, without pointers: tags 13 to 15, the nested bodies, the general charge, the preferences budget, `keptValue` for the three kinds, graph definitions | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list skipped and reported; a struct def that gained a field, and one that lost one; a file that claims a huge count refused within the budget |
-| V4 | Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader` | On N-API and WASM: each kind there and back; the seven writing rules, with the two that changed; a struct with a `__proto__` field; a list of 100,000 numbers in one call each way; a C++-defined command with a list input and a struct output, run from a script |
-| V5 | The datapath: members of the three kinds, `addField` for vectors, paths into a value, watchers, the three list commands | A member read and written whole; `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; insert, remove and move with undo; static resolve and the typed TS paths |
+| V0 | The heap part split by type. No change of behaviour. **Built** | The existing tests; what a String, a Pointer and a Mat4 allocate, by litestl's memory counter |
+| V1 | The three types and kinds in memory: payloads, the makers and their checked forms, readers, equality, hash, `toString`, depth, `deepBytes`, the def metas and makers, `validate`, `sameAs`, `coerce`, the bag, `holdsPointer`, `holdsEnum`. Every switch exhaustive. The TS `PropKind` and `PathKind` unions; `toJs` refuses the three by name. Defs that hold a pointer inside are refused. The three kinds are not remembered (`storable`, the `CommandDefaults` members), not tool settings, and not saved (`valueTag` has none: Unsupported, naming the kind) | Each type made, copied, compared and hashed; a copy shares its payload; `sizeof` is 48; coerce of each kind, with errors that name the index or field; a conforming list comes back with its own payload; a Vec3 into a list of numbers, of enums and not into a list of Vec3; keys and the empty list into Flags and Enum; depth 32 and 33; a struct with two fields of one name is an error from `makeStruct`; a bag with all three; a def with a pointer inside refused; a list input isn't remembered |
+| V2 | Text: the parser's value as a tree, with a depth count; sequences by def, structs, bytes; `formatLiteral`, `literalValue`, `formatValue`; layout arguments | Every form parses and prints back; `[1, 2, 3]` for a Vec3 and `(1, 2, 3)` for a list still work; `[A, B]` for flags; a nested sequence for a Vec is an error; hostile and deep text through the fuzzer. `tests/parse/test_invocation.cc`'s flat tuple and "tuples can't nest" change |
+| V3 | Files, without pointers: tags 13 to 15, the nested bodies, the general charge, `keptValue` for the three kinds, enum keys inside a value, graph definitions and their stored coerced parameters | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list, tag 16 too, leaves the whole entry unread and written back the same bytes; a struct def that gained a field (kept), one that lost one and an item out of range (unread); a graph parameter whose def changed; a file that claims a huge count refused within the budget; duplicate and block-snapshot undo of a block with the three kinds |
+| V4 | Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
+| V5 | The datapath: members of the three kinds, `addField` for vectors, paths into a value and their metadata, watchers, the three list commands | A member read and written whole; `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
 | P1 | Pointers inside values (§3.9), after O2 | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted; undo of a whole-list write over an absent item; pins of 100,000 blocks in linear time; a graph parameter with a pointer inside refused |
 | P2 | Commands that take sets of blocks (§3.10) | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
 
-- Each stage is gated and pushed on its own.
+- Each stage is gated and pushed on its own. V1 and V3 land close together, and hosts take V3.
 - V0 to V5 have no pointer in them, and deliver sets of faces, color ramps and struct values to commands and
   scripts. P1 and P2 are what sets of blocks need.
 - Step 5 (schemas in files) maps litestl's arrays, nested structs and blobs onto these three, and needs V3.
@@ -334,12 +406,20 @@
 11. Graph parameters of the three kinds need no change to sockets or kernels. **Survived,** with
     registration and storage to change (§3.9, §3.11).
 12. The optional-properties plan's rules extend without a new idea. **Broke:** four cases need it (§8).
-13. (new) An older build's last-used reader loses nothing it had when it meets what §3.4 lets through.
-14. (new) Splitting the heap part changes no behaviour.
-15. (new) `keptValue` can be lenient for the three kinds without making a loaded value differ between two
-    loads of one file.
-16. (new) An index checked at read time is enough for every caller of `resolve` that today trusts a
-    resolved path to be readable.
+13. An older build's last-used reader loses nothing it had when it meets what §3.4 lets through.
+    **Survived, and no longer needed:** draft 3 remembers none of the three kinds.
+14. Splitting the heap part changes no behaviour. **Survived,** and V0's tests and CI agree.
+15. `keptValue` can be lenient for the three kinds without making a loaded value differ between two loads
+    of one file. **Survived as worded; broke in what it allowed:** a load and a save by an older build lost
+    fields and items. Draft 3 forgives two things only (§3.3).
+16. An index checked at read time is enough for every caller of `resolve` that today trusts a resolved
+    path to be readable. **Survived** for the callers there are.
+17. (new) An undo handler of a member needs no change for a write into the member's value, since it gets
+    the canonical path.
+18. (new) A build from V3 to V5 that meets tag 16 inside a list keeps the entry's bytes and references
+    exactly, through a save.
+19. (new) Coercing a graph definition's parameters once at load leaves no reader that depended on the
+    coerce at each read, for a def that changes after the load (a node type registered again).
 
 ## 7. Not in this step
 - **Lists on graph sockets.**
@@ -367,6 +447,10 @@
 plan, which then rebases and covers three more kinds; the type is `Struct`, "struct value" in prose; P2
 changes the id-text inputs and outputs to lists, with the hosts told a stage ahead and landing together; an
 array of strings from a script becomes a list, and a `Uint8Array` becomes bytes at every length.
+
+**One thing the second pressure test changed in an answer:** the property kind is `PropKind::StructValue`,
+since `Struct` is already what a script is told for a path to a struct instance (§3.2). The value type, its
+makers and the def maker keep the name the owner chose: `PropValue::Type::Struct`, `ofStruct`, `structProp`.
 
 1. **May V0 to V5 start before the optional-properties plan?** They hold no pointers and change no rule that
    plan changes, but they touch the same files, so plan 13 then rebases and covers three more kinds. P1
@@ -436,3 +520,65 @@ reasoning. It read code and ran nothing.
 - UberTopo's callers of the text inputs: a grep found none.
 - Whether the re-run plan's stage C2 hashes inputs, and so lists.
 - This revision itself.
+
+## 11. Second pressure test
+One test, 2026-12-04, of draft 2, by a fresh agent given the plan and the repositories, and not the author's
+reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `StableRef` 216, a litestl string
+56, `PropValue` 48, `PropertyDef` 624.
+
+### Survived
+- Claims 13, 14 and 16; claim 15 as worded.
+- A sequence read by its def: every literal is converted with a def, and neither host uses the parser's
+  values directly. `{` and `x"` are free.
+- A payload's identity implies equality, NaN included.
+- The threading the plan assumes: the API is single-threaded and kernels run on the main thread.
+- N-API can't take a vector of bound values, and spans work on both backends.
+- The hosts compile through V1: neither switches over a kind or a value type.
+- forgedcc's id-text callers are the four the plan names. UberTopo has none.
+- Hostile counts are bounded by the bytes left and by the load's budget.
+
+### Broke, and what changed
+- **A kind named `Struct` is the same word a script gets for a struct instance.** → `PropKind::StructValue`
+  (§3.2, §9).
+- **V1 couldn't pass the pre-commit gate** without the TS unions. → They are in V1 (§3.6).
+- **`bytesRead` is a library's facade.** → The facades start with `value` (§3.6).
+- **A plain object by its prototype fails across NW.js's realms.** → By tag (§3.6).
+- **More scripts change meaning than question 4 listed.** → Bigints and booleans stay vectors at the vector
+  lengths; the rest is listed (§3.6).
+- **`set(path, get(path))` failed for a list of enums at lengths 2, 3, 4 and 16.** → A vector goes into a
+  list of any item that takes a number (§3.3).
+- **The lenient rule lost data through an older build,** and didn't reach graph parameters. → Two things
+  forgiven and the rest unread; graph parameters stored as coerced (§3.3).
+- **An unknown item tag, skipped, shifted every later index.** → The whole entry is unread (§3.5).
+- **A build between V3 and P1 would have written every pointer of a list back as the first.** → Tag 16
+  (§3.5, §3.9).
+- **`core.list.insert` had no def for its value.** → It takes none (§3.7).
+- **A remembered set would be given to a later run.** → The three kinds aren't remembered (§3.4).
+- **Duplicate and snapshot undo fail between V1 and V3 too.** → Said, and the two stages land together
+  (§4, §5).
+- **`addField` members allocate at each read.** → Said, with the way out (§3.7).
+- **"Affordable" overstated the split.** → The numbers (§3.1).
+- **A struct with duplicate names from a file would have been a failed check.** → Checked makers (§3.1).
+- **The grace period for id text missed layout validation.** → It is where literals are converted (§3.10).
+
+### Added from what it found undefined
+- What `keptValue` forgives; what a dynamic def may change; struct names, equality and hash; the empty
+  list; `[A, B]` for flags; numbers and bigints in an array; the nested packed form; `parseValue`; the
+  `addField` mappings; a field called `length`; the metadata of a path into a value.
+- Unlisted work, now in the stage table: `deepBytes`, `valueTag`, `storable`, the parser's depth count,
+  enum keys inside a value at save, an Int read facade, the test command, coredcc's own id-text callers.
+
+### Still unverified
+- Claims 17 to 19, which this revision added.
+- That tag 16 is kept by a V3 build: a reading of today's codec against the stage order.
+- litestl: an `int64_t` span from a JS array on each backend; `Vector<bool>`.
+- Plans 13 and 14 against this plan, line by line; whether the re-run plan's stage C2 hashes inputs.
+- The test app's script hosts and its bus, for how values cross them.
+- Every time: nothing has been measured.
+
+## 12. What building it found
+- **V0** (`aaab2b2`, 2026-12-04): the heap part is three parts, chosen by the value's type.
+  - `heapBytes()` is new: what a value keeps outside itself. The test also reads litestl's memory counter,
+    so an allocation larger than the part fails it.
+  - Three deliberate faults were each caught: a Mat4 not freed, a Pointer copied as null, a String copied
+    as empty.
