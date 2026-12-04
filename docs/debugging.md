@@ -95,6 +95,13 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   MSVC's errors show in CI. `node tools/gate.mjs ci --only native-msvc-debug` shows them sooner.
 - **The same for C4458** ("declaration of 'lib' hides class member"): a member function's parameter has
   the name of a member. clang-cl doesn't warn. Rename the member (drive/'s `State::library`).
+- **The same for C4456** ("declaration of 'm' hides previous local declaration"): a name declared in an
+  `if`'s condition is still in scope in its `else if`, so `if (const A *m = …) {…} else if (const B *m = …)`
+  hides the first. Give each its own name (`props/def_compound.cc`, 2026-12-04, which failed both MSVC
+  jobs of CI after the clang gate passed).
+- **Before pushing code with new files or long new functions,** build what changed with MSVC:
+  `tools\devshell.cmd cmake --preset native-msvc`, then
+  `cmake --build --preset native-msvc-debug --target <the libraries and tests touched>`.
 
 ### The test app has no backend, or TA1's tests all skip
 - **Symptom:** `info().backend` is `'none'`, and TA1's tests are skipped (outside ctest)

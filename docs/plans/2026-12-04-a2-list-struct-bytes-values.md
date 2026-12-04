@@ -1,7 +1,7 @@
 # A2: list, struct and bytes values (2026-12-04)
 
 - **Status:** draft 3, after two pressure tests (§10, §11). The owner answered the four questions of §9 on
-  2026-12-04, each as recommended. **V0 and V1 are built** (`aaab2b2`, `028713c`); §12 says what building
+  2026-12-04, each as recommended. **V0, V1 and V2 are built** (`aaab2b2`, `028713c`, `c10e3ac`); §12 says what building
   finds. What works so far is in [values.md](../values.md).
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
@@ -377,7 +377,7 @@
 |---|---|---|
 | V0 | The heap part split by type. No change of behaviour. **Built** | The existing tests; what a String, a Pointer and a Mat4 allocate, by litestl's memory counter |
 | V1 | **Built.** The three types and kinds in memory: payloads, the makers and their checked forms, readers, equality, hash, `toString`, depth, `deepBytes`, the def metas and makers, `validate`, `sameAs`, `coerce`, the bag, `holdsPointer`, `holdsEnum`. Every switch exhaustive. The TS `PropKind` and `PathKind` unions; `toJs` refuses the three by name. Defs that hold a pointer inside are refused. The three kinds are not remembered (`storable`, the `CommandDefaults` members), not tool settings, and not saved (`valueTag` has none: Unsupported, naming the kind) | Each type made, copied, compared and hashed; a copy shares its payload; `sizeof` is 48; coerce of each kind, with errors that name the index or field; a conforming list comes back with its own payload; a Vec3 into a list of numbers, of enums and not into a list of Vec3; keys and the empty list into Flags and Enum; depth 32 and 33; a struct with two fields of one name is an error from `makeStruct`; a bag with all three; a def with a pointer inside refused; a list input isn't remembered |
-| V2 | Text: the parser's value as a tree, with a depth count; sequences by def, structs, bytes; `formatLiteral`, `literalValue`, `formatValue`; layout arguments | Every form parses and prints back; `[1, 2, 3]` for a Vec3 and `(1, 2, 3)` for a list still work; `[A, B]` for flags; a nested sequence for a Vec is an error; hostile and deep text through the fuzzer. `tests/parse/test_invocation.cc`'s flat tuple and "tuples can't nest" change |
+| V2 | **Built.** Text: the parser's value as a tree, with a depth count; sequences by def, structs, bytes; `formatLiteral`, `literalValue`, `formatValue`; layout arguments | Every form parses and prints back; `[1, 2, 3]` for a Vec3 and `(1, 2, 3)` for a list still work; `[A, B]` for flags; a nested sequence for a Vec is an error; hostile and deep text through the fuzzer. `tests/parse/test_invocation.cc`'s flat tuple and "tuples can't nest" change |
 | V3 | Files, without pointers: tags 13 to 15, the nested bodies, the general charge, `keptValue` for the three kinds, enum keys inside a value, graph definitions and their stored coerced parameters | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list, tag 16 too, leaves the whole entry unread and written back the same bytes; a struct def that gained a field (kept), one that lost one and an item out of range (unread); a graph parameter whose def changed; a file that claims a huge count refused within the budget; duplicate and block-snapshot undo of a block with the three kinds |
 | V4 | Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
 | V5 | The datapath: members of the three kinds, `addField` for vectors, paths into a value and their metadata, watchers, the three list commands | A member read and written whole; `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
@@ -614,3 +614,26 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
     the new types lost it (`bind/meta.cc`, `bind/path_reader.cc`, `layout/layout.cc`, `command/literal.cc`,
     `props/value.cc`). Those whose default refuses or answers "none" keep it: the graph's conversions, a
     script's property def, and the animation channels.
+- **V2** (`c10e3ac`, 2026-12-04): text. Eleven deliberate faults: nine caught at first, and two gaps
+  closed (below).
+  - **`RawValue` is a tree:** a scalar, a sequence, a struct or bytes. Its only users were
+    `command/literal.cc`, `layout/validate.cc` and the parser's tests.
+  - **Brackets don't count in equality or in `Invocation::toString`,** which prints every sequence as
+    `(…)`: the raw value has no def to say which it is. `formatLiteral`, which has the def, prints a list
+    as `[…]`.
+  - **A struct's names are checked by the parser** (not empty, not twice), so `makeStruct` can't fail on
+    them for text.
+  - **`x` followed at once by a quote is bytes;** `x`, `xy` and `x "ab"` are what they were.
+  - **An Enum def doesn't take `[B]` in text,** though `coerce` takes a list of one key: the literal layer
+    turns a sequence into keys for Flags only.
+  - **The depth limit is the parser's,** 32, checked before it recurses: 200,000 open brackets are refused
+    at the 33rd. A static check ties it to the value's limit.
+  - **The fuzzer** has two inputs with the new forms and `{`, `}` and `x` among its bytes.
+  - **Nothing is remembered,** so there is no "older build's reading" to test: draft 3 dropped it.
+  - **`formatLiteral` writes a struct's names bare.** A def's field names are identifiers, so the quoting
+    that §3.4 describes is only ever read, never written, for a value that fits a def. The mutation run
+    showed the quoting branch was dead, and it is gone.
+  - **The parser's equality ignored a struct's names** until the mutation run showed it.
+  - **V1 failed CI on both MSVC jobs** (C4456: a name declared in an `if`'s condition and again in its
+    `else if`), which the clang gate can't see. Fixed in this commit; `docs/debugging.md` has it, with the
+    rule to build what changed with MSVC before pushing new files.

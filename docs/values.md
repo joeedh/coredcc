@@ -53,13 +53,31 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   a List of one String.
 - **An error inside names the place:** `stops[3].position: NaN is not a value`.
 
+## In text
+| Form | Is | Example |
+|---|---|---|
+| `[a, b, c]` or `(a, b, c)` | a sequence | `faces=[3, 7, 12]`, `offset=(0, 0, 1)` |
+| `{name=value name=value}` | a struct | `stop={position=0.5 color=(1, 0, 0, 1)}` |
+| `x"…"` | bytes, as hex digits in pairs | `key=x"00ff10"` |
+
+- **A sequence is what the input's def makes of it:** a vector for a Vec, Quat or Mat4 input, a list for a
+  List input, and keys for a Flags input (`modes=[A, B]`). Both brackets mean the same, so `offset=[0, 0, 1]`
+  and `faces=(3, 7, 12)` work too.
+- **Printed** (`formatLiteral`), a vector is `(…)` and a list `[…]`.
+- **Sequences and structs nest,** to 32 levels.
+- **A struct's field** is named bare when the name is an identifier and quoted otherwise: `{"my name"=1}`. A
+  field that isn't given gets its default; one the def doesn't have is an error with a suggestion.
+- **An error names the place:** `stops[1].position: expected a number, got 'x'`.
+- **An invocation is still at most 1 MiB,** and bytes take two characters each. A script that passes a
+  large set passes a value.
+
 ## What works today, and what doesn't yet
 | Where | State |
 |---|---|
 | In memory: values, defs, `coerce`, a `PropertyBag`, command inputs and outputs from C++ | works |
 | Display (`formatValue`) | a list as `[a, b, c]`, a struct as `{name: value}`, bytes as their size, cut after 64 parts |
 | A property's metadata JSON | the item def, the fields, the limits, and the default (a list as an array, a struct as an object, bytes as hex) |
-| Text: an invocation, a layout argument | refused, Unsupported: stage V2 |
+| Text: an invocation, a layout argument | works: see "In text" below |
 | Files: a block's properties, a graph definition | the write fails and names the type, and so do a duplicate and an undo that snapshots the block: stage V3 |
 | Scripts: reading and writing the values | `toJs` throws and names the type: stage V4 |
 | The datapath: a struct member of these kinds, paths into a value | stage V5 |
