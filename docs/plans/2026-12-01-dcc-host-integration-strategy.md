@@ -712,6 +712,9 @@ The owner's working arrangement, 2026-12-01:
   for path.ux.
   - coredcc's rule stays: its gitlink points at litestl master only, so work that needs an unmerged PR waits
     on a local branch.
+  - **The coredcc session may merge its litestl PRs itself,** after reading the Claude reviewer's comments
+    on them (the owner, 2026-12-03). The owner also had coredcc's pin moved to litestl master that day
+    (`5f95d61`, coredcc `c78209c`).
   - Two sessions may want changes to the same litestl files, the serializer above all. Before opening a PR, a
     session checks litestl's open PRs, and the serializer has one owner: the coredcc session (step A5).
 - **Sessions on this machine can message each other** by name. A message is information for the session that
@@ -781,9 +784,13 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 1. The vocabulary: what an agent can build today, and the first tasks.
 2. The adapter on master, in three coordinate types, with block types for CSG.
 3. `serialize`, `Spatial`, render tessellation.
-   - `serialize` on the complex is what milestone 1's "saves it" waits for: forgedcc reported on 2026-12-04,
-     after building C3, that no document with geometry can be saved, since coredcc's save refuses a block
-     type that neither serializes nor says it is Transient.
+   - `serialize` on the complex is what milestone 1's "saves it" waited for: forgedcc reported, after
+     building C3, that no document with geometry could be saved, since coredcc's save refuses a block type
+     that neither serializes nor says it is Transient.
+   - **`serialize` is done** (UberTopo `b54d580`, 2026-12-03, its plan `2026-12-03-complex-serialize.md`): the
+     complex is saved and loaded by `saveLibrary` and `loadLibrary`, and coredcc saves its active attribute
+     names with it. Open there: a read budget in litestl, so that a crafted file can't make a load allocate
+     far more than its size. `Spatial` and render tessellation are as UberTopo's task list says.
 4. The first operators and queries.
 
 **Track C, forgedcc**

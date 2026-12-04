@@ -258,9 +258,11 @@ which one that is. It is said per block, kept with the block, and so saved, undo
     went outside the history would break the undo of earlier steps on that block.
 - **In C++:** `activeAttribute(lib, block, role)` reads; `setActiveAttribute(lib, block, role, set)` writes
   with no undo.
-  - The second is for a host that saves its own blocks (UberTopo's complex, a script's objects): it reads the
-    three names when it saves and puts them back when it makes or restores the block, before the history
-    holds a step of that block.
+  - The second is for a host that saves its own blocks (a script's objects): it reads the three names when
+    it saves and puts them back when it makes or restores the block, before the history holds a step of
+    that block.
+  - UberTopo's complex is not such a block since UberTopo `b54d580` (2026-12-03): coredcc saves it, and its
+    names with it.
   - A set's name can't hold a NUL. Any other text is kept as given, a colon too.
   - The view `activeAttribute` returns is for copying at once.
 - **Where they are kept:** in an attachment of coredcc's, `coredcc.ActiveAttributes`, which a block has
