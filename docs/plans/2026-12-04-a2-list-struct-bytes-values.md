@@ -724,3 +724,16 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **Graph parameters:** a parameter that holds enum keys is rebuilt at each read (V3's note). Not
     measured apart: its cost is the "coerce" line when items change, and no kernel reads such a
     parameter yet.
+- **V7, the feature review** (2026-12-04, `docs/reports/feature-report-values-2026-12-04.md`; fixes `70abbb9`): no defect in
+  the value types or in the file reader's bounds, and sixteen findings at the edges. What changed in the
+  design:
+  - **§3.8 was not built until the review said so:** an undo record now counts what its values hold.
+  - **A value has a limit on its parts in all, 2^26,** counted where they are held. Sharing made it
+    possible to build a value that is small in memory and vast when written; §3.1 had no such limit.
+  - **§3.6's rule 4 is narrower:** a bigint makes an array a vector only while a number holds it exactly.
+    Draft 3 kept bigints as vectors to break no script, and that lost digits in a list of Ints.
+  - **The list commands refuse a NoUndo member.** Their record would undo nothing and redo the edit again.
+  - **A read past a list's end has a message without the list's length,** so that a watcher is told once.
+  - **`keptValue` no longer vouches for a change between a compound type and another,** but for a vector
+    into a list, compared component by item.
+  - **`addField` checks the field's type against the def's kind** where the member is declared.

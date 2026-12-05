@@ -83,6 +83,7 @@ A fresh review of each feature's API, and what became of each finding.
 | P6b | [API for script hosts](reports/feature-report-p6b-2026-11-30.md) |
 | A3 | [The render-geometry capability](reports/feature-report-render-geometry-2026-12-03.md) |
 | A3b | [Active attributes](reports/feature-report-active-attributes-2026-12-04.md) |
+| A2 | [List, struct and bytes values](reports/feature-report-values-2026-12-04.md) |
 
 ## Measurements and research
 - [BVH leaf size](bvh-leafsize.md), written by `tools/bench-bvh.mjs`.

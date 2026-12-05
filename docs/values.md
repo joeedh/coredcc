@@ -18,15 +18,18 @@ plan, with its two pressure tests and what building found, is
   payload are equal without looking at the items (`sharesPayload`).
 - **For input from outside** (a file, text, a script) use `makeList`, `makeStruct` and `makeBytes`, which
   return an error where the `of` forms fail a check.
-- **Limits:** 2^24 items in a list, 2^16 fields in a struct, 64 MiB of bytes, 32 levels of nesting. A
-  struct's names are unique, not empty and without a NUL; they need not be identifiers.
+- **Limits:** 2^24 items in a list, 2^16 fields in a struct, 64 MiB of bytes, 32 levels of nesting, and
+  2^26 items and fields in one value at all depths together. A struct's names are unique, not empty and
+  without a NUL; they need not be identifiers.
+  - The last is counted where a part is held: a list that ten lists share counts ten times, as it does
+    when the value is written, coerced or compared. So no value is small in memory and vast in a file.
 - **Equality:** lists are equal item by item; struct values when they have the same names in the same
   order with equal values; bytes byte by byte.
 
 ## The three kinds of def
 ```cpp
 PropertyDef::listProp("faces", PropertyDef::intProp("face"))        // a list of Ints
-    .countRange(1, 64);
+    .countRange(0, 64);     // a range that starts above 0 needs a default that fits it
 PropertyDef::structProp("stop", fields);                            // fields: a Vector<PropertyDef>
 PropertyDef::listProp("stops", PropertyDef::structProp("stop", fields));
 PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
@@ -103,8 +106,10 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   1. a `Ref`, `float()`, `quat()` and a bound value: as before;
   2. `list(x)`: a list of `x`'s items, whatever its length;
   3. a `Uint8Array`, a Node `Buffer` among them: bytes, at any length;
-  4. an array or typed array of 2, 3, 4 or 16 numbers, bigints or booleans: a vector or a matrix, as
-     before. A List property of numbers, enums or booleans takes those, so `faces: [3, 7, 12]` works;
+  4. an array or typed array of 2, 3, 4 or 16 numbers, booleans, or bigints that a number holds exactly:
+     a vector or a matrix, as before. A List property of numbers, enums or booleans takes those, so
+     `faces: [3, 7, 12]` works. With a bigint past 2^53 in it the array is a list of Ints, which keeps
+     every digit;
   5. any other array, the empty one too: a list of its items, each made as it would be alone;
   6. a plain object: a struct value of its own enumerable properties, without those that are undefined.
 - **A Flags property takes a list of its keys,** so `set(ctx, 'flags', ['SELECT', 'HIDE'])` and `[]` work as
@@ -132,18 +137,23 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   | Field | For a def of | Reads |
   |---|---|---|
   | `PropValue` | a List, a StructValue or Bytes | give the value the member keeps: a count, no copy |
-  | `Vector<double>`, `Vector<float>`, `Vector<int64_t>`, `Vector<int32_t>` and other integers, `Vector<bool>`, `Vector<string>` | a List of those | make a list at each read |
+  | `Vector<double>`, `Vector<float>` | a List of Floats | make a list at each read |
+  | `Vector<int64_t>`, `Vector<int32_t>` and other integers, but not `uint8_t` | a List of Ints | make a list at each read |
+  | `Vector<bool>`, `Vector<string>` | a List of Bools, of Strings | make a list at each read |
   | `Vector<uint8_t>` | Bytes | copy the bytes at each read |
+  - **A field type that the def's kind doesn't go with fails a check where the member is declared.**
   - **A member that is read often keeps a `PropValue`.** A watcher re-reads its path at each flush, and a
     vector field allocates the whole list each time.
   - An Int that the field's item type can't hold (2^40 into a `Vector<int32_t>`) is refused, and the field
     keeps what it had.
+  - A vector field that the host has grown past a value's limits (2^24 items, 64 MiB) reads as an error.
   - A `PropValue` field should start as its def's default (`PropValue::ofList({})`), since a read gives
     what the field holds.
 - **Any other storage** goes through `ApiStruct::add` with a `ValueAccessor`, which gets and takes the whole
   value.
 - **With undo** (`setValueUndo`, a script's `set`), a write is one step that keeps the old and the new
-  value, which for these kinds are two counts.
+  value, which for these kinds are two counts. The step counts what the values hold toward the history's
+  memory budget, also when it shares them with other steps.
 - **A watcher** of such a member hears a change of the whole value, and not a set of an equal one.
 
 ## Paths into a value
@@ -168,7 +178,10 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   OutOfRange.
 - **The metadata of such a path is its place's def:** the item def, the field's def, a Float for a
   component, a Bool for a key, a read-only Int for a length. Its kind name is that def's, or `Component`,
-  `EnumKey` or `Length`.
+  `EnumKey` or `Length`. A script's `meta` says for a component and a key what it says for a member's:
+  which one, of what kind, and the item's name.
+- **A layout's condition** (`visibleIf`) takes a list or bytes, which hold when they aren't empty, a list's
+  length, and a key inside a value.
 - **Its address is the member's,** as a component's is: two paths into one member have one canonical
   address.
 - **An index is a place, not an identity.** After an insert, `stops[2]` is another stop. A gesture that
@@ -186,6 +199,8 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   as a layout's commands are. The output `index` is where the item is afterwards.
 - **Each is one undo step,** a write of the whole list through `setValueUndo`, so the member's count range
   and its own undo apply.
+- **A list member that is written without undo** (the NoUndo flag) is refused: set the whole list. The
+  command's own record would undo nothing and redo the edit again.
 - **`insert` takes no value.** A literal is converted by its input's def before the command runs, and no
   def can say "an item of that path's list". Insert, then set the new item's fields by path.
 - They are registered with the block commands (`registerBlockCommands`), or alone with
