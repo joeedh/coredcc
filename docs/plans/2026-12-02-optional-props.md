@@ -792,3 +792,34 @@ each. The script-inputs plan's review 5 found B4 and B5 too.
   LastUsedStore comment (§6).
 
 v6 hasn't been reviewed.
+
+## 10. What building found
+
+- **O1** (`1e9a175`, 2026-12-05), built by a fresh agent from the O1 row; the coordinator reviewed the diff.
+  - **Counts:** 58 uses of `nullPointer()`, not 55. About 45 of §3.1's "87 `isNone()`" were `GraphValue`'s own
+    `isNone()`, which O1 leaves alone; `GraphValue::None` isn't a `PropValue` absence.
+  - **`formatLiteral` never aborted** (§3.3): A2's type check already returned an error for an `Undefined` value.
+    O1 makes an `Undefined` *Pointer* format as `""`, so it round-trips with `parsePointer` and §4.1's "`""` means
+    unset". Other kinds still give an error.
+  - **`parsePointer` on an empty member gives `Undefined`,** not an error as the O1 row said: an empty Pointer
+    member read as a value is "unset", and `setAt` decides (§4.1). Only a step *through* it is NotFound.
+  - **`isRefField` (claim 1's exception):** only the `takeRef` readers (object `parent` and `data`, scene `active`)
+    fail an old Pointer-tagged `Null` field cleanly. Scene `takeCells` (`scene/scene_io.cc:58`) and the driver
+    list's `graphs` (`drive/driver_list.cc:166`) take it as an empty ref list. Harmless, since only malformed
+    payloads have one; the object case is tested.
+  - **`layout/validate.cc:320`** still runs `coercePointer` on empty text. From O3, `validateLayout` flags
+    `x=""` for a non-Optional Pointer. Decide in O3 whether that is wanted.
+  - **Visible text:** `formatValue` and `toString` of an empty pointer print "Undefined", where they printed
+    "{null}" (and "None" for an unset value). The resolver's "pointer 'x' is null" messages are unchanged.
+  - **Not in the plan:** the facade `makeNullPointer` is now `makeUndefined`. `test_graph_undo`'s
+    `setExtra(null pointer)` returning Unsupported can't be written any more; `Undefined` removes the extra.
+  - **Line references** at `f2a4b06`: `props/def.cc:755-756` is `:817-818` and `:473-476` is `:511`;
+    `props/value.h:74-77` is `:98`; `command/literal.cc:84-86` is `:90` and `:269` is `:428`;
+    `api/resolve.cc:613-617` is `:629` and `setPointer` is at `:730`; `bind/meta.cc:119-124` is `:122` and
+    `:249-252` is `:325`; `bind/path_reader.cc:225-231` is `:233`; `layout/layout.cc:39` is `:53`.
+  - **Results:** native-clang-debug 199/199; pre-commit gate 197; `wasm-st-debug` 194, test app included;
+    `native-msvc-debug` 196 with no warnings; the test app's typecheck, and ta1/ta2 on WASM and N-API.
+  - **Twelve deliberate faults, all caught:** `ofPointer` keeping a null ref, `validate` refusing an `Undefined`
+    Pointer default, `parsePointer` refusing empty text or aborting on an empty member, both `containerIsThere`,
+    `formatLiteral` without `""`, `graphAt` dereferencing an empty member, metadata writing `default: null`, TS
+    `conditionHolds`, TS `toJs` giving `null`, and a Pointer-tagged field taken as a ref field.
