@@ -763,7 +763,12 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 
 **Track A, coredcc**
 1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
-2. List, struct and bytes values.
+2. List, struct and bytes values. **Done and reviewed, but for pointers inside values** (2026-12-04,
+   `docs/values.md`, `2026-12-04-a2-list-struct-bytes-values.md`): the three types and their defs, the text
+   and file forms, scripts, struct members, paths into a value, and commands that edit a list.
+   - **Left, both after the optional-properties plan's O2:** a pointer inside a list or struct (its stage
+     P1), and with it the change of the inputs that take block ids as text into lists of blocks (P2). The
+     owner agreed to P2's break of C++ callers on 2026-12-04; the hosts are told a stage ahead.
 3. The render-geometry capability (§8 lists what the renderer needs of it). **Done and reviewed**
    (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
    and timings (`2026-12-03-a3-render-geometry.md`). Active attributes, which say what a bare `uv` means
