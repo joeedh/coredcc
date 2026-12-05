@@ -28,6 +28,8 @@ struct StaticTarget {
   StructId type;
   /** As in ResolvedPath. */
   const ApiMember *member = nullptr;
+  /** Inside only: the steps from the member, as in ResolvedPath. */
+  litestl::util::Vector<ResolvedPath::Step, 2> inside;
 };
 
 struct StaticResolution {

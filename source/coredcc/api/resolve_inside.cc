@@ -103,7 +103,7 @@ Result<PropValue> setAt(const PropertyDef &def,
     if (!x) {
       return err(StatusCode::TypeMismatch, here + ": expected a number");
     }
-    if (int(s.index) >= cur.componentCount()) {
+    if (valueComponentCount(cur.type()) < 2 || int(s.index) >= cur.componentCount()) {
       return err(StatusCode::Internal, here + ": the value has no such component");
     }
     double c[16];
@@ -128,6 +128,9 @@ Result<PropValue> setAt(const PropertyDef &def,
     if (!on->asBool()) {
       return err(StatusCode::InvalidArgument,
                  here + ": an enum key can only be set, not cleared");
+    }
+    if (cur.type() != PropValue::Type::Enum) {
+      return err(StatusCode::Internal, here + ": the value isn't an enum");
     }
     return PropValue::ofEnum(s.enumValue);
   }
@@ -287,9 +290,9 @@ Result<PropValue> insideGet(const PropValue &whole,
         return err(StatusCode::Internal, place + " isn't a list");
       }
       if (s.index >= cur.listSize()) {
+        /* Without the length: a watcher is told again only when the message changes. */
         return err(StatusCode::OutOfRange,
-                   place + ": no item " + std::to_string(s.index) + ", the list has " +
-                       std::to_string(cur.listSize()));
+                   place + ": the list has no item " + std::to_string(s.index));
       }
       cur = cur.listItem(size_t(s.index));
       break;

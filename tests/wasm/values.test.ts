@@ -69,8 +69,13 @@ test('what an array becomes', () => {
     [7, 8, 9, 10, 11],
     [],
   ])
-  /* An Int past 2^53 keeps every digit, there and back. */
+  /* An Int past 2^53 keeps every digit, there and back: at a vector's length too, where a
+   * bigint that a number can't hold makes the array a list. */
   const big = 2n ** 62n + 1n
+  assert.deepEqual(through([big, 1n] as unknown as Writable), {type: 'List', back: [big, 1]})
+  assert.deepEqual(through([1n, big, 3n] as unknown as Writable).back, [1, big, 3])
+  assert.equal(through(new BigInt64Array([1n, 2n, 3n]) as unknown as Writable).type, 'Vec3')
+  assert.equal(through(new BigInt64Array([1n, big, 3n]) as unknown as Writable).type, 'List')
   assert.deepEqual(through(list([big, 1n])).back, [big, 1])
   assert.deepEqual(through([1, 2, 3, 4, big] as unknown as Writable).back, [1, 2, 3, 4, big])
 })
@@ -181,6 +186,10 @@ test('a command that takes and returns them', () => {
 
   /* A short array of numbers arrives as a vector, and a list of numbers takes it. */
   assert.deepEqual(echo({faces: [3, 7, 12]}).faces, [3, 7, 12])
+  /* Ints past 2^53 come back as they went, at a vector's length. */
+  const wide = [2n ** 62n + 1n, -(2n ** 60n) - 1n]
+  assert.deepEqual(echo({faces: wide as unknown as Writable}).faces, wide)
+  assert.deepEqual(echo({faces: echo({faces: wide as unknown as Writable}).faces as Writable}).faces, wide)
   assert.deepEqual(echo({faces: new Int32Array([5, 6])}).faces, [5, 6])
   /* So what was read can be written back, at the lengths of a vector too. */
   for (const modes of [[1], [1, 0], [1, 0, 1], [0, 1, 0, 1], [0, 0, 0, 0, 1]]) {
@@ -286,6 +295,22 @@ test('paths into a value, and the list commands', () => {
   assert.equal(cdcc.resolve(ctx, 'stops.length'), 'Length')
   assert.equal(cdcc.resolve(ctx, 'stops[0].mode[KEEP]'), 'EnumKey')
   assert.equal(cdcc.meta(ctx, 'stops[1].position').hardMax, 1)
+  /* A key inside a value says which key, of what, and the item's name, as a member's key does. */
+  const key = cdcc.meta(ctx, 'stops[0].mode[NEGATE]')
+  assert.deepEqual([key.kind, key.key, key.of, key.default], ['EnumKey', 'NEGATE', 'Enum', false])
+  assert.equal(cdcc.meta(ctx, 'stops[0].mode[KEEP]').default, true)
+  /* A list member's metadata has its item def, and a struct value's its fields. */
+  const whole = cdcc.meta(ctx, 'stops')
+  assert.equal(whole.item?.name, 'item')
+  assert.deepEqual(whole.item?.fields?.map((f) => f.name), ['position', 'mode'])
+  assert.equal(cdcc.meta(ctx, 'blob').maxSize, 1 << 16)
+
+  /* A layout's conditions take a list, its length, and a key inside a value. */
+  for (const condition of ['stops', 'stops.length', '!weights', 'stops[0].mode[KEEP]', 'blob']) {
+    assert.deepEqual(cdcc.validateLayout(ctx, `<layout><prop path="count" visibleIf="${condition}"/></layout>`), [], condition)
+  }
+  assert.equal(cdcc.validateLayout(ctx, '<layout><prop path="count" visibleIf="stops[0].position"/></layout>').length, 1)
+  assert.equal(cdcc.validateLayout(ctx, '<layout><prop path="stops[0].position"/></layout>').length, 0)
   /* A write is one undo step, and leaves the other items. */
   cdcc.set(ctx, 'stops[1].position', 0.5)
   assert.equal(cdcc.get(ctx, 'stops[1].position'), 0.5)

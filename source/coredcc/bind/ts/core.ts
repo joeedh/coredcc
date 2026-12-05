@@ -430,8 +430,12 @@ const isPlainObject = (x: unknown): x is {readonly [name: string]: Writable | un
   const proto = Object.getPrototypeOf(x)
   return proto === null || Object.getPrototypeOf(proto) === null
 }
-/* What a vector's component may be given as. */
-const isComponent = (k: unknown) => typeof k === 'number' || typeof k === 'bigint' || typeof k === 'boolean'
+/* What a vector's component may be given as. A bigint only while a number holds it exactly:
+ * past 2^53 the array is a list of Ints, which keeps every digit. */
+const isComponent = (k: unknown) =>
+  typeof k === 'number' ||
+  typeof k === 'boolean' ||
+  (typeof k === 'bigint' && k >= -(2n ** 53n) && k <= 2n ** 53n)
 
 function listOf(ctx: Context | undefined, items: ArrayLike<Writable>): PropValue {
   const n = items.length

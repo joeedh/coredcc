@@ -183,6 +183,10 @@ struct SetProperty {
     for (const PropValue *v : {&oldValue, &newValue}) {
       if (v->type() == PropValue::Type::String) {
         n += uint64_t(v->asString().size());
+      } else if (v->depth() > 0 || v->type() == PropValue::Type::Bytes) {
+        /* Each record counts a payload it holds, though records may share one: a write
+         * of one item leaves the old list held by the history alone. */
+        n += uint64_t(v->deepBytes());
       }
     }
     return n;

@@ -30,6 +30,11 @@ Result<std::string>
 formatLiteral(const Runtime &rt, const PropertyDef &def, const PropValue &value)
 {
   std::string out;
+  if (def.kind() != PropKind::Collection && value.type() != valueTypeFor(def.kind())) {
+    return bad(def,
+               std::string("a ") + propValueTypeName(value.type()) + " isn't a value of a " +
+                   propKindName(def.kind()));
+  }
   switch (def.kind()) {
   case PropKind::Bool:
     return std::string(value.asBool() ? "true" : "false");
@@ -230,7 +235,7 @@ structLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
   }
   litestl::util::Vector<PropValue::Field> fields;
   for (size_t i = 0; i < raw.items.size(); i++) {
-    const char *name = raw.names[int(i)].c_str();
+    const char *name = raw.names[i].c_str();
     const PropertyDef *field = m->find(name);
     if (!field) {
       std::string msg = std::string(def.apiName().c_str()) + ": no field ";
@@ -248,7 +253,7 @@ structLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
       return detail::placedError(
           v.status(), std::string(def.apiName().c_str()) + "." + name, name);
     }
-    fields.append({raw.names[int(i)], std::move(*v)});
+    fields.append({raw.names[i], std::move(*v)});
   }
   return PropValue::makeStruct(std::move(fields));
 }
@@ -287,7 +292,7 @@ literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
     if (raw.kind != RawValue::Kind::Bytes) {
       return bad(def, std::string("expected bytes, as x\"00ff\", got ") + raw.describe());
     }
-    return PropValue::makeBytes({raw.bytes.data(), size_t(raw.bytes.size())});
+    return PropValue::makeBytes({raw.bytes.data(), raw.bytes.size()});
   }
   if (def.kind() == PropKind::Flags && raw.isSequence()) {
     /* [A, B]: the keys, which coerce() turns into the flags. */

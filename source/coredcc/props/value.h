@@ -33,6 +33,10 @@ inline constexpr int kValueMaxDepth = 32;
 inline constexpr size_t kListMaxItems = size_t(1) << 24;
 inline constexpr size_t kStructMaxFields = size_t(1) << 16;
 inline constexpr size_t kBytesMaxSize = size_t(64) << 20;
+/** The most items and fields a value may hold at all depths together, each counted where
+ * it is held: a payload that ten lists share counts ten times, as it does when the value
+ * is written, coerced or compared. */
+inline constexpr uint64_t kValueMaxParts = uint64_t(1) << 26;
 
 /**
  * An opaque tagged value. Vectors, matrices and quaternions are doubles; Mat4 is
@@ -103,7 +107,7 @@ public:
    * - A list: at most kListMaxItems items.
    * - A struct: at most kStructMaxFields fields; names unique, not empty, without a NUL.
    * - Bytes: at most kBytesMaxSize.
-   * - Nesting: at most kValueMaxDepth levels.
+   * - Nesting: at most kValueMaxDepth levels, and kValueMaxParts items and fields in all.
    */
   static Result<PropValue> makeList(litestl::util::Vector<PropValue> items);
   static PropValue ofList(litestl::util::Vector<PropValue> items);
@@ -164,6 +168,8 @@ public:
   int depth() const;
   /** Whether this is a Pointer, or holds one at any depth. */
   bool holdsPointer() const;
+  /** The items and fields it holds at all depths: 0 for anything but a List or Struct. */
+  uint64_t partCount() const;
   /** Whether both are of one compound type and share a payload. Equal then, at no cost. */
   bool sharesPayload(const PropValue &b) const;
 

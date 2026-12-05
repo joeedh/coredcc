@@ -330,6 +330,25 @@ static bool keptValue(const PropValue &from, const PropValue &to)
   if (from.type() == to.type()) {
     return from == to;
   }
+  if (to.type() == PropValue::Type::List && from.componentCount() > 1) {
+    /* A vector that a def, now a list, took: each component as a number alone. */
+    if (size_t(from.componentCount()) != to.listSize()) {
+      return false;
+    }
+    for (int i = 0; i < from.componentCount(); i++) {
+      if (!keptValue(PropValue::ofFloat(from.component(i)), to.listItem(size_t(i)))) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (from.depth() > 0 || to.depth() > 0 || from.type() == PropValue::Type::Bytes ||
+      to.type() == PropValue::Type::Bytes)
+  {
+    /* A list of keys that became flags is the stored form; nothing else compound turns
+     * into another type without loss that this can vouch for. */
+    return from.type() == PropValue::Type::List && to.type() == PropValue::Type::Flags;
+  }
   if (const std::optional<int64_t> i = from.tryInt(); i && to.tryFloat()) {
     const double d = *to.tryFloat();
     return d == double(*i) && std::fabs(d) < 0x1p63 && int64_t(d) == *i;

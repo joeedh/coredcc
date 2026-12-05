@@ -76,6 +76,10 @@ uint64_t memSizeOf(const PropValue &v)
     return sizeof(v) + uint64_t(v.asString().size());
   case PropValue::Type::Mat4:
     return sizeof(v) + 16 * sizeof(double);
+  case PropValue::Type::List:
+  case PropValue::Type::Struct:
+  case PropValue::Type::Bytes:
+    return sizeof(v) + uint64_t(v.deepBytes());
   default:
     return sizeof(v);
   }

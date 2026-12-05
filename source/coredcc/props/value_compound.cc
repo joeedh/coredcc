@@ -28,6 +28,9 @@ struct Payload {
   std::atomic<uint32_t> refs{1};
   uint8_t depth = 1;
   bool pointer = false;
+  /* Items and fields at all depths. At most kValueMaxParts, so nothing that walks a
+   * value, however its payloads are shared, has more than that to do. */
+  uint64_t parts = 0;
 };
 
 struct ListPayload : Payload {
@@ -55,6 +58,12 @@ const StructPayload &structOf(const void *p)
 const BytesPayload &bytesOf(const void *p)
 {
   return *static_cast<const BytesPayload *>(p);
+}
+
+Status tooMany()
+{
+  return Status::error(StatusCode::OutOfRange,
+                       "a value of more than 2^26 items and fields in all");
 }
 
 Status tooDeep()
@@ -86,16 +95,22 @@ Result<PropValue> PropValue::makeList(Vector<PropValue> items)
   }
   int depth = 0;
   bool pointer = false;
+  uint64_t parts = uint64_t(items.size());
   for (const PropValue &item : items) {
     depth = std::max(depth, item.depth());
     pointer = pointer || item.holdsPointer();
+    parts += item.partCount(); /* each at most the limit: no overflow in 2^24 of them */
   }
   if (depth + 1 > kValueMaxDepth) {
     return tooDeep();
   }
+  if (parts > kValueMaxParts) {
+    return tooMany();
+  }
   ListPayload *p = litestl::alloc::New<ListPayload>("coredcc::PropValue list");
   p->depth = uint8_t(depth + 1);
   p->pointer = pointer;
+  p->parts = parts;
   p->items = std::move(items);
   PropValue out;
   out.type_ = Type::List;
@@ -136,6 +151,7 @@ Result<PropValue> PropValue::makeStruct(Vector<Field> fields)
   }
   int depth = 0;
   bool pointer = false;
+  uint64_t parts = uint64_t(n);
   for (const Field &f : fields) {
     const char *name = f.name.c_str();
     if (name[0] == 0 || strlen(name) != size_t(f.name.size())) {
@@ -144,9 +160,13 @@ Result<PropValue> PropValue::makeStruct(Vector<Field> fields)
     }
     depth = std::max(depth, f.value.depth());
     pointer = pointer || f.value.holdsPointer();
+    parts += f.value.partCount();
   }
   if (depth + 1 > kValueMaxDepth) {
     return tooDeep();
+  }
+  if (parts > kValueMaxParts) {
+    return tooMany();
   }
   /* Two fields of one name: sorted, they are neighbours. */
   Vector<const char *> names;
@@ -166,6 +186,7 @@ Result<PropValue> PropValue::makeStruct(Vector<Field> fields)
   StructPayload *p = litestl::alloc::New<StructPayload>("coredcc::PropValue struct");
   p->depth = uint8_t(depth + 1);
   p->pointer = pointer;
+  p->parts = parts;
   p->fields = std::move(fields);
   PropValue out;
   out.type_ = Type::Struct;
@@ -305,6 +326,13 @@ bool PropValue::holdsPointer() const
 {
   return type_ == Type::Pointer ||
          (isCompound() && static_cast<const Payload *>(heap_)->pointer);
+}
+
+uint64_t PropValue::partCount() const
+{
+  return type_ == Type::List || type_ == Type::Struct
+             ? static_cast<const Payload *>(heap_)->parts
+             : 0;
 }
 
 bool PropValue::sharesPayload(const PropValue &b) const

@@ -246,6 +246,29 @@ static void test_limits()
   test_assert(PropValue::makeStruct(std::move(empty)).status().code() ==
               StatusCode::InvalidArgument);
   /* A name with a NUL is refused too; lsString() won't make one to test it with. */
+  /* A value's parts are counted where they are held, so sharing a payload can't make a
+   * value that is small in memory and vast to write: each list here holds the one
+   * before 64 times. */
+  PropValue shared = list({PropValue::ofInt(1)});
+  test_assert(shared.partCount() == 1 && PropValue::ofInt(1).partCount() == 0);
+  Result<PropValue> grown = shared;
+  int levels = 0;
+  while (grown.ok() && levels < 8) {
+    Vector<PropValue> same;
+    for (int i = 0; i < 64; i++) {
+      same.append(*grown);
+    }
+    grown = PropValue::makeList(std::move(same));
+    levels++;
+  }
+  /* 64^4 is 2^24 parts and fits; 64^5 is past 2^26. */
+  test_assert(levels == 5 && grown.status().code() == StatusCode::OutOfRange &&
+              hasMsg(grown.status(), "more than 2^26"));
+  Vector<Field> sf;
+  sf.append({ls("a"), list({PropValue::ofInt(1), PropValue::ofInt(2)})});
+  sf.append({ls("b"), PropValue::ofInt(3)});
+  test_assert(PropValue::ofStruct(std::move(sf)).partCount() == 4);
+
   /* Many fields, all different: the check isn't quadratic. */
   Vector<Field> wide;
   for (int i = 0; i < 20000; i++) {

@@ -223,6 +223,9 @@ formatValue(const PropertyDef &def, const PropValue &value, const UnitSettings &
       out += field ? formatValue(*field, value.structValue(i), settings)
                    : value.structValue(i).toString();
     }
+    if (value.structSize() > kShown) {
+      out += ", ... (" + std::to_string(value.structSize()) + " fields)";
+    }
     return out + "}";
   }
   if (const std::optional<std::span<const uint8_t>> b = value.tryBytes()) {

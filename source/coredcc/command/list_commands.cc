@@ -67,6 +67,17 @@ template <ListOp Op> struct ListEdit {
     if (!cur.ok()) {
       return cur.status();
     }
+    if (cur->type() != PropValue::Type::List) {
+      return err(StatusCode::Internal, "'" + path + "' holds a value that isn't a list");
+    }
+    /* 5. A NoUndo member's write makes no undo step, so this command's record would
+     * undo nothing and redo the edit a second time. */
+    if (Result<PropertyDef> member = getMemberMeta(ctx, *rp);
+        member.ok() && member->hasAccess(PropAccess::NoUndo))
+    {
+      return err(StatusCode::FailedPrecondition,
+                 "'" + path + "' is written without undo: set the whole list");
+    }
     const int64_t n = int64_t(cur->listSize());
     Vector<PropValue> items;
     for (int64_t i = 0; i < n; i++) {

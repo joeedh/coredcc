@@ -276,8 +276,8 @@ Status GraphDef::setExtra(NodeId id, std::string_view name, const PropValue &val
   if (name.empty()) {
     return makeError(StatusCode::InvalidArgument, "setExtra: an extra needs a name");
   }
-  if (value.type() == PropValue::Type::Pointer) {
-    return makeError(StatusCode::Unsupported, "setExtra: an extra can't be a pointer");
+  if (value.holdsPointer()) {
+    return makeError(StatusCode::Unsupported, "setExtra: an extra can't hold a pointer");
   }
   NodeExtras values;
   if (!value.isNone()) {

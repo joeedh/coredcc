@@ -60,6 +60,9 @@ struct Tool {
   litestl::util::Vector<litestl::util::string> tags;
   litestl::util::Vector<uint8_t> blob;
   litestl::util::Vector<int32_t> fixed;
+  litestl::util::Vector<int64_t> pair;
+  litestl::util::Vector<float> scratch;
+  litestl::util::Vector<bool> bits;
 };
 
 struct Scene {
@@ -216,9 +219,16 @@ inline void registerStructs(Runtime &rt, Scene &scene, Tool &tool)
     stop.append(PropertyDef::floatProp("position").range(0, 1));
     stop.append(PropertyDef::vecProp("color", 3));
     stop.append(PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1));
+    stop.append(PropertyDef::listProp("marks", PropertyDef::intProp("mark")));
     t.addField(PropertyDef::listProp(
                    "stops", PropertyDef::structProp("stop", std::move(stop))),
                &Tool::stops);
+    t.addField(PropertyDef::listProp("pair", PropertyDef::intProp("n")).countRange(0, 2),
+               &Tool::pair);
+    t.addField(PropertyDef::listProp("scratch", PropertyDef::floatProp("x"))
+                   .access(PropAccess::NoUndo),
+               &Tool::scratch);
+    t.addField(PropertyDef::listProp("bits", PropertyDef::boolProp("bit")), &Tool::bits);
     t.addField(PropertyDef::listProp("weights", PropertyDef::floatProp("w")),
                &Tool::weights);
     t.addField(PropertyDef::listProp("ids", PropertyDef::intProp("id")), &Tool::ids);

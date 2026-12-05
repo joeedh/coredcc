@@ -178,6 +178,7 @@ struct StaticResolver::Walk {
         fail(failedAt, std::move(s));
       } else {
         target(ResolvedPath::Kind::Inside, type, m);
+        out.targets[int(out.targets.size()) - 1].inside = std::move(steps);
       }
     } else if (i + 2 != path.size()) {
       fail(i + 2,

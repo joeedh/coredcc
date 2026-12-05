@@ -371,14 +371,47 @@ Result<std::string> pathMeta(Context &ctx, std::string_view path)
     }
   } else if (rp->kind == ResolvedPath::Kind::Length) {
     writeStructName(out, rt, "target", rp->member->collection().itemStruct);
+  } else if (rp->kind == ResolvedPath::Kind::Inside && rp->inside.size() > 0) {
+    /* A component and a key inside a value say what a member's do: which, and of what
+     * kind. `of` is the def they are a part of. */
+    const std::span<const ResolvedPath::Step> steps(rp->inside.data(),
+                                                    size_t(rp->inside.size()));
+    const ResolvedPath::Step &last = steps.back();
+    const PropertyDef of =
+        detail::insideDef(rp->member->def(), steps.first(steps.size() - 1));
+    if (last.kind == ResolvedPath::Step::Kind::Component) {
+      out.key("component").integer(int64_t(last.index));
+      out.key("of").string(propKindName(of.kind()));
+      if (const char *name = componentName(of.kind(), of.subtype(), int(last.index))) {
+        def->uiName(name);
+      }
+      if (int(last.index) < of.defaultValue().componentCount()) {
+        fallback = PropValue::ofFloat(of.defaultValue().component(int(last.index)));
+      }
+    } else if (last.kind == ResolvedPath::Step::Kind::EnumKey) {
+      out.key("key").string(last.name.c_str());
+      out.key("of").string(propKindName(of.kind()));
+      const EnumMeta *items = of.enumMeta();
+      if (const EnumItem *item = items ? items->findKey(last.name.c_str()) : nullptr) {
+        def->uiName(item->uiName.c_str()).description(item->description.c_str());
+        def->icon(item->icon.c_str());
+        const PropValue &whole = of.defaultValue();
+        fallback = PropValue::ofBool(
+            whole.tryEnum() ? whole.asEnum() == item->value
+                            : (whole.tryFlags() && (whole.asFlags() & uint64_t(item->value)) != 0));
+      }
+    }
   }
   out.key("readOnly").boolean(def->hasAccess(PropAccess::ReadOnly));
   if (rp->member->isDynamic()) {
     out.key("dynamic").boolean(true);
   }
-  if (const char *first = componentName(def->kind(), def->subtype(), 0);
-      first && rp->kind == ResolvedPath::Kind::Member)
-  {
+  const bool whole =
+      rp->kind == ResolvedPath::Kind::Member ||
+      (rp->kind == ResolvedPath::Kind::Inside && rp->inside.size() > 0 &&
+       (rp->inside[int(rp->inside.size()) - 1].kind == ResolvedPath::Step::Kind::Index ||
+        rp->inside[int(rp->inside.size()) - 1].kind == ResolvedPath::Step::Kind::Field));
+  if (const char *first = componentName(def->kind(), def->subtype(), 0); first && whole) {
     out.key("components").beginArray();
     for (int i = 0; i < componentCount(def->kind()); i++) {
       out.string(componentName(def->kind(), def->subtype(), i));

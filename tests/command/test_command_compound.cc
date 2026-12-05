@@ -270,7 +270,12 @@ static void test_literals()
   /* checkLiteral agrees, for a layout's validation. */
   test_assert(checkLiteral(rt, facesDef(), raw("[1, 2]")).ok());
   test_assert(!checkLiteral(rt, facesDef(), raw("[1, {}]")).ok());
-  /* A value that isn't of its def is an error, not a failed check. */
+  /* A value that isn't of its def is an error, not a failed check, at any depth. */
+  litestl::util::Vector<PropValue> strings;
+  strings.append(PropValue::ofString("x"));
+  test_assert(hasText(formatLiteral(rt, facesDef(), PropValue::ofList(std::move(strings))).status(),
+                      "faces[0]: a String isn't a value of a Int"));
+  test_assert(!formatLiteral(rt, PropertyDef::intProp("n"), PropValue::ofString("x")).ok());
   test_assert(!formatLiteral(rt, facesDef(), PropValue::ofInt(1)).ok());
   test_assert(!formatLiteral(rt, stopDef(), PropValue::ofInts({})).ok());
   test_assert(!formatLiteral(rt, small, PropValue::ofInt(1)).ok());
@@ -301,7 +306,7 @@ static void test_members()
   Result<PropValue> stops = getValue(ctx, "tool.stops");
   test_assert(stops.ok() && stops->listSize() == 1);
   const PropValue first = stops->listItem(0);
-  test_assert(first.structSize() == 3 && *first.field("mode") == PropValue::ofEnum(1));
+  test_assert(first.structSize() == 4 && *first.field("mode") == PropValue::ofEnum(1));
   test_assert(*first.field("color") == PropValue::ofVec3(0, 0, 0));
   /* Two reads share the payload the member keeps. */
   test_assert(getValue(ctx, "tool.stops")->sharesPayload(*stops));
@@ -334,6 +339,22 @@ static void test_members()
   test_assert(setValue(ctx, "tool.blob", PropValue::ofBytes(raw)).ok());
   test_assert(s.w.tool.blob.size() == 3 && s.w.tool.blob[2] == 3);
   test_assert(*getValue(ctx, "tool.blob") == PropValue::ofBytes(raw));
+  /* The other item types of a vector field. */
+  litestl::util::Vector<PropValue> bits;
+  bits.append(PropValue::ofBool(true));
+  bits.append(PropValue::ofInt(0)); /* which a Bool takes */
+  test_assert(setValue(ctx, "tool.bits", PropValue::ofList(std::move(bits))).ok());
+  test_assert(s.w.tool.bits.size() == 2 && s.w.tool.bits[0] && !s.w.tool.bits[1]);
+  test_assert(getValue(ctx, "tool.bits")->listItem(0) == PropValue::ofBool(true));
+  const int64_t wide64[2] = {int64_t(1) << 40, -1};
+  test_assert(setValue(ctx, "tool.pair", PropValue::ofInts(wide64)).ok());
+  test_assert(s.w.tool.pair[0] == int64_t(1) << 40 &&
+              *getValue(ctx, "tool.pair") == PropValue::ofInts(wide64));
+  test_assert(setValue(ctx, "tool.pair", PropValue::ofInts({})).ok());
+  test_assert(setValue(ctx, "tool.scratch", PropValue::ofVec2(0.5, 0.25)).ok());
+  test_assert(s.w.tool.scratch.size() == 2 && s.w.tool.scratch[1] == 0.25f);
+  test_assert(getValue(ctx, "tool.scratch")->listItem(0) == PropValue::ofFloat(0.5));
+  test_assert(setValue(ctx, "tool.scratch", PropValue::ofNumbers({})).ok());
   uint8_t big[17] = {};
   test_assert(hasText(setValue(ctx, "tool.blob", PropValue::ofBytes(big)), "17 bytes"));
   test_assert(setValue(ctx, "tool.blob", PropValue::ofBytes({})).ok() && s.w.tool.blob.size() == 0);
@@ -407,7 +428,7 @@ static void test_inside()
   test_assert(get("tool.stops[0].mode[NEGATE]") == PropValue::ofBool(true));
   test_assert(get("tool.stops[0].mode[KEEP]") == PropValue::ofBool(false));
   test_assert(get("tool.stops.length") == PropValue::ofInt(2));
-  test_assert(get("tool.stops[1]").structSize() == 3);
+  test_assert(get("tool.stops[1]").structSize() == 4);
   test_assert(get("tool.weights[1]") == PropValue::ofFloat(1.5));
   test_assert(get("tool.weights.length") == PropValue::ofInt(3));
   /* An index past the end resolves, since resolving reads nothing, and is found on the
@@ -415,7 +436,7 @@ static void test_inside()
   test_assert(resolve(ctx, "tool.stops[5].position").ok());
   Status past = getValue(ctx, "tool.stops[5].position").status();
   test_assert(past.code() == StatusCode::OutOfRange &&
-              hasText(past, "stops: no item 5, the list has 2"));
+              hasText(past, "stops: the list has no item 5"));
   /* The address is the member's, as a component's is. */
   test_assert(resolve(ctx, "tool.stops[0].position")->canonical ==
               resolve(ctx, "tool.stops")->canonical);
@@ -528,7 +549,36 @@ static void test_inside()
   test_assert(heard == base + 2 && lastStatus.code() == StatusCode::OutOfRange);
   bus.flush();
   test_assert(heard == base + 2);
+  /* Told once: not again when the list, still too short, changes its length. */
+  test_assert(setValue(ctx, "tool.stops", PropValue::ofList({})).ok());
+  bus.flush();
+  test_assert(heard == base + 2);
   last = PropValue();
+
+  /* Writes of one gesture to two places of one member are one undo step. */
+  litestl::util::Vector<PropValue> pair;
+  pair.append(*coerce(*getMeta(ctx, "tool.stops")->listMeta()->item, PropValue::ofStruct({})));
+  pair.append(pair[0]);
+  test_assert(setValueUndo(ctx, "tool.stops", PropValue::ofList(std::move(pair))).ok());
+  const PropValue start = get("tool.stops");
+  const uint64_t gesture = beginGesture(s.w.rt);
+  test_assert(setValueUndo(ctx, "tool.stops[0].position", PropValue::ofFloat(0.2), gesture).ok());
+  test_assert(setValueUndo(ctx, "tool.stops[1].position", PropValue::ofFloat(0.4), gesture).ok());
+  test_assert(setValueUndo(ctx, "tool.stops[0].position", PropValue::ofFloat(0.6), gesture).ok());
+  test_assert(get("tool.stops[0].position") == PropValue::ofFloat(0.6));
+  test_assert(s.ex.undo(ctx).ok() && get("tool.stops") == start);
+  test_assert(s.ex.redo(ctx).ok() && get("tool.stops[1].position") == PropValue::ofFloat(0.4));
+  /* And a cancelled gesture puts the member back. */
+  const uint64_t other = beginGesture(s.w.rt);
+  test_assert(setValueUndo(ctx, "tool.stops[1].position", PropValue::ofFloat(0.9), other).ok());
+  test_assert(cancelGesture(ctx, other).ok());
+  test_assert(get("tool.stops[1].position") == PropValue::ofFloat(0.4));
+
+  /* An undo step counts what its values hold, so the history's budget bounds them. */
+  const double many[1000] = {};
+  test_assert(setValueUndo(ctx, "tool.weights", PropValue::ofNumbers(many)).ok());
+  test_assert(setValueUndo(ctx, "tool.weights[0]", PropValue::ofFloat(1)).ok());
+  test_assert(s.history.memoryUsed() >= 2 * 1000 * sizeof(PropValue));
   s.w.tool.stops = PropValue();
 }
 
@@ -613,6 +663,28 @@ static void test_list_commands()
   test_assert(run("core.list.remove(path='tool.weights')").ok());
   test_assert(refused("core.list.remove(path='tool.weights')", StatusCode::OutOfRange,
                       "has 0 items"));
+
+  /* A list inside a value: a stop's marks. */
+  test_assert(run("core.list.insert(path='tool.stops[0].marks')").ok());
+  test_assert(run("core.list.insert(path='tool.stops[0].marks')").ok());
+  test_assert(*getValue(ctx, "tool.stops[0].marks.length") == PropValue::ofInt(2));
+  test_assert(setValue(ctx, "tool.stops[0].marks[1]", PropValue::ofInt(7)).ok());
+  test_assert(run("core.list.move(path='tool.stops[0].marks' from=1 to=0)").ok());
+  test_assert(*getValue(ctx, "tool.stops[0].marks[0]") == PropValue::ofInt(7));
+  test_assert(*getValue(ctx, "tool.stops[1].marks.length") == PropValue::ofInt(0));
+  test_assert(s.ex.undo(ctx).ok() &&
+              *getValue(ctx, "tool.stops[0].marks[1]") == PropValue::ofInt(7));
+  /* The member's count range holds for them, through the write. */
+  test_assert(run("core.list.insert(path='tool.pair')").ok());
+  test_assert(run("core.list.insert(path='tool.pair')").ok());
+  test_assert(refused("core.list.insert(path='tool.pair')", StatusCode::OutOfRange,
+                      "3 items, and it takes 0 to 2"));
+  /* A read-only member, and one written without undo, are refused. */
+  test_assert(refused("core.list.insert(path='tool.fixed')", StatusCode::FailedPrecondition,
+                      "read-only"));
+  test_assert(refused("core.list.insert(path='tool.scratch')", StatusCode::FailedPrecondition,
+                      "written without undo"));
+  test_assert(s.w.tool.scratch.size() == 0);
   s.w.tool.stops = PropValue();
 }
 

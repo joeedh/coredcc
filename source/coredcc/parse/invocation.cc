@@ -58,7 +58,7 @@ bool RawValue::operator==(const RawValue &b) const
       return false;
     }
   }
-  for (int i = 0; i < int(names.size()); i++) {
+  for (size_t i = 0; i < names.size(); i++) {
     if (strcmp(names[i].c_str(), b.names[i].c_str()) != 0) {
       return false;
     }
@@ -119,7 +119,7 @@ void appendValue(std::string &out, const RawValue &v)
   case RawValue::Kind::Struct:
     out += '{';
     for (size_t i = 0; i < v.items.size(); i++) {
-      const char *name = v.names[int(i)].c_str();
+      const char *name = v.names[i].c_str();
       out += i ? " " : "";
       if (isIdentifier(name)) {
         out += name;
@@ -248,7 +248,7 @@ bool parseBytes(Lexer &lx, RawValue &out, Failure &fail)
                                 "' isn't one"};
       return false;
     }
-    out.bytes.append(uint8_t(hi * 16 + lo));
+    out.bytes.push_back(uint8_t(hi * 16 + lo));
   }
   return true;
 }
@@ -314,7 +314,7 @@ bool parseValue(Lexer &lx, RawValue &out, Failure &fail, int depth = 0)
         return false;
       }
       lx.skipSpace();
-      out.names.append(toLs(name));
+      out.names.push_back(toLs(name));
     }
     RawValue item;
     if (!parseValue(lx, item, fail, depth + 1)) {

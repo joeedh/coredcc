@@ -243,7 +243,9 @@ public:
    * For a List, StructValue or Bytes def: a PropValue field, which keeps the value as it
    * is set (the def has coerced it); a litestl Vector of doubles, floats, integers,
    * bools or strings for a list of those, which is made into a value at each read; and a
-   * Vector<uint8_t> for bytes. */
+   * Vector<uint8_t> for bytes. A field type that the def's kind doesn't go with fails a
+   * check here. A vector field past a value's limits (2^24 items, 64 MiB) reads as an
+   * error. */
   template <class T, class M> ApiMember &addField(PropertyDef def, M T::*field);
   ApiMember &addPointer(PropertyDef def, PointerAccessor accessor);
   ApiMember &addCollection(PropertyDef def, CollectionAccessor accessor);
@@ -380,7 +382,9 @@ template <class M> PropValue fieldToValue(const M &field, PropKind kind)
      * and bytes is a count. */
     return field;
   } else if constexpr (std::is_same_v<M, litestl::util::Vector<uint8_t>>) {
-    return PropValue::ofBytes({field.data(), size_t(field.size())});
+    /* Past a value's limit there is no value: None, which the read reports. */
+    Result<PropValue> v = PropValue::makeBytes({field.data(), size_t(field.size())});
+    return v.ok() ? std::move(*v) : PropValue();
   } else if constexpr (!std::is_void_v<typename VectorItem<M>::type>) {
     /* A list made at each read: for a member read often, keep a PropValue instead. */
     using E = typename VectorItem<M>::type;
@@ -398,7 +402,8 @@ template <class M> PropValue fieldToValue(const M &field, PropKind kind)
         static_assert(sizeof(E) == 0, "unsupported item type for a Vector field");
       }
     }
-    return PropValue::ofList(std::move(items));
+    Result<PropValue> v = PropValue::makeList(std::move(items));
+    return v.ok() ? std::move(*v) : PropValue();
   } else if constexpr (std::is_same_v<M, litestl::util::string>) {
     return PropValue::ofString(field.c_str());
   } else if constexpr (std::is_same_v<M, bool>) {
@@ -476,6 +481,31 @@ template <class T, class M> ApiMember &ApiStruct::addField(PropertyDef def, M T:
                "addField: the array length is not the def's component count");
   }
   const PropKind kind = def.kind();
+  /* A field type that the def's kind doesn't go with would fail a check at the first
+   * read or write, so it fails here, where the member is declared. */
+  if constexpr (std::is_same_v<M, litestl::util::Vector<uint8_t>>) {
+    CDCC_CHECK(kind == PropKind::Bytes, "addField: a Vector<uint8_t> field is for Bytes");
+  } else if constexpr (!std::is_void_v<typename detail::VectorItem<M>::type>) {
+    using E = typename detail::VectorItem<M>::type;
+    const PropKind item = kind == PropKind::List && def.listMeta()->item
+                              ? def.listMeta()->item->kind()
+                              : PropKind::Collection;
+    const bool isString = std::is_same_v<E, litestl::util::string>;
+    const bool isBool = std::is_same_v<E, bool>;
+    const PropKind want = isString                        ? PropKind::String
+                          : isBool                        ? PropKind::Bool
+                          : std::is_floating_point_v<E>   ? PropKind::Float
+                                                          : PropKind::Int;
+    CDCC_CHECK(item == want, "addField: a Vector field is for a List of its item type");
+  } else if constexpr (std::is_same_v<M, PropValue>) {
+    CDCC_CHECK(kind == PropKind::List || kind == PropKind::StructValue ||
+                   kind == PropKind::Bytes,
+               "addField: a PropValue field is for a List, a StructValue or Bytes");
+  } else {
+    CDCC_CHECK(kind != PropKind::List && kind != PropKind::StructValue &&
+                   kind != PropKind::Bytes,
+               "addField: a List, StructValue or Bytes needs a PropValue or Vector field");
+  }
   ValueAccessor a;
   a.get = [field, kind](const PointerRef &self, Context &) {
     return detail::fieldToValue(static_cast<const T *>(self.data)->*field, kind);

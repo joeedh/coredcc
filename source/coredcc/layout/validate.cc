@@ -1,5 +1,7 @@
 #include "coredcc/layout/validate.h"
 
+#include "coredcc/api/resolve_inside.h"
+
 #include "coredcc/api/ref_text.h"
 #include "coredcc/base/text.h"
 #include "coredcc/command/command.h"
@@ -30,13 +32,29 @@ bool isProperty(const StaticTarget &t)
          (t.kind != Kind::Member || t.member->kind() != MemberKind::Collection);
 }
 
+/* What valueHolds() answers for: a Bool, a String, a pointer, a list and bytes. */
+bool holdsKind(PropKind kind)
+{
+  return kind == PropKind::Bool || kind == PropKind::String || kind == PropKind::Pointer ||
+         kind == PropKind::List || kind == PropKind::Bytes;
+}
+
 bool isCondition(const StaticTarget &t)
 {
+  if (t.kind == Kind::Inside) {
+    /* A place in a value: a key and a length as a member's are, else by its def. */
+    const std::span<const ResolvedPath::Step> steps(t.inside.data(), size_t(t.inside.size()));
+    const ResolvedPath::Step::Kind last = steps.empty() ? ResolvedPath::Step::Kind::Index
+                                                         : steps.back().kind;
+    return last == ResolvedPath::Step::Kind::EnumKey ||
+           last == ResolvedPath::Step::Kind::Length ||
+           (last != ResolvedPath::Step::Kind::Component &&
+            holdsKind(detail::insideDef(t.member->def(), steps).kind()));
+  }
   if (t.kind != Kind::Member) {
     return t.kind == Kind::EnumKey || t.kind == Kind::Length;
   }
-  const PropKind kind = t.member->def().kind();
-  return kind == PropKind::Bool || kind == PropKind::String || kind == PropKind::Pointer;
+  return holdsKind(t.member->def().kind());
 }
 
 class Validator {

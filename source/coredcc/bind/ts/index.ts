@@ -114,8 +114,19 @@ export interface PathMeta {
   items?: {key: string; value: number | string; uiName: string; description?: string; icon?: string}[]
   maxLength?: number
   target?: string
+  /** A List: its item def, as these fields, and how many items it may have. */
+  item?: PropMeta
+  minCount?: number
+  maxCount?: number
+  /** A StructValue: its fields' defs, in order. */
+  fields?: PropMeta[]
+  /** Bytes: the most it may hold, and what the bytes are, if the def says. */
+  maxSize?: number
+  format?: string
   default?: unknown
 }
+/** A def inside a List's or a StructValue's: what PathMeta says of a property. */
+export type PropMeta = Omit<PathMeta, 'kind' | 'canonical' | 'struct' | 'members' | 'component' | 'of' | 'key' | 'readOnly' | 'dynamic'>
 
 /** What `path` is. Throws (NotFound, with suggestions in the message) unless it resolves. */
 export function resolve(ctx: Context, path: string): PathKind {

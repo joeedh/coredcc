@@ -152,6 +152,22 @@ static void test_def_changes()
     test_assert(doc(w.lib, back)->unread.size() == 0);
     test_assert(*doc(w.lib, back)->bag.get("stops") == saved);
   }
+  /* A vector that a def, now a list of clamped numbers, would change: unread too. */
+  {
+    const BlockHandle hv = makeDoc(w.lib, w.docs, "vec");
+    doc(w.lib, hv)->unread.append(entryOf("faces", PropValue::ofVec3(5, 6, 7)));
+    doc(w.lib, hv)->unread.append(entryOf("stops", PropValue::ofVec2(1, 2)));
+    doc(w.lib, hv)->unread.append(entryOf("key", list({PropValue::ofInt(1)})));
+    Result<BlockPayload> pv = writePayload(w.lib, hv);
+    const BlockHandle hr = emptyDoc(w.lib, "vecRead");
+    test_assert(pv.ok() && readPayload(w.lib, hr, *pv).ok());
+    Doc *r = doc(w.lib, hr);
+    /* A list of Ints takes the three whole numbers, exactly. */
+    test_assert(r->bag.isSet("faces") && r->bag.get("faces")->listSize() == 3);
+    test_assert(r->bag.get("faces")->listItem(2) == PropValue::ofInt(7));
+    /* A list of struct values doesn't take a vector, and bytes don't take a list. */
+    test_assert(!r->bag.isSet("stops") && !r->bag.isSet("key") && r->unread.size() == 2);
+  }
   /* No def at all: unread too, and back again. */
   w.docs.bagHasExtra = false;
   const BlockHandle none = emptyDoc(w.lib, "none");

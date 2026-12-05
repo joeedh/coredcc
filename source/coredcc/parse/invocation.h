@@ -65,9 +65,9 @@ struct RawValue {
   /** A Sequence's items, or a Struct's values. */
   std::vector<RawValue> items;
   /** Struct only: the name of each item. */
-  litestl::util::Vector<litestl::util::string> names;
+  std::vector<litestl::util::string> names;
   /** Bytes only. */
-  litestl::util::Vector<uint8_t> bytes;
+  std::vector<uint8_t> bytes;
 
   static RawValue of(RawScalar s);
 
