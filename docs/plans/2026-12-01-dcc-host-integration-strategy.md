@@ -430,6 +430,9 @@ UI uses.
       `topo/tess_cache.h`; the editor owns the instance, which in `dcc/` is the block's one cache.
     - `changed_since` and the per-face box and normal (W1b), and the readers' move (W1c), are scheduled in
       UV phase 3, before the UV API, and wait on nothing.
+    - **W1c is built** (UberTopo `6ff65fd`, 2026-12-04, as that session reported): `FaceBvh::bounds()` and
+      `BvhUpdate::bounds_changed`. coredcc's `Spatial` needs no more than these: it asks a block for one box,
+      `localBounds()`, and asks again only after `invalidateData` names positions or topology.
     - Nothing A3 asked for changes.
   - **One owning thread,** which runs every update and takes every copy: the thread coredcc calls the
     block's slots from. A copy, once taken, is never disturbed by a later update.
