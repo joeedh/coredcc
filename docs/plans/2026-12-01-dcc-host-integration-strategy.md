@@ -771,7 +771,9 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
    and file forms, scripts, struct members, paths into a value, and commands that edit a list.
    - **Left, both after the optional-properties plan's O2:** a pointer inside a list or struct (its stage
      P1), and with it the change of the inputs that take block ids as text into lists of blocks (P2). The
-     owner agreed to P2's break of C++ callers on 2026-12-04; the hosts are told a stage ahead.
+     owner agreed to P2's break of C++ callers on 2026-12-04.
+   - **P1 and P2 are pushed in one window with the optional-properties plan's O3** (the owner, 2026-12-05,
+     that plan's OQ-O13), so the hosts change once. The hosts are told when O2 lands.
 3. The render-geometry capability (§8 lists what the renderer needs of it). **Done and reviewed**
    (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
    and timings (`2026-12-03-a3-render-geometry.md`). Active attributes, which say what a bare `uv` means
@@ -788,12 +790,15 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 
 Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
 inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`, "Schedule of plans 13 to 16"):
-- **Step 3 is built before step 2.** Step 2 rewrites the same files in `props/` as the optional-properties
-  plan, so it follows that plan's stage O2. Step 3 shares no files with any of the four.
+- **Step 3 was built before step 2.** Step 2 rewrites the same files in `props/` as the optional-properties
+  plan. Its stages without pointers went first, before that plan's O1 (the owner, 2026-12-04); its two
+  pointer stages follow O2. Step 3 shares no files with any of the four.
 - **Step 5 follows the optional-properties plan and the block snapshot's first stage,** and step 6 follows
   that first stage too.
-- **The optional-properties plan's last stage breaks hosts.** UberTopo fixes its cases and pins first; forgedcc
-  follows. forgedcc's step C3 is written to the new rules from the start.
+- **The optional-properties plan's last stage, O3, breaks hosts, and so do step 2's P1 and P2.** The three
+  are pushed in one window, once forgedcc and UberTopo each have a commit ready for all three
+  (`docs/optional-audit.md`, "Hosts: known cases"). forgedcc's step C3 is written to the new rules from
+  the start.
 
 **Track B, UberTopo**
 1. The vocabulary: what an agent can build today, and the first tasks.

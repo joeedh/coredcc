@@ -2,9 +2,10 @@
 
 - **Status:** draft 3, after two pressure tests (§10, §11). The owner answered the four questions of §9 on
   2026-12-04, each as recommended. **V0 to V5b are built** (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`,
-  `0d89e52`). Next is V7, the times and the feature review; P1 and P2 follow the optional-properties
-  plan; §12 says what building
-  finds. What works so far is in [values.md](../values.md).
+  `0d89e52`), and V7, the times and the feature review, is done (`419dcd1`, `70abbb9`). §12 says what
+  building found. What works is in [values.md](../values.md).
+- **Left: P1 and P2.** They are built after the optional-properties plan's O2, and pushed in one window with
+  its O3, so the hosts change once (the owner, 2026-12-05, that plan's OQ-O13; §8 here).
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
 - **Verified against:** coredcc master `1345679`, by a survey that read every use of `PropValue` and `PropKind`,
@@ -312,14 +313,17 @@
 
 ### 3.9 Pointers inside values (stage P1, after the optional-properties plan's O2)
 - **An item is a reference like any other.** A bag keeps a cell for each pointer inside a list or struct
-  property, as a sequence for that property, in the order a walk of the value meets them. They are seen by
-  the collector and remapped by duplicate and append, since all of those go through the cells.
-  - A null pointer in the value has a cell too, with no target, so cells and pointers line up by position.
+  property, as a sequence for that property. They are seen by the collector and remapped by duplicate and
+  append, since all of those go through the cells.
+  - **Cells line up with the def's pointer places, not with what the value holds** (plan 13 §4.5): one for
+    each Pointer item and each Pointer field, in the order a walk of the def over the value meets them. An
+    absent pointer has a cell too, with no target. No null Pointer value exists after O1.
 - **An item whose target isn't there reads as absent, in its place.** It isn't removed, and the list keeps
   its length: when the block comes back, by an undo of its delete, the item is the pointer again. This is
   what a Pointer property does.
-  - So a list of pointers may hold absent items whatever its item def says, and a reader skips them. This
-    is one more case for the optional-properties plan (§8).
+  - **A Pointer item def must be Optional, and so must a Pointer field** (plan 13 §4.5): `validate` refuses
+    one that isn't. So a list of pointers always allows absent items, and a reader skips them. An absent
+    item is `Undefined` in its place, and its text form is `""`. An absent field is left out of the struct.
 - **In files** a pointer inside a value has tag 16 (§3.5), and the entry codec gives out reference indices
   in the order the pointers are written, in place of always 0. A build from before this step sets such an
   entry aside for its reference count, and one from V3 to V5 for the tag; both write it back whole.
@@ -348,8 +352,8 @@
   - **coredcc's own callers change with it:** `bind/ts/scene.ts:374`, `tool/select_tool.cc:75`,
     `scene/transform_commands.cc:503`, `scene/duplicate_commands.cc:79` and `:92`,
     `command/library_commands.cc:86`.
-- Hosts are told a stage ahead, and it lands when both have a commit ready, as for the
-  optional-properties plan's last stage.
+- Hosts are told a stage ahead, when O2 lands. P2 is pushed with P1 and the optional-properties plan's O3,
+  once forgedcc and UberTopo each have a commit ready for all three (§8).
 
 ### 3.11 Graphs
 - **Parameters may be of the three kinds,** since they are defs: a color ramp's stops are a list of structs.
@@ -384,11 +388,12 @@
 | V4 | **Built.** Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
 | V5a | **Built.** The datapath, whole values: members of the three kinds, `addField` for a kept `PropValue` and for vectors, undo and watchers of the whole member; such members on the test app, and the path reader's nested form read by a script | A member read and written whole, by C++ and by a script; a refused write leaves it; an Int too wide for the field; undo and redo; a watcher that hears a change and not an equal set; the path reader's list, struct and bytes |
 | V5b | **Built.** The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
-| P1 | Pointers inside values (§3.9), after O2 | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted; undo of a whole-list write over an absent item; pins of 100,000 blocks in linear time; a graph parameter with a pointer inside refused |
-| P2 | Commands that take sets of blocks (§3.10) | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
+| P1 | Pointers inside values (§3.9). Built after O2 and on O3; pushed with O3 and P2 | Cells for a list of pointers; a Pointer item def that isn't Optional refused; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted; undo of a whole-list write over an absent item; pins of 100,000 blocks in linear time; a graph parameter with a pointer inside refused |
+| P2 | Commands that take sets of blocks (§3.10). Built on P1; pushed with O3 and P1 | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
 
-- Each stage is gated and pushed on its own. V1 and V3 land close together, and hosts take V3.
+- Each V stage is gated and pushed on its own. V1 and V3 land close together, and hosts take V3.
+- P1 and P2 are each gated, and pushed in one window with O3 (§8).
 - V0 to V5 have no pointer in them, and deliver sets of faces, color ramps and struct values to commands and
   scripts. P1 and P2 are what sets of blocks need.
 - Step 5 (schemas in files) maps litestl's arrays, nested structs and blobs onto these three, and needs V3.
@@ -447,6 +452,19 @@
   - its inventory test walking item and field defs.
 - **V0 to V5 don't need those.** They can come before plan 13 or after: before, they use today's rules (a
   missing field gets its default), and O2 then has three more kinds to cover.
+- **Plan 13's v5 answers the four** (2026-12-05, its §4.5, all in its O2):
+  - A Pointer item def must be Optional, and no other item def may be. A Pointer field must be Optional too.
+  - An absent field is left out of the struct, never held as `Undefined`: `makeStruct`, `ofStruct` and
+    `coerce` drop it. This changes what V1 built, in O2.
+  - A struct input's field is required unless it is Optional or has an explicit default. The bag records
+    the first required field the given value lacked, at any depth, and `start` refuses the run on it. Until
+    O3 a missing field still gets its default.
+  - `coerce(rt, …)` narrows at every depth, and the inventory walks item and field defs.
+- **O3, P1 and P2 are pushed together** (the owner, 2026-12-05, plan 13's OQ-O13). Each breaks hosts, so they
+  change once. The three are built in order, O3, then P1, then P2, each gated, and pushed in one window once
+  forgedcc and UberTopo each have a commit ready for all three.
+  - So O3 stays off `origin/master` while P1 and P2 are built on it. They are built on O3's local branch,
+    which a worktree can read without a push.
 - **Plan 14** defines how a script describes an input. Script-defined inputs of the three kinds follow its
   form, and aren't in V4.
 
