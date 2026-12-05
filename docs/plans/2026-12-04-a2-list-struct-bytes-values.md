@@ -327,6 +327,17 @@
 - **In files** a pointer inside a value has tag 16 (§3.5), and the entry codec gives out reference indices
   in the order the pointers are written, in place of always 0. A build from before this step sets such an
   entry aside for its reference count, and one from V3 to V5 for the tag; both write it back whole.
+  - **An absent Pointer item or field is written with tag 16 too, marked as having no reference,** not with
+    tag 0 (from plan 13's review 5, 2026-12-05; the marker's form is settled when P1 is built). Otherwise a
+    list whose pointers are all absent holds no tag 16, and a V3 to V5 build parses it and doesn't keep it
+    whole.
+  - **The loader makes a cell for every pointer place, absent ones included,** by walking the def over the
+    value it read. An absent place has no reference to make its cell from.
+- **"Same targets?" is asked by handle, not with `==`** (plan 13 §4.5). `coerce(rt, …)` narrows a ref's type,
+  and `StableRef::operator==` compares types (`props/ref.h:89`), so a narrowed list isn't `==` the one
+  given. Equal-set checks, undo's old-against-new and tests use plan 13's `sameTarget` helper.
+- **What O2 changes under P1** (plan 13 v6): a struct def's default leaves its Optional fields out, and a node
+  type's Pointer parameters are Optional, since they get cells.
 - **Undo of a set** restores links to blocks that aren't Live, item by item, as it does for a Pointer member
   today (`oldTarget` and the cell in `command/set_property.cc`), and pins every block the values name. The
   pin list is a set: today's linear search would be quadratic for a large list.
