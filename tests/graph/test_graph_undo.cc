@@ -17,7 +17,7 @@ namespace {
 Status paramKernel(NodeExecContext &ctx)
 {
   const PropValue *maybe = ctx.param("maybe");
-  const double m = maybe && !maybe->isNone() ? maybe->asFloat() : -1;
+  const double m = maybe && !maybe->isUndefined() ? maybe->asFloat() : -1;
   return ctx.setOutput(0,
                        GraphValue::ofFloat(m + 100 * ctx.param("plain")->asFloat() +
                                            10000 * ctx.input(0).asFloat()));
@@ -193,7 +193,7 @@ void testSockets()
   test_assert(inner.def->setInterfaceType(a, "float").ok());
   const std::string def = "graphs[\"inner\"].inputs[#" + std::to_string(a) + "].default";
   test_assert(d.is(def, fl(0)) && d.set(def, fl(6)).ok() && d.is(def, fl(6)));
-  test_assert(d.undo().ok() && inner.def->interfaceSocket(a)->defaultValue.isNone());
+  test_assert(d.undo().ok() && inner.def->interfaceSocket(a)->defaultValue.isUndefined());
   test_assert(d.redo().ok() && d.is(def, fl(6)) && d.undo().ok());
 }
 
@@ -355,7 +355,7 @@ void testExtras()
         return e.value == v;
       }
     }
-    return v.isNone();
+    return v.isUndefined();
   };
   test_assert(def.setExtra(d.n, "ui.color", PropValue::ofVec3(1, 0, 0)).ok());
   test_assert(def.setExtra(d.n, "ui.width", fl(80)).ok() &&
@@ -369,8 +369,7 @@ void testExtras()
   test_assert(hasCode(def.setExtra(d.n, "", fl(1)), StatusCode::InvalidArgument));
   test_assert(hasCode(def.setExtra(NodeId{5}, "a", fl(1)), StatusCode::NotFound));
   test_assert(hasCode(def.setExtra(d.n, "a", pointerTo(d.g)), StatusCode::Unsupported));
-  test_assert(
-      hasCode(def.setExtra(d.n, "a", PropValue::nullPointer()), StatusCode::Unsupported));
+  test_assert(def.setExtra(d.n, "none", PropValue()).ok()); /* removes nothing */
   /* Nothing evaluates because of them. */
   test_assert(def.contentVersion() == content && inst.isCurrent(d.out));
 

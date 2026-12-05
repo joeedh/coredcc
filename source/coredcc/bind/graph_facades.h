@@ -91,7 +91,7 @@ Status replaceForeignNodeType(Context &ctx,
 
 /** An input's value. NotFound for an unknown name; Unsupported for a payload. */
 ValueResult nodeInput(NodeExecContext &node, const string &name);
-/** A param's value; None for an unset Optional one, and for a Pointer. */
+/** A param's value; Undefined for an unset Optional one, and for a Pointer. */
 ValueResult nodeParam(NodeExecContext &node, const string &name);
 /** Sets an output, converting `value` as a datapath write would (an Int to a Float, say).
  */

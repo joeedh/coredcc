@@ -303,7 +303,7 @@ constexpr TypePair kComponentTypes[] = {
 Result<GraphValue> GraphValue::fromProp(const PropValue &v)
 {
   switch (v.type()) {
-  case PropValue::Type::None:
+  case PropValue::Type::Undefined:
     return GraphValue();
   case PropValue::Type::Bool:
     return ofBool(v.asBool());

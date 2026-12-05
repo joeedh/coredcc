@@ -362,7 +362,7 @@ void testTables()
     test_assert(sc::tableAddRow(copy, 9).ok() && sc::tableRowCount(t) == 2 &&
                 sc::tableRowCount(copy) == 3);
     test_assert(hasCode(copy.check(), StatusCode::InvalidArgument));
-    test_assert(sc::tableGet(copy, "c", 2).value.isNone());
+    test_assert(sc::tableGet(copy, "c", 2).value.isUndefined());
     test_assert(sc::tableSet(copy, "c", 2, sc::makeInt(3)).ok() && copy.check().ok());
     test_assert(sc::tableAddColumn(copy, "e").ok() && !copy.check().ok());
     sc::ScriptTable twice = makeTable({4, 4}, "c", {1, 2});
@@ -523,8 +523,8 @@ void testResults()
     test_assert(sc::graphWatchChangedAt(g.value, wn).value == 0);
     test_assert(
         hasCode(sc::graphWatchStatus(g.value, wn), StatusCode::FailedPrecondition));
-    test_assert(sc::graphWatchLastGood(g.value, wn).value.isNone());
-    test_assert(sc::graphPeek(g.value, node, "value", false).value.isNone());
+    test_assert(sc::graphWatchLastGood(g.value, wn).value.isUndefined());
+    test_assert(sc::graphPeek(g.value, node, "value", false).value.isUndefined());
     test_assert(has(node, "\"state\":\"NotEvaluated\""));
     test_assert(sc::graphSetInput(g.value, "in", sc::makeFloat(3)).ok() &&
                 update() == bothIds);

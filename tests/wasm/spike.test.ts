@@ -89,8 +89,8 @@ describe('coredcc wasm-st spike', () => {
     for (const [path, kind] of Object.entries(kinds)) assert.equal(cdcc.resolve(ctx, path), kind, path)
   })
 
-  test('pointers are frozen Refs, or null, and can be written', () => {
-    assert.equal(cdcc.get(ctx, 'activeItem'), null)
+  test('pointers are frozen Refs, or undefined, and can be written', () => {
+    assert.equal(cdcc.get(ctx, 'activeItem'), undefined)
     const cube = cdcc.get(ctx, 'items["Cube"]') as Ref
     assert.ok(cube instanceof Ref && Object.isFrozen(cube))
     assert.equal(cube.text, `@block(testapp, ${'0'.repeat(31)}1) : TestItem`)
@@ -100,8 +100,9 @@ describe('coredcc wasm-st spike', () => {
     assert.equal(cdcc.get(ctx, 'activeItem.name'), 'Cube')
     cdcc.set(ctx, 'activeItem.other', new Ref(`@block(testapp, ${'0'.repeat(31)}2)`))
     assert.equal(cdcc.get(ctx, 'items["Cube"].other.name'), 'Ball')
+    /* null is written as Undefined, which empties a pointer. */
     cdcc.set(ctx, 'activeItem', null)
-    assert.equal(cdcc.get(ctx, 'activeItem'), null)
+    assert.equal(cdcc.get(ctx, 'activeItem'), undefined)
     cdcc.undo(ctx)
     assert.deepEqual(cdcc.get(ctx, 'activeItem'), cube)
     /* What a Ref names is checked when it is written. */
@@ -136,7 +137,7 @@ describe('coredcc wasm-st spike', () => {
     assert.deepEqual(cdcc.get(ctx, 'activeItem'), seen[0])
     assert.equal(out.label, (seen[0] as Ref).text)
     cdcc.undo(ctx)
-    assert.equal(cdcc.get(ctx, 'activeItem'), null)
+    assert.equal(cdcc.get(ctx, 'activeItem'), undefined)
   })
 
   test('enums and flags by name, both ways', () => {
@@ -159,7 +160,7 @@ describe('coredcc wasm-st spike', () => {
     /* Other values are as without names. */
     assert.equal(cdcc.get(ctx, 'strength', {names: true}), 0.5)
     assert.equal(cdcc.get(ctx, 'mode[EDIT]', {names: true}), true)
-    assert.equal(cdcc.get(ctx, 'activeItem', {names: true}), null)
+    assert.equal(cdcc.get(ctx, 'activeItem', {names: true}), undefined)
   })
 
   test('an Int past 2^53 is a bigint', () => {

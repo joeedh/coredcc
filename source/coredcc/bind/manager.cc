@@ -124,7 +124,7 @@ void addFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::makeQuat", script::makeQuat, MARGS("x", "y", "z", "w"));
   BIND_FACADE(mgr, "coredcc::makeMat4", script::makeMat4, MARGS("a", "b", "c", "d"));
   BIND_FACADE(mgr, "coredcc::makeFlags", script::makeFlags, MARGS("bits"));
-  BIND_FACADE(mgr, "coredcc::makeNullPointer", script::makeNullPointer, MARGS());
+  BIND_FACADE(mgr, "coredcc::makeUndefined", script::makeUndefined, MARGS());
   BIND_FACADE(mgr, "coredcc::makePointer", script::makePointer, MARGS("ctx", "text"));
   BIND_FACADE(mgr, "coredcc::readBool", script::readBool, MARGS("v"));
   BIND_FACADE(mgr, "coredcc::readInt", script::readInt, MARGS("v"));

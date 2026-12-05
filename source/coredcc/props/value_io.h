@@ -21,7 +21,7 @@ namespace coredcc {
 
 /** Value type tags as written. Their own constants, so PropValue::Type can change. */
 enum class ValueTag : uint8_t {
-  None = 0,
+  Undefined = 0,
   Bool = 1,
   Int = 2,
   Float = 3,
@@ -91,9 +91,9 @@ inline constexpr uint32_t kMaxKeySegments = 1024;
  * than kMaxKeySegments (OutOfRange); and for a Pointer inside a List or Struct
  * (Unsupported), which has no form in a file yet. */
 void writeValue(BytesWriter &out, const PropValue &v, ValueCodec &codec);
-/** None after a failure, an unknown tag among them. A List or Struct that holds an item
- * of an unknown tag fails with Unsupported, and with no other code: a reader that keeps
- * unknown entries as bytes keeps such a one whole. */
+/** Undefined after a failure, an unknown tag among them. A List or Struct that holds an
+ * item of an unknown tag fails with Unsupported, and with no other code: a reader that
+ * keeps unknown entries as bytes keeps such a one whole. */
 PropValue readValue(BytesReader &in, ValueCodec &codec);
 
 /** The body alone, for callers that write the tag themselves. */

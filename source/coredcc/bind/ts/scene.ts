@@ -365,9 +365,9 @@ export function defineTransformType(ctx: Context, spec: TransformTypeSpec) {
 export function newScene(ctx: Context, name: string): Ref {
   return take(cd.newScene(ctx, name), (v) => toJs(ctx, v) as Ref)
 }
-/** The scene that commands and the functions below work on; null for none. Not undoable. */
-export function setScene(ctx: Context, scene: Ref | null) {
-  check(cd.setScene(ctx, scene === null ? '' : scene.text))
+/** The scene that commands and the functions below work on; undefined for none. Not undoable. */
+export function setScene(ctx: Context, scene: Ref | undefined) {
+  check(cd.setScene(ctx, scene === undefined ? '' : scene.text))
 }
 /** For the `objects` input of commands. */
 export function blockIdText(ctx: Context, blocks: readonly Ref[]): string {
@@ -416,16 +416,16 @@ export function sceneResults(ctx: Context, places?: ArrayLike<number>): SceneRes
   }))
 }
 const refsOf = (list: RefList) =>
-  Array.from({length: list.size()}, (_, i) => list.at(i)).map((text) => (text === '' ? null : new Ref(text)))
-/** The objects at these places, or at all. null for one that is gone. */
-export function sceneObjects(ctx: Context, places?: ArrayLike<number>): (Ref | null)[] {
+  Array.from({length: list.size()}, (_, i) => list.at(i)).map((text) => (text === '' ? undefined : new Ref(text)))
+/** The objects at these places, or at all. undefined for one that is gone. */
+export function sceneObjects(ctx: Context, places?: ArrayLike<number>): (Ref | undefined)[] {
   const at = places === undefined ? [] : Array.from(places)
   return take(cd.sceneObjects(ctx, at, places === undefined), refsOf)
 }
-/** The children of an object in the last evaluation, in the scene's order; for null the objects without a
- * parent. */
-export function sceneChildren(ctx: Context, object: Ref | null): Ref[] {
-  return take(cd.sceneChildren(ctx, object?.text ?? ''), refsOf).filter((r) => r !== null)
+/** The children of an object in the last evaluation, in the scene's order; for undefined the objects
+ * without a parent. */
+export function sceneChildren(ctx: Context, object: Ref | undefined): Ref[] {
+  return take(cd.sceneChildren(ctx, object?.text ?? ''), refsOf).filter((r) => r !== undefined)
 }
 /** Puts objects at matrices, 16 numbers for each, undoably. `exact` leaves out those whose transform can't
  * have it. Returns the outputs of core.object.setWorld. */
@@ -713,14 +713,14 @@ export function removeDriverGraph(ctx: Context, graph: Ref) {
 }
 /** Something in the listed graphs that can't work. `node` is a node path, "" for the graph. */
 export interface DriverDiagnostic {
-  graph: Ref | null
+  graph: Ref | undefined
   node: string
   message: string
 }
 export function driverDiagnostics(ctx: Context): DriverDiagnostic[] {
   return take(cd.driverDiagnostics(ctx), (s) =>
     (JSON.parse(s) as {graph: string; node: string; message: string}[]).map((d) => ({
-      graph: d.graph ? new Ref(d.graph) : null,
+      graph: d.graph ? new Ref(d.graph) : undefined,
       node: d.node,
       message: d.message,
     }))

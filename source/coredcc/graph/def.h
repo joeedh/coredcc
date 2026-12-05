@@ -91,7 +91,7 @@ struct InterfaceSocket {
   int64_t id = 0;
   litestl::util::string name;
   litestl::util::string typeName;
-  /** An input's value when nothing feeds it; None for the socket type's default. */
+  /** An input's value when nothing feeds it; Undefined for the socket type's default. */
   PropValue defaultValue;
   /** Moves when defaultValue does. */
   uint64_t defaultVersion = 0;
@@ -479,8 +479,8 @@ public:
   findSocket(const GraphNode &node, SocketSide side, std::string_view key) const;
   /** The def a group node evaluates; null if it has none or its block isn't Live. */
   GraphDef *groupTarget(const GraphNode &node) const;
-  /** The effective value of a param: the one set, or the default. None for a pointer or
-   * an unknown param. */
+  /** The effective value of a param: the one set, or the default. Undefined for a pointer
+   * or an unknown param. */
   PropValue paramValue(const GraphNode &node, std::string_view name) const;
   /** The value input `key`, of that type, has while it isn't linked: the literal in use,
    * or the default of the node's type or its group's interface. */
@@ -519,15 +519,15 @@ public:
   /**
    * Sets an extra: a named value that a client keeps on a node, such as its color or size
    * in an editor. It is saved and copied with the node, and doesn't affect evaluation.
-   * Use dotted names (`editor.color`), so that clients don't collide. None removes it.
-   * Unsupported for a pointer, and InvalidArgument for an empty name.
+   * Use dotted names (`editor.color`), so that clients don't collide. Undefined removes
+   * it. Unsupported for a pointer, and InvalidArgument for an empty name.
    */
   Status setExtra(NodeId id, std::string_view name, const PropValue &value);
-  /** Sets a param, coerced to its def. None resets it to its default. A Pointer param
-   * takes a pointer to a block, other than this def's own. */
+  /** Sets a param, coerced to its def. Undefined resets it to its default. A Pointer
+   * param takes a pointer to a block, other than this def's own. */
   Status setParam(NodeId id, std::string_view name, const PropValue &value);
   /** Sets the value an input has while it isn't linked, coerced to the socket's type.
-   * None resets it. Payload inputs have no literal (Unsupported). */
+   * Undefined resets it. Payload inputs have no literal (Unsupported). */
   Status setLiteral(NodeId id, std::string_view input, const PropValue &value);
   /** Puts a literal in or out of use, keeping its value while it isn't. One that was
    * never set starts with the value the input has. */
@@ -570,7 +570,7 @@ public:
   /** Also resets a default that isn't of the new type. */
   Status setInterfaceType(int64_t id, std::string_view socketType);
   Status setInterfaceName(int64_t id, std::string_view name);
-  /** Sets an interface input's default, coerced to its type; None resets it. */
+  /** Sets an interface input's default, coerced to its type; Undefined resets it. */
   Status setInterfaceDefault(int64_t id, const PropValue &value);
 
   /* ---- for undo: states that were there before, put back without checks ---- */

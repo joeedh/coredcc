@@ -252,9 +252,23 @@ static void test_coerce_other()
               StatusCode::OutOfRange);
   test_assert(!coerce(s, PropValue::ofInt(1)).ok());
 
+  /* A Pointer has no default, and validates: Undefined skips the round trip. Until the
+   * Optional marks, every Pointer takes Undefined. */
   const PropertyDef p = PropertyDef::pointerProp("target", StructId::of("Object"));
-  test_assert(*coerce(p, PropValue()) == PropValue::nullPointer());
+  test_assert(p.defaultValue().isUndefined() && p.validate().ok());
+  test_assert(coerce(p, PropValue())->isUndefined());
   test_assert(!coerce(p, PropValue::ofString("objects[0]")).ok());
+  StableRef obj;
+  obj.owner = OwnerKey::ofRuntime(1);
+  obj.type = StructId::of("Object");
+  PropertyDef withDefault = p;
+  test_assert(withDefault.defaultValue(PropValue::ofPointer(obj)).validate().ok());
+  test_assert(
+      hasMsg(PropertyDef(p).defaultValue(PropValue::ofInt(1)).validate(), "default"));
+  obj.type = StructId::of("Mesh");
+  test_assert(!PropertyDef(p).defaultValue(PropValue::ofPointer(obj)).validate().ok());
+  PropertyBag pointers;
+  test_assert(pointers.add(p).ok() && pointers.get("target")->isUndefined());
 
   const PropertyDef c = PropertyDef::collectionProp("items", StructId::of("Item"));
   test_assert(coerce(c, PropValue::ofInt(1)).status().code() == StatusCode::Unsupported);
@@ -297,7 +311,7 @@ static void test_bag()
   test_assert(bag.size() == 3);
 
   test_assert(*bag.get("dist") == PropValue::ofFloat(1));
-  test_assert(bag.get("target")->isNone()); /* Optional and unset */
+  test_assert(bag.get("target")->isUndefined()); /* Optional and unset */
   test_assert(!bag.isSet("dist"));
 
   test_assert(bag.set("dist", PropValue::ofInt(20)).ok());
@@ -422,7 +436,7 @@ static void test_bag_review_fixes()
   r.owner = OwnerKey::ofRuntime(1);
   test_assert(bag.set("t", PropValue::ofPointer(r)).ok() && bag.isSet("t"));
   test_assert(bag.set("t", PropValue()).ok()); /* None unsets an Optional */
-  test_assert(!bag.isSet("t") && bag.get("t")->isNone());
+  test_assert(!bag.isSet("t") && bag.get("t")->isUndefined());
   test_assert(bag.reset("nope").code() == StatusCode::NotFound);
 }
 

@@ -60,7 +60,7 @@ void testRefs()
   test_assert(g.def->node(a)->blockRefs()[1].cell.target == id2);
   swept = w.lib.collect();
   test_assert(swept.ok() && *swept == 0);
-  test_assert(g.def->setParam(a, "thing", PropValue::nullPointer()).ok());
+  test_assert(g.def->setParam(a, "thing", PropValue()).ok());
   test_assert(g.def->node(a)->blockRefs()[0].cell.isNull());
   swept = w.lib.collect();
   test_assert(swept.ok() && *swept == 1 && !w.lib.get(t1));

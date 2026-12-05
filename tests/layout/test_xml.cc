@@ -501,7 +501,7 @@ static void test_conditions()
   test_assert(holds(PropValue::ofString("a")) && !holds(PropValue::ofString("")));
   StableRef ref;
   ref.owner = OwnerKey::ofRuntime(1);
-  test_assert(holds(PropValue::ofPointer(ref)) && !holds(PropValue::nullPointer()));
+  test_assert(holds(PropValue::ofPointer(ref)) && !holds(PropValue()));
   test_assert(!holds(PropValue()) && !holds(PropValue::ofFloat(1)));
   /* A list with items and bytes that aren't empty hold; a struct value doesn't. */
   const double one[1] = {0};
@@ -509,8 +509,12 @@ static void test_conditions()
   test_assert(holds(PropValue::ofNumbers(one)) && !holds(PropValue::ofNumbers({})));
   test_assert(holds(PropValue::ofBytes(byte)) && !holds(PropValue::ofBytes({})));
   test_assert(!holds(PropValue::ofStruct({})));
+  /* Undefined, as an empty pointer reads, isn't there, and its negation holds. */
   test_assert(containerIsThere(PropValue::ofPointer(ref)));
-  test_assert(!containerIsThere(PropValue::nullPointer()));
+  test_assert(!containerIsThere(PropValue()) && containerIsThere(PropValue::ofInt(0)));
+  LayoutCondition no;
+  no.negated = true;
+  test_assert(conditionHolds(no, PropValue()));
   test_assert(!containerIsThere(Status::error(StatusCode::NotFound, "none")));
   test_assert(containerIsThere(Status::error(StatusCode::Unsupported, "no address")));
   for (const bool negated : {false, true}) {

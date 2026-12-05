@@ -101,9 +101,7 @@ std::vector<Case> cases()
        }},
       {kNewObjectCommand, [](Documents &d) { d.ok(kNewObjectCommand); }},
       {kSetObjectParentCommand,
-       [](Documents &d) {
-         d.ok(kSetObjectParentCommand, {{"parent", PropValue::nullPointer()}});
-       }},
+       [](Documents &d) { d.ok(kSetObjectParentCommand, {{"parent", PropValue()}}); }},
       {kSetObjectTransformTypeCommand,
        [](Documents &d) {
          d.ok(kSetObjectTransformTypeCommand,

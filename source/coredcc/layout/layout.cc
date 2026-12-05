@@ -20,12 +20,12 @@ bool valueHolds(const PropValue &value)
   case PropValue::Type::String:
     return value.asString().size() > 0;
   case PropValue::Type::Pointer:
-    return !value.asPointer().isNull();
+    return true; /* an empty pointer is Undefined */
   case PropValue::Type::List:
     return value.listSize() > 0;
   case PropValue::Type::Bytes:
     return !value.asBytes().empty();
-  case PropValue::Type::None:
+  case PropValue::Type::Undefined:
   case PropValue::Type::Float:
   case PropValue::Type::Vec2:
   case PropValue::Type::Vec3:
@@ -50,7 +50,7 @@ bool containerIsThere(const Result<PropValue> &value)
   if (!value.ok()) {
     return value.status().code() == StatusCode::Unsupported;
   }
-  return value->type() != PropValue::Type::Pointer || !value->asPointer().isNull();
+  return !value->isUndefined();
 }
 
 Layout::Layout()

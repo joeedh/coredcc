@@ -63,7 +63,9 @@ Result<BlockId> detail::graphAt(Context &ctx, const string &path)
     if (!v.ok()) {
       return v.status();
     }
-    ref = *v->tryPointer();
+    if (const StableRef *p = v->tryPointer()) {
+      ref = *p; /* an empty member is Undefined, and no graph */
+    }
   }
   const Library *lib = ctx.library();
   const bool block = ref.owner.kind == OwnerKey::Kind::Block && ref.key.size() == 0;

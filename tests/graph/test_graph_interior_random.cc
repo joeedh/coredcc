@@ -122,7 +122,7 @@ struct Naive {
       }
       for (const InterfaceSocket &i : d.interfaceSockets(SocketSide::Input)) {
         if (key == i.key().c_str()) {
-          s.fixed.value = i.defaultValue.isNone()
+          s.fixed.value = i.defaultValue.isUndefined()
                               ? typeOf(i.typeName.c_str()).defaultValue
                               : *GraphValue::fromProp(i.defaultValue);
         }

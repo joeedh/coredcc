@@ -87,7 +87,7 @@ static void test_bag_refs()
   test_assert(cellsOf(refs) == std::vector<BlockId>{cid(2)});
   /* An unlink too. */
   refs.cell("p").target = BlockId();
-  test_assert(refs.value(bag, 1) == PropValue::nullPointer() && refs.isSet(bag, 1));
+  test_assert(refs.value(bag, 1) == PropValue() && refs.isSet(bag, 1));
   test_assert(refs.set(bag, "p", pointerTo(cid(3))).ok() &&
               refs.find("p")->target == cid(3));
   test_assert(refs.reset(bag, "p").ok() && refs.find("p")->isNull() &&
@@ -132,7 +132,7 @@ static void test_bag_payload()
   test_assert(cut.ok() && cut->refs.size() == 3);
   const BlockHandle again = emptyDoc(w.lib, "again");
   test_assert(readPayload(w.lib, again, *cut).ok());
-  test_assert(*w.data(again)->bag.get("target") == PropValue::nullPointer() &&
+  test_assert(*w.data(again)->bag.get("target") == PropValue() &&
               w.data(again)->bag.isSet("target"));
 
   /* Set behind the cells' back: it fails instead of losing the reference. */

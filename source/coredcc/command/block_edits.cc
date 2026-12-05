@@ -37,7 +37,7 @@ Result<litestl::util::Vector<BlockHandle>> blocksInput(Context &ctx)
 {
   const std::string text = ctx.inputs()->get("blocks")->asString().c_str();
   const PropValue *block = ctx.inputs()->get("block");
-  const bool hasBlock = block->tryPointer() && !block->tryPointer()->isNull();
+  const bool hasBlock = block->tryPointer() != nullptr;
   litestl::util::Vector<BlockHandle> out;
   litestl::util::Map<BlockHandle, bool> seen;
   if (hasBlock || text.empty()) {

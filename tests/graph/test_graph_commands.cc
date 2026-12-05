@@ -206,10 +206,9 @@ void testCommands()
                       StatusCode::NotFound));
   test_assert(hasCode(d.run(kRemoveGraphLinkCommand, {{"graph", gp}, {"link", in(4)}}),
                       StatusCode::NotFound));
-  test_assert(
-      hasCode(d.run(kAddGraphNodeCommand,
-                    {{"graph", PropValue::nullPointer()}, {"type", str("t.add")}}),
-              StatusCode::FailedPrecondition));
+  test_assert(hasCode(
+      d.run(kAddGraphNodeCommand, {{"graph", PropValue()}, {"type", str("t.add")}}),
+      StatusCode::FailedPrecondition));
   test_assert(describe(def) == before && def.contentVersion() == version);
   test_assert(d.history.size() == steps);
 }
@@ -281,8 +280,8 @@ void testInterface()
     return d.run(kSetGraphInterfaceTypeCommand,
                  {{"graph", gp}, {"socket", in(x)}, {"type", str(type)}});
   };
-  test_assert(setType("bool").ok() && def.interfaceSocket(x)->defaultValue.isNone() &&
-              is(0));
+  test_assert(setType("bool").ok() &&
+              def.interfaceSocket(x)->defaultValue.isUndefined() && is(0));
   roundTrip(d, def, before);
   test_assert(d.undo().ok() && def.interfaceSocket(x)->defaultValue == fl(2) && is(6));
   test_assert(hasCode(setType("no"), StatusCode::NotFound));
@@ -659,7 +658,7 @@ void testCollect()
   test_assert(runGraphEdit(d.ctx, g.id, "x", [&](GraphEdit &e) {
                 for (int i = 0; i < 5; i++) {
                   CDCC_TRY(e.setParam(m, "thing", target));
-                  CDCC_TRY(e.setParam(m, "thing", PropValue::nullPointer()));
+                  CDCC_TRY(e.setParam(m, "thing", PropValue()));
                 }
                 return Status();
               }).ok());

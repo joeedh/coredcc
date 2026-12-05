@@ -89,8 +89,8 @@ const suite = () => {
     assert.equal(cdcc.get(ctx, 'scene.name'), 'Second')
     cdcc.undo(ctx)
     assert.throws(() => cdcc.evaluateScene(ctx), fails(StatusCode.NotFound, /scene/))
-    cdcc.setScene(ctx, null)
-    assert.equal(cdcc.get(ctx, 'scene'), null)
+    cdcc.setScene(ctx, undefined)
+    assert.equal(cdcc.get(ctx, 'scene'), undefined)
     assert.throws(() => add('name="x"'), fails(StatusCode.FailedPrecondition, /no scene/))
     assert.throws(() => cdcc.setScene(ctx, second), fails(StatusCode.NotFound, /no block/))
     assert.throws(() => cdcc.setScene(ctx, new Ref('nope')), fails(StatusCode.InvalidArgument, /setScene/))
@@ -255,7 +255,7 @@ const suite = () => {
       () => cdcc.evaluateScene(ctx),
       () => cdcc.worldMatrix(ctx, o),
       () => cdcc.newScene(ctx, 'x'),
-      () => cdcc.setScene(ctx, null),
+      () => cdcc.setScene(ctx, undefined),
       () => cdcc.pick(ctx, view, 50, 50),
       () => cdcc.defineTransformType(ctx, {...polar, id: 'ts.inside'}),
     ]
@@ -312,7 +312,7 @@ const suite = () => {
     assert.throws(() => cdcc.pick(ctx, {...view, reversedZ: true}, 1, 1), fails(StatusCode.InvalidArgument, /./))
     assert.throws(() => cdcc.pick(ctx, {...view, depthRange: '-1..1'}, 1, 1, {radius: -1}), fails(StatusCode.InvalidArgument, /./))
     assert.throws(() => cdcc.pick(ctx, {...view, proj: [1]}, 1, 1), /proj has 16 numbers, not 1/)
-    cdcc.setScene(ctx, null)
+    cdcc.setScene(ctx, undefined)
     assert.throws(() => cdcc.pick(ctx, view, 1, 1), fails(StatusCode.FailedPrecondition, /no scene/))
   })
 
@@ -367,7 +367,7 @@ const suite = () => {
     assert.equal(all.bounds.length, 12)
     assert.ok(all.bounds[0] > all.bounds[3]) /* nothing to bound */
     assert.deepEqual(cdcc.sceneChildren(ctx, a).map((o) => o.text), [b.text])
-    assert.deepEqual(cdcc.sceneChildren(ctx, null).map((o) => o.text), [a.text])
+    assert.deepEqual(cdcc.sceneChildren(ctx, undefined).map((o) => o.text), [a.text])
     assert.deepEqual(cdcc.sceneChildren(ctx, b), [])
 
     /* Placed, undoably. */

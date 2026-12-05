@@ -236,7 +236,7 @@ void testExecContext()
   test_assert(!ctx.isLinked(0) && ctx.isLinked(1) && ctx.isLinked("mesh"));
   test_assert(!ctx.isLinked("factor") && !ctx.isLinked("no") && !ctx.isLinked(9));
   test_assert(ctx.param("mode")->asEnum() == 1 && !ctx.param("no"));
-  test_assert(ctx.param("block")->isNone());
+  test_assert(ctx.param("block")->isUndefined());
   test_assert(ctx.paramBlock("block").data == &host && host.uses == 1);
   test_assert(host.aspects == kAllAspects);
   test_assert(!ctx.paramBlock("mode").handle && !ctx.paramBlock("no").handle &&

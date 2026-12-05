@@ -29,7 +29,7 @@ std::span<const uint8_t> view(const Vector<uint8_t> &v)
 bool isBlockPointer(const PropValue &v)
 {
   const StableRef *ref = v.tryPointer();
-  return ref && !ref->isNull() && ref->owner.kind == OwnerKey::Kind::Block;
+  return ref && ref->owner.kind == OwnerKey::Kind::Block;
 }
 
 /* Writing only looks names up, so a const Library's table is safe here. */

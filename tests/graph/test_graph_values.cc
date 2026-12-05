@@ -167,7 +167,7 @@ void testValues()
   /* PropValue and back, for every type both have. */
   for (int i = 0; i < n; i++) {
     if (values[i].type() == Type::Payload) {
-      test_assert(values[i].toProp().isNone());
+      test_assert(values[i].toProp().isUndefined());
       continue;
     }
     Result<GraphValue> back = GraphValue::fromProp(values[i].toProp());
@@ -177,7 +177,10 @@ void testValues()
   test_assert(GraphValue::fromProp(PropValue::ofEnum(1)).status().code() ==
               StatusCode::Unsupported);
   test_assert(!GraphValue::fromProp(PropValue::ofFlags(1)).ok());
-  test_assert(!GraphValue::fromProp(PropValue::nullPointer()).ok());
+  StableRef ref;
+  ref.owner = OwnerKey::ofRuntime(1);
+  test_assert(!GraphValue::fromProp(PropValue::ofPointer(ref)).ok());
+  test_assert(GraphValue::fromProp(PropValue())->isNone());
 
   test_assert(graphTypeFor(PropKind::Quat) == Type::Quat);
   test_assert(graphTypeFor(PropKind::Enum) == Type::None);

@@ -219,7 +219,8 @@ private:
     }
     const std::string socket = node + ".sockets[#" + key.substr(1) + "]";
     if (rng_.below(2)) {
-      setValueUndo(*w_.ctx, socket + ".isSet", PropValue::ofBool(!v.isNone())).ignore();
+      setValueUndo(*w_.ctx, socket + ".isSet", PropValue::ofBool(!v.isUndefined()))
+          .ignore();
     }
     setValueUndo(*w_.ctx, socket + ".value", v).ignore(); /* read-only unless set */
   }
@@ -396,7 +397,7 @@ private:
     }
     const NodeId id = n->id();
     const std::string name = p.apiName().c_str();
-    if (w_.undoable && rng_.below(2) && !v.isNone()) {
+    if (w_.undoable && rng_.below(2) && !v.isUndefined()) {
       setValueUndo(*w_.ctx, path(def, id) + ".params." + name, v)
           .ignore(); /* a dead target */
       return;
@@ -500,7 +501,7 @@ private:
     }
     default: {
       const PropValue v = rng_.below(5) ? randomProp(s->typeName.c_str()) : PropValue();
-      if (w_.undoable && side == SocketSide::Input && rng_.below(2) && !v.isNone()) {
+      if (w_.undoable && side == SocketSide::Input && rng_.below(2) && !v.isUndefined()) {
         setValueUndo(
             *w_.ctx, graphPath(def) + ".inputs[#" + std::to_string(id) + "].default", v)
             .ignore(); /* a payload has none */
@@ -527,7 +528,7 @@ private:
       if (w_.undoable && rng_.below(2)) {
         setValueUndo(*w_.ctx,
                      path(def, id) + ".group",
-                     to.isNull() ? PropValue::nullPointer()
+                     to.isNull() ? PropValue()
                                  : pointerTo(to, StructId::of(kGraphDefType)))
             .ignore();
         return;

@@ -46,7 +46,7 @@ type Named<M, Names extends boolean> = M extends AnyProp
       : M['$kind'] extends 'Flags'
         ? (Names extends true ? M['$keys'][] : never) | Int
         : M['$kind'] extends 'Pointer'
-          ? RefOf<M['$target']> | null
+          ? RefOf<M['$target']> | undefined
           : M['$kind'] extends 'Collection'
             ? never
             : NamedValue

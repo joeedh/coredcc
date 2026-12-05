@@ -28,7 +28,7 @@ class Library;
 /** A named value in a payload. */
 struct BlockEntry {
   litestl::util::string name;
-  /** None for an entry of a type this build doesn't know. */
+  /** Undefined for an entry of a type this build doesn't know. */
   PropValue value;
   /** The blocks the entry references. For a Pointer into a block, the first is the truth
    * for which block; the value's id is a copy. Report these from forEachRef. */

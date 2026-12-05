@@ -246,8 +246,8 @@ private:
       v.name = e.name;
       v.value = value(e);
       v.version = version_;
-      const PropValue::Type type = byType ? v.value.type() : PropValue::Type::None;
-      check(!v.value.isNone(), "a graph: a value that isn't set");
+      const PropValue::Type type = byType ? v.value.type() : PropValue::Type::Undefined;
+      check(!v.value.isUndefined(), "a graph: a value that isn't set");
       check(seen.insert({v.name.c_str(), type}).second,
             "a graph: a value that is there twice");
       out.append(std::move(v));

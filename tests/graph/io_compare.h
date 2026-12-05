@@ -34,7 +34,7 @@ inline bool differs(const char *what, int64_t id)
 inline PropValue shown(const GraphDef &d, const GraphNode &n, const NodeValue &v)
 {
   const PropValue p = d.paramValue(n, v.name.c_str());
-  return p.isNone() ? v.value : p;
+  return p.isUndefined() ? v.value : p;
 }
 
 inline bool sameSockets(const SocketInfos &a, const SocketInfos &b)

@@ -90,7 +90,7 @@ void writeValue(JsonWriter &out,
                 const PropValue &v)
 {
   switch (v.type()) {
-  case PropValue::Type::None:
+  case PropValue::Type::Undefined:
     out.null();
     return;
   case PropValue::Type::Bool:
@@ -119,11 +119,7 @@ void writeValue(JsonWriter &out,
     writeFlags(out, def.enumMeta() ? *def.enumMeta() : EnumMeta(), v.asFlags());
     return;
   case PropValue::Type::Pointer:
-    if (v.asPointer().isNull()) {
-      out.null();
-    } else {
-      out.string(formatRef(rt, v.asPointer()));
-    }
+    out.string(formatRef(rt, v.asPointer()));
     return;
   case PropValue::Type::List: {
     /* An array, each item as the item def writes it. */
@@ -322,7 +318,7 @@ static void writeProperty(JsonWriter &out,
       out.key("format").string(m->format.c_str());
     }
   }
-  if (!fallback.isNone()) {
+  if (!fallback.isUndefined()) {
     out.key("default");
     writeValue(out, rt, def, fallback);
   }

@@ -155,6 +155,8 @@ public:
   {
     return {PropKind::Quat, name};
   }
+  /** A Pointer to a `target` instance (any struct for a null StructId). It has no
+   * default: Undefined. */
   static PropertyDef pointerProp(std::string_view name, StructId target);
   static PropertyDef collectionProp(std::string_view name, StructId element);
   /** A list of `item`s: any kind but Collection, a list's included. The default is the
@@ -292,7 +294,8 @@ public:
    * Checks the def: an identifier apiName, ordered ranges with the soft range inside
    * the hard one, precision 0-15, a unit that the subtype can have (a Distance is a
    * Length), enum items with unique identifier keys and unique values (single bits for
-   * Flags, at least one item), and a default value that coerce() accepts unchanged.
+   * Flags, at least one item), and a default value that coerce() accepts unchanged. A
+   * Pointer's default may also be Undefined (none).
    * A List's item def and a StructValue's fields are checked the same way; they can't be
    * Collections or dynamic, and for now can't hold a Pointer.
    */
@@ -337,8 +340,8 @@ std::string uiNameFromApiName(std::string_view apiName);
  *   by '|' ("" is no flags).
  * "Integral" includes a Float holding an integer: JS numbers arrive as Float.
  * - Vec <- the same Vec, or a scalar broadcast; Quat <- Quat or Vec4.
- * - Pointer <- Pointer (of the target struct type, when both are known), or None as
- *   the null pointer.
+ * - Pointer <- Pointer (of the target struct type, when both are known), or Undefined,
+ *   which stays Undefined.
  * - String <- String, within maxLength.
  * - List <- a List whose items the item def takes, within the count range; or a Vec2,
  *   Vec3, Vec4 or Mat4 when the item def is Int, Float, Bool, Enum or Flags (scripts

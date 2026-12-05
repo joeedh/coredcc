@@ -84,7 +84,7 @@ static void test_errors()
               StatusCode::NotFound);
   /* A null pointer reads as the null Pointer, and can't be walked. */
   test_assert(w.lib.writeRef(w.object(0).mesh, BlockId{}).ok());
-  test_assert(*getValue(ctx, "objects[0].data") == PropValue::nullPointer());
+  test_assert(*getValue(ctx, "objects[0].data") == PropValue());
   test_assert(
       hasMsg(getValue(ctx, "objects[0].data.radius").status(), "pointer 'data' is null"));
 }
@@ -233,10 +233,10 @@ static void test_pointer_writes()
   test_assert(setValue(ctx, "objects[1].data", PropValue::ofInt(1)).code() ==
               StatusCode::TypeMismatch);
   /* Null clears it. */
-  test_assert(setValue(ctx, "objects[1].data", PropValue::nullPointer()).ok());
+  test_assert(setValue(ctx, "objects[1].data", PropValue()).ok());
   test_assert(!w.lib.resolveRef(w.object(1).mesh));
   /* A pointer with no setter. */
-  test_assert(setValue(ctx, "tool", PropValue::nullPointer()).code() ==
+  test_assert(setValue(ctx, "tool", PropValue()).code() ==
               StatusCode::FailedPrecondition);
 }
 
@@ -291,7 +291,7 @@ static void test_prefix_and_batch()
   }
   test_assert(values.size() == 3 && errors.size() == 3);
   test_assert(values[0] == PropValue::ofFloat(0.5) && errors[0].ok());
-  test_assert(values[1].isNone() && errors[1].code() == StatusCode::NotFound);
+  test_assert(values[1].isUndefined() && errors[1].code() == StatusCode::NotFound);
   test_assert(values[2] == PropValue::ofInt(2));
 }
 

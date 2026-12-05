@@ -21,9 +21,9 @@ import {
   type Value,
 } from './core.ts'
 
-/** The types of values, as C++ has them; 'None' without a value. */
+/** The types of values, as C++ has them; 'Undefined' without a value (an empty pointer among them). */
 export type ValueType =
-  | 'None' | 'Bool' | 'Int' | 'Float' | 'String' | 'Enum' | 'Flags' | 'Vector' | 'Pointer'
+  | 'Undefined' | 'Bool' | 'Int' | 'Float' | 'String' | 'Enum' | 'Flags' | 'Vector' | 'Pointer'
   | 'List' | 'Struct' | 'Bytes'
 
 /** What became of a path. */
@@ -63,7 +63,7 @@ function inner(kind: string, value: unknown): Value {
     case 'g':
       return wideNumber(value as number | string)
     case 'p':
-      return value === null ? null : new Ref(value as string)
+      return new Ref(value as string)
     case 'l':
       return (value as [string, unknown][]).map(([k, v]) => inner(k, v))
     case 't': {
@@ -87,7 +87,7 @@ function decode([index, what, kind, value, more, text]: Entry, names: boolean): 
     index,
     changed: (what & 1) !== 0,
     metaChanged: (what & 2) !== 0,
-    type: types[kind] ?? 'None',
+    type: types[kind] ?? 'Undefined',
     value: undefined,
   }
   switch (kind) {
@@ -103,7 +103,7 @@ function decode([index, what, kind, value, more, text]: Entry, names: boolean): 
       out.value = wideNumber(value as number | string)
       break
     case 'p':
-      out.value = value === null ? null : new Ref(value as string)
+      out.value = new Ref(value as string)
       break
     case 'e':
     case 'g':

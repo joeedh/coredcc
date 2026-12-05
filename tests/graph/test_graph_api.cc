@@ -179,7 +179,7 @@ void testInterface()
   /* A group's sockets: read-only until set. */
   const NodeId g = add(o, "graph.group");
   const std::string group = path("out", g, ".group");
-  test_assert(d.is(group, PropValue::nullPointer()) &&
+  test_assert(d.is(group, PropValue()) &&
               d.is(path("out", g, ".sockets.length"), PropValue::ofInt(0)));
   test_assert(d.set(group, pointerTo(inner)).ok() &&
               o.node(g)->group().target == inner.id);
@@ -209,7 +209,7 @@ void testInterface()
   test_assert(d.undo().ok() && d.undo().ok() && is(3) && d.undo().ok());
   test_assert(d.is(socket + ".isSet", PropValue::ofBool(false)) && is(3));
   test_assert(d.set(a + ".default", fl(7)).ok() && is(7));
-  test_assert(d.undo().ok() && d.undo().ok() && d.is(group, PropValue::nullPointer()));
+  test_assert(d.undo().ok() && d.undo().ok() && d.is(group, PropValue()));
   test_assert(d.redo().ok() && is(3));
 
   /* Types: each has a literal of its own, and the interface's default goes with it. */
@@ -331,19 +331,19 @@ void testPointers()
   const PropValue p1 = pointerTo(id1, kThingStruct), p2 = pointerTo(id2, kThingStruct);
   auto target = [&]() { return def.node(n)->blockTarget("thing"); };
 
-  test_assert(d.is(thing, PropValue::nullPointer()) && d.set(thing, p1).ok());
+  test_assert(d.is(thing, PropValue()) && d.set(thing, p1).ok());
   test_assert(target() == id1 && d.is(thing, p1) && d.is(thing + ".value", fl(10)));
   test_assert(d.set(thing, p2).ok() && d.undo().ok() && target() == id1);
   test_assert(d.redo().ok() && target() == id2 && d.undo().ok());
   test_assert(hasCode(d.set(thing, pointerTo(h)), StatusCode::TypeMismatch) &&
               target() == id1);
-  test_assert(d.set(thing, PropValue::nullPointer()).ok() && target().isNull());
+  test_assert(d.set(thing, PropValue()).ok() && target().isNull());
   test_assert(d.undo().ok() && target() == id1);
 
   /* A link to a block that isn't Live reads as null, and undo brings the link back. */
-  test_assert(d.lib.markDeleted(t1).ok() && d.is(thing, PropValue::nullPointer()));
+  test_assert(d.lib.markDeleted(t1).ok() && d.is(thing, PropValue()));
   test_assert(d.set(thing, p2).ok() && target() == id2);
-  test_assert(d.undo().ok() && target() == id1 && d.is(thing, PropValue::nullPointer()));
+  test_assert(d.undo().ok() && target() == id1 && d.is(thing, PropValue()));
   test_assert(d.redo().ok() && target() == id2 && d.undo().ok());
   test_assert(d.lib.restoreFromHistory(t1).ok() && d.is(thing, p1));
 
@@ -375,8 +375,7 @@ void testPointers()
       },
       &redirect);
   def.forEachRef(v);
-  test_assert(d.is(own, PropValue::nullPointer()) &&
-              def.node(m)->blockTarget("graph") == g.id);
+  test_assert(d.is(own, PropValue()) && def.node(m)->blockTarget("graph") == g.id);
   test_assert(d.set(own, pointerTo(h)).ok() && d.undo().ok());
   test_assert(def.node(m)->blockTarget("graph") == g.id && d.redo().ok());
   test_assert(def.node(m)->blockTarget("graph") == h.id);
@@ -399,9 +398,8 @@ void testPointers()
   test_assert(d.set(to, pointerTo(h)).ok() && d.is(to, pointerTo(h)));
   test_assert(hasCode(d.set(to, pointerTo(g)), StatusCode::InvalidArgument));
   test_assert(d.is(to, pointerTo(h)) && hasCode(d.set(to, p1), StatusCode::TypeMismatch));
-  test_assert(d.lib.markDeleted(h.h).ok() && d.is(to, PropValue::nullPointer()));
-  test_assert(d.set(to, PropValue::nullPointer()).ok() &&
-              def.node(group)->group().isNull());
+  test_assert(d.lib.markDeleted(h.h).ok() && d.is(to, PropValue()));
+  test_assert(d.set(to, PropValue()).ok() && def.node(group)->group().isNull());
   test_assert(d.undo().ok() && def.node(group)->group().target == h.id);
   test_assert(d.lib.restoreFromHistory(h.h).ok() && d.is(to, pointerTo(h)));
   test_assert(d.set(thing, p2).ok() && d.set(thing, p1).ok());

@@ -309,7 +309,7 @@ Result<litestl::util::Vector<BlockHandle>> objectsOf(Context &ctx);
 /** Those, or the selected ones if it isn't given, without hidden and unselectable ones:
  * at least one. */
 Result<litestl::util::Vector<BlockHandle>> targetObjects(Context &ctx);
-/** A Pointer input's Live block; a null handle for a null pointer. */
+/** A Pointer input's Live block; a null handle for an empty (Undefined) input. */
 Result<BlockHandle> blockOf(Context &ctx, const char *input);
 /** Its ObjectFlags; none for a block that isn't Transformable. */
 ObjectFlags flagsOf(const Library &lib, BlockHandle h);

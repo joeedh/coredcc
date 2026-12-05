@@ -52,7 +52,8 @@ function reason(s: Status): string | undefined {
 }
 
 /** Runs command `id`, returning its outputs. Inputs are JS values, so nothing has to be quoted;
- * those that are undefined aren't given. From a command's exec, a sub-command. */
+ * those that are undefined aren't given, and null is given as unset (an empty pointer, say). From a
+ * command's exec, a sub-command. */
 export function run(
   ctx: Context,
   id: string,

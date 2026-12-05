@@ -72,7 +72,7 @@ void store(NodeValues &list, std::string_view name, PropValue value, uint64_t ve
 {
   for (int i = 0; i < int(list.size()); i++) {
     if (name == list[i].name.c_str()) {
-      if (value.isNone()) {
+      if (value.isUndefined()) {
         list.remove_at(i);
       } else {
         list[i].value = std::move(value);
@@ -81,7 +81,7 @@ void store(NodeValues &list, std::string_view name, PropValue value, uint64_t ve
       return;
     }
   }
-  if (!value.isNone()) {
+  if (!value.isUndefined()) {
     list.append(NodeValue{lsString(name), std::move(value), version});
   }
 }
@@ -280,7 +280,7 @@ Status GraphDef::setExtra(NodeId id, std::string_view name, const PropValue &val
     return makeError(StatusCode::Unsupported, "setExtra: an extra can't hold a pointer");
   }
   NodeExtras values;
-  if (!value.isNone()) {
+  if (!value.isUndefined()) {
     BlockEntry e;
     e.name = lsString(name);
     e.value = value;
@@ -321,7 +321,7 @@ Status GraphDef::setParam(NodeId id, std::string_view name, const PropValue &val
     return Status();
   }
   PropValue v;
-  if (!value.isNone()) {
+  if (!value.isUndefined()) {
     Result<PropValue> c = coerce(param.def, value);
     if (!c.ok()) {
       return c.status();
@@ -342,9 +342,8 @@ GraphDef::setParamRef(GraphNode *n, const NodeParamDef &param, const PropValue &
    * compares struct ids exactly, and has no registry to ask. */
   PropValue widened = value;
   const StructId want = param.def.target()->target;
-  if (const StableRef *r = value.tryPointer(); r && !r->isNull() && r->type &&
-                                               r->type != want &&
-                                               rt_.ext<ApiRegistry>().isA(r->type, want))
+  if (const StableRef *r = value.tryPointer();
+      r && r->type && r->type != want && rt_.ext<ApiRegistry>().isA(r->type, want))
   {
     StableRef ref = *r;
     ref.type = want;
@@ -354,19 +353,20 @@ GraphDef::setParamRef(GraphNode *n, const NodeParamDef &param, const PropValue &
   if (!c.ok()) {
     return c.status();
   }
-  const StableRef &ref = c->asPointer();
+  /* Undefined clears the param. */
+  const StableRef *ref = c->tryPointer();
   const std::string where = "param '" + std::string(param.def.apiName().c_str()) + "': ";
   BlockId target;
-  if (!ref.isNull()) {
+  if (ref) {
     if (!lib) {
       return makeError(StatusCode::FailedPrecondition,
                        where + "a def without a Library can't refer to blocks");
     }
-    if (ref.owner.kind != OwnerKey::Kind::Block || ref.key.size() > 0) {
+    if (ref->owner.kind != OwnerKey::Kind::Block || ref->key.size() > 0) {
       return makeError(StatusCode::InvalidArgument,
                        where + "only whole blocks can be targets");
     }
-    target = rt_.ext<ClientRegistry>().canonical(ref.owner.block);
+    target = rt_.ext<ClientRegistry>().canonical(ref->owner.block);
     if (!self_.isNull() && target == rt_.ext<ClientRegistry>().canonical(self_)) {
       return makeError(StatusCode::InvalidArgument,
                        where + "a graph can't point at its own block");
@@ -430,7 +430,7 @@ Status GraphDef::setLiteral(NodeId id, std::string_view input, const PropValue &
     return type.status();
   }
   PropValue v;
-  if (!value.isNone()) {
+  if (!value.isUndefined()) {
     const bool fixed = n->type_ && n->type_->role == NodeRole::Kernel;
     Result<PropValue> c =
         coerce(fixed ? *n->type_->literal(i) : (*type)->literalDef("value"), value);
@@ -441,7 +441,7 @@ Status GraphDef::setLiteral(NodeId id, std::string_view input, const PropValue &
   }
   NodeValue *old = findLiteral(n->literals_, input, **type);
   const uint64_t version = stampNode(id);
-  if (v.isNone()) {
+  if (v.isUndefined()) {
     if (old) {
       n->literals_.remove_at(int(old - n->literals_.data()));
     }
@@ -860,7 +860,7 @@ Status GraphDef::setInterfaceDefault(int64_t id, const PropValue &value)
     return makeError(StatusCode::InvalidArgument, "only interface inputs have defaults");
   }
   PropValue v;
-  if (!value.isNone()) {
+  if (!value.isUndefined()) {
     const SocketTypeRegistry &types = rt_.ext<SocketTypeRegistry>();
     const SocketType *type = types.find(s->typeName.c_str());
     if (!type) {

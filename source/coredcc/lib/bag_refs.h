@@ -36,7 +36,7 @@ public:
   Status reset(PropertyBag &bag, std::string_view name);
 
   /** The bag's value, with the block its cell names. A pointer whose cell is null is
-   * null. */
+   * Undefined. */
   PropValue value(const PropertyBag &bag, int index) const;
   /** Whether the bag's entry was set, or its cell has a target. */
   bool isSet(const PropertyBag &bag, int index) const;

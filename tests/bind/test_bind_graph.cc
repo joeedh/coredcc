@@ -549,7 +549,9 @@ void testEditing()
         "graphs[\"g\"].nodes[#" + std::to_string(group) + "].group";
     test_assert(
         hasCode(sc::graphAddNode(d.ctx, member.c_str(), "math.float", 0, 0).status,
-                StatusCode::InvalidArgument)); /* null */
+                StatusCode::InvalidArgument)); /* empty: it reads Undefined */
+    test_assert(hasCode(sc::newGraphInstance(d.ctx, member.c_str()).status,
+                        StatusCode::InvalidArgument));
     test_assert(sc::setValue(d.ctx, member.c_str(), made.value).ok());
     test_assert(sc::graphAddNode(d.ctx, member.c_str(), "math.float", 0, 0).status.ok());
     test_assert(d.is("graphs[\"h\"].nodes.length", PropValue::ofInt(1)));

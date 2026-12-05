@@ -64,7 +64,7 @@ static void test_rename()
   Result<ScopedConnection> c =
       bus.watch(s.ctx, "objects[0].name", [&](const PropValue &v, const Status &) {
         fired++;
-        seen = v.isNone() ? "none" : v.asString().c_str();
+        seen = v.isUndefined() ? "none" : v.asString().c_str();
       });
   int heard = 0;
   ScopedConnection l = bus.addListener([&](const OwnerKey *owner) {
@@ -255,7 +255,7 @@ static void test_pointer_cell()
     for (BlockHandle ob : s.w.scene.objects) {
       s.w.lib.setFlag(ob, BlockFlags::FakeUser, true);
     }
-    test_assert(*getValue(s.ctx, path) == PropValue::nullPointer());
+    test_assert(*getValue(s.ctx, path) == PropValue());
     Result<PropValue> sphere = getValue(s.ctx, "objects[1].data");
     int updates = g_dataUpdates;
     test_assert(setValueUndo(s.ctx, path, *sphere).ok());
@@ -295,7 +295,7 @@ static void test_pointer_cell()
     test_assert(s.ex.undo(s.ctx).ok());
     test_assert(s.w.lib.markDeleted(s.w.meshes[1]).ok());
     test_assert(s.ex.redo(s.ctx).ok() && s.w.object(0).mesh.target == s.w.meshId(1));
-    test_assert(*getValue(s.ctx, "objects[0].data") == PropValue::nullPointer());
+    test_assert(*getValue(s.ctx, "objects[0].data") == PropValue());
     test_assert(s.w.lib.restoreFromHistory(s.w.meshes[1]).ok());
     test_assert(*getValue(s.ctx, "objects[0].data") == *sphere);
   }
@@ -305,7 +305,7 @@ static void test_pointer_cell()
     const BlockId first = s.w.meshId(0);
     Result<PropValue> sphere = getValue(s.ctx, "objects[1].data");
     test_assert(setValueUndo(s.ctx, "objects[0].data", *sphere, 9).ok());
-    test_assert(setValueUndo(s.ctx, "objects[0].data", PropValue::nullPointer(), 9).ok());
+    test_assert(setValueUndo(s.ctx, "objects[0].data", PropValue(), 9).ok());
     test_assert(s.history.size() == 1 && s.w.object(0).mesh.isNull());
     test_assert(s.ex.undo(s.ctx).ok() && s.w.object(0).mesh.target == first);
     test_assert(s.ex.redo(s.ctx).ok() && s.w.object(0).mesh.isNull());

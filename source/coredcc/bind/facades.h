@@ -94,7 +94,8 @@ ValueResult
 makeMat4(const PropValue &a, const PropValue &b, const PropValue &c, const PropValue &d);
 /** Flags by their bits. */
 PropValue makeFlags(int64_t bits);
-PropValue makeNullPointer();
+/** The absent value: no pointer, an unset Optional property. */
+PropValue makeUndefined();
 /** A Pointer from its text (api/ref_text.h). */
 ValueResult makePointer(Context &ctx, const string &text);
 

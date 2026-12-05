@@ -119,7 +119,7 @@ static void test_failures_and_reentrancy()
   ScopedConnection a = watchOk(bus, ctx, "objects.active.name", r);
   w.scene.active = -1;
   bus.bumpEpoch();
-  test_assert(bus.flush() == 1 && r.last.isNone() &&
+  test_assert(bus.flush() == 1 && r.last.isUndefined() &&
               r.lastStatus.code() == StatusCode::NotFound);
   bus.bumpEpoch();
   test_assert(bus.flush() == 0);

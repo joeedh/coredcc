@@ -16,7 +16,7 @@
  *     member := ident | quoted
  *
  * `#hex16` is the id itself, for one whose name isn't registered here. The empty text (or
- * only spaces) is the null pointer.
+ * only spaces) is the null ref, which as a value is Undefined: no pointer.
  */
 
 #include "coredcc/base/runtime.h"

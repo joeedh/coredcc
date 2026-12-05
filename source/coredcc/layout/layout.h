@@ -127,13 +127,14 @@ struct LayoutSkipped {
 /**
  * A `visibleIf` or an `enabledIf`. Its path names
  * - a Bool or an enum's key, which is true;
- * - a pointer, which isn't null;
+ * - a pointer, which isn't empty;
  * - a collection's length, which isn't 0;
  * - a String, which isn't empty.
  *
- * A condition whose path has no value now is false, also if it is negated: what it is
+ * A value that is Undefined (an empty pointer, say) doesn't hold, so its negation does. A
+ * condition whose path can't be read now is false, also if it is negated: what it is
  * about isn't there. So `!activeItem` is true without an active item, and
- * `!activeItem.locked` isn't.
+ * `!activeItem.locked` isn't, since a path through an empty pointer names nothing.
  */
 struct LayoutCondition {
   Path path;
@@ -147,7 +148,8 @@ bool valueHolds(const PropValue &value);
 /** Whether the condition holds, if its path reads as `value`. */
 bool conditionHolds(const LayoutCondition &condition, const Result<PropValue> &value);
 /** Whether a container's own path names something, if reading its effectivePath gives
- * `value`. A thing without an address can't be read (Unsupported), but it is there. */
+ * `value`: not if it is Undefined. A thing without an address can't be read
+ * (Unsupported), but it is there. */
 bool containerIsThere(const Result<PropValue> &value);
 
 /** What a layout may hold, from text and from the builder. */
@@ -187,9 +189,10 @@ struct LayoutLimits {
  * parent. A Command's command runs with that prefix, or with the Command's own `path`, as
  * the Context's.
  *
- * **What isn't there:** a container whose own `path` names nothing now (a null pointer,
- * an item that is gone: containerIsThere) is to be hidden, as if its VisibleIf were
- * false, unless validateLayout has an Error about that path, which is to be shown. A
+ * **What isn't there:** a container whose own `path` names nothing now (an empty
+ * pointer, which reads Undefined, or an item that is gone: containerIsThere) is to be
+ * hidden, as if its VisibleIf were false, unless validateLayout has an Error about that
+ * path, which is to be shown. A
  * Custom is the host's to decide about. A Prop without a value shows why, and a Command
  * is disabled if canInvoke says so.
  */

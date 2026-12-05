@@ -58,7 +58,8 @@ inline constexpr uint64_t kValueMaxParts = uint64_t(1) << 26;
 class PropValue {
 public:
   enum class Type : uint8_t {
-    None,
+    /** No value: an unset Optional property, an empty pointer, or nothing read. */
+    Undefined,
     Bool,
     Int,
     Float,
@@ -94,10 +95,13 @@ public:
   static PropValue identityMat4();
   static PropValue ofEnum(int64_t v);
   static PropValue ofFlags(uint64_t v);
+  /** A Pointer to `ref`, or Undefined for a null `ref`: no Pointer value holds a null
+   * ref. */
   static PropValue ofPointer(StableRef ref);
-  static PropValue nullPointer()
+  /** The absent value; the same as PropValue(). */
+  static PropValue undefined()
   {
-    return ofPointer(StableRef());
+    return PropValue();
   }
 
   /**
@@ -123,9 +127,9 @@ public:
   {
     return type_;
   }
-  bool isNone() const
+  bool isUndefined() const
   {
-    return type_ == Type::None;
+    return type_ == Type::Undefined;
   }
 
   bool asBool() const;
@@ -255,7 +259,7 @@ private:
   uint64_t compoundHash() const;
   void compoundToString(std::string &out) const;
 
-  Type type_ = Type::None;
+  Type type_ = Type::Undefined;
   union {
     bool b_;
     int64_t i_;
@@ -272,7 +276,7 @@ struct PropValue::Field {
 
 const char *propValueTypeName(PropValue::Type type);
 
-/** The value type a property of `kind` stores (None for Collection; Struct for
+/** The value type a property of `kind` stores (Undefined for Collection; Struct for
  * StructValue). */
 PropValue::Type valueTypeFor(PropKind kind);
 

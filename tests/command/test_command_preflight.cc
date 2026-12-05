@@ -374,7 +374,7 @@ static void test_set_property()
   test_assert(s.ex.endGroup(s.ctx).ok());
   test_assert(s.ex.undo(s.ctx).ok() && radius() == before);
   test_assert(s.ex.redo(s.ctx).ok());
-  test_assert(*getValue(s.ctx, "objects[0].data") == PropValue::nullPointer());
+  test_assert(*getValue(s.ctx, "objects[0].data") == PropValue());
   test_assert(s.ex.undo(s.ctx).ok() && radius() == before);
   test_assert(s.history.validate().ok() && !s.w.rt.hasStickyError());
 }

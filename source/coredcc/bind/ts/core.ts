@@ -37,7 +37,8 @@ export class Ref {
 }
 
 /** A value as scripts read it. Vectors, quaternions and Mat4 are arrays; an Int past
- * 2^53 is a bigint; a pointer is a Ref, or null; None is `undefined`. */
+ * 2^53 is a bigint; a pointer is a Ref. An absent value (Undefined: an empty pointer, an unset
+ * Optional property) is `undefined`. */
 export type Value =
   | boolean
   | number
@@ -45,7 +46,6 @@ export type Value =
   | string
   | number[]
   | Ref
-  | null
   | undefined
   /** A list value: its items. */
   | Value[]
@@ -78,9 +78,9 @@ export class ListValue {
 }
 export const list = (items: ArrayLike<Writable>) => new ListValue(items)
 
-/** A value scripts can write. A whole number is an Int (use `float()` for a Float); null is the
- * null pointer. Arrays of 2-4 numbers are vectors, and of 16 a Mat4 (column by column);
- * `quat()` makes a Quat.
+/** A value scripts can write. A whole number is an Int (use `float()` for a Float); null is
+ * Undefined, no value, which empties a pointer. Arrays of 2-4 numbers are vectors, and of 16 a
+ * Mat4 (column by column); `quat()` makes a Quat.
  *
  * Any other array is a list of its items, an array of strings among them: a Flags property
  * takes a list of its keys (`[]` for none). A `Uint8Array` is bytes, and a plain object a struct
@@ -347,7 +347,7 @@ export function toJs(ctx: Context | undefined, v: PropValue): Value {
     return out
   }
   switch (v.type()) {
-    case PropValueType.None:
+    case PropValueType.Undefined:
       return undefined
     case PropValueType.Bool:
       return take(cd.readBool(v), (x) => x)
@@ -367,10 +367,8 @@ export function toJs(ctx: Context | undefined, v: PropValue): Value {
     case PropValueType.Quat:
     case PropValueType.Mat4:
       return components()
-    case PropValueType.Pointer: {
-      const text = take(cd.pointerText(pointerCtx(ctx), v), (x) => x)
-      return text === '' ? null : new Ref(text)
-    }
+    case PropValueType.Pointer:
+      return new Ref(take(cd.pointerText(pointerCtx(ctx), v), (x) => x))
     case PropValueType.List: {
       const n = Number(take(cd.valueListSize(v), (x) => x))
       /* Floats, or Ints a number holds exactly: all of them in one call. */
@@ -491,9 +489,10 @@ function mat4(c: number[]): PropValue {
  * An array, or a typed array, of 2, 3, 4 or 16 numbers, bigints or booleans is a vector or a
  * Mat4. A Uint8Array is bytes at any length. Any other array is a list of its items, each made
  * as it would be alone, and a plain object is a struct value of its own enumerable properties,
- * without those that are undefined. */
+ * without those that are undefined. null is Undefined; `undefined` itself is a TypeError, since an
+ * undefined variable is more often a mistake than a choice. */
 export function fromJs(ctx: Context | undefined, x: Writable): PropValue {
-  if (x === null) return cd.makeNullPointer()
+  if (x === null) return cd.makeUndefined()
   if (x instanceof Ref) return take(cd.makePointer(pointerCtx(ctx), x.text), copyValue)
   if (typeof x === 'boolean') return cd.makeBool(x)
   if (typeof x === 'bigint') {

@@ -224,9 +224,9 @@ PropValue makeFlags(int64_t bits)
 {
   return PropValue::ofFlags(uint64_t(bits));
 }
-PropValue makeNullPointer()
+PropValue makeUndefined()
 {
-  return PropValue::nullPointer();
+  return PropValue();
 }
 ValueResult makePointer(Context &ctx, const string &text)
 {

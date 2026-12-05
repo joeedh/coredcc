@@ -13,7 +13,7 @@ using namespace coredcc;
 
 static void test_types_and_accessors()
 {
-  test_assert(PropValue().isNone());
+  test_assert(PropValue().isUndefined());
   test_assert(PropValue::ofBool(true).asBool());
   test_assert(PropValue::ofInt(-5).asInt() == -5);
   test_assert(PropValue::ofFloat(0.5).asFloat() == 0.5);
@@ -33,7 +33,7 @@ static void test_types_and_accessors()
   test_assert(*PropValue::ofInt(1).tryInt() == 1);
   test_assert(PropValue::ofInt(1).tryString() == nullptr);
   test_assert(!PropValue::ofEnum(1).tryInt()); /* Enum is not Int */
-  test_assert(PropValue::nullPointer().tryPointer()->isNull());
+  test_assert(!PropValue().tryPointer() && PropValue::undefined() == PropValue());
 }
 
 static void test_equality_and_hash()
@@ -74,7 +74,7 @@ static void test_equality_and_hash()
               PropValue::ofPointer(b).computeHash());
   b.key.append(KeySegment::ofHandle(4));
   test_assert(PropValue::ofPointer(a) != PropValue::ofPointer(b));
-  test_assert(PropValue::ofPointer(a) != PropValue::nullPointer());
+  test_assert(PropValue::ofPointer(a) != PropValue());
 }
 
 static void test_to_string()
@@ -86,7 +86,7 @@ static void test_to_string()
   test_assert(PropValue::ofString("a\"b\\c\n").toString() == "\"a\\\"b\\\\c\\n\"");
   test_assert(PropValue::ofEnum(2).toString() == "#2");
   test_assert(PropValue::ofFlags(10).toString() == "0xa");
-  test_assert(PropValue::nullPointer().toString() == "{null}");
+  test_assert(PropValue().toString() == "Undefined");
   test_assert(PropValue::ofFloat(std::nan("")).toString() ==
               "nan"); /* on every platform */
   test_assert(PropValue::ofVec2(INFINITY, -INFINITY).toString() == "(inf, -inf)");
@@ -111,7 +111,7 @@ static void test_storage()
   PropValue b = a; /* deep copy */
   test_assert(a == b && b.component(15) == 15.0);
   PropValue c = std::move(b);
-  test_assert(b.isNone() && c == a);
+  test_assert(b.isUndefined() && c == a);
   c = PropValue::ofString("replaced");
   test_assert(strcmp(c.asString().c_str(), "replaced") == 0);
   PropValue &self = c;
@@ -123,9 +123,11 @@ static void test_storage()
 
 static void test_heap_parts()
 {
+  StableRef small;
+  small.owner = OwnerKey::ofRuntime(1);
   /* A String, a Pointer and a Mat4 each allocate their own part and nothing more. */
   test_assert(PropValue::ofString("x").heapBytes() == sizeof(litestl::util::string));
-  test_assert(PropValue::nullPointer().heapBytes() == sizeof(StableRef));
+  test_assert(PropValue::ofPointer(small).heapBytes() == sizeof(StableRef));
   test_assert(PropValue::identityMat4().heapBytes() == 16 * sizeof(double));
   test_assert(PropValue::ofVec4(1, 2, 3, 4).heapBytes() == 0);
   test_assert(PropValue::ofQuat(0, 0, 0, 1).heapBytes() == 0);
@@ -135,13 +137,13 @@ static void test_heap_parts()
   const size_t before = litestl::alloc::getMemorySize();
   auto held = [before]() { return litestl::alloc::getMemorySize() - before; };
   {
-    PropValue p = PropValue::nullPointer();
+    PropValue p = PropValue::ofPointer(small);
     const size_t one = held();
     test_assert(one >= sizeof(StableRef) && one < sizeof(StableRef) + 64);
     PropValue q = p;
     test_assert(held() == 2 * one && q == p);
     PropValue moved = std::move(q);
-    test_assert(held() == 2 * one && q.isNone() && q.heapBytes() == 0);
+    test_assert(held() == 2 * one && q.isUndefined() && q.heapBytes() == 0);
   }
   test_assert(held() == 0);
   {
@@ -170,7 +172,7 @@ static void test_heap_parts()
     w = PropValue::identityMat4(); /* a moved-from value takes a new one */
     test_assert(w.component(0) == 1.0 && gone == PropValue::ofString("again"));
     w = PropValue();
-    test_assert(w.isNone() && w.heapBytes() == 0);
+    test_assert(w.isUndefined() && w.heapBytes() == 0);
   }
   r = StableRef();
   test_assert(held() == 0);
@@ -178,16 +180,16 @@ static void test_heap_parts()
 
 static void test_null_pointers()
 {
-  /* Every spelling of null is the one null Pointer. */
+  /* Every spelling of null is no Pointer at all, but Undefined. */
   StableRef keyOnly;
   keyOnly.key.append(KeySegment::member("x"));
   StableRef nullBlock;
   nullBlock.owner = OwnerKey::ofBlock(BlockId{});
   test_assert(keyOnly.isNull() && nullBlock.isNull());
-  test_assert(PropValue::ofPointer(keyOnly) == PropValue::nullPointer());
-  test_assert(PropValue::ofPointer(nullBlock) == PropValue::nullPointer());
-  test_assert(PropValue::ofPointer(nullBlock).computeHash() ==
-              PropValue::nullPointer().computeHash());
+  test_assert(PropValue::ofPointer(keyOnly).isUndefined());
+  test_assert(PropValue::ofPointer(StableRef()).isUndefined());
+  test_assert(PropValue::ofPointer(nullBlock) == PropValue());
+  test_assert(PropValue::ofPointer(nullBlock).computeHash() == PropValue().computeHash());
   test_assert(OwnerKey::ofBlock(BlockId{}) == OwnerKey());
 
   /* Owner kinds and the target type distinguish refs. */

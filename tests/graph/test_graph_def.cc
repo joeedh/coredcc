@@ -44,10 +44,11 @@ void testNodes()
   test_assert(def.setParam(a, "count", PropValue()).ok());
   test_assert(def.paramValue(*n, "count") == PropValue::ofInt(2) &&
               n->params().size() == 0);
-  test_assert(def.paramValue(*n, "maybe").isNone());
+  test_assert(def.paramValue(*n, "maybe").isUndefined());
   test_assert(def.setParam(a, "maybe", PropValue::ofFloat(1)).ok());
   test_assert(def.paramValue(*n, "maybe") == PropValue::ofFloat(1));
-  test_assert(def.paramValue(*n, "no").isNone() && def.paramValue(*n, "thing").isNone());
+  test_assert(def.paramValue(*n, "no").isUndefined() &&
+              def.paramValue(*n, "thing").isUndefined());
   const Status noParam = def.setParam(a, "cuont", PropValue::ofInt(1));
   test_assert(hasCode(noParam, StatusCode::NotFound) && noParam.suggestions().size() > 0);
   const uint64_t failed = w.rt.lastEdit();
@@ -263,7 +264,7 @@ void testInterface()
   version = def.interfaceSocket(a)->defaultVersion;
   test_assert(version == def.contentVersion());
   test_assert(def.setInterfaceDefault(a, PropValue()).ok());
-  test_assert(def.interfaceSocket(a)->defaultValue.isNone());
+  test_assert(def.interfaceSocket(a)->defaultValue.isUndefined());
   test_assert(def.interfaceSocket(a)->defaultVersion > version);
   test_assert(hasCode(def.setInterfaceDefault(a, PropValue::ofString("")),
                       StatusCode::TypeMismatch));
@@ -428,7 +429,7 @@ void testLateTypes()
   test_assert(def.insertNode(s).ok());
   const GraphNode *n = def.node(s.id);
   test_assert(n && !n->type() && def.sockets(*n, SocketSide::Output).size() == 1);
-  test_assert(def.paramValue(*n, "count").isNone());
+  test_assert(def.paramValue(*n, "count").isUndefined());
   test_assert(
       hasCode(def.setParam(s.id, "count", PropValue::ofInt(1)), StatusCode::NotFound));
   test_assert(

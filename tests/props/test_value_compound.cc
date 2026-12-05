@@ -112,7 +112,7 @@ static void test_sharing()
     PropValue b = a; /* a count, not a copy */
     test_assert(held() == one && a.sharesPayload(b) && a == b);
     PropValue c = std::move(b);
-    test_assert(held() == one && b.isNone() && c.sharesPayload(a));
+    test_assert(held() == one && b.isUndefined() && c.sharesPayload(a));
     b = c;
     c = PropValue::ofInt(1);
     test_assert(held() == one && b.sharesPayload(a));
@@ -660,7 +660,7 @@ static void test_value_bytes()
   BytesReader bigIn({big.data(), size_t(big.size())});
   codec.charged = 0;
   codec.limit = 1000 * sizeof(PropValue) - 1;
-  test_assert(readValue(bigIn, codec).isNone() &&
+  test_assert(readValue(bigIn, codec).isUndefined() &&
               bigIn.status().code() == StatusCode::OutOfRange);
   codec.limit = UINT64_MAX;
   /* Bytes are charged too. */
@@ -671,24 +671,24 @@ static void test_value_bytes()
   BytesReader blobIn({blob.data(), size_t(blob.size())});
   codec.charged = 0;
   codec.limit = 999;
-  test_assert(readValue(blobIn, codec).isNone() &&
+  test_assert(readValue(blobIn, codec).isUndefined() &&
               blobIn.status().code() == StatusCode::OutOfRange);
   codec.limit = UINT64_MAX;
   /* A field's name with a NUL in it is an error, not a failed check. */
   const uint8_t nul[] = {14, 1, 0, 0, 0, 2, 0, 0, 0, 'a', 0, 0};
   BytesReader nulIn(nul);
-  test_assert(readValue(nulIn, codec).isNone() &&
+  test_assert(readValue(nulIn, codec).isUndefined() &&
               nulIn.status().code() == StatusCode::InvalidArgument);
   /* A count the bytes can't hold is refused by the reader, whatever the budget. */
   const uint8_t lie[] = {13, 255, 255, 255, 127, 2};
   BytesReader lieIn(lie);
-  test_assert(readValue(lieIn, codec).isNone() && !lieIn.ok());
+  test_assert(readValue(lieIn, codec).isUndefined() && !lieIn.ok());
 
   /* An item of an unknown tag, the top-level Pointer's among them, is Unsupported. */
   for (const uint8_t tag : {uint8_t(16), uint8_t(12), uint8_t(200)}) {
     const uint8_t unknown[] = {13, 1, 0, 0, 0, tag, 0, 0, 0, 0};
     BytesReader u(unknown);
-    test_assert(readValue(u, codec).isNone() &&
+    test_assert(readValue(u, codec).isUndefined() &&
                 u.status().code() == StatusCode::Unsupported);
   }
   /* A pointer inside has no form to write. */
@@ -700,7 +700,7 @@ static void test_value_bytes()
   test_assert(w.status().code() == StatusCode::Unsupported);
   BytesWriter w2;
   Vector<Field> pf;
-  pf.append({ls("p"), PropValue::nullPointer()});
+  pf.append({ls("p"), PropValue::ofPointer(r)});
   writeValue(w2, PropValue::ofStruct(std::move(pf)), codec);
   test_assert(w2.status().code() == StatusCode::Unsupported);
 

@@ -201,7 +201,7 @@ static void
 writeEntry(JsonWriter &out, Context &ctx, const Path *path, const PropValue &v)
 {
   switch (v.type()) {
-  case PropValue::Type::None:
+  case PropValue::Type::Undefined:
     out.string("n");
     return;
   case PropValue::Type::Bool:
@@ -229,12 +229,7 @@ writeEntry(JsonWriter &out, Context &ctx, const Path *path, const PropValue &v)
     }
     return;
   case PropValue::Type::Pointer:
-    out.string("p");
-    if (v.asPointer().isNull()) {
-      out.null();
-    } else {
-      out.string(formatRef(ctx.runtime(), v.asPointer()));
-    }
+    out.string("p").string(formatRef(ctx.runtime(), v.asPointer()));
     return;
   case PropValue::Type::List:
     out.string("l").beginArray();

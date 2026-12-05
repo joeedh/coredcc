@@ -164,7 +164,7 @@ describe('coredcc wasm-st UI', () => {
     assert.ok(all[3].error instanceof ScriptError && all[3].error.code === StatusCode.NotFound)
     assert.match(all[3].error.message, /^NotFound: no such item/)
     assert.match(all[3].error.detail, /^no such item/)
-    assert.deepEqual(all.map((c) => c.type), ['Float', 'Enum', 'Flags', 'None'])
+    assert.deepEqual(all.map((c) => c.type), ['Float', 'Enum', 'Flags', 'Undefined'])
     reader.unwatch()
     assert.equal(spike.watched(hostOf(ctx)), 0)
 
@@ -292,6 +292,7 @@ describe('coredcc wasm-st UI', () => {
   test('conditions, and containers of what is gone', () => {
     const reader = new cdcc.PathReader(ctx, [
       'enabled', 'label', 'items.length', 'activeItem', 'mode[EDIT]', 'mode', 'strength', 'flags', 'items[9]', 'items[0]',
+      'activeItem.name',
     ])
     const holds = () => {
       reader.read()
@@ -303,16 +304,20 @@ describe('coredcc wasm-st UI', () => {
     }
     const there = () => reader.takeAll().map((c) => (cdcc.containerIsThere(c) ? 1 : 0))
     cdcc.write(ctx, 'enabled', false)
-    assert.deepEqual(holds(), [0, 0, 1, 0, 0, 0, 0, 0, 0, 1])
+    /* Without an active item, activeItem is Undefined: !activeItem holds, and !activeItem.name doesn't. */
+    assert.deepEqual(holds(), [0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0])
+    const none = reader.takeAll()
+    assert.ok(none[3].type === 'Undefined' && cdcc.conditionHolds({path: '', not: true}, none[3]))
+    assert.ok(none[10].error && !cdcc.conditionHolds({path: '', not: true}, none[10]))
     assert.deepEqual([there()[3], there()[8], there()[9]], [0, 0, 1])
     cdcc.write(ctx, 'enabled', true)
     cdcc.write(ctx, 'label', '0')
     cdcc.write(ctx, 'mode', 'EDIT')
     cdcc.write(ctx, 'flags', ['HIDE'])
     cdcc.write(ctx, 'activeItem', cdcc.get(ctx, 'items["Ball"]') as cdcc.Ref)
-    assert.deepEqual(holds(), [1, 1, 1, 1, 1, 0, 0, 0, 0, 1])
+    assert.deepEqual(holds(), [1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1])
     assert.equal(there()[3], 1)
-    const unsupported = {index: 0, changed: true, metaChanged: false, type: 'None', value: undefined} as const
+    const unsupported = {index: 0, changed: true, metaChanged: false, type: 'Undefined', value: undefined} as const
     assert.ok(cdcc.containerIsThere({...unsupported, error: new ScriptError(StatusCode.Unsupported, '')}))
     const empty = open()
     const count = new cdcc.PathReader(empty.ctx, ['count'])

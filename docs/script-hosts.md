@@ -75,6 +75,34 @@ A host with only scripts has no C++ of its own to make a Runtime, a Library and 
   it again when structs or commands change. It describes what is registered at that time.
 - **`resolvePlaceholders` needs an empty history;** `clearHistory` first.
 
+## Absent values
+coredcc has one absent value, `Undefined`: an empty pointer, an unset Optional property, a path read that has
+no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, stage O1).
+- **Reads give `undefined`** for every absent value, an empty pointer included. `Value` has no `null`, and a
+  typed Pointer reads as `RefOf<T> | undefined`. tsc still accepts `x === null` on such a type, and it is
+  never true: compare with `undefined`.
+- **Writes take `null` as `Undefined`,** for any property: `set(path, null)` empties a pointer, and a property
+  that can't be absent refuses it. `fromJs(undefined)` is a TypeError, since an undefined variable is more
+  often a mistake than a choice.
+- **In `run`'s inputs,** `undefined` means "not given" and `null` "given as unset".
+- **What changed for consumers (O1):**
+  - a `PathReader` gives an empty pointer the type `'Undefined'` (it was `'Pointer'` with `null`), and
+    `PathChange.type`'s `'None'` is now `'Undefined'`;
+  - Pointer metadata has no `default` (it was `default: null`);
+  - `setScene`, `sceneChildren`, `sceneObjects`, `DriverDiagnostic.graph` and the object type's `setParent`
+    use `undefined` where they used `null`.
+- **Layout conditions:** an `Undefined` value doesn't hold, so `!activeItem` is true without an active item;
+  `!activeItem.locked` is false then, since the path names nothing. A container whose path reads `Undefined`
+  isn't there.
+- **Text has no literal for "unset" but `""` on a Pointer.** An Optional input of another kind is unset in an
+  invocation by leaving it out, and `parseValue`, which reads what a person typed into a field, can't clear an
+  Optional value member: a widget does that with `set(path, null)`. A literal can come later if a case needs
+  one.
+- **An explicit `null` on an Optional input isn't remembered.** `lastCommand().inputs` reads it back as
+  `undefined`, which `run` takes as "not given", so `run(id, lastCommand().inputs)` gets the remembered value
+  where the original run had none. To repeat such a run exactly, pass `null` for the inputs that read
+  `undefined`.
+
 ## Objects of a script host
 A script host whose objects are its own (faberforge's `SceneObject`s) gives coredcc one object type for them,
 with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`; P6b step 5).
@@ -97,7 +125,7 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
 - **Parent, flags and locks are coredcc's,** kept by the block's record. Each change (a command such as
   `core.object.setParent`, its undo and its redo) calls `setParent`, `setFlags` or `setLocks` first, so the host
   can follow it: a host that draws its objects with its own matrices must, or they part from coredcc's.
-  `setParent` gets the parent as a Ref (null for none) and, when the parent is a script's object too, its key.
+  `setParent` gets the parent as a Ref (undefined for none) and, when the parent is a script's object too, its key.
 - **Triangles for a renderer** come from the optional `renderGeometry`: `version(key)`, `fill(key, sink)` and
   optionally `changes(key, since, sink)`. [render-geometry.md](render-geometry.md), "From a script", has the
   rules.

@@ -277,7 +277,7 @@ function vectorWidget(meta: PathMeta, count: number, host: WidgetHost): Widget {
   }
 }
 
-/* A pointer as its text; "" is null. */
+/* A pointer as its text; "" is none (undefined). */
 function pointerWidget(host: WidgetHost): Widget {
   const root = element('span', 'widget')
   const f = field(root, 'text', host, (text) => new Ref(text))
@@ -285,7 +285,7 @@ function pointerWidget(host: WidgetHost): Widget {
     root,
     active: f.active,
     inputs: new Map([['', f.input]]),
-    show: (v) => f.show(v === null ? '' : String(v)),
+    show: (v) => f.show(v === undefined ? '' : String(v)),
     shown: () => f.input.value,
   }
 }

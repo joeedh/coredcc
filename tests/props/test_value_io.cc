@@ -84,7 +84,6 @@ static Vector<PropValue> samples()
   out.append(PropValue::ofQuat(0, 0, 0, 1));
   out.append(PropValue::ofEnum(-5));
   out.append(PropValue::ofFlags(UINT64_MAX));
-  out.append(PropValue::nullPointer());
   out.append(PropValue::ofPointer(samplePointer()));
   StableRef rt;
   rt.owner = OwnerKey::ofRuntime(TypeId::of("owner:prefs").value);
@@ -114,7 +113,13 @@ static void test_golden()
                      {5, 0, 0, 0, 0, 0, 0, 0xf0, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0x80}));
   test_assert(golden(PropValue::ofEnum(3), {10, 3, 0, 0, 0, 0, 0, 0, 0}));
   test_assert(golden(PropValue::ofFlags(6), {11, 6, 0, 0, 0, 0, 0, 0, 0}));
-  test_assert(golden(PropValue::nullPointer(), {12, 0}));
+  {
+    /* An older file's null pointer (owner form Null) reads as Undefined, written as 0. */
+    const uint8_t old[] = {12, 0};
+    BytesReader in(old);
+    const PropValue v = readValue(in, codec);
+    test_assert(in.ok() && in.atEnd() && v.isUndefined() && golden(v, {0}));
+  }
   test_assert(names.add(IdDomain::Client, "acme") &&
               rt.registerId<IdDomain::Struct>("S").ok());
   StableRef r;
@@ -153,7 +158,7 @@ static void test_golden()
                       0,
                       0})); /* no segments, no struct */
   /* Every type's tag. */
-  const ValueTag tags[] = {ValueTag::None,
+  const ValueTag tags[] = {ValueTag::Undefined,
                            ValueTag::Bool,
                            ValueTag::Int,
                            ValueTag::Float,
@@ -193,7 +198,7 @@ static void test_round_trip()
         continue;
       }
       BytesReader t(view(w).subspan(0, cut));
-      test_assert(readValue(t, codec).isNone() && !t.ok());
+      test_assert(readValue(t, codec).isUndefined() && !t.ok());
     }
   }
 }
@@ -231,7 +236,7 @@ static void test_names()
   NameTable tc;
   ValueCodec cc(c, &tc);
   BytesReader r4(view(w));
-  test_assert(readValue(r4, cc).isNone() &&
+  test_assert(readValue(r4, cc).isUndefined() &&
               r4.status().code() == StatusCode::InvalidArgument);
   test_assert(hasMsg(r4.status(), "'other'") && !c.hasStickyError());
   /* The same in the table. */
@@ -240,7 +245,7 @@ static void test_names()
   td.debugAddAs(IdDomain::Struct, StructId::of("acme.Mod").value, "other");
   ValueCodec cd(d, &td);
   BytesReader r5(view(w));
-  test_assert(readValue(r5, cd).isNone() && hasMsg(r5.status(), "'other'"));
+  test_assert(readValue(r5, cd).isUndefined() && hasMsg(r5.status(), "'other'"));
   /* Such a name can't stand for the id: it is written raw, and reads back. */
   BytesWriter w6;
   writeValue(w6, v, cc);
@@ -265,7 +270,7 @@ static void test_bad_values()
       b.append(uint8_t(x));
     }
     BytesReader r(std::span<const uint8_t>(b.data(), size_t(b.size())));
-    const bool none = readValue(r, codec).isNone();
+    const bool none = readValue(r, codec).isUndefined();
     return none && !r.ok() && hasMsg(r.status(), msg);
   };
   test_assert(fails({16}, "unknown type"));
@@ -579,7 +584,7 @@ static void test_fuzz()
     } else {
       v = readValue(r, codec);
       worst = std::max(worst, litestl::alloc::getMemorySize() - before);
-      test_assert(r.ok() || v.isNone());
+      test_assert(r.ok() || v.isUndefined());
       if (r.ok()) {
         /* What was read can be written, and means the same. */
         BytesWriter out;

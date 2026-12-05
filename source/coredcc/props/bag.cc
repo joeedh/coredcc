@@ -92,7 +92,7 @@ Status PropertyBag::setAt(int i, const PropValue &value)
 {
   CDCC_CHECK(i >= 0 && i < size(), "PropertyBag::setAt index out of range");
   const PropertyDef &def = entries_[i].def;
-  if (value.isNone() && def.hasAccess(PropAccess::Optional)) {
+  if (value.isUndefined() && def.hasAccess(PropAccess::Optional)) {
     entries_[i].value = PropValue();
     entries_[i].wasSet = false;
     return Status();

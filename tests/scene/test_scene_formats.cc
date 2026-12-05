@@ -179,6 +179,42 @@ void testObjectFields()
   test_assert(found == 3);
 }
 
+/* An old or malformed payload's ref field held as a Pointer value whose owner form is
+ * Null. That reads as Undefined without refs, so the field isn't taken: it stays unread.
+ */
+void testOldNullPointerField()
+{
+  IoDoc d;
+  Fields f(d);
+  BlockEntry raw = detail::valueField("parent", PropValue());
+  raw.unknownTag = 200; /* made a Pointer's tag below: a writer refuses raw known tags */
+  raw.raw.append(0);    /* the owner form Null */
+  f.fields.append(std::move(raw));
+  BlockPayload p = f.payload();
+  bool patched = false;
+  for (size_t i = 0; !patched && i + 7 <= size_t(p.bytes.size()); i++) {
+    if (memcmp(p.bytes.data() + i, "parent", 6) == 0 && p.bytes[int(i + 6)] == 200) {
+      p.bytes[int(i + 6)] = uint8_t(ValueTag::Pointer);
+      patched = true;
+    }
+  }
+  test_assert(patched);
+  BlockHandle h;
+  must(readInto(d, kObjectType, p, &h));
+  const Object &o = d.obj(h);
+  test_assert(o.parent.target().isNull() && o.unreadFields().size() == 1);
+  test_assert(o.unreadFields()[0].value.isUndefined() &&
+              o.unreadFields()[0].refs.size() == 0);
+  /* Written again, it is an Undefined value: tag 0. */
+  Result<BlockPayload> again = writePayload(*d.lib, h);
+  must(again.status());
+  BlockReader in(*d.lib, *again);
+  Vector<BlockEntry> all;
+  in.entries(all);
+  test_assert(all.size() >= 1 && strcmp(all[0].name.c_str(), "parent") == 0 &&
+              all[0].value.isUndefined() && all[0].unknownTag == 0);
+}
+
 void testSceneFields()
 {
   IoDoc d;
@@ -557,8 +593,8 @@ void testEntries()
   BlockEntry raw = detail::valueField("raw", PropValue::ofFloat(1));
   raw.unknownTag = 200;
   e.append(raw);
-  test_assert(c.get("a") == PropValue::ofFloat(2) && c.get("b").isNone() &&
-              c.get("raw").isNone());
+  test_assert(c.get("a") == PropValue::ofFloat(2) && c.get("b").isUndefined() &&
+              c.get("raw").isUndefined());
   test_assert(!c.rename("b", "a") && !c.remove("b") && e.size() == 3);
   test_assert(c.rename("a", "a") && e.size() == 3);
   test_assert(c.rename("a", "raw") && e.size() == 2 &&
@@ -625,6 +661,7 @@ int main()
   testLooseParents();
   testDeletedParent();
   testObjectFields();
+  testOldNullPointerField();
   testSceneFields();
   testVersions();
   testFailedUpgrade();

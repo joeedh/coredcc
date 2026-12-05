@@ -51,7 +51,7 @@ struct BusChange {
  *   `objects["A"].x` and `objects.active.x` both see a change to A's x.
  * - What a dynamic hook looks at isn't known, so a watcher of a member that has one is
  * read at every flush that has changes.
- * - A path that fails to resolve reads as None with the error; it fires on the
+ * - A path that fails to resolve reads as Undefined with the error; it fires on the
  * transition, when the error becomes another, and when it resolves.
  *
  * - A **listener** is called at once, from inside `notify` and `notifyAll`. It is for

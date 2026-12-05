@@ -80,7 +80,7 @@ BlockHandle makeFull(World &w, BlockHandle a, BlockHandle b)
   test_assert(w.lib.writeRef(d->mesh, w.id(b)).ok());
   d->entries.append(entryOf("n", PropValue::ofInt(3)));
   d->entries.append(entryOf("p", pointerTo(w.id(b), "faces"), RefKind::Strong));
-  d->entries.append(entryOf("null", PropValue::nullPointer()));
+  d->entries.append(entryOf("null", PropValue()));
   d->entries.append(entryOf("weak", pointerTo(w.id(a)), RefKind::Weak));
   test_assert(d->bag.set("size", PropValue::ofFloat(2)).ok());
   test_assert(d->bagRefs.set(d->bag, "target", pointerTo(w.id(a))).ok());
@@ -201,7 +201,7 @@ static void test_unknown_kept()
   test_assert(d->parent.kind == RefKind::Weak); /* the cell keeps its own kind */
   test_assert(d->entries[0].raw.size() == 4 &&
               memcmp(d->entries[0].raw.data(), future, 4) == 0);
-  test_assert(d->entries.size() == 1 && d->entries[0].value.isNone());
+  test_assert(d->entries.size() == 1 && d->entries[0].value.isUndefined());
   test_assert(d->entries[0].unknownTag == 200 && d->entries[0].refs.size() == 2);
   test_assert(d->unread.size() == 3 && d->unread[0].unknownTag == 200);
   test_assert(d->unread[1].value == bag[1].value && d->unread[1].refs.size() == 1);

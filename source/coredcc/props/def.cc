@@ -162,8 +162,7 @@ PropertyDef::PropertyDef(PropKind kind, std::string_view apiName)
     default_ = PropValue::ofFlags(0);
     break;
   case PropKind::Pointer:
-    meta_ = TargetMeta{};
-    default_ = PropValue::nullPointer();
+    meta_ = TargetMeta{}; /* no default: Undefined */
     break;
   case PropKind::Collection:
     meta_ = TargetMeta{};
@@ -503,10 +502,14 @@ Status PropertyDef::validate() const
     }
   }
   if (kind_ == PropKind::Collection) {
-    return default_.isNone() ? Status() : fail("a Collection has no default value");
+    return default_.isUndefined() ? Status() : fail("a Collection has no default value");
   }
   if (std::string why; !detail::validateCompound(*this, why).ok()) {
     return fail(why);
+  }
+  /* A Pointer's default is a Pointer, or Undefined: none, with nothing to coerce. */
+  if (kind_ == PropKind::Pointer && default_.isUndefined()) {
+    return Status();
   }
   if (default_.type() != valueTypeFor(kind_)) {
     return fail(std::string("the default value is a ") +
@@ -806,7 +809,7 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
   case PropKind::Pointer:
     if (const StableRef *ref = v.tryPointer()) {
       const StructId want = def.target()->target;
-      if (!ref->isNull() && want && ref->type && ref->type != want) {
+      if (want && ref->type && ref->type != want) {
         return Status::error(StatusCode::TypeMismatch,
                              (std::string(def.apiName().c_str()) +
                               ": the pointer's target is of another struct type")
@@ -814,8 +817,8 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
       }
       return v;
     }
-    if (v.isNone()) {
-      return PropValue::nullPointer();
+    if (v.isUndefined()) {
+      return v; /* every Pointer may be empty, until the Optional marks */
     }
     return mismatch(def, v);
   case PropKind::Collection:

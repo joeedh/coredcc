@@ -30,6 +30,9 @@ Result<std::string>
 formatLiteral(const Runtime &rt, const PropertyDef &def, const PropValue &value)
 {
   std::string out;
+  if (def.kind() == PropKind::Pointer && value.isUndefined()) {
+    return std::string("\"\""); /* no pointer, as parsePointer reads it */
+  }
   if (def.kind() != PropKind::Collection && value.type() != valueTypeFor(def.kind())) {
     return bad(def,
                std::string("a ") + propValueTypeName(value.type()) + " isn't a value of a " +
@@ -406,8 +409,11 @@ Result<PropValue> parsePointer(Context &ctx, const PropertyDef &def, const RawVa
   }
   const std::string_view s = raw.scalar.text.c_str();
   const size_t start = s.find_first_not_of(" \t");
+  if (start == std::string_view::npos) {
+    return PropValue(); /* no pointer: whether it may be empty is setAt's to say */
+  }
   Result<PropValue> value = PropValue();
-  if (start == std::string_view::npos || s[start] == '@') {
+  if (s[start] == '@') {
     value = parseLiteral(
         rt, PropertyDef::pointerProp(def.apiName().c_str(), StructId()), raw);
   } else {
@@ -424,6 +430,9 @@ Result<PropValue> parsePointer(Context &ctx, const PropertyDef &def, const RawVa
   }
   if (!value.ok()) {
     return value.status();
+  }
+  if (value->isUndefined()) {
+    return PropValue(); /* a pointer member that is empty */
   }
   return coercePointer(rt, def, value->asPointer());
 }

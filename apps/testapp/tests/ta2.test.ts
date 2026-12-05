@@ -204,7 +204,7 @@ describe('TA2: the panel of a layout', () => {
     await value('panelSet', 'other', (await value('get', 'items["Ball"]')).$ref)
     assert.equal(await value('get', 'activeItem.other.name'), 'Ball')
     await value('panelSet', 'activeItem', ' ')
-    assert.equal(await value('get', 'activeItem'), null)
+    assert.equal(await value('get', 'activeItem'), undefined)
     assert.equal((await node('itemName')).valueKind, undefined)
     /* Through a path that leads elsewhere now. */
     await value('set', 'activeItem', await value('get', 'items["Ball"]'))

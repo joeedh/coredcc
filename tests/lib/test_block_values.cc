@@ -92,7 +92,7 @@ static void test_round_trip()
     test_assert(e->bag.isSet(name) && *e->bag.get(name) == *d->bag.get(name));
   }
   test_assert(e->entries[0].value == d->entries[0].value);
-  test_assert(e->entries[2].value.listItem(0).isNone());
+  test_assert(e->entries[2].value.listItem(0).isUndefined());
   /* The same bytes again. */
   Result<BlockPayload> again = writePayload(w.lib, h2);
   test_assert(again.ok() && again->bytes.size() == p->bytes.size() &&
@@ -225,10 +225,11 @@ static void test_newer_items_kept()
   test_assert(readPayload(w.lib, h, *p).ok());
   Doc *d = doc(w.lib, h);
   test_assert(d->unread.size() == 1 && !d->bag.isSet("faces"));
-  test_assert(d->unread[0].unknownTag == 13 && d->unread[0].value.isNone());
-  test_assert(d->unread[0].refs.size() == 2 && d->unread[0].raw.size() == faces.raw.size());
-  test_assert(memcmp(d->unread[0].raw.data(), faces.raw.data(), size_t(faces.raw.size())) ==
-              0);
+  test_assert(d->unread[0].unknownTag == 13 && d->unread[0].value.isUndefined());
+  test_assert(d->unread[0].refs.size() == 2 &&
+              d->unread[0].raw.size() == faces.raw.size());
+  test_assert(
+      memcmp(d->unread[0].raw.data(), faces.raw.data(), size_t(faces.raw.size())) == 0);
   /* Its references are the block's, so the collector and a remap see them. */
   test_assert(w.lib.usersOf(a).size() == 1 && w.lib.usersOf(b).size() == 1);
   Result<BlockPayload> again = writePayload(w.lib, h);

@@ -40,7 +40,7 @@ struct CommandDoc : Doc {
 
   PropValue ptr(BlockHandle h)
   {
-    return h ? detail::pointerTo(*lib, h) : PropValue::nullPointer();
+    return h ? detail::pointerTo(*lib, h) : PropValue();
   }
   Result<PropertyBag> run(const char *command, Inputs inputs = {})
   {

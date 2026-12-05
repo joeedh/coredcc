@@ -260,7 +260,7 @@ struct Fuzz {
   {
     for (int i = 0; i < int(d.interfaceSockets(SocketSide::Input).size()); i++) {
       const InterfaceSocket &s = d.interfaceSockets(SocketSide::Input)[i];
-      if (s.defaultValue.isNone()) {
+      if (s.defaultValue.isUndefined()) {
         test_assert(d.setInterfaceDefault(s.id, PropValue::ofFloat(0)).ok());
       }
     }

@@ -66,7 +66,14 @@ struct PointerWorld {
       test_assert(false);
       return StableRef();
     }
-    return r->get(name)->asPointer();
+    const StableRef *ref = r->get(name)->tryPointer();
+    return ref ? *ref : StableRef();
+  }
+  /* Whether `any` was given no pointer: Undefined. */
+  bool none(const std::string &args)
+  {
+    Result<PropertyBag> r = run(args);
+    return r.ok() && r->get("any")->isUndefined();
   }
 };
 
@@ -105,11 +112,10 @@ static void test_invocations()
   test_assert(p.got("brush", "brush='tool.activeBrush'").key.size() == 2);
   test_assert(p.got("brush", "brush='tool.brushes.active'").key.size() == 2);
 
-  /* Null: the default, the empty text, and a pointer that is null. */
-  test_assert(p.got("any", "").isNull() && p.got("any", "any=''").isNull() &&
-              p.got("any", "any=' '").isNull());
+  /* Undefined: the default, the empty text, and a pointer member that is empty. */
+  test_assert(p.none("") && p.none("any=''") && p.none("any=' '"));
   w.object(1).mesh.target = BlockId();
-  test_assert(p.got("any", "any='objects[1].data'").isNull());
+  test_assert(p.none("any='objects[1].data'"));
   /* LastUsed doesn't keep them. */
   test_assert(!p.got("any", "any='objects[0]'").isNull() && p.got("any", "").isNull());
   /* A reference needn't resolve: that is the command's business. */
@@ -174,9 +180,14 @@ static void test_literals()
     Result<Invocation> inv = parseInvocation("x(a=" + *lit + ")");
     test_assert(inv.ok());
     Result<PropValue> back = parseLiteral(rt, def, inv->args[0].value);
-    test_assert(back.ok() && back->asPointer() == ref);
+    test_assert(back.ok() &&
+                (ref.isNull() ? back->isUndefined() : back->asPointer() == ref));
   }
-  test_assert(*formatLiteral(rt, def, PropValue::nullPointer()) == "\"\"");
+  /* No pointer is "", and an absent value of another kind has no literal: not an abort.
+   */
+  test_assert(*formatLiteral(rt, def, PropValue()) == "\"\"");
+  test_assert(formatLiteral(rt, PropertyDef::intProp("i"), PropValue()).status().code() ==
+              StatusCode::InvalidArgument);
   test_assert(formatLiteral(rt, PropertyDef::collectionProp("c", kMod), PropValue())
                   .status()
                   .code() == StatusCode::Unsupported);

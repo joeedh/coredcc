@@ -38,7 +38,7 @@ static void test_block_commands()
   test_assert(in.set("block", *mesh).ok());
   Result<PropertyBag> del = s.ex.run(s.ctx, kDeleteBlockCommand, std::move(in));
   test_assert(del.ok() && *del->get("count") == PropValue::ofInt(1));
-  test_assert(*getValue(s.ctx, "objects[0].data") == PropValue::nullPointer());
+  test_assert(*getValue(s.ctx, "objects[0].data") == PropValue());
   test_assert(s.ex.undo(s.ctx).ok());
   test_assert(getValue(s.ctx, "objects[0].data.radius").ok());
 

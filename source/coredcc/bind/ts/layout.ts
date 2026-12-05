@@ -70,9 +70,10 @@ export interface LayoutIssue {
 }
 
 /** Whether the condition holds, as layout.h's conditionHolds, given its path's value from a
- * PathReader: of a Bool, a pointer, a number or a String. Without a value it doesn't. */
+ * PathReader: of a Bool, a pointer, a number or a String. An Undefined value (an empty pointer)
+ * doesn't hold, so its negation does; a path with an error holds neither way. */
 export function conditionHolds(condition: LayoutCondition, path: PathChange): boolean {
-  if (path.error || path.type === 'None') return false
+  if (path.error) return false
   const plain = path.type === 'Bool' || path.type === 'Int' || path.type === 'String' || path.type === 'Pointer'
   const on = plain && Boolean(path.value)
   return on !== (condition.not === true)
@@ -81,7 +82,7 @@ export function conditionHolds(condition: LayoutCondition, path: PathChange): bo
  * PathReader: see layout.h, "What isn't there". */
 export function containerIsThere(path: PathChange): boolean {
   if (path.error) return path.error.code === StatusCode.Unsupported
-  return path.type !== 'Pointer' || path.value !== null
+  return path.type !== 'Undefined'
 }
 
 /** The layout in `xml`. Throws a ScriptError with the position if it isn't one. */

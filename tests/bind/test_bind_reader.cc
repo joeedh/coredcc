@@ -41,7 +41,7 @@ static void test_read()
   test_assert(holds(r, 0, PropValue::ofFloat(0.5)) && holds(r, 1, PropValue::ofInt(4)));
   sc::ValueResult bad = sc::readerValue(r, 2);
   test_assert(!bad.status.ok() && bad.status.code() != StatusCode::FailedPrecondition &&
-              bad.value.isNone());
+              bad.value.isUndefined());
   for (int i : {-1, 3}) {
     test_assert(sc::readerValue(r, i).status.code() == StatusCode::OutOfRange);
   }
@@ -189,7 +189,8 @@ static void test_take()
   s.w.object(0).mesh.target = BlockId{};
   ctx.runtime().ext<ChangeBus>().notifyAll();
   test_assert(sc::flushChanges(ctx).value == 2);
-  test_assert(is(take(false), "[[5,1,\"v\",[0,-0.5,0]],[6,1,\"p\",null]]") &&
+  /* An empty pointer is Undefined, with no payload. */
+  test_assert(is(take(false), "[[5,1,\"v\",[0,-0.5,0]],[6,1,\"n\"]]") &&
               is(take(false), "[]"));
   test_assert(sc::readerTakeChanged(r) == -1);
   test_assert(sc::setValue(ctx, "tool.count", sc::makeInt(9)).ok());

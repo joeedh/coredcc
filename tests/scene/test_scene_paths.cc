@@ -72,7 +72,7 @@ void testObject()
   test_assert(read(d, p + "transformType") == PropValue::ofString("test.missing"));
 
   /* Links. */
-  test_assert(read(d, p + "parent") == PropValue::nullPointer());
+  test_assert(read(d, p + "parent") == PropValue());
   must(write(d, p + "parent", blockValue(d, b)));
   test_assert(d.lib->resolveRef(d.obj(a).parent.cell()) == b);
   test_assert(read(d, p + "parent.name") == PropValue::ofString("b"));
@@ -85,12 +85,12 @@ void testObject()
   must(write(d, p + "parent", blockValue(d, h))); /* a host's kind of object */
   test_assert(d.lib->resolveRef(d.obj(a).parent.cell()) == h);
   test_assert(!write(d, p + "parent", blockValue(d, shape)).ok());
-  must(write(d, p + "parent", PropValue::nullPointer()));
+  must(write(d, p + "parent", PropValue()));
   test_assert(d.obj(a).parent.cell().isNull());
   must(write(d, p + "data", blockValue(d, shape)));
   test_assert(d.lib->resolveRef(d.obj(a).data.cell()) == shape);
   test_assert(!write(d, p + "data", blockValue(d, b)).ok());
-  must(write(d, p + "data", PropValue::nullPointer()));
+  must(write(d, p + "data", PropValue()));
   test_assert(d.obj(a).data.cell().isNull());
 }
 
@@ -128,7 +128,7 @@ void testScene()
   test_assert(objects.lookup(holder, *d.ctx, k).data == item.data);
 
   /* The active object: a member of the scene, also a host's. */
-  test_assert(read(d, "scene.activeObject") == PropValue::nullPointer());
+  test_assert(read(d, "scene.activeObject") == PropValue());
   test_assert(readError(d, "scene.objects.active") == StatusCode::NotFound);
   must(write(d, "scene.objects.active", blockValue(d, b)));
   test_assert(d.sc().active(*d.lib) == b &&
@@ -140,7 +140,7 @@ void testScene()
                       "isn't in the scene"));
   test_assert(!write(d, "scene.activeObject", blockValue(d, d.scene)).ok());
   test_assert(d.sc().active(*d.lib) == h);
-  must(write(d, "scene.objects.active", PropValue::nullPointer()));
+  must(write(d, "scene.objects.active", PropValue()));
   test_assert(!d.sc().active(*d.lib) && d.sc().activeCell().isNull());
 
   /* The selection. */

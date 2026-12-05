@@ -23,10 +23,11 @@ namespace coredcc {
  * - String: a quoted string;
  * - Enum: the item's key; Flags: `"A|B"`, or `0` for none;
  * - vectors, Quat and Mat4: a tuple of numbers;
- * - Pointer: its text (api/ref_text.h), quoted; `""` for null;
+ * - Pointer: its text (api/ref_text.h), quoted; `""` for none (Undefined);
  * - List: `[a, b]`, each item as its def writes it; StructValue: `{name=value name=value}`;
  *   Bytes: `x"00ff"`.
- * Collection is Unsupported. An Enum value with no item is InvalidArgument.
+ * Collection is Unsupported. An Enum value with no item is InvalidArgument, and so is an
+ * Undefined value of any kind but Pointer.
  */
 Result<std::string>
 formatLiteral(const Runtime &rt, const PropertyDef &def, const PropValue &value);
@@ -50,7 +51,8 @@ Result<PropValue> coercePointer(Runtime &rt, const PropertyDef &def, StableRef r
  * As above for a Pointer, in a Context: the string is a reference's text, or a datapath,
  * which is resolved now (with the Context's prefix). A datapath names a struct, or a
  * Pointer member, whose target is meant. A target whose struct inherits from the def's is
- * accepted.
+ * accepted. Empty text, and a Pointer member that is empty, give Undefined without a
+ * check: setting it on the input decides whether it may be empty.
  */
 Result<PropValue> parsePointer(Context &ctx, const PropertyDef &def, const RawValue &raw);
 

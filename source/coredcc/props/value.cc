@@ -18,8 +18,8 @@ using litestl::util::string;
 const char *propValueTypeName(PropValue::Type type)
 {
   switch (type) {
-  case PropValue::Type::None:
-    return "None";
+  case PropValue::Type::Undefined:
+    return "Undefined";
   case PropValue::Type::Bool:
     return "Bool";
   case PropValue::Type::Int:
@@ -82,7 +82,7 @@ PropValue::Type valueTypeFor(PropKind kind)
   case PropKind::Pointer:
     return PropValue::Type::Pointer;
   case PropKind::Collection:
-    return PropValue::Type::None;
+    return PropValue::Type::Undefined;
   case PropKind::List:
     return PropValue::Type::List;
   case PropKind::StructValue:
@@ -90,7 +90,7 @@ PropValue::Type valueTypeFor(PropKind kind)
   case PropKind::Bytes:
     return PropValue::Type::Bytes;
   }
-  return PropValue::Type::None;
+  return PropValue::Type::Undefined;
 }
 
 int valueComponentCount(PropValue::Type type)
@@ -107,7 +107,7 @@ int valueComponentCount(PropValue::Type type)
     return 4;
   case PropValue::Type::Mat4:
     return 16;
-  case PropValue::Type::None:
+  case PropValue::Type::Undefined:
   case PropValue::Type::Bool:
   case PropValue::Type::Int:
   case PropValue::Type::String:
@@ -135,7 +135,7 @@ void *PropValue::cloneHeap() const
   case Type::Struct:
   case Type::Bytes:
     return compoundShare();
-  case Type::None:
+  case Type::Undefined:
   case Type::Bool:
   case Type::Int:
   case Type::Float:
@@ -167,7 +167,7 @@ void PropValue::freeHeap()
   case Type::Bytes:
     compoundRelease();
     break;
-  case Type::None:
+  case Type::Undefined:
   case Type::Bool:
   case Type::Int:
   case Type::Float:
@@ -195,7 +195,7 @@ size_t PropValue::heapBytes() const
   case Type::Struct:
   case Type::Bytes:
     return compoundHeapBytes();
-  case Type::None:
+  case Type::Undefined:
   case Type::Bool:
   case Type::Int:
   case Type::Float:
@@ -218,7 +218,7 @@ PropValue::PropValue(const PropValue &b) : type_(b.type_), heap_(b.cloneHeap())
 PropValue::PropValue(PropValue &&b) noexcept : type_(b.type_), heap_(b.heap_)
 {
   memcpy(d_, b.d_, sizeof(d_));
-  b.type_ = Type::None;
+  b.type_ = Type::Undefined;
   b.heap_ = nullptr;
 }
 
@@ -238,7 +238,7 @@ PropValue &PropValue::operator=(PropValue &&b) noexcept
     type_ = b.type_;
     memcpy(d_, b.d_, sizeof(d_));
     heap_ = b.heap_;
-    b.type_ = Type::None;
+    b.type_ = Type::Undefined;
     b.heap_ = nullptr;
   }
   return *this;
@@ -348,11 +348,12 @@ PropValue PropValue::ofFlags(uint64_t v)
 PropValue PropValue::ofPointer(StableRef ref)
 {
   PropValue p;
+  /* No Pointer value holds a null ref: absence is Undefined. */
+  if (ref.isNull()) {
+    return p;
+  }
   p.type_ = Type::Pointer;
-  /* One spelling of null, so every null Pointer compares equal. */
-  p.heap_ = ref.isNull()
-                ? litestl::alloc::New<StableRef>("coredcc::PropValue ref")
-                : litestl::alloc::New<StableRef>("coredcc::PropValue ref", std::move(ref));
+  p.heap_ = litestl::alloc::New<StableRef>("coredcc::PropValue ref", std::move(ref));
   return p;
 }
 
@@ -453,7 +454,7 @@ bool PropValue::operator==(const PropValue &b) const
     return false;
   }
   switch (type_) {
-  case Type::None:
+  case Type::Undefined:
     return true;
   case Type::Bool:
     return b_ == b.b_;
@@ -489,7 +490,7 @@ uint64_t PropValue::computeHash() const
     h = detail::fnv1a64(std::string_view(static_cast<const char *>(p), n), h);
   };
   switch (type_) {
-  case Type::None:
+  case Type::Undefined:
     break;
   case Type::Bool:
     bytes(&b_, sizeof(b_));
@@ -551,8 +552,8 @@ std::string PropValue::toString() const
 {
   std::string out;
   switch (type_) {
-  case Type::None:
-    return "None";
+  case Type::Undefined:
+    return "Undefined";
   case Type::Bool:
     return b_ ? "true" : "false";
   case Type::Int:

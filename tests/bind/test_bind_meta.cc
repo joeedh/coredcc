@@ -230,8 +230,9 @@ static void test_other_kinds()
               hasField(scene, "objects", "\"target\":\"Object\""));
   test_assert(hasField(scene, "objects[0].data", "\"kind\":\"Pointer\"") &&
               hasField(scene, "objects[0].data", "\"target\":\"Mesh\""));
+  /* A Pointer has no default. */
   test_assert(hasField(scene, "objects[0].data", "\"readOnly\":false") &&
-              hasField(scene, "objects[0].data", "\"default\":null}"));
+              pathMeta(scene, "objects[0].data")->find("default") == std::string::npos);
   test_assert(hasField(scene, "objects[0].mod", "\"readOnly\":true"));
   test_assert(pathMeta(scene, "objects[0].name")->find("maxLength") == std::string::npos);
   test_assert(hasField(scene, "tool.version", "\"readOnly\":true"));
@@ -349,17 +350,18 @@ static void test_facades()
   test_assert(keys("nope", PropValue::ofEnum(1)).status.code() == StatusCode::NotFound);
 
   /* Pointers as text. */
-  test_assert(sc::makeNullPointer() == PropValue::nullPointer());
+  test_assert(sc::makeUndefined() == PropValue());
   test_assert(sc::makeFlags(-1) == PropValue::ofFlags(UINT64_MAX));
   sc::ValueResult p = sc::makePointer(ctx, "@owner(tool).brushes['A'] : Brush");
   test_assert(p.status.ok() && p.value.asPointer().key.size() == 2);
   test_assert(strcmp(sc::pointerText(ctx, p.value).value.c_str(),
                      "@owner(tool).brushes[\"A\"] : Brush") == 0);
-  test_assert(sc::pointerText(ctx, sc::makeNullPointer()).value.size() == 0);
+  test_assert(sc::pointerText(ctx, sc::makeUndefined()).status.code() ==
+              StatusCode::InvalidArgument);
   test_assert(sc::pointerText(ctx, sc::makeInt(1)).status.code() ==
               StatusCode::InvalidArgument);
   test_assert(sc::makePointer(ctx, "nope").status.code() == StatusCode::InvalidArgument);
-  test_assert(sc::makePointer(ctx, "").value == PropValue::nullPointer());
+  test_assert(sc::makePointer(ctx, "").value == PropValue());
 
   /* A gesture folds; another one, and none, don't. */
   const int64_t drag = sc::beginGesture(ctx).value;

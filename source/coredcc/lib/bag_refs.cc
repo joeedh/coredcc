@@ -12,8 +12,7 @@ namespace {
 const StableRef *blockPointer(const PropValue &v)
 {
   const StableRef *ref = v.tryPointer();
-  return ref && !ref->isNull() && ref->owner.kind == OwnerKey::Kind::Block ? ref
-                                                                           : nullptr;
+  return ref && ref->owner.kind == OwnerKey::Kind::Block ? ref : nullptr;
 }
 
 } // namespace
@@ -76,7 +75,7 @@ PropValue BagRefs::value(const PropertyBag &bag, int index) const
   }
   const StableRef *ref = blockPointer(v);
   if (c->isNull()) {
-    return ref ? PropValue::nullPointer() : v;
+    return ref ? PropValue() : v;
   }
   StableRef out;
   if (ref) {

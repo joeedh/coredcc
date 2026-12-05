@@ -541,7 +541,7 @@ void testActor()
   test_assert(d.read(p + "name") == PropValue::ofString("a"));
   test_assert(d.read(p + "transformType") == PropValue::ofString(kTrsTransform));
   test_assert(d.read(p + "data") == d.ptr(shape));
-  test_assert(d.read(p + "parent") == PropValue::nullPointer());
+  test_assert(d.read(p + "parent") == PropValue());
   test_assert(d.read(p + "transform.location") == PropValue::ofVec3(1, 0, 0));
   test_assert(d.read("scene.objects[\"b\"].transform.location") ==
               PropValue::ofVec3(2, 0, 0));
@@ -565,7 +565,7 @@ void testActor()
                       StatusCode::FailedPrecondition,
                       "ancestor"));
   must(setValue(*d.ctx, p + "parent", d.ptr(o)));
-  must(setValue(*d.ctx, p + "parent", PropValue::nullPointer()));
+  must(setValue(*d.ctx, p + "parent", PropValue()));
   test_assert(d.actor(a).info.parent.isNull());
   must(setValue(*d.ctx, p + "locks", text("location rotationEuler.1")));
   test_assert(d.actor(a).info.locks ==

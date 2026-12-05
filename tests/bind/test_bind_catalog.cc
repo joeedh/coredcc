@@ -128,7 +128,7 @@ void test_small()
       "{\"name\":\"Root\",\"uiName\":\"The Root\",\"parent\":\"Base\",\"members\":["
       "{\"kind\":\"Pointer\",\"readOnly\":true,\"targets\":[\"Base\",\"Root\"],\"name\":"
       "\"any\","
-      "\"uiName\":\"Any\",\"access\":[],\"ui\":{},\"default\":null},"
+      "\"uiName\":\"Any\",\"access\":[],\"ui\":{}},"
       "{\"kind\":\"Collection\",\"readOnly\":true,\"active\":false,\"name\":\"list\","
       "\"uiName\":"
       "\"List\",\"access\":[],\"ui\":{},\"target\":\"Base\"},"

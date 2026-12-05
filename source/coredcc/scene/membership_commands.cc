@@ -92,7 +92,7 @@ Result<Vector<BlockHandle>> targetObjects(Context &ctx)
   if (!s.ok()) {
     return s.status();
   }
-  if (!ctx.inputs()->get("objects")->isNone()) {
+  if (!ctx.inputs()->get("objects")->isUndefined()) {
     Result<Vector<BlockHandle>> named = objectsOf(ctx);
     if (named.ok() && named->size() == 0) {
       return Status::error(StatusCode::FailedPrecondition, "objects: no object is named");
@@ -144,7 +144,7 @@ void Skips::output(Context &ctx) const
 Result<BlockHandle> blockOf(Context &ctx, const char *input)
 {
   const StableRef *ref = ctx.inputs()->get(input)->tryPointer();
-  if (!ref || ref->owner.isNull()) {
+  if (!ref) {
     return BlockHandle();
   }
   const Library *lib = ctx.library();
@@ -328,7 +328,7 @@ struct Link {
       return h.status();
     }
     Vector<BlockHandle> out;
-    if (ctx.inputs()->get("objects")->isNone()) {
+    if (ctx.inputs()->get("objects")->isUndefined()) {
       if (!*h) {
         return failed("object: no such block");
       }
@@ -563,7 +563,7 @@ struct Select {
     if (!h.ok()) {
       return h.status();
     }
-    if (!ctx.inputs()->get("objects")->isNone()) {
+    if (!ctx.inputs()->get("objects")->isUndefined()) {
       if (*h) {
         return Status::error(StatusCode::InvalidArgument,
                              "both object and objects are given");

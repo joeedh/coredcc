@@ -74,7 +74,8 @@ struct KeySegment {
  * Undo records address a property this way; component (`location[2]`) and flag-key
  * accesses refer to the whole member. A Pointer value addresses a struct instance, and
  * `type` names its struct, so a Pointer property can check its target. A null
- * StableRef (no owner) is the null Pointer value.
+ * StableRef (no owner) addresses nothing; as a value it is Undefined
+ * (PropValue::ofPointer), since no Pointer value holds one.
  */
 struct StableRef {
   OwnerKey owner;

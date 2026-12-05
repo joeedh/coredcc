@@ -126,10 +126,10 @@ public:
   bool isLinked(int i) const;
   bool isLinked(std::string_view name) const;
 
-  /** A param's value; null when there is no such param. A Pointer param's is None: use
-   * paramBlock. */
+  /** A param's value; null when there is no such param. A Pointer param's is Undefined:
+   * use paramBlock. */
   const PropValue *param(std::string_view name) const;
-  /** useBlock of a Pointer param's target. Nothing is recorded for a null pointer. */
+  /** useBlock of a Pointer param's target. Nothing is recorded for an empty one. */
   BlockUse paramBlock(std::string_view name, ChangeAspects aspects = kAllAspects);
 
   /** A block, recorded as a dependency: the node runs again when it changes, appears or

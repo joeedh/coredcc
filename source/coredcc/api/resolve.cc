@@ -626,7 +626,7 @@ Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
   if (m.kind() == MemberKind::Pointer) {
     PointerRef target = m.pointer().get(rp.ptr, ctx);
     if (target.isNull()) {
-      return PropValue::nullPointer();
+      return PropValue();
     }
     Result<StableRef> addr = addressOf(ctx, rp, target);
     if (!addr.ok()) {
@@ -731,24 +731,22 @@ Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 {
   const ApiMember &m = *rp.member;
   PointerRef target;
-  if (!value.isNone()) {
+  if (!value.isUndefined()) {
     const StableRef *ref = value.tryPointer();
     if (!ref) {
       return err(StatusCode::TypeMismatch,
                  std::string(m.name()) + ": expected a Pointer, got " +
                      propValueTypeName(value.type()));
     }
-    if (!ref->isNull()) {
-      Result<ResolvedPath> t = resolve(ctx, *ref);
-      if (!t.ok()) {
-        return t.status();
-      }
-      if (t->kind != ResolvedPath::Kind::Struct) {
-        return err(StatusCode::TypeMismatch,
-                   std::string(m.name()) + ": the value isn't a struct");
-      }
-      target = t->ptr;
+    Result<ResolvedPath> t = resolve(ctx, *ref);
+    if (!t.ok()) {
+      return t.status();
     }
+    if (t->kind != ResolvedPath::Kind::Struct) {
+      return err(StatusCode::TypeMismatch,
+                 std::string(m.name()) + ": the value isn't a struct");
+    }
+    target = t->ptr;
   }
   if (!target.isNull()) {
     const PointerAccessor &pa = m.pointer();

@@ -37,7 +37,7 @@ bool isValueField(const BlockEntry &e, const char *name, PropValue::Type type)
 
 bool isRefField(const BlockEntry &e, const char *name)
 {
-  return isNamed(e, name) && e.unknownTag == 0 && e.value.isNone();
+  return isNamed(e, name) && e.unknownTag == 0 && e.value.isUndefined();
 }
 
 bool takeRef(const BlockEntry &e, const char *name, RefCell &cell)

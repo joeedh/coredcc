@@ -49,8 +49,9 @@ struct ValueAccessor {
 
 /** A Pointer member: a nested struct, static or resolved per instance. */
 struct PointerAccessor {
-  /** The target, with its owner set when it lives in another block. A null `data` is a
-   * null pointer. The type may be left null: `target` or `refine` supplies it. */
+  /** The target, with its owner set when it lives in another block. A null `data` is no
+   * target, which reads as Undefined. The type may be left null: `target` or `refine`
+   * supplies it. */
   litestl::util::function<PointerRef(const PointerRef &self, Context &ctx)> get;
   /** Optional: makes the pointer settable (a null target clears it). */
   litestl::util::function<Status(

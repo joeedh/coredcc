@@ -374,9 +374,9 @@ test('large lists cross in one call each way', () => {
    * are loose enough for a Debug build on a busy machine. */
   console.log(`100,000 floats there and back: ${tFloats.toFixed(1)} ms; ints through a command: ${tInts.toFixed(1)} ms`)
   assert.ok(tFloats < 2000 && tInts < 4000, `${tFloats} ms, ${tInts} ms`)
-  /* A pointer inside a list is a value in memory, and reads back as a Ref. */
+  /* A pointer inside a list is a value in memory, and reads back as a Ref; null is an absent item. */
   const cube = cdcc.get(ctx, 'items["Cube"]') as Ref
   const refs = through(list([cube, null])).back as Value[]
   assert.ok(refs[0] instanceof Ref && (refs[0] as Ref).text === cube.text)
-  assert.equal(refs[1], null)
+  assert.ok(refs.length === 2 && refs[1] === undefined)
 })

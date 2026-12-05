@@ -42,9 +42,9 @@ export interface ObjectTypeSpec {
   localBounds?(key: number): ArrayLike<number> | null
   /** The object's block is gone for good. */
   release?(key: number): void
-  /** coredcc's parent of the object is now `parent` (null for none). `parentKey` is its key when the parent is
-   * a script's object too. */
-  setParent?(key: number, parent: Ref | null, parentKey: number | undefined): void
+  /** coredcc's parent of the object is now `parent` (undefined for none). `parentKey` is its key when the
+   * parent is a script's object too. */
+  setParent?(key: number, parent: Ref | undefined, parentKey: number | undefined): void
   /** Its ObjectFlags are now `flags`. */
   setFlags?(key: number, flags: number): void
   /** Its locks are now `locks`: bit i locks channel i. */
@@ -91,7 +91,7 @@ class ObjectAdapter {
   }
   setParent(key: number, parent: string, parentKey: number): Status | undefined {
     return this.statusOf(() => {
-      const ref = parent === '' ? null : new Ref(parent)
+      const ref = parent === '' ? undefined : new Ref(parent)
       sync('setParent', this.spec.setParent!(key, ref, Number.isNaN(parentKey) ? undefined : parentKey) as void)
     })
   }

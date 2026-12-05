@@ -579,7 +579,7 @@ ApiStruct paramsStruct(const NodeType &type)
     const PropValue unset = p.def.defaultValue();
     a.get = [name, unset](const PointerRef &self, Context &) {
       const PropValue v = nodeOf(self).def().paramValue(nodeOf(self), name);
-      return v.isNone() ? unset : v;
+      return v.isUndefined() ? unset : v;
     };
     a.set = [name](const PointerRef &self, Context &, const PropValue &v) {
       return nodeOf(self).def().setParam(nodeOf(self).id(), name, v);

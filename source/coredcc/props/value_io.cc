@@ -21,8 +21,8 @@ constexpr size_t kMinEntryBytes = 9; /* a name, a tag and an empty body */
 PropValue::Type valueType(ValueTag tag)
 {
   switch (tag) {
-  case ValueTag::None:
-    return PropValue::Type::None;
+  case ValueTag::Undefined:
+    return PropValue::Type::Undefined;
   case ValueTag::Bool:
     return PropValue::Type::Bool;
   case ValueTag::Int:
@@ -54,7 +54,7 @@ PropValue::Type valueType(ValueTag tag)
   case ValueTag::Bytes:
     return PropValue::Type::Bytes;
   }
-  return PropValue::Type::None;
+  return PropValue::Type::Undefined;
 }
 
 void writeRef(BytesWriter &out, const StableRef &ref, ValueCodec &codec)
@@ -155,8 +155,8 @@ StableRef readRef(BytesReader &in, ValueCodec &codec)
 ValueTag valueTag(PropValue::Type type)
 {
   switch (type) {
-  case PropValue::Type::None:
-    return ValueTag::None;
+  case PropValue::Type::Undefined:
+    return ValueTag::Undefined;
   case PropValue::Type::Bool:
     return ValueTag::Bool;
   case PropValue::Type::Int:
@@ -188,7 +188,7 @@ ValueTag valueTag(PropValue::Type type)
   case PropValue::Type::Bytes:
     return ValueTag::Bytes;
   }
-  return ValueTag::None;
+  return ValueTag::Undefined;
 }
 
 bool isKnownValueTag(uint8_t tag)
@@ -299,7 +299,7 @@ void writePart(BytesWriter &out, const PropValue &v, ValueCodec &codec)
 void writeValueBody(BytesWriter &out, const PropValue &v, ValueCodec &codec)
 {
   switch (v.type()) {
-  case PropValue::Type::None:
+  case PropValue::Type::Undefined:
     break;
   case PropValue::Type::Bool:
     out.boolean(v.asBool());
@@ -434,7 +434,7 @@ PropValue readBody(BytesReader &in, ValueTag tag, ValueCodec &codec, int depth)
   }
   PropValue v;
   switch (tag) {
-  case ValueTag::None:
+  case ValueTag::Undefined:
     break;
   case ValueTag::Bool:
     v = PropValue::ofBool(in.boolean());
