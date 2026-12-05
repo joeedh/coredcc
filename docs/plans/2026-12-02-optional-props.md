@@ -439,8 +439,8 @@ defs. They are in O2, since A2's P1 waits on O2.
     since no null Pointer value exists.
   - `coerce(rt, …)` narrows through `isA` at every depth. Narrowing rewrites a ref's type (`literal.cc:435`), and
     `StableRef::operator==` compares types (`props/ref.cc:87`), so the narrowed list is a new payload and isn't
-    `==` the one given. Code that asks "same targets?" compares refs by handle (a `sameTarget` helper), not by
-    `==`.
+    `==` the one given. Code that asks "same targets?" compares refs by handle with `sameTarget`, which O2
+    adds beside `StableRef` in `props/ref.h` so that A2's P1 can use it, not with `==`.
   - **What P1 must do in files:** an absent item carries no reference, so the loader makes its empty cell by
     walking the def; and a list whose pointers are all absent must still keep its entry whole on a V3–V5 build,
     for example by writing absent Pointer items with tag 16 and no reference, not tag 0. P1 chooses the form.
