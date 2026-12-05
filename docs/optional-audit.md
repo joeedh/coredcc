@@ -65,6 +65,11 @@ Also, for each command:
 - **Outputs without an explicit default:** Optional if some successful run leaves them unset, an explicit
   default if the implicit one is meant, and otherwise left as they are, since an unset one now fails the run
   (plan §4.3, OQ-O15).
+- **Known outputs to decide:** `core.stroke.apply`'s `samples` (Int, no default, `tool/stroke_command.cc:300`),
+  which nothing writes: Optional or removed, or every stroke fails from O3.
+- **Node types' Pointer params** become Optional when the node type registers (plan §4.2), the test fixtures'
+  included (`tests/graph/def_fixture.h:41-42`, `foreach_fixture.h:157-168`, `random_world.h:241`,
+  `test_graph_api.cc:31`, `:353`, `tests/bench/bench_graph.cc:141`).
 - **Struct-value inputs:** each field without an explicit default is required, so a caller that leaves it out
   is refused (plan §4.5). Give a default to a field that callers may leave out.
 - **Sub-runs of an instance** pass `def.newInputs()` (`command/executor.h:452` at `2aadbec`). `runGraphEdit` sets `name` only
@@ -92,7 +97,8 @@ Paths are under UberTopo's `source/ubertopo/`:
 
 forgedcc relies on "empty means none" (paths under `C:\dev\forgedcc`; master at review 4, 2026-12-04):
 - `kits/renderkit/src/camera.cc:432-440`: `render.scene.setCamera`'s `camera` input ("Leave the camera empty");
-- `kits/renderkit/src/slot.cc:237-238`: Assign Material's `material` input ("Leave the material empty to remove");
+- `kits/renderkit/src/slot.cc:237-238`: Assign Material's `material` input ("Leave the material empty to remove"),
+  and its `target` input (`slot.cc:237`);
 - `camera.cc:428` and `slot.cc:227`: the `camera` and slot `material` members, whose getters return
   `PointerRef()` when empty: Optional, or they read Internal errors from O3;
 - look_at's `object` input, and the `object` and `material` outputs;

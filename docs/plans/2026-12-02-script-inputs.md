@@ -1,8 +1,8 @@
 # Script inputs and `fromContext` (2026-12-02)
 
-- **Status:** draft v5, after four fresh-context reviews (§9). v5 answers review 4, with the owner's decisions of
-  2026-12-05 (OQ-O17, OQ-O18), and adds script inputs of A2's three kinds (§4.4), since A2 landed first. v5
-  hasn't been reviewed.
+- **Status:** draft v6, after five fresh-context reviews (§9). v5 answered review 4, with the owner's decisions
+  of 2026-12-05 (OQ-O17, OQ-O18), and added script inputs of A2's three kinds (§4.4), since A2 landed first. v6
+  answers review 5; it needed no new decision from the owner. v6 hasn't been reviewed.
 - **Split (2026-12-02)** out of `2026-12-02-optional-props.md`, which keeps `Undefined`, Optional on any kind,
   required inputs and the audit (O1–O3). This plan holds the script input specs, `fromContext` and TS typing
   (O5, O6). The stage names, the claim numbers and the OQ numbers stay as they were.
@@ -123,9 +123,11 @@ captures, as that plan's §4.3 already lists (OQ-O8).
   - **a Pointer member with `refine` and `candidates` but no `target`** (`api/struct.h:57-62`,
     `api/static_resolve.cc:155-162`): the single candidate if there is one, else refused. Nothing in `source/`
     has one today;
-  - **the definition is the declared struct's own member.** An override in a subtype may narrow a Pointer's
-    target (optional-props §4.2), and the capture checks the real target with `isA` anyway, so a narrower
-    override is no ambiguity. Members of the same name that differ in kind, unit, numeric meta or items (the
+  - **the definition is the declared struct's own member,** or, for a member only subtypes have
+    (`transform.location` exists only on TransformChannels' subtypes, `trs.cc:145`), the one those subtypes
+    agree on. An override in a subtype may narrow a Pointer's target (optional-props §4.2), and the capture
+    checks the real target with `isA` anyway, so a narrower override is no ambiguity. Define-time checks see
+    the subtypes registered by then; one registered later that disagrees fails at capture. Members of the same name that differ in kind, unit, numeric meta or items (the
     path crossed a struct whose subtypes declare it differently; graph socket structs declare `value` per type,
     `graph/api.cc:346`) are refused at define time, naming them. `PropertyDef::sameAs` isn't used for this,
     since it also compares `uiName` and the description (`props/def.cc:382-391`).
@@ -153,9 +155,13 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     flag) before the run, so `start` captures it from the context of now. A redo panel offers "use the current
     active object" through this. A name that isn't a `fromContext` input is InvalidArgument. Invocation text
     needs nothing: it describes fresh runs, which always capture an input they don't give.
-  - **An explicit `null` means what it means on any input** (optional-props §4.1): given as unset on an Optional
-    input, which is then not captured, and refused on a required one (optional-props §5 item 1). v4 had made it
-    mean "capture again", which overloaded a value with an action and contradicted optional-props.
+  - **An explicit `null` means what it means on any input** (optional-props §4.1): on an Optional input it is
+    optional-props' "given as unset" state (its §4.2), which `start` doesn't capture, and on a required one it
+    is refused (optional-props §5 item 1). v4 had made it mean "capture again", which overloaded a value with
+    an action and contradicted optional-props.
+  - **`recapture` and a given value for the same name** is InvalidArgument. A recapture reads the context after
+    `rerunHead` has undone the head, not the one a redo panel showed before; `docs/script-hosts.md` says so.
+    `rerunHead`'s pre-check skips the entries it will capture (optional-props §4.3).
   - **`lastCommand()`** also returns `captured: string[]` when some input was captured, so a host that repeats
     a command with `lastCommand().inputs` can leave the captured ones out rather than pass stale values as given
     (`bind/ts/run.ts:154-156`). The key is left out when nothing was captured, so the `deepEqual` checks of
@@ -170,18 +176,29 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     key or enum key gives (`api/struct.cc:205-211`, `resolve.cc:228`), so a typo, or a Context whose root has
     no `scene`, would otherwise run an Optional input with `Undefined` every time.
     - **The path is checked statically against the Context root's type** at the first capture under that root
-      type, and the result is kept per input and root type. A member that isn't there, or a root without the
-      first step, fails the run, naming the path and the root type.
-    - **At run time, only an empty step captures nothing:** walking through an empty Pointer member, `.active`
-      with no active item, or an `Undefined` trailing member (`api/resolve.cc:613-617`). The resolver says
-      which step failed and why, so the capture can tell. A missing collection key (`toolSettings["typo"]`),
-      which the static check can't see, fails the run.
+      type, and the result is kept per input and root type. A member that no struct in the path's family has
+      (a typo), or a root without the first step, fails the run, naming the path and the root type. The static
+      resolver accepts a path that fits any subtype, so this catches typos, not members that only some
+      subtypes have.
+    - **At run time, an empty step captures nothing:** walking through an empty Pointer member, `.active` with
+      no active item, an `Undefined` trailing member (`api/resolve.cc:613-617`), or a member that the struct
+      met at run time lacks though a subtype has it (`scene.objects.active.radius` when the active object is a
+      plain `coredcc.Object`). The resolver says which step failed and why: `walkPath`'s branches tell an unknown
+      member from a null pointer, and `.active` with nothing active from a missing key by `sub.kind`, so the
+      reason is computed there.
+    - **A missing collection key or an index past the end fails the run.** Collections with a `staticItem`,
+      such as `toolSettings` (`tool/settings.cc:227-232`), catch a wrong key statically; others
+      (`scene.objects["Nope"]`, the test app's `items["nope"]`) only at run time.
+    - A script getter that fails during the capture may leave a sticky error; the capture collects it right
+      after resolving, so it fails the run rather than reading as "nothing there".
     - Nothing captured: required, the run is refused, naming the path; Optional, it runs with `Undefined`.
       **Any other error,** a wrong type included, fails the run. A capture marks the input as set, as the
       re-run plan's §4.3 asks.
 - **Value members** (OQ-O9, decided 2026-12-02): `fromContext('scene.frame')`,
   `fromContext('toolSettings["core.tool.stroke"].radius')`, a component, an enum or flags member.
-  - **What a path may end in:** a value member, A2's three kinds included (§4.4); a component (`location[1]`),
+  - **What a path may end in:** for a Pointer input, a Pointer member, `.active`, or a collection item
+    (`scene.objects["Cube"]`, `scene.objects[0]`), which captures that item's ref. For a value input: a value
+    member, A2's three kinds included (§4.4); a component (`location[1]`),
     which gives a Float with the member's numeric meta; an enum key (`flags[HIDE]`, an EnumKey, not the
     StringKey `flags["HIDE"]`), which gives a Bool; a collection's `.length`, which gives an Int. Not a path
     into a list or struct value (above).
@@ -194,10 +211,12 @@ captures, as that plan's §4.3 already lists (OQ-O8).
     the owner, is refused at define time, and a dynamic numeric member keeps its kind and unit but not its hard
     range.
   - **C++ commands declare the input,** and the capture checks it against the member, as for Pointers.
-  - **At capture,** with `rp.member->def()` (no hook is called): the kind must be equal (Float for a
-    component), and the unit family too; Enum and Flags values map by key, which catches two item lists that
-    drifted apart, and a key the input's items lack fails the run, naming it. So a C++ input bound to a dynamic
-    Enum or Flags member works while the member's keys are among the input's, and fails clearly when not.
+  - **At capture,** with the member's effective def (`effectiveDef(ctx, rp)`, as `getMeta` uses it: the struct
+    instance is at hand, so its hook is safe to call there; only the bag's copy of a def drops hooks): the kind
+    must be equal (Float for a component), and the unit family too; Enum and Flags values map by key, which
+    catches two item lists that drifted apart, and a key the input's items lack fails the run, naming it. So a C++
+    input bound to a dynamic Enum or Flags member, such as the test app's `focus` (`testapp/host.cc:342-346`),
+    works while the member's keys are among the input's, and fails clearly when not.
     Then `coerce` runs, and the result must equal the value read, with refs compared by handle, since narrowing
     rewrites a ref's type. If it doesn't, the run fails, naming the path.
     `coerce` would otherwise clamp to the hard range (`props/def.cc:677`, `:691`, `:722`), broadcast a scalar
@@ -226,7 +245,9 @@ captures, as that plan's §4.3 already lists (OQ-O8).
   (`:16`) returns false for them, which also keeps them out of `commandDefaults` (`:322`). A2 already changed
   `storable()` (it uses `holdsPointer()`, and refuses the three kinds); this adds one clause to it. An old
   preferences line for an input that has become `fromContext` is dropped by `put`, not applied.
-- **Cost:** one `resolve` per `fromContext` input per `start`, so per `canRun` too: about a short `get`, or one
+- **Cost:** one `resolve` per `fromContext` input per `start`, so per `canRun` too. A whole List member is read,
+  coerced and compared each time: about 1.4 ms for a conforming list of 100,000 items (A2's V7), per button per
+  poll, which `docs/script-hosts.md` states as a limit. Otherwise it costs about a short `get`, or one
   JS call for a script object's member. `invocationChecksRun` polls `canInvoke` for every button
   (`bind/run_facades.cc:216-244`), so an expensive computed member multiplies. No cache; one keyed on the
   ChangeBus epoch can come if a profile asks.
@@ -248,8 +269,15 @@ captures, as that plan's §4.3 already lists (OQ-O8).
   is the base interface alone. In tsc 5.9.3 `RefOf<AnySceneObject>` isn't assignable to
   `RefOf<Structs['coredcc.SceneObject']>`, so v4's `pointer('coredcc.SceneObject')` refused a real ref. gen-paths
   emits a family map, `StructFamilies[name] = AnyX`, and `pointer<T>` and `fromContext` type their values as
-  `RefOf<StructFamilies[T]>`. A tsc test passes `get('scene.activeObject')` to a `pointer('coredcc.SceneObject')`
-  input.
+  `RefOf<StructFamilies[T]>` (checked in tsc 5.9.3 in review 5). The factory takes it as a third type parameter,
+  `inputSpecs<Root, Structs, StructFamilies>()`, since the family can't be derived from `Structs`. A tsc test
+  passes the ref of an active object, narrowed from `get('scene.activeObject')`'s `| undefined`, to a
+  `pointer('coredcc.SceneObject')` input through the spec's `run`.
+- **`.active`'s Optional needs its own walk.** `At<Root, 'scene.objects.active'>` is the family union, the same as
+  `scene.objects["Cube"]`: `Items` drops the collection's flags. A `ContextAt<Root, P>` keeps the last
+  collection's `'Active'`/`'ActiveOptional'`, and `fromContext`'s type uses it.
+- **`Typed` gains `rerunLast(id, inputs?, {recapture?})`,** whose `recapture` is typed as that command's
+  `fromContext` input names.
 - **gen-paths emits `'ActiveOptional'` as well as `'Active'`** for a collection whose `activeMember` is
   Optional, or which has none. Today it emits only `'Active'` (`bind/ts/gen_paths.ts:86`), which can't say
   whether `.active` adds `| undefined`, and `Items` tests `'Active' extends T['$is']` (`bind/ts/typed.ts:153`),
@@ -296,24 +324,40 @@ A2 leaves script-defined inputs of List, Struct and Bytes to this plan (A2 §3.6
 returns them only through inputs that C++ defines (the test app's `testapp.echo`).
 
 - **Spec helpers,** each a small class like the others. Their names don't clash with A2's value maker `list(x)`:
-  - `listOf(item, {min?, max?})` → a List input whose item def is `item`: a kind name, `pointer(target)` (made
-    Optional, as optional-props §4.5 asks), or another spec; the count range is optional;
-  - `structOf({field: spec, ...})` → a struct-value input. Each field is a default value, `required(kind)`,
-    `optional(x)` or a nested spec, so each field's rule (optional-props §4.5) is written where the field is;
-  - `bytes({maxSize?, format?})` → a Bytes input.
+  - `listOf(item, {min?, max?, default?})` → a List input whose item def is `item`: a kind name,
+    `pointer(target)` (made Optional, as optional-props §4.5 asks), or another spec; the count range and the
+    default (`[]` among them) are optional. `listOf(optional('Int'))` is refused with a message: only a Pointer
+    item can be absent;
+  - `structOf({field: spec, ...}, {default?})` → a struct-value input. Each field is a default value,
+    `required(kind)`, `optional(x)` or a nested spec, so each field's rule (optional-props §4.5) is written where
+    the field is. A `pointer(target)` field is made Optional, as in a list;
+  - `bytes({maxSize?, format?, default?})` → a Bytes input.
+  - **`listOf(pointer(...))` and a Pointer field need A2's P1,** which is pushed with optional-props' O3. That
+    part of O5 lands after them.
   - Each can be wrapped in `optional(...)`, and without a default the input is required, as for the others.
-- **`scriptProp` takes defaults of the three kinds,** by A2's writing rules (A2 §3.6), so a default means what
-  the same value means when written:
-  - an array of 2, 3 or 4 numbers is a vector default, as today;
-  - any other array, or `list(x)` at any length, is a List whose item def is inferred from the items when they
-    are all of one kind (Float, Int, Bool, String). An array of strings is a List of Strings, which is the
+    As outputs they follow optional-props' output rule: required unless Optional or defaulted.
+  - `{required: true, optional: true}` together on a `fromContext` input is refused at define time.
+  - A `fromContext` struct-value input derived from a member inherits its fields' defs, so fields without an
+    explicit default are required when a caller gives a partial struct (optional-props §4.5).
+- **`scriptProp` stays as it is.** It is shared with transform channels (`foreign_transform.cc:39`, `:73`) and
+  node-type params (`graph_facades.cc:47`), which no plan gives these kinds. Command inputs get their own path,
+  `commandDefValueInput`, which takes a default of the three kinds.
+- **A default value means what the same value means when written** (A2 §3.6), since it goes through `fromJs`
+  first (`core.ts:503-520`):
+  - an array of 2, 3, 4 or 16 numbers or booleans is a vector or a Mat4 default, as today;
+  - any other array, or `list(x)` at any length, is a List. Its items are Floats if they are numbers (an Int
+    item is asked for with `listOf('Int', {default})`, so `[0, 0, 0, 0, 0]` doesn't make an input that later
+    refuses 0.5), and Strings or Bools if they are all those. An array of strings is a List of Strings, the
     break A2's question 4 accepted;
-  - a plain object is a struct value whose fields are inferred the same way, and a `Uint8Array` is Bytes;
+  - a plain object is a struct value whose fields are inferred the same way, **each with the given value as its
+    explicit default**, so a caller may leave any of them out; `{}` is refused;
+  - a `Uint8Array` is Bytes;
   - anything else, an empty array included, is refused at define time with a message that names `listOf` or
     `structOf`.
-- **`SpecValue`** follows the same rules: a tuple of 2, 3 or 4 numbers is a vector, any other array widens to
-  its item type's array (`number[]`, not the 5-tuple a `const` type parameter keeps), a plain object to its
-  fields' widened types, and a `Uint8Array` stays one.
+- **`SpecValue`** follows the same rules: a tuple of 2, 3, 4 or 16 numbers or booleans is a vector or a Mat4, any
+  other array widens to its item type's array (`number[]`, not the 5-tuple a `const` type parameter keeps), a
+  plain object to its fields' widened types, a `Uint8Array` stays one, and a `ListValue` from `list(x)` is an
+  array of its items' type.
 - **`fromContext` of a whole List or struct-value member** derives the input's def by sharing the member's item
   and field defs (A2 §3.2 shares them anyway) and copying the count range. Enum and Flags items inside are then
   the same items, so the capture's check by key holds at every depth.
@@ -337,8 +381,8 @@ numbers are this plan's; the joint plan numbered them 1, 2, 6 and 7.
 
 | Stage | What | Tests |
 |---|---|---|
-| O5 | First, every line reference checked again. §4.1, §4.3 without `fromContext`, §4.4 without `fromContext`: the spec helpers, `scriptProp`'s defaults of the three kinds, gen-paths' family map | `pointer('coredcc.SceneObject')` given `get('scene.activeObject')` runs, and compiles (tsc); a `required('Int')` script input: `canRun` is no without it; an Optional one reads `undefined`; `listOf`, `structOf` with a required, an optional and a defaulted field, and `bytes()`: each defined, run and read back; a struct input without its required field: `canRun` is no, naming it; defaults `[1, 2, 3]` (a Vec3), `[1, 2, 3, 4, 5]` (a List), `['a', 'b']` and `{x: 1}`; an empty array default is refused; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
-| O6 | §4.2 and §4.4's `fromContext`: for C++ and scripts, declared targets in `StaticResolver`, the static check per root type, the resolver's reason for a NotFound, the `captured` flag, `recapture`, refusals on outputs, members, tool settings and node params, typed `fromContext`, metadata and catalog `fromContext`; the stroke tool converted | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type, and with an override that narrows a target; a wrong-type capture fails the run; a misspelled member and a root without `scene` fail the run, naming the path, for Optional inputs too; a missing collection key fails the run; `rerunLast` doesn't capture again, and does for the names in `recapture`; an Optional input that captured nothing isn't captured again by `rerunLast`; explicit `null` on a required `fromContext` input is refused, and on an Optional one runs with `Undefined`; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; paths whose members differ in kind refused at define time, and so are `unknown` resolutions and paths into a value; a captured value input isn't remembered, and a second fresh run captures again; `location[1]` and `flags[HIDE]` capture; a whole List member captures; a capture that would clamp, broadcast Float into a Vec or change kind fails the run; an Enum captured by key into an input whose items number differently, and a key the input lacks fails the run; a dynamic numeric member derives without its hook, and a dynamic Enum member is refused for scripts; `fromContext` on an output is refused; `lastCommand()` lists the captured inputs, and has no `captured` key when there were none; the stroke tool strokes with its settings captured, a setting changed before a press is the one captured, and a root without `toolSettings` fails with a clear message |
+| O5 | First, every line reference checked again. §4.1, §4.3 without `fromContext`, §4.4 without `fromContext`: the spec helpers, `commandDefValueInput` and its defaults of the three kinds, gen-paths' family map, the factory's third type parameter, `Typed.rerunLast`. `listOf(pointer(...))` and Pointer fields after A2's P1 | `pointer('coredcc.SceneObject')` given the narrowed ref of the active object runs, and compiles (tsc); a `required('Int')` script input: `canRun` is no without it; an Optional one reads `undefined`; `listOf`, `structOf` with a required, an optional and a defaulted field, and `bytes()`: each defined, run and read back; a struct input without its required field: `canRun` is no, naming it; defaults `[1, 2, 3]` (a Vec3), `[true, false]` (a Vec2), sixteen numbers (a Mat4), `[0, 0, 0, 0, 0]` (a List of Floats that takes 0.5), `['a', 'b']`, and `{x: 1}` given `{}`; an empty array default and `{}` are refused, and `listOf('Int', {default: []})` works; `listOf(optional('Int'))` is refused; a transform channel and a node param still refuse a list default; type tests for `InputsOf`, `inputsOf` and widened defaults; a bad struct name or path doesn't compile |
+| O6 | §4.2 and §4.4's `fromContext`: for C++ and scripts, declared targets in `StaticResolver`, the static check per root type, the resolver's reason for a NotFound, the `captured` flag, `recapture`, refusals on outputs, members, tool settings and node params, typed `fromContext` with `ContextAt`, metadata and catalog `fromContext`; the stroke tool converted, with the inventory's golden file and `docs/optional-audit.md` updated for `spacing` and `radius` | Captured when not given, an explicit input wins; one target for `scene.objects.active` after a script object type, and with an override that narrows a target; a wrong-type capture fails the run; a misspelled member and a root without `scene` fail the run, naming the path, for Optional inputs too; a member only a script subtype has captures nothing while a plain object is active; `scene.objects["Nope"]` fails the run, and `toolSettings["typo"]` fails statically; a getter that throws during a capture fails the run; `rerunLast` doesn't capture again, and does for the names in `recapture`; an Optional input that captured nothing isn't captured again by `rerunLast`; explicit `null` on a required `fromContext` input is refused, and on an Optional one runs with `Undefined` while something is active; `rerunHead` with `recapture` of a required input passes its pre-check and captures; `recapture` with a given value for the same name is refused; a getter that starts a run during a capture is refused; nothing active: required refuses, Optional runs with `Undefined`; paths whose members differ in kind refused at define time, and so are `unknown` resolutions and paths into a value; a captured value input isn't remembered, and a second fresh run captures again; `location[1]` and `flags[HIDE]` capture; a whole List member captures; a capture that would clamp, broadcast Float into a Vec or change kind fails the run; an Enum captured by key into an input whose items number differently, and a key the input lacks fails the run; the test app's `focus` captures a hook-added item; a dynamic numeric member derives without its hook, and a dynamic Enum member is refused for scripts; `fromContext` on an output is refused; `lastCommand()` lists the captured inputs, and has no `captured` key when there were none; the stroke tool strokes with its settings captured, a setting changed before a press is the one captured, and a root without `toolSettings` fails with a clear message |
 
 O5 can start after O2, but its refusal tests need O3. O6 needs O3's required check. O1–O3 are in
 optional-props §6.
@@ -354,10 +398,11 @@ Numbered as in the joint plan, so the review records' references hold. Claims 1�
 10. One `resolve` per `fromContext` input per `canRun` is cheap enough for graying out buttons.
 11. TypeScript 5.9 keeps literal types through a `const` type parameter, and `At` can type every path the
     runtime accepts as a literal.
-12. (v5) The resolver can say which step of a path failed and whether it was an empty Pointer or `.active`, so
-    a capture tells "nothing there" from "no such path".
-13. (v5) A static check of a path against a root struct type finds every missing member, so only collection
-    keys are left to run time.
+12. (v5) The resolver can say which step of a path failed and whether it was an empty Pointer, `.active` or a
+    member the run-time struct lacks, so a capture tells "nothing there" from "no such path".
+13. (v5, v6) A static check of a path against a root struct type finds every member that no struct in the
+    path's family has, so typos are caught; members only some subtypes have, and keys of collections without a
+    `staticItem`, are left to run time.
 14. (v5) `RefOf<StructFamilies[T]>` accepts every ref that `get` gives for a member targeting `T`, in tsc 5.9.
 
 ## 8. Decisions on the open questions
@@ -509,4 +554,35 @@ second review of it), and finding 4 differently (OQ-O18: a `recapture` option, a
   - **C++ dynamic Enum or Flags members** can't be mapped by key with the static def.
   - **Keyed collection items type as a union in TS,** so a bad key doesn't fail to compile there.
 
-v5 hasn't been reviewed.
+### Review 5 (2026-12-05, of v5 at master `a0f436d`; fresh-context agent; read the code, ran tsc 5.9.3 experiments)
+
+The reviewer read §1–§8 before the earlier records. All findings were accepted; v6's answers follow each. B1 and
+B2 were found by the optional-props plan's review 5 too, and its answers are there (its §4.2 and §4.3).
+- **Held:** claims 7, 11 and 14 (`RefOf<StructFamilies[T]>` accepts real refs, where `RefOf<Structs[T]>` doesn't);
+  claim 12 is implementable from `walkPath`'s branches; `SlotScope`; `conformInputs` can copy unset entries;
+  `rerunLast` copies the flags; leaving `captured` out keeps `ui.test.ts`'s `deepEqual`s; the Document, test app
+  and forgedcc roots have `toolSettings`; the stroke tool's settings match its inputs exactly; interactive
+  commands are never re-run; old preference lines for `fromContext` inputs are dropped; no name clashes.
+- **Broke, and v6's answers:**
+  - **B1:** an explicit `null` on an Optional `fromContext` input was "not given", so it was captured. →
+    optional-props' "given as unset" state, which `start` doesn't capture (§4.2).
+  - **B2:** optional-props' `rerunHead` pre-check refused `recapture` of a required input. → It skips entries
+    that `start` will capture (optional-props §4.3); a test.
+  - **B3:** dynamic Enum keys still couldn't map with the static def. → The capture uses `effectiveDef` (§4.2).
+  - **B4:** claim 13 was false: the static resolver accepts a path any subtype fits. → Typos only; a member the
+    run-time struct lacks captures nothing; "declared member" defined for subtype-only members (§4.2).
+  - **B5, B6:** `At` can't see `.active`'s Optional, and the factory couldn't produce the family type. →
+    `ContextAt`, and `inputSpecs<Root, Structs, StructFamilies>` (§4.3).
+  - **B7:** the default rules disagreed with A2's writing rules (16 numbers, booleans, mixed Int and Float). →
+    Stated in A2's terms; number items are Floats unless `listOf('Int')` (§4.4).
+  - **B8:** `scriptProp` is shared with transform channels and node params. → Unchanged; a command-only path
+    (§4.4).
+  - **B9:** `toolSettings` checks keys statically. → Reworded; the test uses `scene.objects["Nope"]` (§4.2).
+  - **B10:** a whole-List capture costs about 1.4 ms per `canRun`. → Stated as a limit (§4.2).
+- **Gaps, and v6's answers:** collection-item endings (§4.2); defaults for `listOf`, `structOf`, `bytes`, explicit
+  defaults for inferred fields, Pointer fields made Optional, `listOf(optional('Int'))` refused, their outputs,
+  derived struct inputs (§4.4); P1 before `listOf(pointer)` (§6); `recapture` with a given value, and its context
+  (§4.2); typed `rerunLast` (§4.3); `ListValue` in `SpecValue` (§4.4); the O5 tsc test narrows (§6); O6 updates the
+  inventory (§6); registration order (§4.2); `{required, optional}` together (§4.4); sticky errors (§4.2).
+
+v6 hasn't been reviewed.

@@ -1,8 +1,9 @@
 # Optional properties and one absence value (2026-12-02)
 
-- **Status:** draft v5, after four fresh-context reviews (§9). v5 answers review 4, with the owner's decisions of
-  2026-12-05 (OQ-O13 to OQ-O16), and builds on A2 (list, struct and bytes values), which landed first (V0–V5, V7;
-  `2026-12-04-a2-list-struct-bytes-values.md`). v5 hasn't been reviewed. There is no lenient mode, and no
+- **Status:** draft v6, after five fresh-context reviews (§9). v5 answered review 4, with the owner's decisions of
+  2026-12-05 (OQ-O13 to OQ-O16), and built on A2 (list, struct and bytes values), which landed first (V0–V5, V7;
+  `2026-12-04-a2-list-struct-bytes-values.md`). v6 answers review 5, which found no blocker; it needed no new
+  decision from the owner. v6 hasn't been reviewed. There is no lenient mode, and no
   transition code or build support stays in the final code (§4.4), so O4 was folded into O3. The audit's method,
   decisions and host checklist are in `docs/optional-audit.md`.
 - **Split (2026-12-02):** `2026-12-02-script-inputs.md` now holds script input specs, `fromContext` and TS
@@ -193,7 +194,13 @@
 - **PropertyBag keeps today's unset values** (`props/bag.h:15-17`, `props/bag.cc:9-12`): an unset Optional
   entry holds `Undefined`, any other the def's default, implicit ones included (`0`, `""`, the first item). A
   Pointer's implicit default is `Undefined`. **"Missing" is `isRequired(i) && !wasSet(i)`,** not a value.
-  New: `isRequired(i)` and `missingRequired()`. Holding `Undefined` instead would reach
+  New: `isRequired(i)` and `missingRequired()`.
+- **An entry has three states: not given, given, and given as unset.** Setting `Undefined` on an Optional
+  entry makes it "given as unset" (`givenUnset(i)`), where today it makes it "not given"
+  (`props/bag.cc:95-99`); its value is `Undefined` and `wasSet` stays false. `reset` and a later set clear it,
+  and `conformInputs` copies it. Remembered values (`LastUsedStore::apply`) and the script-inputs plan's
+  `fromContext` capture both skip it, so `run(id, {pivot: null})` means "no pivot" even when one could be
+  remembered or captured. It isn't remembered either (OQ-O10 stands: it doesn't erase the remembered value). Holding `Undefined` instead would reach
   `LastUsedStore::itemStruct`, which exposes copies of the input defs as non-Optional `commandDefaults`
   members (`command/last_used.cc:303-317`), and every layout `optionsPath` would read an Internal error for a
   command nobody has run.
@@ -215,8 +222,8 @@
 - **LastUsedStore,** apart from `fromContext` inputs (script-inputs plan §4.2): no change. Pointers aren't
   kept, and an unset Optional input isn't recorded, so its earlier remembered value stays (OQ-O10). The next
   fresh run that doesn't give the input gets that value back. The code that skips it in `LastUsedStore` gets a
-  comment saying this may become a configurable policy (erase on an explicit unset), which needs the bag to
-  tell "unset" from "not given".
+  comment saying this may become a configurable policy (erase on an explicit unset), which the bag's "given as
+  unset" state now makes possible.
 - **Files,** with no version bump (`readBag` has only test callers today):
   - an old Pointer with owner form `Null` reads as `Undefined`, through `ofPointer`;
   - `Undefined` is written as tag 0, which an older build's `coerce` turns into its null pointer
@@ -229,11 +236,14 @@
     payloads have one; O1 tests that it fails the read cleanly.
 - **History:** `SetProperty` writes old values back through `setValue`, so `Undefined` undoes too.
 - **UI metadata:** `writeProperty` (`bind/meta.cc:222-253`) adds `"required": true`, and the catalog carries it
-  (`bind/catalog.cc:43`, `:83`); `"fromContext"` is the script-inputs plan's (O6). **`default` is written only
-  for an explicit default** (owner, OQ-O16). Today it writes the implicit one too (`bind/meta.cc:248-252`), and a
-  UI that pre-filled a required input from it would satisfy "required" without anyone choosing a value. O1 drops
-  it for Pointers, which have no default from then on; O2 drops it for the other kinds. Widgets that unset an
-  Optional value are each host's work.
+  (`bind/catalog.cc:43`, `:83`); `"fromContext"` is the script-inputs plan's (O6). **For command inputs,
+  `default` is written only for an explicit default** (owner, OQ-O16). Today it writes the implicit one too
+  (`bind/meta.cc:248-252`), and a UI that pre-filled a required input from it would satisfy "required" without
+  anyone choosing a value. `writeProperty` is shared with path metadata (`meta.cc:274`, `:353-421`), where a
+  member's, component's or enum key's `default` stays as it is: a member is never required, and
+  `tests/wasm/ui.test.ts:381-382` and `values.test.ts:300-301` read those defaults. O1 drops `default` for Pointer
+  inputs; O2 for the other kinds of input, and O2 builds `wasm-st-debug` before it is pushed. Widgets that unset
+  an Optional value are each host's work.
 - **Pointer targets narrow through `isA`.** `coerce` compares a Pointer's struct exactly (`props/def.cc:747`);
   only invocations narrow first (`coercePointer`, `command/literal.cc:272-279`). An object's Ref is typed
   `coredcc.Object` (`scene/object_struct.cc:21`, `scene/object.cc:570`, `api/ref_text.cc:370-372`), so an input
@@ -246,11 +256,21 @@
 - **An overriding member keeps its parent's kind, target (or a subtype) and Optional.** `coredcc.Object`
   redeclares `parent`, `data` and `transform` (`scene/object_struct.cc:140-161`, `:216-238`); if the audit gave
   a pair different flags, `fromContext('scene.activeObject.data')` would be ambiguous. `ApiRegistry::add` checks
-  it, so a script struct is refused when it registers. `ApiRegistry::validate()` (`api/struct.cc:295`) runs only
+  it in both directions (a parent may be registered after its child), so a host's struct is refused when it
+  registers. Scripts can't declare struct members today (`bind/foreign_object.cc:338-340` registers an empty
+  struct), so the hosts' C++ structs are the subjects. `ApiRegistry::validate()` (`api/struct.cc:295`) runs only
   from `Runtime::validateAll`, which tests and the test app call, and keeps the check as well.
 - **A Pointer that can lose its target is Optional.** Adding a member to a struct refuses a Pointer member
-  with a `PointerAccessor::cell` that isn't Optional, since a weak cell reads empty once its target is deleted. All of
-  today's are marked Optional in the audit. §4.5 applies the same rule to pointers inside values.
+  with a `PointerAccessor::cell` that isn't Optional, since a weak cell reads empty once its target is deleted.
+  §4.5 applies the same rule to pointers inside values.
+  - **Node types' Pointer params get cells** (`paramsStruct`, `graph/api.cc:571-575`, registered by
+    `addNodeStructs`, `:672`), so registering a node type makes its Pointer params Optional, as the graph bullet
+    below says of `pointerParam` and `objectParam`. Otherwise the test fixtures' plain `pointerProp` params
+    (`tests/graph/def_fixture.h:41-42`, `foreach_fixture.h:157-168`, `random_world.h:241`,
+    `test_graph_api.cc:31`, `:353`, `tests/bench/bench_graph.cc:141`) would stop registering.
+  - **So O2 marks every member with a cell Optional,** ahead of the other Pointer marks in O3: Object `parent`
+    and `data`, the scene's `active`, the graph `group`, the test app's items, and node-type Pointer params. Each
+    already reads empty today, so the marks change no behaviour before O3's rules.
 - **Graph params:** Pointer params made by `pointerParam` (`bind/graph_facades.cc:151`) and `objectParam`
   (`drive/node_types.cc:71-74`) become Optional: a param nobody set has no block. Node-type inputs stay
   non-Optional.
@@ -286,8 +306,10 @@
     required input, and needn't check for an empty name or path.
   - **`rerunHead` checks the conformed bag before it undoes the head.** Today it undoes and redoes the head
     before `start` would refuse (`executor.cc:522-600` at `33ebb4a`), and a history that fails that redo drops
-    the head record. `missingRequired()` on the bag it is about to run is enough, since nothing between the
-    two changes the inputs.
+    the head record. `missingRequired()` on the bag it is about to run is enough, except for `fromContext`
+    entries that `start` will capture (unset and not captured, or named in `recapture`): the pre-check skips
+    those. A capture that then finds nothing fails after the undo, and takes the path a refused re-run takes
+    today: redo the head, and report the refusal.
   - **A refused instance run discards the instance** it was handed (`runSub(cmd, def)`, `runInstance`), as the
     `conformInputs` failure branch does (`executor.cc:177-182` at `33ebb4a`).
 - **Outputs follow the input rule** (owner, OQ-O15): after `exec` returns ok, a non-Optional output without an
@@ -300,12 +322,24 @@
   (`scene/membership_commands.cc:140`), so the refusal is latched on the bag: a refused `Undefined` write
   records its Status in the bag, and the run fails even if `exec` ignored the error.
 - **Both checks are in `execFrame`,** beside `checkMadeBlocks` (§3.5), after `exec` returns ok: the latch, then
-  the unset outputs. So a redo that re-runs exec (a command without a redo slot) checks them too, and a redo that
-  fails them fails as any redo whose exec fails does.
+  the unset outputs. `execFrame` clears the latch when it starts, and a redo that re-runs exec (a command
+  without a redo slot) first resets the outputs bag, which today is filled once in the record's constructor
+  (`record.cc:16`) and kept, so that "left unset" means unset by this exec. A redo that fails them fails as any
+  redo whose exec fails does: the history keeps the record (`history.cc:236-243`).
+  - **Interactive commands are checked at commit,** after `finishInteractive`, since their outputs may be
+    written in `updateInteractive` or `finishInteractive`. `beginInteractive` goes through `execFrame` too
+    (`executor.cc:690`), so the check there is skipped for them. A failure at commit cancels the run as a
+    cancel does. `core.stroke.apply` declares a `samples` output that nothing writes
+    (`tool/stroke_command.cc:300`); the audit decides it (Optional, or removed).
   - **One clean-up for every "a run fails after its edits were applied":** roll back the sub-commands, call the
-    command's own `undo` with RollForward::Off once, destroy the blocks the exec made directly, discard the
-    record. An exec that both made blocks and left a bad output is undone once. If that `undo` fails, the run's
-    error names both.
+    command's own `undo` with RollForward::Off once, and destroy the blocks the exec made directly where
+    `checkMadeBlocks` does today (a command without a redo slot, or a script's; `executor.cc:269-272`), so blocks
+    that `CreatedBlocks` pins don't also go through `destroyFromHistory`. An exec that both made blocks and left a
+    bad output is undone once. If that `undo` fails, the run's error names both. **The clean-up doesn't discard
+    the record:** its caller does, `execRecord` for a run, while on a redo the history keeps it, as it does today.
+  - **NoUndo and UndoBarrier commands** are exempt from `checkMadeBlocks` (`exempt = neverRedone()`), and their
+    `undo` may do nothing. For them a failed output check fails the run and undoes nothing; the audit checks that
+    each writes its outputs.
   - **A new contract for command authors,** written in `command.h` (its exec contract, `:29-31`): `undo` may be
     called after an `exec` that returned ok but left its outputs wrong, so it must cope with an exec that
     stopped part-way. In practice: write outputs last, after the edits they describe. This applies to existing
@@ -385,8 +419,16 @@ defs. They are in O2, since A2's P1 waits on O2.
     `coerce` drop a field whose value is `Undefined`, so there is one form, and `==`, the hash, watchers and
     `keptValue` agree. A field of any kind may be Optional; a Pointer field must be, as a Pointer item must.
   - **`coerce` of a Struct def,** for a field the value lacks: an Optional field stays absent, and any other
-    gets its default, in members and files as A2 §3.3 says. For a field given as `Undefined`: an Optional one is
-    dropped, and any other is refused, naming it.
+    gets its default, in members and files as A2 §3.3 says. Since `makeStruct` drops a field given as
+    `Undefined` before `coerce` sees it, `set('ramp', {…, interp: null})` fills a non-Optional `interp` with its
+    default and leaves an Optional one absent; `set('ramp.interp', null)` on a non-Optional field is refused, as
+    any write of `Undefined` to one is.
+  - **A struct def's own default leaves Optional fields out** (today `structProp` builds it from every field's
+    default, `def_compound.cc:61`), so an unset entry and the item `core.list.insert` adds have one form of "no
+    tint". `coerce`'s "changed" count counts only the fields that are there (`def_compound.cc:303`), so a
+    conforming value with an absent Optional field keeps its payload.
+  - **A write by path to an absent Optional field adds it,** in the def's order: today the Field step answers
+    NotFound, "the value has no field" (`resolve_inside.cc:80-84`). A read of one is NotFound.
 - **Pointers inside values (for A2's P1):**
   - The rule above makes "a pointer that can lose its target is Optional" hold inside values too (§4.2), so an
     item whose target was deleted reads as `Undefined` in its place, and a field as absent. Undoing a whole-list
@@ -395,15 +437,24 @@ defs. They are in O2, since A2's P1 waits on O2.
     each Pointer field, in the order a walk of the def over the value meets them, whether the value holds a ref
     there or not. A2 §3.9's "a null pointer in the value has a cell too" reads "an absent pointer" from O1 on,
     since no null Pointer value exists.
-  - `coerce(rt, …)` narrows through `isA` at every depth, and compares refs by handle, so a list of pointers
-    narrowed to its item def's target is equal to the list it came from.
+  - `coerce(rt, …)` narrows through `isA` at every depth. Narrowing rewrites a ref's type (`literal.cc:435`), and
+    `StableRef::operator==` compares types (`props/ref.cc:87`), so the narrowed list is a new payload and isn't
+    `==` the one given. Code that asks "same targets?" compares refs by handle (a `sameTarget` helper), not by
+    `==`.
+  - **What P1 must do in files:** an absent item carries no reference, so the loader makes its empty cell by
+    walking the def; and a list whose pointers are all absent must still keep its entry whole on a V3–V5 build,
+    for example by writing absent Pointer items with tag 16 and no reference, not tag 0. P1 chooses the form.
+  - **An older build's round trip:** a pre-O2 build that reads a struct with an absent Optional field fills it
+    with the field's default (its def isn't Optional there, and `keptValue` forgives a gained field), and saves
+    it so. Accepted: the field is then present, at the value that build gives it.
 - **Required fields of a struct given as an input** (owner, OQ-O14: a record of what was given):
   - **A field is required** by §4.3's rule: not Optional and no explicit default. A struct value's implicit
     default doesn't make its fields given.
   - **The bag records, when an entry is set, the first required field that the given value lacked,** at any
     depth, through list items: `stops[1].position`. It is computed from the value before `coerce` fills
-    defaults in, and kept beside `wasSet`; `reset` and the next set clear it. Every bag records it; only
-    `start` reads it.
+    defaults in, and kept beside `wasSet`; `reset` and the next set clear it, and `conformInputs` copies it,
+    since it copies values already coerced (`executor.cc:21-44`), from which the record can't be made again.
+    Every bag records it; only `start` reads it.
   - **`missingRequired()` reports it,** so `start` refuses the run as for a missing input, and `canRun` answers
     no: "'mesh.ramp' needs 'ramp.stops[1].position'". A field that `coerce` filled is then a value nobody chose,
     as an implicit default is for an input.
@@ -447,8 +498,8 @@ Those of `fromContext` are in the script-inputs plan's §5. The joint plan numbe
 | Stage | What | Tests |
 |---|---|---|
 | O1 | First, every line reference here checked again against master, since A2 rewrote the props files. §4.1: the rename (C++, TS `PropValueType` and `PathChange.type`); `ofPointer` of a null ref is `Undefined`; `nullPointer` gone; `validate`'s Pointer default clause; the readers of §3.3, TS `conditionHolds` among them; TS reads and types give `undefined`, writes take `null`; Pointer metadata without `default`; `docs/script-hosts.md` (§5 items 4 and 5). `coerce` still accepts `Undefined` on every Pointer. Built on `wasm-st-debug` before it is pushed | Every `pointerProp` def registers; `parsePointer` of `""` gives `Undefined`; an old payload's `Null` Pointer field fails the read cleanly; old `Null` pointers read `Undefined`, written as tag 0; `formatLiteral`, `parsePointer` and a graph-instance call on an empty member give errors, not aborts; a missing layout container is absent in C++ and TS; `!activeItem` is true without an active item and `!activeItem.locked` false, in C++ and TS; TS `get` gives `undefined`, `set(path, null)` clears |
-| O2 | §4.2-4.3 for every kind but Pointer, and §4.5. The decisions for value inputs and outputs without an explicit default (an explicit default, or required; recorded in `docs/optional-audit.md`; the checks themselves land in O3): `validate` (an explicit `Undefined` default, Optional item defs, Pointer items and fields), `coerce`, bag `isRequired` and the record of missing fields, struct members, enum-key reads, paths into a value, the list commands, the graph param getter, `coerce(rt, …)` narrowing at every depth, the overriding-member check in `ApiRegistry::add`, Optional for members with a cell, `blockInputDef` split into input and output helpers, metadata `required` and `default` only when explicit, `toJs` and `fromJs` inside values, `test_optional_inventory` and its golden file | Optional on each kind, the three of A2 included, round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection, with a default, or on a non-Pointer item def is refused, and so is an explicit `Undefined` default on a non-Optional def; a component write to `Undefined` fails, and a component or enum-key read is NotFound; a non-Optional value def refuses `Undefined`; a struct with an absent Optional field equals and hashes as the one without it; a struct given with a required field missing, at depth through a list, records it; `stops.length` on an `Undefined` list is NotFound, and `core.list.insert` on one fails; a struct value with an absent field read by a script and written back unchanged; the inventory has `blockInputDef`'s defs, item and field defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; a script struct whose override has another Optional is refused when it registers; a cell member that isn't Optional is refused |
-| O3 | §4.4: the audit's decisions (`docs/optional-audit.md`, outputs included) and Pointers' rules in one change: the `Optional` marks, `coerce`, the required check in `start` for every kind and for missing fields, `rerunHead`'s check before its undo, an instance discarded on refusal, Pointer getters, the output checks in `execFrame` with one clean-up, `command.h`'s and `block_snapshot.h`'s contracts; migration note in `docs/embedding.md`. No audit tooling lands. Pushed with A2's P1 and P2 (§4.4) | A def without a decision fails the inventory test; `core.object.setParent` with `parent=""` clears the parent, and duplicate's `scene=""` uses the active scene; each required input has a negative test, and each newly Optional one a run without it that works; `git grep -n OPTIONAL_AUDIT_PRINT` over `source/`, `tests/`, `cmake/`, `CMakePresets.json` and `tools/` finds nothing; the stroke command's `canRun` without `object` is no, and `core.block.rename`'s without `name` too if it was decided required; a struct input with a required field missing is refused by `canRun`, naming the field; a remembered value fills a required input; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; `rerunHead` with a required input missing refuses and leaves the head record; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error; an exec that leaves a non-Optional output unset fails the same way; one that also made blocks is undone once; a redo that re-runs such an exec fails |
+| O2 | §4.2-4.3 for every kind but Pointer, and §4.5. The decisions for value inputs and outputs without an explicit default (an explicit default, or required; recorded in `docs/optional-audit.md`; the checks themselves land in O3): `validate` (an explicit `Undefined` default, Optional item defs, Pointer items and fields), `coerce`, bag `isRequired` and the record of missing fields, struct members, enum-key reads, paths into a value, the list commands, the graph param getter, `coerce(rt, …)` narrowing at every depth, the overriding-member check in `ApiRegistry::add`, Optional for members with a cell, `blockInputDef` split into input and output helpers, metadata `required` and an input's `default` only when explicit, `toJs` and `fromJs` inside values, the bag's "given as unset" state, every member with a cell marked Optional and node types' Pointer params made Optional, a struct def's default without its Optional fields, path writes that add an absent Optional field, `readBag`'s `BagIssue` for `Undefined` in a non-Optional value entry, the LastUsedStore comment, `test_optional_inventory` and its golden file. Built on `wasm-st-debug` before it is pushed | Optional on each kind, the three of A2 included, round-trips `Undefined` through a bag, a member, `setValue` and undo; Optional on a Collection, with a default, or on a non-Pointer item def is refused, and so is an explicit `Undefined` default on a non-Optional def; a component write to `Undefined` fails, and a component or enum-key read is NotFound; a non-Optional value def refuses `Undefined`; a struct with an absent Optional field equals and hashes as the one without it; a struct given with a required field missing, at depth through a list, records it; `stops.length` on an `Undefined` list is NotFound, and `core.list.insert` on one fails; a struct value with an absent field read by a script and written back unchanged; the inventory has `blockInputDef`'s defs, item and field defs; a C++ input targeting `coredcc.SceneObject` takes an object's Ref through `setInputs`; a C++ struct whose override has another Optional is refused when it registers, whichever of the two registers first; a cell member that isn't Optional is refused, and a node type with a plain `pointerProp` param registers; a struct input with a required field missing still records it after `conformInputs`; `setAt(Undefined)` on an Optional input is "given as unset", which a remembered value doesn't fill; `ramp.stops[0].tint` written when absent is added in the def's order; a list item inserted by `core.list.insert` has no Optional field; path metadata of a member's component and enum key keeps its `default` |
+| O3 | §4.4: the audit's decisions (`docs/optional-audit.md`, outputs included) and Pointers' rules in one change: the `Optional` marks, `coerce`, the required check in `start` for every kind and for missing fields, `rerunHead`'s check before its undo, an instance discarded on refusal, Pointer getters, `setPointer`'s Optional check, `readBag`'s `BagIssue` for an `Undefined` Pointer, the output checks in `execFrame` (outputs reset before a redo's exec, the latch cleared) and at an interactive commit, with one clean-up that leaves the record to its caller, `command.h`'s and `block_snapshot.h`'s contracts; migration note in `docs/embedding.md`. No audit tooling lands. Pushed with A2's P1 and P2 (§4.4) | A def without a decision fails the inventory test; `core.object.setParent` with `parent=""` clears the parent, and duplicate's `scene=""` uses the active scene; each required input has a negative test, and each newly Optional one a run without it that works; `git grep -n OPTIONAL_AUDIT_PRINT` over `source/`, `tests/`, `cmake/`, `CMakePresets.json` and `tools/` finds nothing; the stroke command's `canRun` without `object` is no, and `core.block.rename`'s without `name` too if it was decided required; a struct input with a required field missing is refused by `canRun`, naming the field; a remembered value fills a required input; `setValue(Undefined)` on a non-Optional member is InvalidArgument; `object=""` is refused by `bagFor`; `rerunHead` with a required input missing refuses and leaves the head record; an exec that edits directly and then writes `Undefined` to a non-Optional output fails, and its edits are undone by its own `undo`; the same when the exec ignores the write's error; an exec that leaves a non-Optional output unset fails the same way; one that also made blocks is undone once; a redo that re-runs an exec which leaves the output unset only on the redo fails, and the history keeps the record; an interactive command that writes its output in `finishInteractive` commits; a stroke commits with `samples` decided |
 
 O5 and O6 are in the script-inputs plan. A2's P1 and P2 come after O2, and are pushed with O3.
 
@@ -472,10 +523,12 @@ script-inputs plan; claim 7 is in both.
 9. Narrowing through `isA` wherever a Runtime sets an input is enough for real targets on Pointer inputs.
 12. (v5) Every struct value is made through `makeStruct`, `ofStruct` or `coerce`, so dropping `Undefined` fields
     there gives one form everywhere.
-13. (v5) Every way an input bag's entry is set (`set`, `setAt`, `apply` of remembered values, the capture)
-    sees the value before `coerce` fills defaults in, so the record of a missing field can be made there.
-14. (v5) `execFrame` is the one place an exec's result is checked, for a run and for a redo that re-runs exec,
-    so the output checks there cover both.
+13. (v5, v6) Every way an input bag's entry is set (`set`, `setAt`, `apply` of remembered values, the capture)
+    sees the value before `coerce` fills defaults in, so the record of a missing field can be made there; and
+    `conformInputs`, which copies coerced values, copies the record with them.
+14. (v5, v6) `execFrame` is the one place an exec's result is checked, for a run and for a redo that re-runs
+    exec, so the output checks there cover both, once the outputs are reset before a redo's exec. Interactive
+    commands are checked at commit instead.
 15. (v5) No caller reads a Pointer value inside a list or struct expecting a null ref rather than `Undefined`:
     none can exist before P1, which is built on O1.
 
@@ -694,4 +747,48 @@ The four marked **owner** were decided on 2026-12-05 as proposed (OQ-O13 to OQ-O
   - **Text** (gap "parseValue can't clear"): not built. Leaving an input out unsets it in an invocation, and a
     widget clears a member with `set(path, null)` (§5 item 4).
 
-v5 hasn't been reviewed.
+### Review 5 (2026-12-05, of v5 at master `a0f436d`; fresh-context agent; read the code, UberTopo and forgedcc)
+
+The reviewer read §1–§8 before the earlier records. The coordinator checked B2 (`record.cc:259-276`), B6
+(`tool/stroke_command.cc:300`) and B7 (`graph/api.cc` cells). All findings were accepted; v6's answers follow
+each. The script-inputs plan's review 5 found B4 and B5 too.
+- **Held:**
+  - `canRun` goes through `start`, and every refusal there discards the instance;
+  - claim 2 (`ofPointer` is the only maker of Pointer values) and claim 12 (`makeStruct` makes every Struct);
+  - the bag's semantics, remembered values applied before explicit ones, `itemStruct` keeping Optional;
+  - `rerunHead`'s order, and redo without a redo slot re-running exec through `execFrame`;
+  - the graph param getter, both layout conditions and both `containerIsThere`;
+  - §4.5's targets for change (`insideGet`, the list commands, TS `listOf`), `parsePointer`, metadata's
+    `default`;
+  - no `.defaultValue(PropValue())` in coredcc, UberTopo or forgedcc; UberTopo's complex-object command writes
+    its output last;
+  - plan 14 agrees on the required rule, no default on `fromContext` inputs, `WritableOf` and capture order.
+- **Broke, and v6's answers:**
+  - **B1:** the shared clean-up discarded the record, which a redo's history keeps. → The caller discards (§4.3).
+  - **B2:** outputs aren't reset before a redo's exec, so "left unset" couldn't fire, and the latch was never
+    cleared. → Both (§4.3), with a redo test.
+  - **B3:** `conformInputs` copies coerced values, so the missing-field record was lost (claim 13). → It copies
+    the record (§4.5).
+  - **B4:** `rerunHead`'s pre-check refused a `fromContext` input that `start` would capture, `recapture` ones
+    included. → It skips them (§4.3).
+  - **B5:** `setAt(Undefined)` on an Optional entry made it "not given", so a remembered or captured value
+    filled an explicit `null`. → A third state, "given as unset" (§4.2).
+  - **B6:** interactive commands' outputs were checked at `beginInteractive`, and `core.stroke.apply`'s `samples`
+    output is never written. → Checked at commit; the audit decides `samples` (§4.3, audit doc).
+  - **B7:** node types' Pointer params get cells, so O2's cell rule broke plain `pointerProp` params, and the
+    cell members had to be marked in O2, not O3. → Node types make them Optional; O2 marks every cell member
+    (§4.2).
+  - **B8:** "`default` only when explicit" also hit path metadata, which WASM tests read. → Command inputs only;
+    O2 builds WASM (§4.2).
+  - **B9:** a path write to an absent Optional field was NotFound. → It adds the field (§4.5).
+  - **B10:** a struct def's default held its Optional fields at their implicit values, and `coerce`'s "changed"
+    count was always true for an absent field. → Both fixed (§4.5).
+  - **B11, B12 (minor):** a field given as `Undefined` never reaches `coerce`; a narrowed ref isn't `==` the one
+    given. → Stated as they are (§4.5).
+- **Gaps, and v6's answers:** `destroyMade` only where `checkMadeBlocks` runs it, and NoUndo and UndoBarrier
+  commands (§4.3); the override check both ways, and its subjects are C++ structs (§4.2); the audit's missing
+  `samples`, fixture node params and forgedcc's `slot.cc:237` `target` (audit doc); an older build's round trip
+  of an absent Optional field, accepted (§4.5); P1's files (§4.5); stages for `setPointer`, `readBag` and the
+  LastUsedStore comment (§6).
+
+v6 hasn't been reviewed.
