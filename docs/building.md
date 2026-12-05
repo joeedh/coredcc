@@ -133,7 +133,7 @@ it. `tools\devshell.cmd clang-format -i <file>` formats a file.
 ## Benchmarks
 They aren't tests, and no normal build builds them. Always run them with these tools, which build first: a
 program from an earlier build has given wrong numbers before.
-- `node tools/bench.mjs drive|geometry|graph|scene|scene_commands|tool_drag`
+- `node tools/bench.mjs drive|geometry|graph|scene|scene_commands|tool_drag|values`
   - `--keep FILE` keeps the program as a baseline.
   - `--against FILE` runs the baseline and the new one in turns, and waits until other programs leave the
     machine alone.

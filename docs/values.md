@@ -191,6 +191,35 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - They are registered with the block commands (`registerBlockCommands`), or alone with
   `registerListCommands`.
 
+## What it costs
+Measured with `node tools/bench.mjs values` on 2026-12-04, a release build on a machine that was busy with
+other builds, so the numbers are upper bounds.
+
+| | A list of 100,000 Ints | A list of 10,000 struct values of two fields |
+|---|---|---|
+| Held in memory | 4.8 MB | 7.2 MB |
+| Made | 4.9 ms from a span | 2.5 ms, a struct at a time |
+| Copied | under a microsecond | under a microsecond |
+| Compared with a copy | 2 microseconds | under a microsecond |
+| Compared with an equal value made apart | 0.25 ms | 0.02 ms |
+| Hashed | 0.7 ms | 0.4 ms |
+| Coerced, when it conforms | 1.4 ms | 1.2 ms |
+| Set in a bag | 1.7 ms | 1.2 ms |
+| Written to a file | 1.8 ms, 900 KB | 7.6 ms, 440 KB |
+| Read back | 7.9 ms | 10.2 ms |
+| As text | 2.0 ms, 763 KB | 2.8 ms, 299 KB |
+| Text parsed, then converted by the def | 34 ms, 9.4 ms | 11.9 ms, 10.2 ms |
+| From a script and back (N-API) | 13 ms for Floats; 16 ms for Ints through a command | not measured |
+
+- **A value is 48 bytes, so a list of numbers takes six times what an array of them would.** Nothing about
+  the API rules out keeping such a list as an array later: items are read by index, by value, or all at
+  once as numbers.
+- **A struct value is heavy: about 700 bytes for two fields.** Each holds its field names, and its payload
+  has room for four fields inline. That is nothing for a ramp's stops and a great deal for 100,000 of
+  them: for bulk data use a list of numbers for each field, or bytes.
+- **Text is the slow way in.** A list that large belongs in a value passed by a script or by C++, not in an
+  invocation's text.
+
 ## What works today, and what doesn't yet
 | Where | State |
 |---|---|

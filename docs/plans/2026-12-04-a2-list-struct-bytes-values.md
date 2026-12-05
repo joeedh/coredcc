@@ -711,3 +711,16 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
     runs `setValueUndo` from its exec, so the undo step is the sub-command's.
   - **Not built:** typed TS paths into a value. A path into a list or struct member is not checked by
     the type-level checker; it resolves at run time.
+- **V7, the times** (2026-12-04): `tests/bench/bench_values.cc`, run by `node tools/bench.mjs values`. The
+  table is in `docs/values.md`, "What it costs".
+  - **The criterion for a flat payload, more than 10 ms on the Int list, was not met** for making,
+    coercing, setting in a bag, comparing, writing or reading: the slowest is reading back, 7.9 ms. Through
+    a script and a command it is 16 ms for the round trip, of which the values are a part. So a list of
+    numbers stays a list of values. What a flat payload would save is memory: 4.8 MB against 0.8 MB.
+  - **Text is over it:** 34 ms to parse 763 KB. A set that large isn't meant to go by text.
+  - **A struct value is about 700 bytes for two fields:** its payload has litestl Vector's four fields
+    inline, and each value holds its names. Not changed now; the ways out are a smaller inline count, and
+    names shared through the def.
+  - **Graph parameters:** a parameter that holds enum keys is rebuilt at each read (V3's note). Not
+    measured apart: its cost is the "coerce" line when items change, and no kernel reads such a
+    parameter yet.
