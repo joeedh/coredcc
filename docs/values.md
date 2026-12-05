@@ -145,8 +145,51 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **With undo** (`setValueUndo`, a script's `set`), a write is one step that keeps the old and the new
   value, which for these kinds are two counts.
 - **A watcher** of such a member hears a change of the whole value, and not a set of an equal one.
-- **A path into a value doesn't resolve yet:** `tool.stops[2].position` is an error. Read the list, and
-  write the whole list back.
+
+## Paths into a value
+| Path | Is |
+|---|---|
+| `ramp.stops[2]` | the list's third item |
+| `ramp.stops[2].position` | a field of that struct value |
+| `ramp.stops[2].color[0]` | a component of a vector in it |
+| `ramp.stops[2].mode[KEEP]` | whether its enum is `KEEP`, as a Bool |
+| `ramp.stops.length` | how many items the list has, read-only |
+
+- **Resolving checks the path against the member's def and reads nothing:** a field's name, that a step
+  fits the kind. A field that isn't there is an error with a suggestion.
+- **An index is checked when the value is read or written.** A path past a list's end resolves; `getValue`
+  and `setValue` then answer OutOfRange, and say how long the list is.
+- **A write goes to the whole member:** the value is read, the place is replaced by what its def makes of
+  the new value, and the member is set. The other items are the ones the list had.
+  - With undo it is one step that keeps the whole member, so it stays right when the list's length
+    changes before the undo.
+- **A watcher of such a path** hears a change at its place, however the member was written, and not a
+  change elsewhere in the list. When the list no longer reaches the place it is told once, with
+  OutOfRange.
+- **The metadata of such a path is its place's def:** the item def, the field's def, a Float for a
+  component, a Bool for a key, a read-only Int for a length. Its kind name is that def's, or `Component`,
+  `EnumKey` or `Length`.
+- **Its address is the member's,** as a component's is: two paths into one member have one canonical
+  address.
+- **An index is a place, not an identity.** After an insert, `stops[2]` is another stop. A gesture that
+  writes `stops[2].position` while something inserts a stop writes to the stop that is third now.
+- **A struct value's field may be called `length`:** `.length` means the count only on a list.
+
+## Editing a list
+| Command | Does | Inputs |
+|---|---|---|
+| `core.list.insert` | adds an item: the item def's default, or a copy of the item at `from` | `path`; `index`, where (the end by default); `from` |
+| `core.list.remove` | takes an item out | `path`; `index` (the last by default) |
+| `core.list.move` | puts the item at `from` at place `to` | `path`, `from`, `to` |
+
+- **`path` is a datapath to a list,** a member or a list inside a value, resolved with the Context's prefix
+  as a layout's commands are. The output `index` is where the item is afterwards.
+- **Each is one undo step,** a write of the whole list through `setValueUndo`, so the member's count range
+  and its own undo apply.
+- **`insert` takes no value.** A literal is converted by its input's def before the command runs, and no
+  def can say "an item of that path's list". Insert, then set the new item's fields by path.
+- They are registered with the block commands (`registerBlockCommands`), or alone with
+  `registerListCommands`.
 
 ## What works today, and what doesn't yet
 | Where | State |
@@ -158,7 +201,7 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 | Files: a block's properties and entries, a graph definition's parameters, a duplicate, a block snapshot | works: see "In files" below |
 | Scripts: reading and writing the values | works: see "From a script" below |
 | The datapath: a struct member of these kinds, read and written whole, with undo and watchers | works: see "On the datapath" below |
-| The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | not yet: the second part of stage V5 |
+| The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | works: see "Paths into a value" below |
 | A pointer inside a list or struct | refused by `validate`: stage P1, after the optional-properties plan |
 | Remembered inputs and tool settings | never: a list, struct or bytes input starts each run at its default |
 

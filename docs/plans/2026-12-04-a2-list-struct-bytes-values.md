@@ -1,8 +1,8 @@
 # A2: list, struct and bytes values (2026-12-04)
 
 - **Status:** draft 3, after two pressure tests (§10, §11). The owner answered the four questions of §9 on
-  2026-12-04, each as recommended. **V0 to V5a are built** (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`). Next is
-  V5b, paths into a value and the list commands; then V7, and P1 and P2 after the optional-properties
+  2026-12-04, each as recommended. **V0 to V5b are built** (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`,
+  `0d89e52`). Next is V7, the times and the feature review; P1 and P2 follow the optional-properties
   plan; §12 says what building
   finds. What works so far is in [values.md](../values.md).
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
@@ -383,7 +383,7 @@
 | V3 | **Built.** Files, without pointers: tags 13 to 15, the nested bodies, the general charge, `keptValue` for the three kinds, enum keys inside a value, graph definitions and their stored coerced parameters | Golden bytes; a round trip of every shape; a block entry of an unknown tag kept and written back; an unknown tag inside a list, tag 16 too, leaves the whole entry unread and written back the same bytes; a struct def that gained a field (kept), one that lost one and an item out of range (unread); a graph parameter whose def changed; a file that claims a huge count refused within the budget; duplicate and block-snapshot undo of a block with the three kinds |
 | V4 | **Built.** Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
 | V5a | **Built.** The datapath, whole values: members of the three kinds, `addField` for a kept `PropValue` and for vectors, undo and watchers of the whole member; such members on the test app, and the path reader's nested form read by a script | A member read and written whole, by C++ and by a script; a refused write leaves it; an Int too wide for the field; undo and redo; a watcher that hears a change and not an equal set; the path reader's list, struct and bytes |
-| V5b | The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
+| V5b | **Built.** The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
 | P1 | Pointers inside values (§3.9), after O2 | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted; undo of a whole-list write over an absent item; pins of 100,000 blocks in linear time; a graph parameter with a pointer inside refused |
 | P2 | Commands that take sets of blocks (§3.10) | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
@@ -693,3 +693,21 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
     carry whole values, whatever their type.
   - **The path reader's nested form and its TS decoder have their test now,** through members on the test
     app (`stops`, `weights`, `blob`).
+- **V5b** (`0d89e52`, 2026-12-04): paths into a value, and the list commands.
+  - **`ResolvedPath::Kind::Inside`,** with the steps from the member (`api/resolve_inside.h`). The walk,
+    `getValue`, `getMeta` and the widening of a write each gained one branch; the static resolver runs
+    the same check, since the check reads no instance.
+  - **Claim 16 held:** every caller that resolves and then reads passes the read's Status on, and the
+    watcher of a place that the list no longer reaches is told once.
+  - **Claim 17 was not tested against a member with an undo handler of its own.** The handlers that exist
+    (`scene/active_attributes.cc`, graph parameters, UberTopo's `complex_set_undo`) are on members that
+    aren't lists or struct values, so no path into a value reaches one today. A handler on such a member
+    gets the path as given, as it does for a component.
+  - **Thirteen deliberate faults:** eleven caught at first. One removed a coerce of a vector after a
+    component write, which the coerce of the whole member repeats with the same message; the first is
+    gone. The other showed that no test read the metadata of a place in a read-only member, or wrote
+    there; the fixture has such a member now.
+  - **The list commands are in `command/list_commands.cc`** and registered with the block commands. Each
+    runs `setValueUndo` from its exec, so the undo step is the sub-command's.
+  - **Not built:** typed TS paths into a value. A path into a list or struct member is not checked by
+    the type-level checker; it resolves at run time.
