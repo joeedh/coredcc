@@ -37,7 +37,14 @@ if(EMSCRIPTEN)
   target_link_options(bench_geometry PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
 endif()
 
+add_executable(bench_values EXCLUDE_FROM_ALL bench_values.cc)
+target_link_libraries(bench_values PRIVATE coredcc_command)
+coredcc_target_flags(bench_values)
+if(EMSCRIPTEN)
+  target_link_options(bench_values PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
+endif()
+
 # All of them, for tools/gate.mjs.
 add_custom_target(benchmarks)
 add_dependencies(benchmarks bench_bvh bench_drive bench_geometry bench_graph bench_scene
-  bench_scene_commands bench_tool_drag)
+  bench_scene_commands bench_tool_drag bench_values)
