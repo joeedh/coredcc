@@ -59,6 +59,7 @@ struct Tool {
   litestl::util::Vector<int32_t> ids;
   litestl::util::Vector<litestl::util::string> tags;
   litestl::util::Vector<uint8_t> blob;
+  litestl::util::Vector<int32_t> fixed;
 };
 
 struct Scene {
@@ -224,6 +225,9 @@ inline void registerStructs(Runtime &rt, Scene &scene, Tool &tool)
     t.addField(PropertyDef::listProp("tags", PropertyDef::stringProp("tag")),
                &Tool::tags);
     t.addField(PropertyDef::bytesProp("blob").maxSize(16), &Tool::blob);
+    t.addField(PropertyDef::listProp("fixed", PropertyDef::intProp("n"))
+                   .access(PropAccess::ReadOnly),
+               &Tool::fixed);
   }
   t.addField(PropertyDef::intProp("guarded"), &Tool::guarded)
       .dynamic([](PropertyDef &def, const PointerRef &self, Context &) {

@@ -1,5 +1,7 @@
 #include "coredcc/api/resolve.h"
 
+#include "coredcc/api/resolve_inside.h"
+
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/text.h"
 #include "coredcc/lib/library.h"
@@ -199,6 +201,17 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
     case MemberKind::Value: {
       if (last) {
         return w.finish(ResolvedPath::Kind::Member, m);
+      }
+      if (m->def().kind() == PropKind::List || m->def().kind() == PropKind::StructValue) {
+        /* Into the value. Item and field defs are fixed, so the static def serves a
+         * dynamic member too. */
+        int failedAt = i + 1;
+        if (Status s = detail::insideSteps(m->def(), path, i + 1, w.out.inside, failedAt);
+            !s.ok())
+        {
+          return at(path[failedAt], s);
+        }
+        return w.finish(ResolvedPath::Kind::Inside, m);
       }
       const PathSegment &sub = path[i + 1];
       if (i + 2 != n) {
@@ -626,6 +639,9 @@ Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
     return read.status();
   }
   const PropValue &v = *read;
+  if (rp.kind == ResolvedPath::Kind::Inside) {
+    return detail::insideGet(v, m.name(), {rp.inside.data(), size_t(rp.inside.size())});
+  }
   if (rp.kind == ResolvedPath::Kind::Component) {
     return PropValue::ofFloat(v.component(rp.component));
   }
@@ -668,6 +684,15 @@ Result<PropertyDef> getMeta(Context &ctx, const ResolvedPath &rp)
     } else if (item && v.tryFlags()) {
       const uint64_t bit = uint64_t(item->value);
       d.defaultValue(PropValue::ofBool((v.asFlags() & bit) == bit));
+    }
+    return d;
+  }
+  case ResolvedPath::Kind::Inside: {
+    /* The def of the place. It can be written where the member can. */
+    PropertyDef d = detail::insideDef(effectiveDef(ctx, rp),
+                                      {rp.inside.data(), size_t(rp.inside.size())});
+    if (rp.member->readOnly() || effectiveDef(ctx, rp).hasAccess(PropAccess::ReadOnly)) {
+      d.access(PropAccess::ReadOnly);
     }
     return d;
   }
@@ -744,7 +769,7 @@ Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
   return Status();
 }
 
-/* The whole member's new value for a Component or EnumKey write. */
+/* The whole member's new value for a Component, EnumKey or Inside write. */
 Result<PropValue> widen(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 {
   const ApiMember &m = *rp.member;
@@ -753,6 +778,13 @@ Result<PropValue> widen(Context &ctx, const ResolvedPath &rp, const PropValue &v
     return read.status();
   }
   const PropValue &whole = *read;
+  if (rp.kind == ResolvedPath::Kind::Inside) {
+    return detail::insideSet(effectiveDef(ctx, rp),
+                             whole,
+                             m.name(),
+                             {rp.inside.data(), size_t(rp.inside.size())},
+                             value);
+  }
   if (rp.kind == ResolvedPath::Kind::Component) {
     std::optional<double> x = value.tryFloat();
     if (!x) {

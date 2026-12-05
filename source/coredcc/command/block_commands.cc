@@ -1,5 +1,7 @@
 #include "coredcc/command/block_commands.h"
 
+#include "coredcc/command/list_commands.h"
+
 #include "coredcc/base/kit.h"
 #include "coredcc/command/attachment_commands.h"
 #include "coredcc/command/block_edits.h"
@@ -458,6 +460,7 @@ Status registerBlockCommands(Runtime &rt)
   }
   CDCC_TRY(detail::registerBlockEdits(rt));
   CDCC_TRY(detail::registerAttachmentCommands(rt));
+  CDCC_TRY(registerListCommands(rt));
   return detail::registerLibraryCommands(rt);
 }
 

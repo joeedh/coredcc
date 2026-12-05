@@ -13,6 +13,7 @@ coredcc_library(coredcc_command
     history_block.cc
     last_used.cc
     library_commands.cc
+    list_commands.cc
     literal.cc
     set_property.cc
     snapshot_undo.cc

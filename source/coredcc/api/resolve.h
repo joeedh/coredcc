@@ -35,6 +35,29 @@ struct ResolvedPath {
     EnumKey,
     /** A collection's `length` pseudo-member, a read-only Int. */
     Length,
+    /** A place inside a List or StructValue member's value: `stops[2].position`,
+     * `stops.length`, `stops[2].color[0]`. `inside` has the steps from the member. An
+     * index is checked when the value is read or written, not when the path resolves. */
+    Inside,
+  };
+  /** One step into a member's value. */
+  struct Step {
+    enum class Kind : uint8_t {
+      /** A list's item. */
+      Index,
+      /** A struct value's field, `name`. */
+      Field,
+      /** A list's count; read-only, and last. */
+      Length,
+      /** A vector's component; last. */
+      Component,
+      /** An enum's or flags' key `name`, read as a Bool; last. */
+      EnumKey,
+    };
+    Kind kind = Kind::Index;
+    uint32_t index = 0;
+    litestl::util::string name;
+    int64_t enumValue = 0;
   };
 
   Kind kind = Kind::Struct;
@@ -43,12 +66,15 @@ struct ResolvedPath {
   /** The member (null for Struct). For Length, the collection. */
   const ApiMember *member = nullptr;
   int component = -1;
+  /** Inside only. */
+  litestl::util::Vector<Step, 2> inside;
   litestl::util::string enumKey;
   /** The key's value (EnumKey), as the member's def is now. */
   int64_t enumValue = 0;
   /**
    * The canonical address: rooted at the innermost owner, with positions and `active`
-   * replaced by keys, and component or enum-key accesses widened to the whole member.
+   * replaced by keys, and component, enum-key and inside accesses widened to the whole
+   * member.
    * For Struct, the struct's own address and type.
    */
   StableRef canonical;

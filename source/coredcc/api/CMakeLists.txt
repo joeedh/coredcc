@@ -8,6 +8,7 @@ coredcc_library(coredcc_api
     library_io.cc
     ref_text.cc
     resolve.cc
+    resolve_inside.cc
     static_resolve.cc
     struct.cc
   DEPS

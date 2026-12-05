@@ -1,6 +1,7 @@
 #include "coredcc/bind/meta.h"
 
 #include "coredcc/api/ref_text.h"
+#include "coredcc/api/resolve_inside.h"
 #include "coredcc/base/text.h"
 #include "coredcc/props/units.h"
 
@@ -246,6 +247,24 @@ const char *pathKindName(const ResolvedPath &rp)
     return "EnumKey";
   case ResolvedPath::Kind::Length:
     return "Length";
+  case ResolvedPath::Kind::Inside: {
+    /* By where it ends: a length, a component and a key as those of a member are; an
+     * item or a field by its def's kind. */
+    const std::span<const ResolvedPath::Step> steps(rp.inside.data(),
+                                                    size_t(rp.inside.size()));
+    const ResolvedPath::Step::Kind last = steps.empty() ? ResolvedPath::Step::Kind::Index
+                                                         : steps.back().kind;
+    if (last == ResolvedPath::Step::Kind::Length) {
+      return "Length";
+    }
+    if (last == ResolvedPath::Step::Kind::Component) {
+      return "Component";
+    }
+    if (last == ResolvedPath::Step::Kind::EnumKey) {
+      return "EnumKey";
+    }
+    return propKindName(detail::insideDef(rp.member->def(), steps).kind());
+  }
   }
   return "";
 }

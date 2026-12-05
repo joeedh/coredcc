@@ -1,5 +1,7 @@
 #include "coredcc/api/static_resolve.h"
 
+#include "coredcc/api/resolve_inside.h"
+
 #include "coredcc/base/text.h"
 
 #include <cstring>
@@ -168,7 +170,16 @@ struct StaticResolver::Walk {
     const PathSegment &sub = path[i + 1];
     const std::string name = std::string("'") + m.name() + "'";
     const PropKind kind = m.def().kind();
-    if (i + 2 != path.size()) {
+    if (kind == PropKind::List || kind == PropKind::StructValue) {
+      /* Into the value: the same check as with an instance, since it reads none. */
+      litestl::util::Vector<ResolvedPath::Step, 2> steps;
+      int failedAt = i + 1;
+      if (Status s = detail::insideSteps(m.def(), path, i + 1, steps, failedAt); !s.ok()) {
+        fail(failedAt, std::move(s));
+      } else {
+        target(ResolvedPath::Kind::Inside, type, m);
+      }
+    } else if (i + 2 != path.size()) {
       fail(i + 2,
            err(StatusCode::InvalidArgument,
                "nothing can follow '" + std::string(m.name()) + "[...]'"));

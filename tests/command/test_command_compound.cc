@@ -3,6 +3,8 @@
 #include "command_fixture.h"
 
 #include "coredcc/api/format.h"
+#include "coredcc/base/text.h"
+#include "coredcc/command/list_commands.h"
 #include "coredcc/parse/invocation.h"
 
 #include <cstring>
@@ -370,10 +372,256 @@ static void test_members()
   s.w.tool.stops = PropValue();
 }
 
+/* Paths into a member's value. */
+static void test_inside()
+{
+  Setup s;
+  Context &ctx = s.ctx;
+  const auto field = [](const char *name, PropValue v) {
+    return PropValue::Field{litestl::util::string(name), std::move(v)};
+  };
+  litestl::util::Vector<PropValue::Field> a, b;
+  a.append(field("position", PropValue::ofFloat(0.25)));
+  a.append(field("mode", PropValue::ofString("NEGATE")));
+  b.append(field("position", PropValue::ofFloat(1)));
+  b.append(field("color", PropValue::ofVec3(1, 2, 3)));
+  litestl::util::Vector<PropValue> two;
+  two.append(PropValue::ofStruct(std::move(a)));
+  two.append(PropValue::ofStruct(std::move(b)));
+  test_assert(setValue(ctx, "tool.stops", PropValue::ofList(std::move(two))).ok());
+  const double w[3] = {0.5, 1.5, 2};
+  test_assert(setValue(ctx, "tool.weights", PropValue::ofNumbers(w)).ok());
+  const auto get = [&](const char *path) {
+    Result<PropValue> v = getValue(ctx, path);
+    if (!v.ok()) {
+      fprintf(stderr, "%s: %s\n", path, v.status().message());
+    }
+    return v.ok() ? *v : PropValue();
+  };
+
+  /* Reads: an item, a field, a component, an enum's key, a length. */
+  test_assert(get("tool.stops[0].position") == PropValue::ofFloat(0.25));
+  test_assert(get("tool.stops[1].color") == PropValue::ofVec3(1, 2, 3));
+  test_assert(get("tool.stops[1].color[2]") == PropValue::ofFloat(3));
+  test_assert(get("tool.stops[0].mode") == PropValue::ofEnum(1));
+  test_assert(get("tool.stops[0].mode[NEGATE]") == PropValue::ofBool(true));
+  test_assert(get("tool.stops[0].mode[KEEP]") == PropValue::ofBool(false));
+  test_assert(get("tool.stops.length") == PropValue::ofInt(2));
+  test_assert(get("tool.stops[1]").structSize() == 3);
+  test_assert(get("tool.weights[1]") == PropValue::ofFloat(1.5));
+  test_assert(get("tool.weights.length") == PropValue::ofInt(3));
+  /* An index past the end resolves, since resolving reads nothing, and is found on the
+   * read. */
+  test_assert(resolve(ctx, "tool.stops[5].position").ok());
+  Status past = getValue(ctx, "tool.stops[5].position").status();
+  test_assert(past.code() == StatusCode::OutOfRange &&
+              hasText(past, "stops: no item 5, the list has 2"));
+  /* The address is the member's, as a component's is. */
+  test_assert(resolve(ctx, "tool.stops[0].position")->canonical ==
+              resolve(ctx, "tool.stops")->canonical);
+
+  /* What doesn't resolve. */
+  const auto no = [&](const char *path, StatusCode code, const char *why) {
+    Status st = resolve(ctx, path).status();
+    return st.code() == code && hasText(st, why);
+  };
+  Status typo = resolve(ctx, "tool.stops[0].positon").status();
+  test_assert(typo.code() == StatusCode::NotFound && typo.suggestions().size() > 0 &&
+              hasText(typo, "'stops[0]' has no field 'positon'"));
+  test_assert(no("tool.stops.position", StatusCode::InvalidArgument, "is a list"));
+  test_assert(no("tool.stops[0][1]", StatusCode::InvalidArgument, "is a struct value"));
+  test_assert(no("tool.stops.length.x", StatusCode::InvalidArgument, "nothing can follow"));
+  test_assert(no("tool.stops[0].color[3]", StatusCode::OutOfRange, "has 3 components"));
+  test_assert(no("tool.stops[0].color[0].x", StatusCode::InvalidArgument, "nothing can"));
+  test_assert(no("tool.stops[0].mode[UP]", StatusCode::NotFound, "has no key 'UP'"));
+  test_assert(no("tool.stops[0].position[0]", StatusCode::InvalidArgument, "(Float) has no"));
+  test_assert(no("tool.weights[0].x", StatusCode::InvalidArgument, "(Float) has no"));
+  test_assert(no("tool.weights[\"a\"]", StatusCode::InvalidArgument, "is a list"));
+
+  /* Writes: the whole member is written, with the other items as they were. */
+  const PropValue before = get("tool.stops");
+  test_assert(setValue(ctx, "tool.stops[0].position", PropValue::ofFloat(0.75)).ok());
+  const PropValue after = get("tool.stops");
+  test_assert(*after.listItem(0).field("position") == PropValue::ofFloat(0.75));
+  test_assert(*after.listItem(0).field("mode") == PropValue::ofEnum(1));
+  test_assert(after.listItem(1).sharesPayload(before.listItem(1)));
+  test_assert(setValue(ctx, "tool.stops[0].position", PropValue::ofInt(7)).ok());
+  test_assert(get("tool.stops[0].position") == PropValue::ofFloat(1)); /* clamped */
+  test_assert(setValue(ctx, "tool.stops[1].color[0]", PropValue::ofInt(9)).ok());
+  test_assert(get("tool.stops[1].color") == PropValue::ofVec3(9, 2, 3));
+  test_assert(setValue(ctx, "tool.stops[0].mode[KEEP]", PropValue::ofBool(true)).ok());
+  test_assert(get("tool.stops[0].mode") == PropValue::ofEnum(0));
+  test_assert(hasText(setValue(ctx, "tool.stops[0].mode[KEEP]", PropValue::ofBool(false)),
+                      "stops[0].mode[KEEP]: an enum key can only be set"));
+  test_assert(setValue(ctx, "tool.stops[0].mode", PropValue::ofString("NEGATE")).ok());
+  test_assert(get("tool.stops[0].mode") == PropValue::ofEnum(1));
+  /* An item whole: the fields it doesn't name get their defaults. */
+  litestl::util::Vector<PropValue::Field> c;
+  c.append(field("position", PropValue::ofFloat(0.5)));
+  test_assert(setValue(ctx, "tool.stops[1]", PropValue::ofStruct(std::move(c))).ok());
+  test_assert(get("tool.stops[1].color") == PropValue::ofVec3(0, 0, 0));
+  test_assert(setValue(ctx, "tool.weights[0]", PropValue::ofInt(5)).ok());
+  test_assert(s.w.tool.weights[0] == 5.0 && s.w.tool.weights.size() == 3);
+  /* What a write refuses, with the place. */
+  test_assert(setValue(ctx, "tool.stops.length", PropValue::ofInt(3)).code() ==
+              StatusCode::FailedPrecondition);
+  test_assert(setValue(ctx, "tool.stops[9].position", PropValue::ofFloat(1)).code() ==
+              StatusCode::OutOfRange);
+  test_assert(hasText(setValue(ctx, "tool.stops[0].position", PropValue::ofString("x")),
+                      "stops[0].position: expected Float, got String"));
+  test_assert(hasText(setValue(ctx, "tool.stops[1].color[1]", PropValue::ofFloat(NAN)),
+                      "stops[1].color"));
+  test_assert(hasText(setValue(ctx, "tool.stops[1].color[1]", PropValue::ofString("x")),
+                      "stops[1].color[1]: expected a number"));
+  test_assert(get("tool.stops[1].color") == PropValue::ofVec3(0, 0, 0));
+
+  /* Metadata is the place's. */
+  Result<PropertyDef> meta = getMeta(ctx, "tool.stops[0].position");
+  test_assert(meta.ok() && meta->kind() == PropKind::Float && meta->numeric()->hardMax == 1);
+  test_assert(getMeta(ctx, "tool.stops[1]")->kind() == PropKind::StructValue);
+  test_assert(getMeta(ctx, "tool.stops[0].color[1]")->kind() == PropKind::Float);
+  test_assert(getMeta(ctx, "tool.stops[0].mode[KEEP]")->kind() == PropKind::Bool);
+  meta = getMeta(ctx, "tool.stops.length");
+  test_assert(meta.ok() && meta->kind() == PropKind::Int &&
+              meta->hasAccess(PropAccess::ReadOnly));
+  /* A place in a read-only member is read-only, and a write there is refused. */
+  test_assert(!getMeta(ctx, "tool.stops[0].position")->hasAccess(PropAccess::ReadOnly));
+  test_assert(getMeta(ctx, "tool.fixed[0]")->hasAccess(PropAccess::ReadOnly));
+  s.w.tool.fixed.append(4);
+  test_assert(get("tool.fixed[0]") == PropValue::ofInt(4));
+  test_assert(hasText(setValue(ctx, "tool.fixed[0]", PropValue::ofInt(5)), "read-only"));
+  test_assert(s.w.tool.fixed[0] == 4);
+
+  /* With undo, one step, which puts the whole member back. */
+  const PropValue kept = get("tool.stops");
+  test_assert(setValueUndo(ctx, "tool.stops[0].position", PropValue::ofFloat(0.1)).ok());
+  test_assert(get("tool.stops[0].position") == PropValue::ofFloat(0.1));
+  test_assert(s.ex.undo(ctx).ok() && get("tool.stops") == kept);
+  test_assert(s.ex.redo(ctx).ok() && get("tool.stops[0].position") == PropValue::ofFloat(0.1));
+  test_assert(s.ex.undo(ctx).ok());
+
+  /* A watcher of a place hears a change there, however it was written, and is told once
+   * when the list no longer reaches it. */
+  ChangeBus &bus = s.w.rt.ext<ChangeBus>();
+  int heard = 0;
+  PropValue last;
+  Status lastStatus;
+  Result<ScopedConnection> watch = bus.watch(
+      ctx, "tool.stops[1].position", [&](const PropValue &v, const Status &st) {
+        heard++;
+        last = v;
+        lastStatus = st;
+      });
+  test_assert(watch.ok());
+  bus.flush();
+  int base = heard;
+  test_assert(setValue(ctx, "tool.stops[0].position", PropValue::ofFloat(0.3)).ok());
+  bus.flush();
+  test_assert(heard == base); /* another item changed */
+  test_assert(setValue(ctx, "tool.stops[1].position", PropValue::ofFloat(0.9)).ok());
+  bus.flush();
+  test_assert(heard == base + 1 && last == PropValue::ofFloat(0.9));
+  litestl::util::Vector<PropValue> one;
+  one.append(get("tool.stops[0]"));
+  test_assert(setValue(ctx, "tool.stops", PropValue::ofList(std::move(one))).ok());
+  bus.flush();
+  test_assert(heard == base + 2 && lastStatus.code() == StatusCode::OutOfRange);
+  bus.flush();
+  test_assert(heard == base + 2);
+  last = PropValue();
+  s.w.tool.stops = PropValue();
+}
+
+/* core.list.insert, remove and move. */
+static void test_list_commands()
+{
+  Setup s;
+  Context &ctx = s.ctx;
+  test_assert(registerListCommands(s.w.rt).ok() && registerListCommands(s.w.rt).ok());
+  const auto positions = [&]() {
+    std::string out;
+    const PropValue stops = *getValue(ctx, "tool.stops");
+    for (size_t i = 0; i < stops.listSize(); i++) {
+      appendDouble(out, stops.listItem(i).field("position")->asFloat());
+      out += ' ';
+    }
+    return out;
+  };
+  const auto run = [&](const char *invocation) { return invoke(ctx, invocation); };
+  /* Insert: the item def's default, at the end unless a place is given. */
+  Result<PropertyBag> r = run("core.list.insert(path='tool.stops')");
+  test_assert(r.ok() && r->get("index")->asInt() == 0 && positions() == "0 ");
+  test_assert(setValue(ctx, "tool.stops[0].position", PropValue::ofFloat(0.5)).ok());
+  test_assert(run("core.list.insert(path='tool.stops')").ok() && positions() == "0.5 0 ");
+  r = run("core.list.insert(path='tool.stops' index=0)");
+  test_assert(r.ok() && r->get("index")->asInt() == 0 && positions() == "0 0.5 0 ");
+  /* A copy of another item. */
+  r = run("core.list.insert(path='tool.stops' index=3 from=1)");
+  test_assert(r.ok() && r->get("index")->asInt() == 3 && positions() == "0 0.5 0 0.5 ");
+  test_assert(setValue(ctx, "tool.stops[3].position", PropValue::ofFloat(1)).ok());
+  /* Move, and remove. */
+  r = run("core.list.move(path='tool.stops' from=3 to=0)");
+  test_assert(r.ok() && r->get("index")->asInt() == 0 && positions() == "1 0 0.5 0 ");
+  test_assert(run("core.list.move(path='tool.stops' from=0 to=2)").ok() &&
+              positions() == "0 0.5 1 0 ");
+  test_assert(run("core.list.move(path='tool.stops' from=1 to=1)").ok() &&
+              positions() == "0 0.5 1 0 ");
+  r = run("core.list.remove(path='tool.stops')"); /* the last */
+  test_assert(r.ok() && r->get("index")->asInt() == 3 && positions() == "0 0.5 1 ");
+  test_assert(run("core.list.remove(path='tool.stops' index=0)").ok() && positions() == "0.5 1 ");
+
+  /* Each was one undo step. */
+  test_assert(s.ex.undo(ctx).ok() && positions() == "0 0.5 1 ");
+  test_assert(s.ex.undo(ctx).ok() && positions() == "0 0.5 1 0 ");
+  test_assert(s.ex.redo(ctx).ok() && positions() == "0 0.5 1 ");
+  test_assert(s.ex.redo(ctx).ok() && positions() == "0.5 1 ");
+
+  /* A list of numbers in a vector field, and a list inside a value. */
+  test_assert(run("core.list.insert(path='tool.weights')").ok());
+  test_assert(run("core.list.insert(path='tool.weights')").ok() && s.w.tool.weights.size() == 2);
+  test_assert(setValue(ctx, "tool.weights[1]", PropValue::ofFloat(4)).ok());
+  test_assert(run("core.list.move(path='tool.weights' from=1 to=0)").ok() &&
+              s.w.tool.weights[0] == 4.0);
+  /* With a prefix, as a layout's command has. */
+  Context tool = ctx;
+  tool.setPrefix(*parsePath("tool"));
+  test_assert(invoke(tool, "core.list.remove(path='weights' index=0)").ok() &&
+              s.w.tool.weights.size() == 1);
+
+  /* What they refuse. */
+  const auto refused = [&](const char *invocation, StatusCode code, const char *why) {
+    Status st = run(invocation).status();
+    return st.code() == code && hasText(st, why);
+  };
+  test_assert(refused("core.list.remove(path='tool.stops' index=2)", StatusCode::OutOfRange,
+                      "index 2: 'tool.stops' has 2 items"));
+  test_assert(refused("core.list.insert(path='tool.stops' index=3)", StatusCode::OutOfRange,
+                      "index 3"));
+  test_assert(refused("core.list.insert(path='tool.stops' from=2)", StatusCode::OutOfRange,
+                      "from 2"));
+  test_assert(refused("core.list.move(path='tool.stops' from=0 to=2)", StatusCode::OutOfRange,
+                      "to 2"));
+  test_assert(refused("core.list.move(path='tool.stops')", StatusCode::OutOfRange, "from -1"));
+  test_assert(refused("core.list.insert(path='tool.strength')", StatusCode::InvalidArgument,
+                      "is a Float, not a list"));
+  test_assert(refused("core.list.insert(path='tool.stops[0]')", StatusCode::InvalidArgument,
+                      "is a StructValue, not a list"));
+  test_assert(!run("core.list.insert(path='tool.nope')").ok());
+  test_assert(!run("core.list.insert()").ok());
+  test_assert(positions() == "0.5 1 "); /* and nothing changed */
+  /* An empty list has no last item to remove. */
+  test_assert(run("core.list.remove(path='tool.weights')").ok());
+  test_assert(refused("core.list.remove(path='tool.weights')", StatusCode::OutOfRange,
+                      "has 0 items"));
+  s.w.tool.stops = PropValue();
+}
+
 int main()
 {
   test_run_and_remember();
   test_members();
+  test_inside();
+  test_list_commands();
   test_display();
   test_literals();
   return test_end();

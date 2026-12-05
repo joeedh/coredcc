@@ -271,6 +271,66 @@ test('members by path, and the path reader', () => {
   reader[Symbol.dispose]()
 })
 
+test('paths into a value, and the list commands', () => {
+  cdcc.set(ctx, 'stops', [{position: 0.25, mode: 'NEGATE'}, {position: 1}])
+  cdcc.set(ctx, 'weights', [0.5, 1.5, 2.5, 3.5, 4.5])
+  assert.equal(cdcc.get(ctx, 'stops[0].position'), 0.25)
+  assert.equal(cdcc.get(ctx, 'stops[0].mode', {names: true}), 'NEGATE')
+  assert.equal(cdcc.get(ctx, 'stops[0].mode[NEGATE]'), true)
+  assert.equal(cdcc.get(ctx, 'stops.length'), 2)
+  assert.equal(cdcc.get(ctx, 'weights[4]'), 4.5)
+  /* What a path into a value is. */
+  assert.equal(cdcc.resolve(ctx, 'stops[0].position'), 'Float')
+  assert.equal(cdcc.resolve(ctx, 'stops[0]'), 'StructValue')
+  assert.equal(cdcc.resolve(ctx, 'stops'), 'List')
+  assert.equal(cdcc.resolve(ctx, 'stops.length'), 'Length')
+  assert.equal(cdcc.resolve(ctx, 'stops[0].mode[KEEP]'), 'EnumKey')
+  assert.equal(cdcc.meta(ctx, 'stops[1].position').hardMax, 1)
+  /* A write is one undo step, and leaves the other items. */
+  cdcc.set(ctx, 'stops[1].position', 0.5)
+  assert.equal(cdcc.get(ctx, 'stops[1].position'), 0.5)
+  assert.equal(cdcc.get(ctx, 'stops[0].position'), 0.25)
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, 'stops[1].position'), 1)
+  cdcc.set(ctx, 'stops[0].mode', 'KEEP')
+  assert.equal(cdcc.get(ctx, 'stops[0].mode'), 0)
+  /* Past the end is an error of the read, not of the path. */
+  assert.throws(
+    () => cdcc.get(ctx, 'stops[7].position'),
+    (e: unknown) => e instanceof ScriptError && e.code === StatusCode.OutOfRange
+  )
+  assert.throws(() => cdcc.get(ctx, 'stops[0].positon'), ScriptError)
+
+  /* The reader takes such paths, and says when a list no longer reaches one. */
+  const reader = new cdcc.PathReader(ctx, ['stops[1].position', 'stops.length', 'weights[0]'])
+  reader.read()
+  assert.deepEqual([reader.value(0), reader.value(1), reader.value(2)], [1, 2, 0.5])
+
+  /* The list commands, as a layout's button would run them. */
+  assert.equal(cdcc.run(ctx, 'core.list.insert', {path: 'stops'}).index, 2)
+  assert.equal(cdcc.get(ctx, 'stops.length'), 3)
+  assert.equal(cdcc.get(ctx, 'stops[2].position'), 0)
+  assert.equal(cdcc.run(ctx, 'core.list.insert', {path: 'stops', index: 0, from: 1}).index, 0)
+  assert.equal(cdcc.get(ctx, 'stops[0].position'), 1)
+  cdcc.run(ctx, 'core.list.move', {path: 'stops', from: 0, to: 3})
+  assert.equal(cdcc.get(ctx, 'stops[3].position'), 1)
+  cdcc.run(ctx, 'core.list.remove', {path: 'stops', index: 0})
+  assert.equal(cdcc.get(ctx, 'stops.length'), 3)
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, 'stops.length'), 4)
+  cdcc.invoke(ctx, "core.list.remove(path='weights')")
+  assert.deepEqual(cdcc.get(ctx, 'weights'), [0.5, 1.5, 2.5, 3.5])
+  assert.throws(
+    () => cdcc.run(ctx, 'core.list.remove', {path: 'weights', index: 9}),
+    (e: unknown) => e instanceof ScriptError && e.code === StatusCode.OutOfRange
+  )
+  cdcc.set(ctx, 'stops', [])
+  reader.read()
+  assert.equal(reader.value(1), 0)
+  assert.throws(() => reader.value(0), ScriptError)
+  reader[Symbol.dispose]()
+})
+
 test('large lists cross in one call each way', () => {
   const n = 100000
   const floats = Float64Array.from({length: n}, (_, i) => i + 0.5)
