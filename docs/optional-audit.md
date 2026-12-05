@@ -3,8 +3,9 @@
 The method of the audit in `docs/plans/2026-12-02-optional-props.md` §4.4, and its decisions. Paths are under
 `source/coredcc/`; line numbers are from coredcc master `2aadbec`.
 
-- **Status:** preliminary. The table covers defs in `source/` that the plan's author read. Stage O3 replaces it
-  with one line per def of `test_optional_inventory`, which then compares against it.
+- **Status:** preliminary. The table covers defs in `source/` that the plan's author read. From O2 the list of
+  defs is the golden file in `tests/` that `test_optional_inventory` compares against (plan §4.4); this
+  document keeps the decisions and their reasons, and O3 fills it from that list.
 - **Decisions:** Optional (it can be empty in a valid state), required (an input that must be given), or
   non-Optional (a member or output that always has a target).
 
@@ -20,16 +21,18 @@ The method of the audit in `docs/plans/2026-12-02-optional-props.md` §4.4, and 
   - `addPart` (`graph/api.cc:621-628`) adds fixed sub-structs;
   - scripts make graph Pointer params through `pointerParam` (`bind/ts/graph.ts:182-189`,
     `bind/graph_facades.cc:151`).
+- **Since A2:** Pointer item and field defs inside list and struct defs. None exists before A2's P1.
 - **Outside this repo:** UberTopo has 11 `pointerProp(` calls in `C:\dev\UberTopo\source\ubertopo\dcc\` and
-  its tests. UberTopo audits its own.
+  its tests, and forgedcc has its renderkit and host. Each host audits its own.
 
 ## The inventory
 
 - **`test_optional_inventory`,** a native test, registers everything the Document and the test app register,
   and writes one line per Pointer def: struct members (`ApiRegistry`), command inputs and outputs
   (`CommandRegistry`), node-type params and tool settings, each with its owner, name, Optional, and whether a
-  default is set. It also lists every value input without an explicit default (plan §4.3). It compares against
-  a golden file in `tests/`, so a new def changes the golden file in the same commit.
+  default is set. It also lists every value input and output without an explicit default (plan §4.3), and
+  walks item and field defs (plan §4.5). It compares against a golden file in `tests/`, so a new def changes
+  the golden file in the same commit.
 - **Targets:** a Pointer with `refine` and `candidates` but no `target` lists its candidates.
 - **The test-app host is built only as an N-API addon or WASM** (`testapp/CMakeLists.txt:6-20`), so the test
   compiles `testapp/host.cc`, `items.cc` and `boxes.cc` into itself, as the N-API addon does.
@@ -59,18 +62,41 @@ Also, for each command:
   with a negative test (plan §4.3).
 - **Non-Optional outputs:** the exec writes them after capturing its undo state, since a refused output write
   now calls its `undo` (plan §4.3).
-- **Sub-runs of an instance** pass `def.newInputs()` (`command/executor.h:452`). `runGraphEdit` sets `name` only
+- **Outputs without an explicit default:** Optional if some successful run leaves them unset, an explicit
+  default if the implicit one is meant, and otherwise left as they are, since an unset one now fails the run
+  (plan §4.3, OQ-O15).
+- **Struct-value inputs:** each field without an explicit default is required, so a caller that leaves it out
+  is refused (plan §4.5). Give a default to a field that callers may leave out.
+- **Sub-runs of an instance** pass `def.newInputs()` (`command/executor.h:452` at `2aadbec`). `runGraphEdit` sets `name` only
   on its `runInstance` branch (`graph/ops.cc:700-703`), so `core.graph.edit`'s `name` (`:675`) gets an explicit
   default `""`; otherwise every graph edit inside an exec would be refused.
 
-## Hosts: UberTopo's known cases
+## Hosts: known cases
 
-UberTopo decides these before it takes O2 and O3 (paths under UberTopo's `source/ubertopo/`):
+Each host decides its own before it takes O2 and O3, and readies one commit for O3 with A2's P1 and P2, which are
+pushed together (plan §4.4).
+
+### UberTopo
+
+Paths are under UberTopo's `source/ubertopo/`:
+- `dcc/complex_drag.h:136`: `ubertopo.complex.drag`'s `block` input (product code);
+- `tests/dcc/test_dcc_serialize.cc:142` and `test_dcc_spatial.cc:762` read a Pointer output with `asPointer()`,
+  which aborts if the output is left unset; from O3 such a run fails instead (OQ-O15);
 - `tests/dcc/dcc_rig.h:444-448`: the edit commands' `n` and `fail` (Int, no default). `test_dcc_random.cc:391-397`
   re-runs the head with `newInputs()` and sets `block` and `n` but not `fail`;
 - `tests/dcc/dcc_rig.h:462`: `ut.move`'s `by` and `mem` (Int, no default); the re-run sets `by` only;
 - `dcc/complex_object.h:120-125`: `complex.newObject`'s `select` (Bool), its `parent` and `data` Pointers, and
   its `object` output.
+
+### forgedcc
+
+forgedcc relies on "empty means none" (paths under `C:\dev\forgedcc`; master at review 4, 2026-12-04):
+- `kits/renderkit/src/camera.cc:432-440`: `render.scene.setCamera`'s `camera` input ("Leave the camera empty");
+- `kits/renderkit/src/slot.cc:237-238`: Assign Material's `material` input ("Leave the material empty to remove");
+- `camera.cc:428` and `slot.cc:227`: the `camera` and slot `material` members, whose getters return
+  `PointerRef()` when empty: Optional, or they read Internal errors from O3;
+- look_at's `object` input, and the `object` and `material` outputs;
+- `source/forgedcc/host/host.cc:110`: the host's `scene` member.
 
 ## Decisions
 
