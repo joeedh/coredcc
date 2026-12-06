@@ -5,10 +5,15 @@
  *   node tools/bench.mjs values [-- [--count N]]
  *
  * One line per case, in ms, for a list of N Ints (100,000 by default), then for a list of
- * N/10 struct values of two fields, one of them an enum. */
+ * N/10 struct values of two fields, one of them an enum, then for a list of N pointers to
+ * blocks beside the text of their ids. */
+#include "coredcc/api/ref_text.h"
+#include "coredcc/api/struct.h"
+#include "coredcc/base/block_id.h"
 #include "coredcc/base/bytes.h"
 #include "coredcc/base/runtime.h"
 #include "coredcc/command/literal.h"
+#include "coredcc/lib/registry.h"
 #include "coredcc/parse/invocation.h"
 #include "coredcc/props/bag.h"
 #include "coredcc/props/def.h"
@@ -128,6 +133,86 @@ void run(const char *title, const PropertyDef &def, const PropValue &value, size
   (void)sink;
 }
 
+/* A list of pointers to blocks, as a command's `objects` input holds, beside the text of
+ * ids that such an input was. Nothing writes such a list to a file. */
+void pointers(size_t count)
+{
+  Runtime rt;
+  ApiRegistry &reg = rt.ext<ApiRegistry>();
+  must(reg.add(ApiStruct("bench.Base")).status());
+  ApiStruct derived("bench.Derived");
+  derived.parent(StructId::of("bench.Base"));
+  must(reg.add(std::move(derived)).status());
+  const PropertyDef def = PropertyDef::listProp(
+      "objects",
+      PropertyDef::pointerProp("object", StructId::of("bench.Base"))
+          .access(PropAccess::Optional));
+  Result<ClientId> client = rt.ext<ClientRegistry>().add("bench");
+  must(client.status());
+  std::vector<BlockId> ids(count);
+  for (BlockId &id : ids) {
+    id.client = *client;
+    id.local = rt.newLocalId();
+  }
+  volatile uint64_t sink = 0;
+
+  PropValue list;
+  line("make it, a pointer at a time", timeOf([&] {
+         Vector<PropValue> items;
+         for (const BlockId &id : ids) {
+           StableRef r;
+           r.owner = OwnerKey::ofBlock(id);
+           r.type = StructId::of("bench.Derived");
+           items.append(PropValue::ofPointer(std::move(r)));
+         }
+         list = PropValue::ofList(std::move(items));
+       }));
+  printf("  %-44s %9zu bytes\n", "held", list.deepBytes());
+  Result<PropValue> narrow = PropValue();
+  line("coerce with the Runtime (retypes each)",
+       timeOf([&] { narrow = coerce(rt, def, list); }));
+  must(narrow.status());
+  Result<PropValue> same = PropValue();
+  line("coerce what conforms", timeOf([&] { same = coerce(def, *narrow); }));
+  must(same.status());
+  PropertyBag bag;
+  must(bag.add(def));
+  line("set in a bag", timeOf([&] { must(bag.setAt(0, *narrow)); }));
+  line("read each one's block id", timeOf([&] {
+         for (size_t i = 0; i < count; i++) {
+           const PropValue item = narrow->listItem(i);
+           sink = sink + item.tryPointer()->owner.block.computeHash();
+         }
+       }));
+  Result<std::string> text = std::string();
+  line("as a literal", timeOf([&] { text = formatLiteral(rt, def, *narrow); }));
+  must(text.status());
+  printf("  %-44s %9zu bytes\n", "of text", text->size());
+  if (text->size() < (size_t(1) << 20) - 16) {
+    Result<Invocation> inv = Invocation();
+    const std::string invocation = "c(v=" + *text + ")";
+    line("parse the literal", timeOf([&] { inv = parseInvocation(invocation); }));
+    must(inv.status());
+    Result<PropValue> back = PropValue();
+    line("convert it by the def",
+         timeOf([&] { back = parseLiteral(rt, def, inv->args[0].value); }));
+    must(back.status());
+  } else {
+    printf("  %-44s\n", "(over an invocation's 1 MiB: not parsed)");
+  }
+  /* The same blocks as the text of their ids. */
+  std::string idText;
+  line("ids as text: format",
+       timeOf([&] { idText = formatBlockIds(rt, {ids.data(), ids.size()}); }));
+  printf("  %-44s %9zu bytes\n", "of text", idText.size());
+  line("ids as text: parse", timeOf([&] {
+         Result<Vector<BlockId>> parsed = parseBlockIds(rt, idText);
+         must(parsed.status());
+         sink = sink + uint64_t(parsed->size());
+       }));
+  (void)sink;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -172,5 +257,7 @@ int main(int argc, char **argv)
          }));
     run("a list of struct values", def, list, n);
   }
+  printf("A list of pointers to blocks (%zu items)\n", count);
+  pointers(count);
   return 0;
 }

@@ -481,6 +481,26 @@ test (§13). Paths are under `source/coredcc/`.
     `command/library_commands.cc:86`.
 - Hosts are told a stage ahead, when O2 lands. P2 is pushed with P1 and the optional-properties plan's O3,
   once forgedcc and UberTopo each have a commit ready for all three (§8).
+  - **Both were told on 2026-12-06.** UberTopo has no caller to change. forgedcc has one C++ set
+    (`kits/renderkit/src/look_at.cc:156`) and three test invocations by text, which keep working.
+- **P2 is built on O3, not before it.** It edits the same command registrations and scene tests as O3, about
+  130 call sites in tests, and P1a showed that building early buys a rebase of each.
+- **What P1a's times ask of P2** (§12): a set of 100,000 objects must not cost more as a list than as text.
+  - **`blockList(lib, def, ids)` makes refs typed as the item def's target,** so nothing narrows them.
+    `coerce` with the Runtime first looks for a ref that needs retyping, and returns the list as it is
+    when none does.
+  - **A walk that doesn't copy:** `props/` gets a reader of a list's items by reference, for `coerce`,
+    the bag's set of a conforming list, and the commands' readers. `listItem` by value stays for callers.
+  - **Then it is measured again,** on the values benchmark and on `bench_scene_commands`, which runs the
+    bulk commands. The bar: each of made, coerced, set and read under 10 ms for 100,000, and no bulk
+    command slower than with text.
+  - **The size is not fixed in P2.** 264 bytes a pointer is the ref's inline room for two key segments,
+    which a pointer to a block doesn't use. A smaller ref, or a flat payload for a list of block pointers,
+    is a change to `props/value` of its own, taken if a history of bulk commands shows it is needed.
+    - A command's record keeps its inputs, so each run on 100,000 objects holds 26 MB while it is in the
+      history. This is what would show it.
+- **An absent item in `objects` or `blocks` is an error** that names its place, as an id of a block that
+  isn't Live is today.
 
 ### 3.11 Graphs
 - **Parameters may be of the three kinds,** since they are defs: a color ramp's stops are a list of structs.
@@ -914,6 +934,27 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
     was caught only after a test's assertion was made to name the right message.
   - **Results:** native-clang-debug 203 of 203; `native-msvc-debug` builds the changed targets with no
     warnings; the pre-commit gate is in the commit's message.
+- **A list of 100,000 pointers to blocks, timed** (2026-12-06, `node tools/bench.mjs values`, RelWithDebInfo,
+  a busy machine), beside the text of the same ids, which is what P2 replaces:
+
+  | | A list of pointers | The ids as text |
+  |---|---|---|
+  | Made | 17 ms | 24 ms |
+  | Held | 26.4 MB, 264 bytes a pointer | 3.9 MB, 39 bytes an id |
+  | `coerce` with the Runtime, each ref retyped | 45 ms | |
+  | `coerce` of a list that conforms | 18 ms | |
+  | Set in a bag | 18 ms | |
+  | Each one's block id read | 9 ms | 22 ms to parse them all |
+  | As a literal | 63 ms, 6.4 MB | |
+
+  - **As built, a list is slower than the text and seven times its size.** A C++ caller that makes the
+    list, narrows it and sets it, and a command that reads it, take about 90 ms for 100,000 objects where
+    the text takes 46 ms.
+  - **Most of that is copying.** `listItem` gives an item by value, and a Pointer item's copy allocates its
+    216-byte ref. `coerce` of a conforming list, the bag's set and the read each walk the list that way.
+  - **A literal holds about 16,000 pointers** before an invocation's 1 MiB. The text of ids held about
+    27,000.
+  - What P2 does about it is in §3.10.
 
 ## 13. Third pressure test: stage P1 (2026-12-06)
 A fresh agent had §3.9 as rewritten that day, the P1 row, plan 13's §4.5 and §10, and the code at master
