@@ -823,3 +823,31 @@ v6 hasn't been reviewed.
     Pointer default, `parsePointer` refusing empty text or aborting on an empty member, both `containerIsThere`,
     `formatLiteral` without `""`, `graphAt` dereferencing an empty member, metadata writing `default: null`, TS
     `conditionHolds`, TS `toJs` giving `null`, and a Pointer-tagged field taken as a ref field.
+- **O2** (`024f98d`, 2026-12-06), built by a fresh agent from the O2 row; the coordinator reviewed the bag's API
+  and the Runtime extension.
+  - **`coerce(rt, …)` reaches the struct hierarchy through `StructHierarchy`,** a props-level Runtime extension
+    that `ApiRegistry`'s constructor fills (`props/def.h`, `api/struct.cc`), since props can't see the registry.
+  - **The bag's API:** `missingRequired()` returns the first missing name as a `std::string`, and `copyEntry`
+    carries an entry's value, "given as unset" and missing field across for `conformInputs`. The plan named
+    neither.
+  - **`required` shows on Pointer inputs already:** `isRequired` doesn't look at the kind, so Pointer inputs
+    without a default read `required: true` in the catalog and the inventory before O3 marks or enforces them.
+  - **`coredcc.SceneObject`'s `parent` and `data` are Optional too,** not only `coredcc.Object`'s cell members:
+    the override check refuses an override that differs in Optional.
+  - **A list field without an explicit default is required** in a struct input: its implicit empty list doesn't
+    count (OQ-O2's rule; the plan didn't spell it out).
+  - **`readBag`'s `BagIssue`** needed no code: `coerce`'s refusal already gives it.
+  - **`core.stroke.apply`'s `samples`** is Optional, not removed.
+  - **Helper names:** `blockInputProp` and `blockOutputProp` (`blockInput` was taken).
+  - **The inventory** compiles the test app's host in, collapses node types' per-type structs into one line
+    (`GraphNode:*`), and skips the copies `commandDefaults` and `toolSettings` make; 147 entries.
+  - **Audit decisions** for value inputs and outputs are in `docs/optional-audit.md`. After them, the throwaway
+    prints found only two runs that leave a required input out, both of which fail anyway (`setFlags`'s `flags`,
+    `list.insert`'s `path`).
+  - **coerce's message** is "x: needs a value (it isn't Optional)", which fits `placedError`'s prefix.
+  - **Results:** native-clang-debug 203/203; pre-commit gate 201; `wasm-st-debug` 197, test app included;
+    `native-msvc-debug` 200 with no warnings; the test app's typecheck.
+  - **Twenty-two deliberate faults, all caught,** across `validate`, `coerce`, the bag's three states and the
+    missing-field record, `makeStruct`, struct defaults, `conformInputs`, LastUsedStore, component reads, the list
+    commands, the override check both ways, cell members, field order, `readMember`, input metadata, the graph
+    param getter, `sameTarget` and node Pointer params.
