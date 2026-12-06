@@ -31,7 +31,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 12d | [A3b: active attributes](plans/2026-12-03-a3b-active-attributes.md) | Track A, with step 3 (B1–B3) | 12b | reviewed (2026-12-04): B1 `2cd8c8c`, B2 `3fd8864`, B3 `89a26ad`, the review's fixes `a816a98` | [active attributes](reports/feature-report-active-attributes-2026-12-04.md) |
 | 12e | [A2: list, struct and bytes values](plans/2026-12-04-a2-list-struct-bytes-values.md) | Track A, step 2 (V0–V5, P1, P2, V7) | P1 and P2 on 13 (O2); V0–V5 on the owner's answer (its §9) | in progress: V0 to V5a done (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`) and V5b (`0d89e52`) done; V7's times (`419dcd1`) and feature review done (fixes `70abbb9`): reviewed; P1 was pressure-tested on 2026-12-06 and split (the plan's §13): P1a (a list of pointers that nothing stores) in progress, then P2, both pushed with row 13's O3; P1b (pointers a block keeps) not scheduled, until a block type needs it; draft 3 after two pressure tests; the owner answered §9 on 2026-12-04 (yes to all) | — |
 | 12c | Aspects of a datapath write (no plan yet; "Tracked, without a plan yet" below) | Track A, step 7 | 13 (O2) | todo | — |
-| 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | O1 done (`1e9a175`, 2026-12-05; the plan's §10 has what building found). O2 done (`024f98d`, 2026-12-06; §10). O3 next; it stays local for A2's P1 and P2, and the three are pushed together. v6 (2026-12-05) answers review 5, which found no blocker; v5 answered review 4 with the owner's decisions and built on A2 | — |
+| 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | O1 done (`1e9a175`, 2026-12-05; the plan's §10 has what building found). O2 done (`024f98d`, 2026-12-06; §10). O3 next; it stays local for A2's P1a and P2 (A2 split P1; P1b is not scheduled), and the three are pushed together. v6 (2026-12-05) answers review 5, which found no blocker; v5 answered review 4 with the owner's decisions and built on A2 | — |
 | 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | v6 (2026-12-05) answers review 5 | — |
 | 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | C1 done (`3ba5424`, 2026-12-03); C2 and C3 wait on O6 | — |
 | 16 | [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md) | S1–S4 | — | S1 done (`16e1958`, 2026-12-03); S2 to S4 can start, unclaimed | — |
@@ -45,8 +45,8 @@ the plans. Each plan's §6 has what a stage lands and its tests.
 |---|---|---|
 | Now | C1 | Needs nothing else. |
 | Now | S1, then S2, S3, S4 | Need nothing else. S4 needs only S1 to S3. |
-| After review 5 of 13 and 14, which the owner calls | O1, then O2, then O3 | A chain. O3 breaks hosts, and is pushed with A2's P1 and P2 (plan 13's OQ-O13). |
-| After O2 | O5 can start; A2's P1, then P2 | O5's refusal tests need O3, so it lands after O3. P1 and P2 are built after O2 and pushed with O3. |
+| After review 5 of 13 and 14, which the owner calls | O1, then O2, then O3 | A chain. O3 breaks hosts, and is pushed with A2's P1a and P2 (plan 13's OQ-O13). |
+| After O2 | O5 can start; A2's P1a, then P2 | O5's refusal tests need O3, so it lands after O3. P1a and P2 are built after O2 and pushed with O3. |
 | After O3 | O6 | Needs O3's required check. |
 | After O6 | C2, then C3 | C2 hashes the `fromContext` captures that O6 makes. |
 
@@ -58,7 +58,7 @@ the plans. Each plan's §6 has what a stage lands and its tests.
 - **At most 4 worktrees at a time** (`tools/new-worktree.mjs`), counted across every coredcc session.
 
 ### O3 and the hosts
-- O3 breaks UberTopo and forgedcc (`docs/optional-audit.md`, "Hosts: known cases"), and so do A2's P1 and P2. The
+- O3 breaks UberTopo and forgedcc (`docs/optional-audit.md`, "Hosts: known cases"), and so do A2's P1a and P2. The
   three are pushed in one window, so the hosts change once (plan 13's OQ-O13, 2026-12-05). The session that
   lands them tells both hosts' sessions when O2 lands, and pushes once each has a commit ready.
 - forgedcc builds against a coredcc that contains the commit UberTopo names, and UberTopo's adapter tests run in

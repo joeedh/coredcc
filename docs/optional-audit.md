@@ -128,7 +128,7 @@ O3's; O2 changes no run.
 
 ## Hosts: known cases
 
-Each host decides its own before it takes O2 and O3, and readies one commit for O3 with A2's P1 and P2, which are
+Each host decides its own before it takes O2 and O3, and readies one commit for O3 with A2's P1a and P2, which are
 pushed together (plan §4.4).
 
 ### UberTopo
