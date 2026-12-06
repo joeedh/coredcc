@@ -21,7 +21,9 @@
  * the others given: start refuses it, naming the input, before the command's own canRun
  * (plan 13 O3's negative test for each required input). */
 
+#ifndef _CRT_SECURE_NO_WARNINGS /* a host's build may define it already */
 #define _CRT_SECURE_NO_WARNINGS /* fopen and getenv */
+#endif
 
 #include "coredcc/api/struct.h"
 #include "coredcc/bind/document.h"
