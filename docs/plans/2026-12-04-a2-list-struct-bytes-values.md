@@ -612,9 +612,9 @@ test (§14).
 | V4 | **Built.** Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
 | V5a | **Built.** The datapath, whole values: members of the three kinds, `addField` for a kept `PropValue` and for vectors, undo and watchers of the whole member; such members on the test app, and the path reader's nested form read by a script | A member read and written whole, by C++ and by a script; a refused write leaves it; an Int too wide for the field; undo and redo; a watcher that hears a change and not an equal set; the path reader's list, struct and bytes |
 | V5b | **Built.** The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
-| P1a | **Built, on branch `a2-p1`.** Pointers inside a value that nothing stores (§3.9). Rebased onto O3 when that is gated; pushed with O3 and P2 | A def with a pointer inside validates, and a Pointer item def that isn't Optional doesn't; an invocation with a list of refs and of paths, an absent item, a ref of a subtype, and one of another type refused; a layout argument with such a list, good and bad; a command with a list-of-pointers input and output run from C++ and from a script, with `undefined` in the array; a read-only member that gives a list of Refs, read whole and by index from C++ and a script; a settable member, `addField`, `BagRefs::setAt`, a node parameter and a graph extra with a pointer inside refused; the file writer still refuses one |
+| P1a | **Built** (`801afeb`). Pointers inside a value that nothing stores (§3.9). Pushed with O3 and P2 on 2026-12-06 | A def with a pointer inside validates, and a Pointer item def that isn't Optional doesn't; an invocation with a list of refs and of paths, an absent item, a ref of a subtype, and one of another type refused; a layout argument with such a list, good and bad; a command with a list-of-pointers input and output run from C++ and from a script, with `undefined` in the array; a read-only member that gives a list of Refs, read whole and by index from C++ and a script; a settable member, `addField`, `BagRefs::setAt`, a node parameter and a graph extra with a pointer inside refused; the file writer still refuses one |
 | P1b | Pointers inside a value that a block keeps (§3.9): cells, files, the two views, undo. Not scheduled: when a block type needs it, after its own pressure test | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted, loaded and saved again, for an entry a bag takes and one it doesn't; undo of a whole-list write over an absent item; a write of one item, and `core.list.insert`, with another item's target deleted, which is there again after the undo of its delete; pins of 100,000 blocks in linear time; a file read by a build without P1b |
-| P2 | **Built, on branch `a2-p1`.** Commands that take sets of blocks (§3.10). Built on P1a; pushed with O3 and P1a | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
+| P2 | **Built** (`ef97608`). Commands that take sets of blocks (§3.10). Built on P1a; pushed with O3 and P1a on 2026-12-06 | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
 
 - Each V stage is gated and pushed on its own. V1 and V3 land close together, and hosts take V3.
@@ -981,7 +981,7 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
     into a list, compared component by item.
   - **`addField` checks the field's type against the def's kind** where the member is declared.
 
-- **P1a** (2026-12-06, on branch `a2-p1`, not pushed: it goes up with O3 and P2): a list or struct that
+- **P1a** (`801afeb`, 2026-12-06; pushed with O3 and P2 that day): a list or struct that
   holds pointers, as a command's input or output, an invocation's argument and a read-only member.
   - **What changed in code is small.** O2 had built the rules and the script side already. P1a removed
     `validate`'s refusal, taught the invocation's literals to read a pointer inside as `parsePointer` does
@@ -1032,7 +1032,7 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **A literal holds about 16,000 pointers** before an invocation's 1 MiB. The text of ids held about
     27,000.
   - What P2 does about it is in §3.10.
-- **P2** (2026-12-06, on branch `a2-p1`, not pushed: it goes up with O3 and P1a): the sixteen `objects`
+- **P2** (`ef97608`, 2026-12-06; pushed with O3 and P1a that day, after both hosts had built against it): the sixteen `objects`
   inputs, `setWorld`'s `objects` and `matrices`, the `blocks` input and the two outputs are lists.
   - **The helpers are in `lib/block_list.h`,** not `scene/commands.h`: `command/` has the `blocks` input and
     is below `scene/`.
@@ -1094,7 +1094,7 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **Results, run here because CI doesn't see the branch until the push:** `native-clang-release` 205 of
     205, `native-msvc-debug` 202 of 202, `wasm-st-debug` 199 of 199, with the script suites and the test
     app; `native-clang-debug` 204 of 205 and then 205, see below. The pre-commit gate is in the commit's
-    message.
+    message. After the push CI passed on all six presets (`8f6be7a`).
   - **Found on the way:** the test app's `close` deleted its artifacts folder with one try, and a run on a
     busy machine failed with EPERM. It tries again now (`docs/debugging.md`); it is a commit of its own.
 
