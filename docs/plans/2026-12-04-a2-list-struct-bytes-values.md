@@ -466,41 +466,118 @@ test (§13). Paths are under `source/coredcc/`.
   weak, not remapped, and filtered by its getter.
 
 ### 3.10 Commands that take sets of blocks (stage P2)
-- **Inputs that are ids in text become lists of pointers:** `objects` of the scene and object commands,
-  `blocks` of block delete and duplicate, and the outputs `blocks` and `objects`. `matrices` of
-  `core.object.setWorld` becomes a list of Mat4.
-- **This breaks hosts, with no grace in C++.** `coerce` can't read ids from text, since it has no Runtime:
-  a host that sets `objects` to `formatBlockIds(…)` text gets an error from the set, and one that reads an
-  output with `asString()` fails a check. forgedcc has one such call in its kit and three in tests.
-  - `blockList(lib, ids)` makes the value, so the change at each call is one line.
-  - **In text, the old form still works for one release:** `objects="id;id"` is turned into the list where
-    literals are converted (`command/literal.cc`), which has the Runtime and which invocations and layout
-    validation both use. Agents, scripts that invoke by text, and saved layouts keep working.
-  - **coredcc's own callers change with it:** `bind/ts/scene.ts:374`, `tool/select_tool.cc:75`,
-    `scene/transform_commands.cc:503`, `scene/duplicate_commands.cc:79` and `:92`,
-    `command/library_commands.cc:86`.
-- Hosts are told a stage ahead, when O2 lands. P2 is pushed with P1 and the optional-properties plan's O3,
-  once forgedcc and UberTopo each have a commit ready for all three (§8).
-  - **Both were told on 2026-12-06.** UberTopo has no caller to change. forgedcc has one C++ set
-    (`kits/renderkit/src/look_at.cc:156`) and three test invocations by text, which keep working.
+Refreshed on 2026-12-06 against the code after O3 (`optional-o3`) and P1a, and changed by its pressure
+test (§14).
+
+- **The defs that change.** Each item is a Pointer to any block (`StructId()`), Optional as every item
+  Pointer must be, which is what the commands' singular `object` and `block` inputs already are.
+  - `objects`, the input of the scene and object commands (`objectsInput()`): a List, still Optional and
+    NotRemembered. Not given means "the selection" (or `object`), as now. An empty list is what empty text
+    was: "objects: no object is named" where a command needs one.
+  - `objects` of `core.object.setWorld`: a required List. `matrices`: a required List of Mat4, one for
+    each object.
+  - `blocks`, the input of `core.block.delete` and `core.block.duplicate`: a List whose default is the
+    empty list.
+  - The outputs `blocks` of `core.block.duplicate` and `objects` of `core.object.duplicate`: Lists, always set.
+- **Why the item target is "any block" and not the object struct:** the commands check membership and
+  liveness themselves and name the block in their errors; a typed item would move those refusals into
+  `coerce` with other codes and messages, and would make every caller's refs need narrowing. With "any",
+  no ref ever needs retyping, so nothing narrows and plain `PropertyBag::set` takes whatever ref a host has.
+- **Helpers, in a new `lib/block_list.h`:**
+  - `PropValue blockList(std::span<const BlockId>)` and `blockList(const Library &, std::span<const
+    BlockHandle>)`: a list of refs, each to a block and untyped. A null id, and a handle that names no
+    block, give an absent item, which the commands refuse.
+  - `Result<Vector<BlockId>> blockIdsOf(const PropValue &list, std::string_view name)`: the ids in order,
+    twice for one given twice.
+    - An absent item is InvalidArgument and names its place: "objects[2]: no block is given".
+    - So is a ref whose owner isn't a block: "objects[2]: not a block".
+    - A ref to a place inside a block gives that block, as the singular `object` and `block` inputs do.
+  - **Each reader keeps its own checks,** since they differ today and tests hold them:
+    - `blocksNamed` (`objects`): each block once, in the order given; a block that isn't Live is NotFound,
+      "objects: there is no block <id>".
+    - `blocksInput` (`blocks`): each block once; a block the library doesn't have is FailedPrecondition,
+      "blocks: no such block <id>". It has no Live check: block delete takes detached and placeholder
+      blocks, and says itself what it refuses.
+    - `setWorld`: refuses a block given twice, a count of matrices that differs from the objects', and no
+      objects, each as InvalidArgument as now.
+  - **A command that doesn't read `objects` doesn't check it:** `core.scene.select` with ALL or NONE.
+- **Behaviour that changes besides the type:**
+  - **`blocks` is no longer remembered.** As a String with a default it was kept as a last-used input, so
+    an invocation by text of `core.block.delete` without `blocks` got the last run's ids. No List is
+    remembered (`storable` in `command/last_used.cc`), so that stops, the `commandDefaults` member for it
+    goes, and a saved `blocks="…"` line of preferences is dropped at load as an unknown one is.
+  - **A NaN in `matrices` is OutOfRange from the set,** where the command said InvalidArgument: a Mat4 item
+    is coerced as any Mat4 is.
+  - **`lastCommand().inputs.objects` and the two outputs read in scripts as arrays of Refs,** where they
+    were strings.
+- **This breaks hosts, with no grace in C++ or for scripts that pass values.** A host that sets `objects`
+  to `formatBlockIds(…)` text gets a type mismatch from the set, and one that reads an output with
+  `asString()` fails a check. A script's `run(id, {objects: blockIdText(…)})` is a type mismatch too: it
+  passes the Refs.
+  - `blockList(…)` makes the value, so the change at each call is one line. forgedcc has one such call in
+    its kit (`kits/renderkit/src/look_at.cc:153`).
+  - **In text, the old form still works for one release:** a quoted string given for a List whose items are
+    Pointers is read as `formatBlockIds` text, where literals are converted (`listLiteral` in
+    `command/literal.cc`, which invocations, layout validation and remembered inputs all reach). Agents,
+    scripts that invoke by text, and saved layouts keep working.
+    - It covers every such List, a host's own too: the alternative is a mark on the def for one release.
+    - Text that isn't ids is InvalidArgument, starts with the input's name, and says both forms.
+    - `matrices` has no grace: only `setWorld` takes it, and its one caller by text is coredcc's own
+      script wrapper.
+    - It is removed by a task-list row of its own, a release after the push.
+  - **An invocation by text carries fewer blocks than before:** an item is a quoted reference, 53 to 75
+    bytes by whether it names its type, against 39 for an id in the old text, and an invocation is at most
+    1 MiB. That is 14,000 to 20,000 blocks, down from about 27,000. A larger set is given as a value
+    (`run`), or is the selection.
+  - **coredcc's own callers change with it:** `tool/select_tool.cc`, `scene/transform_commands.cc` (the
+    delete of objects), `scene/duplicate_commands.cc`, `command/library_commands.cc`, and the script
+    wrapper `setWorld` in `bind/ts/scene.ts`, which goes from an invocation's text to `run` with values.
+    `blockIdText` stays, as the way to get a block's id as text.
+    - **Two spikes that no gate builds** set `objects` as text and change by hand:
+      `apps/ubertopo-spike/test_ubertopo_spike_adapter.cc` and `apps/unreal-spike/…/SpikeDoc.cpp`.
+    - Comments that say "text": `bind/ts/scene.ts`, `bind/ts/library.ts`, `scene/commands.h`,
+      `command/block_commands.h`.
+- Hosts are told a stage ahead, when O2 lands. P2 is pushed with P1a and the optional-properties plan's
+  O3, once forgedcc and UberTopo each have a commit ready for all three (§8).
+  - **Both were told on 2026-12-06.** UberTopo has no caller to change. forgedcc has one C++ set and three
+    test invocations by text, which keep working.
 - **P2 is built on O3, not before it.** It edits the same command registrations and scene tests as O3, about
   130 call sites in tests, and P1a showed that building early buys a rebase of each.
 - **What P1a's times ask of P2** (§12): a set of 100,000 objects must not cost more as a list than as text.
-  - **`blockList(lib, def, ids)` makes refs typed as the item def's target,** so nothing narrows them.
-    `coerce` with the Runtime first looks for a ref that needs retyping, and returns the list as it is
-    when none does.
-  - **A walk that doesn't copy:** `props/` gets a reader of a list's items by reference, for `coerce`,
-    the bag's set of a conforming list, and the commands' readers. `listItem` by value stays for callers.
+  - **Where the time goes now:** copying a Pointer value allocates its ref (216 bytes), and `listItem`,
+    `coerceList` (it coerces each item into a new value to compare) and `narrowed` (it rebuilds every list
+    that could hold a pointer) each copy every item.
+  - **`PropValue::listEach(f)` visits the items by reference.** It is a visit and not a span, which §3.1
+    rules out so that a flat payload can come later: such a payload would hand the visit a temporary.
+    `listItem` by value stays for callers.
+  - **`coerceList` doesn't copy an item that conforms:** an Undefined item of an Optional item def, and a
+    Pointer whose type the item def takes, are passed over without a call to `coerce`. A list that conforms
+    comes back as the value given, sharing its payload, as now.
+  - **`coerce` with the Runtime looks before it rebuilds:** it visits for a ref that needs retyping, and
+    returns the value given when there is none.
   - **Then it is measured again,** on the values benchmark and on `bench_scene_commands`, which runs the
-    bulk commands. The bar: each of made, coerced, set and read under 10 ms for 100,000, and no bulk
-    command slower than with text.
+    bulk commands, against programs kept from before P2. The bar, for 100,000:
+    - made, set in a bag and read, together, under what the text costs to format and parse (46 ms in §12);
+    - coerced and set under 10 ms each, since a list that conforms is only looked at;
+    - no bulk command slower than with text.
+    - Making it stays near 17 ms, an allocation for each ref, which only the smaller ref below removes.
+      Formatting the text was 24 ms.
   - **The size is not fixed in P2.** 264 bytes a pointer is the ref's inline room for two key segments,
     which a pointer to a block doesn't use. A smaller ref, or a flat payload for a list of block pointers,
-    is a change to `props/value` of its own, taken if a history of bulk commands shows it is needed.
-    - A command's record keeps its inputs, so each run on 100,000 objects holds 26 MB while it is in the
-      history. This is what would show it.
-- **An absent item in `objects` or `blocks` is an error** that names its place, as an id of a block that
-  isn't Live is today.
+    is a change to `props/value` of its own.
+    - **A record's inputs and outputs count toward the history's budget from P2 on.** `CommandRecord::
+      byteSize` left them out, so the budget saw neither the old text nor these lists. With them counted,
+      a history of bulk commands on 100,000 objects (26 MB each, and `core.object.duplicate` keeps about
+      three such lists in its sub-records) drops old records sooner, which is what would show that the
+      smaller ref is needed.
+- **Tests:** the fixtures' helpers that made id text make lists; invocations in script tests write
+  `objects=["ref", "ref"]`; the grace has its own test in C++ and one in script, and so has each new
+  refusal (an absent item, a ref that isn't to a block, a matrix count that differs).
+  - `tests/bind/optional_inventory.txt` changes: the 16 `objects` inputs, `setWorld`'s two and the two
+    outputs become `List`, with an `item …[] Pointer->* optional` line for each list of pointers.
+    `docs/optional-audit.md` says what they are.
+- **Not measured, and without a bar:** the script wrapper `setWorld` with 100,000 objects by value, and
+  `lastCommand()` turning such an input into script values.
 
 ### 3.11 Graphs
 - **Parameters may be of the three kinds,** since they are defs: a color ramp's stops are a list of structs.
@@ -1000,3 +1077,50 @@ nothing.
   InvalidArgument, as the code does. The rewrite had said NotFound and Unsupported.
 - **Not decided here:** whether a write should check that a target is Live and of the item's struct (P1b),
   and what a list of pointers on an owner that isn't a block is (P1b).
+
+## 14. Fourth pressure test: stage P2 (2026-12-06)
+A fresh agent had §3.10 as refreshed for O3, and the code with O3 and P1a, without the author's reasoning.
+It read the code and the two hosts; it built and ran nothing, since a benchmark build held the tree.
+
+### Survived
+- **Every text path reaches `listLiteral`:** invocations (`parseArgument`), layout validation (`inside()`
+  leaves a string to `checkLiteral`), and remembered inputs and tool settings (`parseLiteral`).
+- **"Any block" as the item target:** `coerce` takes any ref for a null target, so a plain bag set takes
+  typed, untyped and keyed refs, and nothing narrows.
+- **The two shortcuts can't give a wrong value:** for a Pointer item `coerce` gives the value back or fails,
+  and `narrowed` is the identity when nothing is retyped.
+- **Optional:** a List that isn't given, or is given as unset, reads Undefined, so "the selection" holds.
+- **The outputs are always set,** and last-used leaves out every List.
+- **The hosts:** forgedcc has the one C++ set and three invocations by text; UberTopo only `block`.
+- **`setWorld` by `run`:** it has the slot gate that `invoke` has.
+- **Undo, redo and rerun after a block is deleted:** inputs are ids without pins, as text and as refs.
+
+### Broke, and what changed
+- **`blocksInput` isn't `blocksNamed`.** It has no Live check and answers FailedPrecondition; block delete
+  takes detached and placeholder blocks through it. *Changed:* the shared helper only gives the ids, and
+  each reader keeps its checks.
+- **`blocks` is remembered today,** so "nothing remembers these lists" hid a change. *Changed:* §3.10 says
+  it stops, and what goes with it.
+- **Two spikes in `apps/` set `objects` as text and no gate builds them.** *Changed:* they are named.
+- **The inventory golden and the audit weren't in the tests' list.** *Changed:* they are.
+- **A span of items contradicts §3.1.** *Changed:* a visit by reference, `listEach`.
+- **"Made under 10 ms" had no change behind it:** making is an allocation for each ref. *Changed:* the bar
+  is the whole path against the text's, and making is said to stay.
+- **The history's budget doesn't see a record's inputs,** so "a history would show it" was false.
+  *Changed:* P2 counts a record's inputs and outputs.
+- **"About 16,000 blocks" was the benchmark's ref.** *Changed:* 14,000 to 20,000, by how a ref is written.
+- **A NaN in `matrices` changes code,** to OutOfRange from the set. *Changed:* said.
+
+### Added from what it found undefined
+- The codes and messages of an absent item and of a ref that isn't to a block; a ref into a block gives
+  the block; a null id or stale handle given to `blockList`.
+- What the grace covers, what bad text gives, and how the grace goes.
+- Scripts that pass values get no grace, and what scripts read back changes.
+- `select` with ALL or NONE doesn't check `objects`; `setWorld`'s refusals keep their code.
+- The comments that say "text".
+
+### Still unverified
+- **All times,** until P2 is built and measured.
+- **The cost through scripts** for 100,000 objects, which has no bar.
+- **The parse time of a 1 MiB literal of refs.**
+- **forgedcc's copy of coredcc in `extern/`,** and scripts of hosts outside the two repos.
