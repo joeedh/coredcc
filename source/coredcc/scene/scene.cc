@@ -624,7 +624,9 @@ ApiStruct sceneStruct()
     return lib.writeRef(self(p).activeCell(), target.owner.block);
   };
   active.cell = [](const PointerRef &p, Context &) { return &self(p).activeCell(); };
-  st.addPointer(PropertyDef::pointerProp("activeObject", object), std::move(active));
+  st.addPointer(
+      PropertyDef::pointerProp("activeObject", object).access(PropAccess::Optional),
+      std::move(active));
 
   ValueAccessor frame;
   frame.get = [](const PointerRef &p, Context &) {

@@ -95,8 +95,52 @@ const ApiMember *ApiStruct::findOwn(std::string_view name) const
 
 /* ---- registry ---- */
 
+namespace {
+
+/* What member `m` of `st` must keep of `base`, the member of the same name in a struct it
+ * inherits from: its kind, its target or a subtype of it, and Optional. Otherwise a
+ * path through the parent's name would mean two things. */
+Status checkOverride(const ApiRegistry &reg,
+                     const ApiStruct &st,
+                     const ApiMember &m,
+                     const ApiMember &base)
+{
+  const PropertyDef &a = m.def();
+  const PropertyDef &b = base.def();
+  const char *why = nullptr;
+  if (a.kind() != b.kind()) {
+    why = "is of another kind";
+  } else if (a.isOptional() != b.isOptional()) {
+    why = b.isOptional() ? "isn't Optional, as that one is"
+                         : "is Optional, and that one isn't";
+  } else if (a.target() && b.target() && b.target()->target &&
+             !(a.target()->target && reg.isA(a.target()->target, b.target()->target)))
+  {
+    why = "has a target that isn't that one's or a subtype of it";
+  }
+  return why ? Status::error(StatusCode::InvalidArgument,
+                             ("struct '" + std::string(st.name().c_str()) +
+                              "': member '" + m.name() +
+                              "' overrides an inherited one, and " + why)
+                                 .c_str())
+             : Status();
+}
+
+} // namespace
+
+ApiRegistry::ApiRegistry(Runtime *rt) : rt_(*rt)
+{
+  rt->ext<StructHierarchy>().isA = [this](StructId type, StructId base) {
+    return isA(type, base);
+  };
+}
+
 ApiRegistry::~ApiRegistry()
 {
+  /* The hierarchy was made first, so it is destroyed after this. */
+  if (StructHierarchy *h = rt_.findExt<StructHierarchy>()) {
+    h->isA = nullptr;
+  }
   for (ApiStruct *s : structs_) {
     litestl::alloc::Delete(s);
   }
@@ -141,6 +185,10 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
       if (!m.pointer().get) {
         return fail("pointer '" + mname + "' has no getter");
       }
+      if (m.pointer().cell && !m.def().isOptional()) {
+        /* A weak cell reads empty once its target is deleted. */
+        return fail("pointer '" + mname + "' has a cell, so it must be Optional");
+      }
       if (!m.pointer().target &&
           (!m.pointer().refine || m.pointer().candidates.size() == 0))
       {
@@ -161,11 +209,50 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
     }
     }
   }
+  CDCC_TRY(checkOverrides(st));
   ApiStruct *stored = litestl::alloc::New<ApiStruct>("coredcc::ApiStruct", std::move(st));
   structs_.append(stored);
   byId_.add(id->value, stored);
+  if (stored->parentId() && !find(stored->parentId())) {
+    awaited_.add_overwrite(stored->parentId().value, true);
+  }
   rt_.kits().recordOwner(kExtName, sname);
   return static_cast<const ApiStruct *>(stored);
+}
+
+const ApiMember *ApiRegistry::inherited(const ApiStruct &st, std::string_view name) const
+{
+  return st.parentId() ? findMember(st.parentId(), name) : nullptr;
+}
+
+Status ApiRegistry::checkOverrides(const ApiStruct &st) const
+{
+  for (int i = 0; i < st.memberCount(); i++) {
+    if (const ApiMember *base = inherited(st, st.member(i).name())) {
+      CDCC_TRY(checkOverride(*this, st, st.member(i), *base));
+    }
+  }
+  if (!awaited_.lookup_ptr(st.id().value)) {
+    return Status();
+  }
+  /* A struct registered before its parent: its members against `st`'s and those above. */
+  for (const ApiStruct *child : structs_) {
+    bool below = false;
+    const ApiStruct *s = child;
+    for (int depth = 0; depth < 64 && s && !below; depth++) {
+      below = s->parentId() == st.id();
+      s = find(s->parentId());
+    }
+    for (int i = 0; below && i < child->memberCount(); i++) {
+      const ApiMember &m = child->member(i);
+      const ApiMember *base = st.findOwn(m.name());
+      base = base ? base : inherited(st, m.name());
+      if (base) {
+        CDCC_TRY(checkOverride(*this, *child, m, *base));
+      }
+    }
+  }
+  return Status();
 }
 
 const ApiStruct *ApiRegistry::find(StructId id) const
@@ -304,6 +391,9 @@ Status ApiRegistry::validate() const
     for (int i = 0; i < s->memberCount(); i++) {
       if (s->member(i).kind() == MemberKind::Collection) {
         CDCC_TRY(validateActive(*this, *s, s->member(i)));
+      }
+      if (const ApiMember *base = inherited(*s, s->member(i).name())) {
+        CDCC_TRY(checkOverride(*this, *s, s->member(i), *base));
       }
     }
   }

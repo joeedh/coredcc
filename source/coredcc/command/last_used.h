@@ -21,7 +21,8 @@ struct Invocation;
  * - The executor remembers a top-level command's inputs after it succeeds: the ones
  *   that were set, Pointer, Collection and NotRemembered inputs excepted.
  * - `apply` puts them in a fresh input bag (`invoke` does this), skipping any the def
- *   no longer accepts.
+ *   no longer accepts, and any the bag has as given unset (PropertyBag::givenUnset).
+ *   An input given as unset isn't remembered: the value from before stays.
  * - The datapath sees them as `commandDefaults["mesh.extrude"].dist` once
  *   `addCollectionTo` has added that collection to the host's root struct. Reading an
  *   input that was never used gives its default. Watchers see it change.

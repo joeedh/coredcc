@@ -245,6 +245,23 @@ public:
   {
     return default_;
   }
+  /** Whether defaultValue() was given, rather than the kind's implicit one ("", 0, an
+   * enum's first item, an empty list, a struct of its fields' defaults, no bytes). */
+  bool hasExplicitDefault() const
+  {
+    return defaultSet_;
+  }
+  /** PropAccess::Optional: the value may be Undefined. */
+  bool isOptional() const
+  {
+    return hasAccess(PropAccess::Optional);
+  }
+  /** Whether a command input (or a field of a struct value given as one) must be given:
+   * it isn't Optional and has no explicit default. Implicit defaults don't count. */
+  bool isRequired() const
+  {
+    return !isOptional() && !defaultSet_;
+  }
 
   const NumericMeta *numeric() const
   {
@@ -295,9 +312,12 @@ public:
    * the hard one, precision 0-15, a unit that the subtype can have (a Distance is a
    * Length), enum items with unique identifier keys and unique values (single bits for
    * Flags, at least one item), and a default value that coerce() accepts unchanged. A
-   * Pointer's default may also be Undefined (none).
+   * Pointer's implicit default is Undefined (none).
+   * Optional isn't allowed on a Collection or with an explicit default, and an explicit
+   * Undefined default isn't allowed at all: it would be an Optional under another name.
    * A List's item def and a StructValue's fields are checked the same way; they can't be
-   * Collections or dynamic, and for now can't hold a Pointer.
+   * Collections or dynamic. A Pointer item def or field must be Optional, and an item def
+   * of another kind can't be. For now neither can hold a Pointer at all (stage P1).
    */
   Status validate() const;
 
@@ -340,15 +360,19 @@ std::string uiNameFromApiName(std::string_view apiName);
  *   by '|' ("" is no flags).
  * "Integral" includes a Float holding an integer: JS numbers arrive as Float.
  * - Vec <- the same Vec, or a scalar broadcast; Quat <- Quat or Vec4.
- * - Pointer <- Pointer (of the target struct type, when both are known), or Undefined,
- *   which stays Undefined.
+ * - Undefined <- Undefined for an Optional def; any other is InvalidArgument ("'x' needs
+ *   a value"). A Pointer def takes it whether or not it is Optional, until the Pointers'
+ *   Optional marks (plan 13, O3).
+ * - Pointer <- Pointer (of the target struct type, when both are known; coerce with a
+ *   Runtime also takes a subtype's).
  * - String <- String, within maxLength.
  * - List <- a List whose items the item def takes, within the count range; or a Vec2,
  *   Vec3, Vec4 or Mat4 when the item def is Int, Float, Bool, Enum or Flags (scripts
  *   send short arrays of numbers as those). A list that already conforms comes back as
  *   it is, sharing its payload.
- * - StructValue <- a Struct. A field it lacks gets the field's default; one the def
- *   lacks is an error. The result has the def's fields in the def's order.
+ * - StructValue <- a Struct. A field it lacks gets the field's default, or stays absent
+ *   when the field is Optional; one the def lacks is an error. The result has the def's
+ *   fields in the def's order.
  * - Bytes <- Bytes, within maxSize.
  * - Flags also <- a List of Strings, its keys (the empty list is no flags), and Enum a
  *   List of one String.
@@ -357,6 +381,28 @@ std::string uiNameFromApiName(std::string_view apiName);
  * A dynamic def is FailedPrecondition: resolve it for its owner first (resolved()).
  */
 Result<PropValue> coerce(const PropertyDef &def, const PropValue &value);
+
+class Runtime;
+
+/** Which struct inherits from which, for coerce with a Runtime: the Runtime's ApiRegistry
+ * fills `isA` while it exists (api/struct.h). Until then only a struct is itself. */
+struct StructHierarchy {
+  static constexpr const char *kExtName = "coredcc.StructHierarchy";
+  explicit StructHierarchy(Runtime *)
+  {
+  }
+  litestl::util::function<bool(StructId type, StructId base)> isA;
+};
+
+/**
+ * coerce(), where a Pointer whose target's struct inherits from the def's target is taken
+ * as one of the def's, at any depth inside a list or struct: its ref's type becomes the
+ * def's target. The other coerce compares a ref's type exactly, and an object's Ref is
+ * typed with its own struct. A narrowed ref isn't == the one given (StableRef compares
+ * types): compare targets with sameTarget.
+ */
+Result<PropValue>
+coerce(const Runtime &rt, const PropertyDef &def, const PropValue &value);
 
 namespace detail {
 /** validate() and coerce() for List, StructValue and Bytes (def_compound.cc). */

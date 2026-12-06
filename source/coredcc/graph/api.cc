@@ -576,10 +576,9 @@ ApiStruct paramsStruct(const NodeType &type)
       continue;
     }
     ValueAccessor a;
-    const PropValue unset = p.def.defaultValue();
-    a.get = [name, unset](const PointerRef &self, Context &) {
-      const PropValue v = nodeOf(self).def().paramValue(nodeOf(self), name);
-      return v.isUndefined() ? unset : v;
+    /* An unset param reads as its default, or as Undefined when it is Optional. */
+    a.get = [name](const PointerRef &self, Context &) {
+      return nodeOf(self).def().paramValue(nodeOf(self), name);
     };
     a.set = [name](const PointerRef &self, Context &, const PropValue &v) {
       return nodeOf(self).def().setParam(nodeOf(self).id(), name, v);
@@ -690,7 +689,9 @@ Status detail::addNodeStructs(Runtime &rt, const NodeType &type)
       return const_cast<RefCell *>(&nodeOf(self).group());
     };
     a.target = StructId::of(kGraphDefType);
-    st.addPointer(PropertyDef::pointerProp("group", a.target), std::move(a));
+    st.addPointer(
+        PropertyDef::pointerProp("group", a.target).access(PropAccess::Optional),
+        std::move(a));
   }
   if (hasGroup(type.role) || type.role == NodeRole::Output) {
     st.addCollection(PropertyDef::collectionProp("sockets", StructId::of(kSocketStruct)),

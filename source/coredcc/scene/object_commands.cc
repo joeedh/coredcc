@@ -289,7 +289,7 @@ Status detail::registerObjectCommands(Runtime &rt)
   CommandDef locks(kSetObjectLocksCommand);
   locks.uiName("Lock Channels")
       .flags(CommandFlags::RerunSafe)
-      .input(PropertyDef::stringProp("channels"))
+      .input(PropertyDef::stringProp("channels").defaultValue(PropValue::ofString("")))
       .input(on())
       .input(objectsInput())
       .output(PropertyDef::intProp("skipped"));
@@ -302,7 +302,8 @@ Status detail::registerObjectCommands(Runtime &rt)
       .input(PropertyDef::stringProp("matrices").access(PropAccess::NotRemembered))
       .input(PropertyDef::enumProp("mode")
                  .item("CLOSEST", int64_t(SetWorldMode::Closest))
-                 .item("EXACT", int64_t(SetWorldMode::Exact)))
+                 .item("EXACT", int64_t(SetWorldMode::Exact))
+                 .defaultValue(PropValue::ofEnum(int64_t(SetWorldMode::Closest))))
       .output(PropertyDef::intProp("approximate"))
       .output(PropertyDef::intProp("skipped"));
   return addCommandOnce<SetWorld>(rt, std::move(world));

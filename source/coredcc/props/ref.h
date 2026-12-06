@@ -93,4 +93,10 @@ struct StableRef {
   std::string toString() const;
 };
 
+/** Whether `a` and `b` address one place, whatever their `type`s say. operator== compares
+ * the types too, and coerce with a Runtime narrows a ref's type to its def's target, so
+ * "same targets?" (an equal set of pointers, undo's old against new) asks this instead.
+ */
+bool sameTarget(const StableRef &a, const StableRef &b);
+
 } // namespace coredcc

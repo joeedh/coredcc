@@ -56,7 +56,9 @@ struct Stage {
       return &static_cast<Stage *>(self.data)->active;
     };
     s.addCollection(PropertyDef::collectionProp("objects", kObject), std::move(c));
-    s.addPointer(PropertyDef::pointerProp("activeObject", kObject), std::move(p))
+    s.addPointer(
+         PropertyDef::pointerProp("activeObject", kObject).access(PropAccess::Optional),
+         std::move(p))
         .update([](const PointerRef &self, Context &) {
           static_cast<Stage *>(self.data)->updates++;
         })

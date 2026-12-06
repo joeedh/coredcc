@@ -58,7 +58,9 @@ PropertyDef PropertyDef::structProp(std::string_view name, Vector<PropertyDef> f
       named = named && !(fields[j].apiName() == f.apiName());
     }
     named = named && f.apiName().size() > 0;
-    defaults.append({f.apiName(), f.defaultValue()});
+    if (!f.isOptional()) {
+      defaults.append({f.apiName(), f.defaultValue()}); /* an Optional one is absent */
+    }
   }
   /* Fields that can't make a struct value are validate()'s to report. */
   if (Result<PropValue> v = named ? PropValue::makeStruct(std::move(defaults))
@@ -293,14 +295,18 @@ Result<PropValue> coerceStruct(const PropertyDef &def, const PropValue &v)
       return err;
     }
   }
+  /* An absent Optional field stays absent, so only the fields that are there count. */
   Vector<PropValue::Field> out;
-  bool changed = given != size_t(m.count());
+  bool changed = false;
   for (int i = 0; i < m.count(); i++) {
     const PropertyDef &f = m.at(i);
     const char *field = f.apiName().c_str();
     const int at = v.fieldIndex(field);
     if (at < 0) {
-      out.append({f.apiName(), f.defaultValue()});
+      if (!f.isOptional()) {
+        out.append({f.apiName(), f.defaultValue()});
+        changed = true;
+      }
       continue;
     }
     const PropValue value = v.structValue(size_t(at));
@@ -308,7 +314,7 @@ Result<PropValue> coerceStruct(const PropertyDef &def, const PropValue &v)
     if (!r.ok()) {
       return placed(r.status(), name + "." + field, field);
     }
-    changed = changed || at != i || *r != value;
+    changed = changed || at != int(out.size()) || *r != value;
     out.append({f.apiName(), std::move(*r)});
   }
   if (!changed) {
@@ -332,6 +338,14 @@ Status validateCompound(const PropertyDef &def, std::string &why)
       return fail("a List needs an item def (listProp)");
     }
     CDCC_TRY(checkPart(*m->item, "the item def", why));
+    /* An absent item is Undefined in its place, which only a pointer whose target can
+     * go away needs; a struct value's absent field is left out instead. */
+    if (m->item->kind() == PropKind::Pointer && !m->item->isOptional()) {
+      return fail("a Pointer item def must be Optional: its target can go away");
+    }
+    if (m->item->kind() != PropKind::Pointer && m->item->isOptional()) {
+      return fail("only a Pointer item def can be Optional");
+    }
     if (m->minCount < 0 || m->minCount > m->maxCount ||
         m->maxCount > int64_t(kListMaxItems))
     {
@@ -344,6 +358,9 @@ Status validateCompound(const PropertyDef &def, std::string &why)
     for (int i = 0; i < st->count(); i++) {
       const std::string field = st->at(i).apiName().c_str();
       CDCC_TRY(checkPart(st->at(i), "field '" + field + "'", why));
+      if (st->at(i).kind() == PropKind::Pointer && !st->at(i).isOptional()) {
+        return fail("field '" + field + "' is a Pointer, so it must be Optional");
+      }
       for (int j = 0; j < i; j++) {
         if (st->at(j).apiName() == st->at(i).apiName()) {
           return fail("two fields are called '" + field + "'");

@@ -79,7 +79,11 @@ Status runInputsSet(const RunInputs &inputs, const string &name, const PropValue
 
 /* `values` into the bag: those of dynamic inputs last, as the others may decide about
  * them. */
-static Status setInputs(const CommandDef &def, const RunInputs &inputs, PropertyBag &bag)
+/* With the Runtime, so a pointer to a subtype of an input's target struct is taken. */
+static Status setInputs(const Runtime &rt,
+                        const CommandDef &def,
+                        const RunInputs &inputs,
+                        PropertyBag &bag)
 {
   for (bool dynamic : {false, true}) {
     for (const auto &[name, value] : inputs.core().values) {
@@ -90,7 +94,7 @@ static Status setInputs(const CommandDef &def, const RunInputs &inputs, Property
         return coredcc::detail::unknownInput(def, arg);
       }
       if (bag.def(i).isDynamic() == dynamic) {
-        CDCC_TRY(bag.setAt(i, value));
+        CDCC_TRY(bag.setAt(rt, i, value));
       }
     }
   }
@@ -116,7 +120,7 @@ prepare(Context &ctx, const string &id, const RunInputs &inputs, bool lastUsed)
   if (lastUsed) {
     ctx.runtime().ext<LastUsedStore>().apply(*out.def, out.inputs);
   }
-  CDCC_TRY(setInputs(*out.def, inputs, out.inputs));
+  CDCC_TRY(setInputs(ctx.runtime(), *out.def, inputs, out.inputs));
   return out;
 }
 
@@ -341,7 +345,7 @@ Status rerunLast(Context &ctx, const RunInputs &inputs)
     return head.ok() ? noLast() : head.status();
   }
   PropertyBag bag = (*head)->inputs();
-  CDCC_TRY(setInputs((*head)->def(), inputs, bag));
+  CDCC_TRY(setInputs(ctx.runtime(), (*head)->def(), inputs, bag));
   return ctx.executor()->rerunHead(ctx, std::move(bag));
 }
 

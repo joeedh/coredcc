@@ -471,11 +471,15 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
         out.name, out.uiName.size() > 0 ? out.uiName : shownName(out.name), type});
   }
 
-  for (const NodeParamDef &p : def.params_) {
+  for (NodeParamDef p : def.params_) {
     const char *name = p.def.apiName().c_str();
     CDCC_TRY(checkMemberName(where, name));
     if (t->paramIndex(name) >= 0) {
       return invalid(where + ": two params are named '" + name + "'");
+    }
+    if (p.def.kind() == PropKind::Pointer) {
+      /* Its member has a cell, which reads empty once the target is deleted. */
+      p.def.access(PropAccess::Optional);
     }
     CDCC_TRY(p.def.validate());
     if (p.def.isDynamic() || p.def.kind() == PropKind::Collection) {

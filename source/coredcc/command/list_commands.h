@@ -22,7 +22,9 @@ inline constexpr const char *kListMoveCommand = "core.list.move";
  * Registers the three, each once. `path` is a datapath to a List member or to a list
  * inside a value (`ramp.stops`, `layers[1].stops`), resolved with the Context's prefix.
  * The output `index` is where the item is afterwards. An index is a place, not an
- * identity: after an insert, `stops[2]` is another stop.
+ * identity: after an insert, `stops[2]` is another stop. An Optional list that is
+ * Undefined is refused (FailedPrecondition): set an empty list first. Undefined items
+ * move as any item does.
  */
 Status registerListCommands(Runtime &rt);
 

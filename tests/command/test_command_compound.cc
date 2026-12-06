@@ -72,8 +72,10 @@ static void test_run_and_remember()
   Result<const CommandDef *> made = addNativeCommand<TakeFaces>(
       s.w.rt,
       CommandDef("compound.take")
-          .input(facesDef().access(PropAccess::SaveLastValue))
-          .input(stopDef())
+          .input(facesDef()
+                     .access(PropAccess::SaveLastValue)
+                     .defaultValue(PropValue::ofList({})))
+          .input(stopDef().defaultValue(stopDef().defaultValue()))
           .input(PropertyDef::intProp("amount"))
           .output(PropertyDef::listProp("picked", PropertyDef::intProp("face"))));
   test_assert(made.ok());

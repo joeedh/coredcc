@@ -25,8 +25,12 @@ namespace coredcc {
 
 /** A value member's accessor. An empty `set` makes the member read-only. */
 struct ValueAccessor {
+  /** The value, of the def's kind; or Undefined, which only an Optional member may give
+   * (any other reads as an Internal error). */
   litestl::util::function<PropValue(const PointerRef &self, Context &ctx)> get;
-  /** Receives a value already coerced to the member's def. */
+  /** Receives a value already coerced to the member's def: Undefined for an Optional
+   * member that is being unset. Then `set(get())` puts an unset member back, and it needs
+   * no `save` for undo. */
   litestl::util::function<Status(
       const PointerRef &self, Context &ctx, const PropValue &v)>
       set;
@@ -305,9 +309,8 @@ class ApiRegistry {
 public:
   static constexpr const char *kExtName = "coredcc.ApiRegistry";
 
-  explicit ApiRegistry(Runtime *rt) : rt_(*rt)
-  {
-  }
+  /** Fills the Runtime's StructHierarchy with isA, for coerce with a Runtime. */
+  explicit ApiRegistry(Runtime *rt);
   ~ApiRegistry();
   ApiRegistry(const ApiRegistry &) = delete;
   ApiRegistry &operator=(const ApiRegistry &) = delete;
@@ -315,7 +318,9 @@ public:
   /**
    * Registers a struct after checking it: valid, uniquely named member defs; value
    * members with a getter; pointers with a getter and a static target or a refine with
-   * candidates; collections with length, at, lookup and keyOf.
+   * candidates, and Optional if they have a cell; collections with length, at, lookup
+   * and keyOf. A member that overrides one of a parent's keeps its kind, its target (or a
+   * subtype of it) and Optional; this is checked whichever of the two registers first.
    */
   Result<const ApiStruct *> add(ApiStruct st);
   const ApiStruct *find(StructId id) const;
@@ -351,10 +356,17 @@ private:
     StructId type;
     litestl::util::function<void *()> data;
   };
+  /* The member of the same name in a struct `st` inherits from, if one is registered. */
+  const ApiMember *inherited(const ApiStruct &st, std::string_view name) const;
+  /* add's check of overrides, both ways. */
+  Status checkOverrides(const ApiStruct &st) const;
+
   Runtime &rt_;
   litestl::util::Vector<ApiStruct *> structs_;
   litestl::util::Map<uint64_t, ApiStruct *> byId_;
   litestl::util::Map<uint64_t, Owner> owners_;
+  /* Parents that a registered struct names and that weren't registered then. */
+  litestl::util::Map<uint64_t, bool> awaited_;
 };
 
 /* ---- field accessors ---- */

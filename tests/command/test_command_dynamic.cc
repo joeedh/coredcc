@@ -62,8 +62,12 @@ struct DynWorld {
   DynWorld()
   {
     CommandDef d("x.dyn");
-    d.input(PropertyDef::floatProp("amount").range(0, 1).dynamic(
-        [](PropertyDef &p, const void *o) { p.range(0, manyOf(o) ? 100 : 1); }));
+    d.input(PropertyDef::floatProp("amount")
+                .range(0, 1)
+                .defaultValue(PropValue::ofFloat(0))
+                .dynamic([](PropertyDef &p, const void *o) {
+                  p.range(0, manyOf(o) ? 100 : 1);
+                }));
     d.input(PropertyDef::enumProp("mode").item("NONE", 0).dynamic(
         [](PropertyDef &p, const void *o) {
           p.item("A", 1);
@@ -71,9 +75,13 @@ struct DynWorld {
             p.item("B", 2);
           }
         }));
-    d.input(PropertyDef::stringProp("text").maxLength(1).dynamic(
-        [](PropertyDef &p, const void *o) { p.maxLength(manyOf(o) ? 4 : 1); }));
-    d.input(PropertyDef::boolProp("many"));
+    d.input(PropertyDef::stringProp("text")
+                .maxLength(1)
+                .defaultValue(PropValue::ofString(""))
+                .dynamic([](PropertyDef &p, const void *o) {
+                  p.maxLength(manyOf(o) ? 4 : 1);
+                }));
+    d.input(PropertyDef::boolProp("many").defaultValue(PropValue::ofBool(false)));
     def = *addNativeCommand<Dyn>(s.w.rt, std::move(d));
   }
   /* What it ran with, or the error. */

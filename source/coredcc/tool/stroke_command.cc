@@ -297,7 +297,7 @@ Status registerStrokeCommand(Runtime &rt)
                  .range(StrokeSettings::kMinRadius, 1e9))
       .input(PropertyDef::boolProp("radiusIsWorld"))
       .input(PropertyDef::boolProp("symmetry"))
-      .output(PropertyDef::intProp("samples"));
+      .output(PropertyDef::intProp("samples").access(PropAccess::Optional));
   return detail::addCommandOnce<StrokeCommand>(rt, std::move(def));
 }
 

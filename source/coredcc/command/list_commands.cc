@@ -67,6 +67,11 @@ template <ListOp Op> struct ListEdit {
     if (!cur.ok()) {
       return cur.status();
     }
+    if (cur->isUndefined()) {
+      /* An Optional list that is unset isn't an empty one: set an empty list first. */
+      return err(StatusCode::FailedPrecondition,
+                 "'" + path + "' has no value to change a part of");
+    }
     if (cur->type() != PropValue::Type::List) {
       return err(StatusCode::Internal, "'" + path + "' holds a value that isn't a list");
     }

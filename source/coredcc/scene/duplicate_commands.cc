@@ -275,7 +275,7 @@ Status detail::registerDuplicateCommands(Runtime &rt)
   CommandDef scene(kDuplicateSceneCommand);
   scene.uiName("Duplicate Scene")
       .input(PropertyDef::pointerProp("scene", StructId()))
-      .input(PropertyDef::stringProp("name"))
+      .input(PropertyDef::stringProp("name").defaultValue(PropValue::ofString("")))
       .input(flag("objects", true))
       .input(flag("linkData", true))
       .output(PropertyDef::pointerProp("scene", StructId()));

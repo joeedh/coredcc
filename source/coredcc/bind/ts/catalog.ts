@@ -23,6 +23,10 @@ export interface CatalogMember {
   targets?: string[]
   active?: boolean
   items?: {key: string; value: number | string; uiName: string}[]
+  /** An input that must be given: not Optional, and without an explicit default. */
+  required?: boolean
+  /** As scripts write it. An input has one only when its default is explicit. */
+  default?: unknown
 }
 export interface CatalogStruct {
   name: string

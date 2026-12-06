@@ -240,7 +240,7 @@ Status detail::registerBlockEdits(Runtime &rt)
   unlink.uiName("Unlink Reference")
       .input(PropertyDef::pointerProp("block", StructId()))
       .input(PropertyDef::intProp("index"))
-      .input(PropertyDef::stringProp("attachment"));
+      .input(PropertyDef::stringProp("attachment").defaultValue(PropValue::ofString("")));
   return detail::addCommandOnce<UnlinkRef>(rt, std::move(unlink));
 }
 

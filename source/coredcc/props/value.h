@@ -53,7 +53,9 @@ inline constexpr uint64_t kValueMaxParts = uint64_t(1) << 26;
  * numeric closeness.
  *
  * The `as*` accessors abort on the wrong type (a programmer error); the `try*` ones
- * return nothing instead.
+ * return nothing instead. Read an Optional input or member with `try*` or isUndefined():
+ * it may hold Undefined. A non-Optional one always holds a value of its kind (a Pointer
+ * from plan 13's O3 on), so `as*` is right for it.
  */
 class PropValue {
 public:
@@ -110,6 +112,7 @@ public:
    * failed check, for input the caller built.
    * - A list: at most kListMaxItems items.
    * - A struct: at most kStructMaxFields fields; names unique, not empty, without a NUL.
+   *   A field whose value is Undefined is left out: an absent field is never held.
    * - Bytes: at most kBytesMaxSize.
    * - Nesting: at most kValueMaxDepth levels, and kValueMaxParts items and fields in all.
    */

@@ -226,7 +226,9 @@ public:
   NodeTypeDef &output(std::string_view name,
                       std::string_view socketType,
                       std::string_view uiName = {});
-  /** A Pointer param refers to a block. With `weak`, it doesn't keep the block alive. */
+  /** A Pointer param refers to a block. With `weak`, it doesn't keep the block alive.
+   * Registering makes a Pointer param Optional: a param nobody set has no block, and its
+   * member reads empty once the block is deleted. */
   NodeTypeDef &param(PropertyDef def, bool weak = false);
   NodeTypeDef &kernel(Owned<GraphKernel> kernel);
 

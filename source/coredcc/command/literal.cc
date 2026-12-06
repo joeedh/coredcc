@@ -439,11 +439,8 @@ Result<PropValue> parsePointer(Context &ctx, const PropertyDef &def, const RawVa
 
 Result<PropValue> coercePointer(Runtime &rt, const PropertyDef &def, StableRef ref)
 {
-  const StructId want = def.target()->target;
-  if (want && ref.type && rt.ext<ApiRegistry>().isA(ref.type, want)) {
-    ref.type = want; /* coerce can't see the parents */
-  }
-  return coerce(def, PropValue::ofPointer(std::move(ref)));
+  rt.ext<ApiRegistry>(); /* it fills the struct hierarchy coerce narrows by */
+  return coerce(rt, def, PropValue::ofPointer(std::move(ref)));
 }
 
 } // namespace coredcc

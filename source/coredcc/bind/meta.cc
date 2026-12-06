@@ -270,6 +270,16 @@ void writePropertyMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &de
   writeProperty(out, rt, def, def.defaultValue());
 }
 
+void writeInputMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def)
+{
+  if (def.isRequired()) {
+    out.key("required").boolean(true);
+  }
+  /* An implicit default isn't one a UI may fill a required input with. */
+  writeProperty(
+      out, rt, def, def.hasExplicitDefault() ? def.defaultValue() : PropValue());
+}
+
 static void writeProperty(JsonWriter &out,
                           const Runtime &rt,
                           const PropertyDef &def,

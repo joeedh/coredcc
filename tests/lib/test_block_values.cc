@@ -262,7 +262,7 @@ static void test_newer_items_kept()
   test_assert(fails("huge", {255, 255, 255, 255, 1}, ""));
   /* Two fields of one name, in a struct inside the list. */
   test_assert(fails("twice",
-                    {1, 0, 0, 0, 14, 2, 0, 0, 0, 1, 0, 0, 0, 'f', 0, 1, 0, 0, 0, 'f', 0},
+                    {1, 0, 0, 0, 14, 2, 0, 0, 0, 1, 0, 0, 0, 'f', 1, 0, 1, 0, 0, 0, 'f', 1, 0},
                     "two fields called"));
   /* Nested far past the limit: 100,000 lists of one list each. Refused at the 33rd, so
    * the reader doesn't recurse that deep. */

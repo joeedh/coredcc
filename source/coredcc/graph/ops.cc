@@ -676,7 +676,7 @@ Result<const CommandDef *> editDef(Runtime &rt)
   CommandDef def(kEditGraphCommand);
   def.uiName("Edit Graph")
       .flags(CommandFlags::Private)
-      .input(PropertyDef::stringProp("name"));
+      .input(PropertyDef::stringProp("name").defaultValue(PropValue::ofString("")));
   CoreKitScope scope(rt); /* registered on the first edit, in whatever scope that is */
   return addNativeCommand<RunGraphEdit>(rt, std::move(def));
 }

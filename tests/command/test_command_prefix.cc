@@ -169,9 +169,12 @@ struct PrefixWorld {
 
   PrefixWorld()
   {
-    test_assert(addNativeCommand<Grow>(
-                    s.w.rt, CommandDef("test.grow").input(PropertyDef::intProp("times")))
-                    .ok());
+    test_assert(
+        addNativeCommand<Grow>(
+            s.w.rt,
+            CommandDef("test.grow")
+                .input(PropertyDef::intProp("times").defaultValue(PropValue::ofInt(0))))
+            .ok());
     test_assert(addNativeCommand<GrowLive>(
                     s.w.rt, CommandDef("test.growLive").flags(CommandFlags::Interactive))
                     .ok());

@@ -91,6 +91,16 @@ no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, s
   - Pointer metadata has no `default` (it was `default: null`);
   - `setScene`, `sceneChildren`, `sceneObjects`, `DriverDiagnostic.graph` and the object type's `setParent`
     use `undefined` where they used `null`.
+- **What changed for consumers (O2):**
+  - `apiCatalog` writes `required: true` for an input that must be given (not Optional, no explicit default),
+    and an input's `default` only when it is explicit: an implicit one (`""`, `0`, an enum's first item) is no
+    value anyone chose. Path metadata keeps its defaults.
+  - inside an array, `undefined` is an absent item; a struct value's absent Optional field isn't a property
+    of the object read, and a property that is `undefined` is a field not given;
+  - `null` for an Optional input is "given as unset" and stays so: a remembered value doesn't fill it;
+  - an unset Optional member reads `undefined`, and a graph node's unset Optional param too (it read the
+    param's default);
+  - an Optional List or Bytes that is `undefined` isn't an empty one: `core.list.insert` refuses it.
 - **Layout conditions:** an `Undefined` value doesn't hold, so `!activeItem` is true without an active item;
   `!activeItem.locked` is false then, since the path names nothing. A container whose path reads `Undefined`
   isn't there.

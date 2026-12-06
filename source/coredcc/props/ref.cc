@@ -84,11 +84,19 @@ bool StableRef::operator==(const StableRef &b) const
   if (isNull() || b.isNull()) {
     return isNull() && b.isNull();
   }
-  if (!(owner == b.owner) || type != b.type || key.size() != b.key.size()) {
+  return type == b.type && sameTarget(*this, b);
+}
+
+bool sameTarget(const StableRef &a, const StableRef &b)
+{
+  if (a.isNull() || b.isNull()) {
+    return a.isNull() && b.isNull();
+  }
+  if (!(a.owner == b.owner) || a.key.size() != b.key.size()) {
     return false;
   }
-  for (int i = 0; i < int(key.size()); i++) {
-    if (!(key[i] == b.key[i])) {
+  for (int i = 0; i < int(a.key.size()); i++) {
+    if (!(a.key[i] == b.key[i])) {
       return false;
     }
   }

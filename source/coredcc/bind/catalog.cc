@@ -72,7 +72,8 @@ void writeStruct(JsonWriter &out, const Runtime &rt, const ApiStruct &s)
   out.endArray().endObject();
 }
 
-void writeDef(JsonWriter &out, const Runtime &rt, const PropertyDef &def)
+/* A command's input (writeInputMeta) or output (writePropertyMeta). */
+void writeDef(JsonWriter &out, const Runtime &rt, const PropertyDef &def, bool input)
 {
   if (!def.hasAccess(PropAccess::Private)) {
     out.beginObject();
@@ -80,7 +81,7 @@ void writeDef(JsonWriter &out, const Runtime &rt, const PropertyDef &def)
     if (def.isDynamic()) {
       out.key("dynamic").boolean(true);
     }
-    writePropertyMeta(out, rt, def);
+    input ? writeInputMeta(out, rt, def) : writePropertyMeta(out, rt, def);
     out.endObject();
   }
 }
@@ -110,11 +111,11 @@ void writeCommand(JsonWriter &out, const Runtime &rt, const CommandDef &def)
   out.endArray();
   out.key("inputs").beginArray();
   for (int i = 0; i < def.inputCount(); i++) {
-    writeDef(out, rt, def.inputDef(i));
+    writeDef(out, rt, def.inputDef(i), true);
   }
   out.endArray().key("outputs").beginArray();
   for (int i = 0; i < def.outputCount(); i++) {
-    writeDef(out, rt, def.outputDef(i));
+    writeDef(out, rt, def.outputDef(i), false);
   }
   out.endArray().endObject();
 }

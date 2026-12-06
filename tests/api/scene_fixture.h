@@ -181,7 +181,9 @@ inline void registerStructs(Runtime &rt, Scene &scene, Tool &tool)
     return &static_cast<Object *>(self.data)->mesh;
   };
   const auto onUpdate = [](const PointerRef &, Context &) { g_dataUpdates++; };
-  object.addPointer(PropertyDef::pointerProp("data", kMesh), std::move(data))
+  object
+      .addPointer(PropertyDef::pointerProp("data", kMesh).access(PropAccess::Optional),
+                  std::move(data))
       .update(onUpdate);
   /* The same without a cell. */
   object.addPointer(PropertyDef::pointerProp("plainData", kMesh), std::move(plain))

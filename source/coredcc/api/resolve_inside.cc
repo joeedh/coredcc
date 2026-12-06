@@ -52,6 +52,10 @@ Result<PropValue> setAt(const PropertyDef &def,
     return v.ok() ? std::move(v) : placedError(v.status(), place, def.apiName().c_str());
   }
   const InsideStep &s = steps[k];
+  if (cur.isUndefined() && s.kind != StepKind::Length) {
+    return err(StatusCode::FailedPrecondition,
+               "'" + place + "' has no value to change a part of");
+  }
   switch (s.kind) {
   case StepKind::Length:
     return err(StatusCode::FailedPrecondition, place + ".length is read-only");
@@ -78,19 +82,36 @@ Result<PropValue> setAt(const PropertyDef &def,
   }
   case StepKind::Field: {
     const PropertyDef *field = stepInto(def, s);
-    const int at = cur.type() == PropValue::Type::Struct ? cur.fieldIndex(s.name.c_str()) : -1;
-    if (at < 0 || !field) {
-      return err(StatusCode::NotFound, place + ": the value has no field '" + s.name.c_str() + "'");
+    const bool isStruct = cur.type() == PropValue::Type::Struct;
+    const int at = isStruct ? cur.fieldIndex(s.name.c_str()) : -1;
+    /* An absent Optional field is added, in the def's order. */
+    const bool add = at < 0 && isStruct && field && field->isOptional();
+    if ((at < 0 && !add) || !field) {
+      return err(StatusCode::NotFound,
+                 place + ": the value has no field '" + s.name.c_str() + "'");
     }
-    Result<PropValue> changed =
-        setAt(*field, cur.structValue(size_t(at)), member, steps, k + 1, value);
+    Result<PropValue> changed = setAt(*field,
+                                      add ? PropValue() : cur.structValue(size_t(at)),
+                                      member,
+                                      steps,
+                                      k + 1,
+                                      value);
     if (!changed.ok()) {
       return changed;
     }
+    /* makeStruct leaves the field out if it is now Undefined. */
     Vector<PropValue::Field> fields;
-    for (size_t i = 0; i < cur.structSize(); i++) {
-      fields.append({cur.structName(i),
-                     int(i) == at ? std::move(*changed) : cur.structValue(i)});
+    for (size_t i = 0; !add && i < cur.structSize(); i++) {
+      fields.append(
+          {cur.structName(i), int(i) == at ? std::move(*changed) : cur.structValue(i)});
+    }
+    for (int f = 0; add && f < def.structMeta()->count(); f++) {
+      const litestl::util::string &name = def.structMeta()->at(f).apiName();
+      if (name == s.name) {
+        fields.append({name, std::move(*changed)});
+      } else if (const int i = cur.fieldIndex(name.c_str()); i >= 0) {
+        fields.append({name, cur.structValue(size_t(i))});
+      }
     }
     return PropValue::makeStruct(std::move(fields));
   }
@@ -284,6 +305,9 @@ Result<PropValue> insideGet(const PropValue &whole,
   for (size_t k = 0; k < steps.size(); k++) {
     const InsideStep &s = steps[k];
     const std::string place = insidePlace(member, steps.first(k));
+    if (cur.isUndefined()) {
+      return err(StatusCode::NotFound, "'" + place + "' has no value");
+    }
     switch (s.kind) {
     case StepKind::Index:
       if (cur.type() != PropValue::Type::List) {

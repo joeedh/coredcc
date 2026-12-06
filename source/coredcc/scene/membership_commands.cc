@@ -834,7 +834,15 @@ struct AddObject {
   }
 };
 
-PropertyDef blockInputDef(const char *name)
+/* A block given to a command, and one it gives back: decided apart
+ * (docs/optional-audit.md), since an input may be left out where an output is always set.
+ */
+PropertyDef blockInputProp(const char *name)
+{
+  return PropertyDef::pointerProp(name, StructId());
+}
+
+PropertyDef blockOutputProp(const char *name)
 {
   return PropertyDef::pointerProp(name, StructId());
 }
@@ -852,13 +860,13 @@ Status detail::registerMembershipCommands(Runtime &rt)
   CommandDef scene(kNewSceneCommand);
   scene.uiName("New Scene")
       .input(stringInput("name", "Scene"))
-      .output(blockInputDef("scene"));
+      .output(blockOutputProp("scene"));
   CDCC_TRY(addCommandOnce<NewScene>(rt, std::move(scene)));
 
   CommandDef link(kLinkSceneCommand);
   link.uiName("Link to Scene")
       .flags(CommandFlags::RerunSafe)
-      .input(blockInputDef("object"))
+      .input(blockInputProp("object"))
       .input(detail::objectsInput());
   CDCC_TRY(addCommandOnce<Link>(rt, std::move(link)));
 
@@ -872,7 +880,7 @@ Status detail::registerMembershipCommands(Runtime &rt)
   CommandDef active(kSetSceneActiveCommand);
   active.uiName("Set Active Object")
       .flags(CommandFlags::RerunSafe)
-      .input(blockInputDef("object"));
+      .input(blockInputProp("object"));
   CDCC_TRY(addCommandOnce<SetActive>(rt, std::move(active)));
 
   CommandDef select(kSelectSceneCommand);
@@ -884,10 +892,11 @@ Status detail::registerMembershipCommands(Runtime &rt)
                  .item("REMOVE", int64_t(SelectMode::Remove))
                  .item("TOGGLE", int64_t(SelectMode::Toggle))
                  .item("ALL", int64_t(SelectMode::All))
-                 .item("NONE", int64_t(SelectMode::None)))
-      .input(blockInputDef("object"))
+                 .item("NONE", int64_t(SelectMode::None))
+                 .defaultValue(PropValue::ofEnum(int64_t(SelectMode::Set))))
+      .input(blockInputProp("object"))
       .input(detail::objectsInput())
-      .output(PropertyDef::intProp("skipped"));
+      .output(PropertyDef::intProp("skipped").defaultValue(PropValue::ofInt(0)));
   CDCC_TRY(addCommandOnce<Select>(rt, std::move(select)));
 
   CommandDef add(kNewObjectCommand);
@@ -896,14 +905,15 @@ Status detail::registerMembershipCommands(Runtime &rt)
       .input(stringInput("name", "Object"))
       .input(PropertyDef::vecProp("location", 3)
                  .subtype(PropSubtype::Distance)
-                 .unit(UnitFamily::Length))
+                 .unit(UnitFamily::Length)
+                 .defaultValue(PropValue::ofVec3(0, 0, 0)))
       .input(
           PropertyDef::quatProp("rotation").defaultValue(PropValue::ofQuat(0, 0, 0, 1)))
       .input(PropertyDef::vecProp("scale", 3).defaultValue(PropValue::ofVec3(1, 1, 1)))
-      .input(blockInputDef("parent"))
-      .input(blockInputDef("data"))
-      .input(PropertyDef::boolProp("select"))
-      .output(blockInputDef("object"));
+      .input(blockInputProp("parent"))
+      .input(blockInputProp("data"))
+      .input(PropertyDef::boolProp("select").defaultValue(PropValue::ofBool(false)))
+      .output(blockOutputProp("object"));
   CDCC_TRY(addCommandOnce<AddObject>(rt, std::move(add)));
   return registerDuplicateCommands(rt);
 }

@@ -36,7 +36,7 @@ check<Equal<TestApp['count'], Prop<'Int'>>>(true)
 check<Equal<TestApp['mode'], Prop<'Enum', 'OBJECT' | 'EDIT'>>>(true)
 check<Equal<TestApp['focus'], Prop<'Enum', (string & {}) | 'NONE'>>>(true) /* dynamic */
 check<Equal<TestApp['flags'], Prop<'Flags', 'SELECT' | 'HIDE'>>>(true)
-check<Equal<TestApp['activeItem'], Prop<'Pointer', never, TestItem>>>(true)
+check<Equal<TestApp['activeItem'], Prop<'Pointer', never, TestItem, 'Optional'>>>(true) /* a cell: Optional */
 check<Equal<TestApp['items'], Prop<'Collection', never, TestItem, 'ReadOnly' | 'Active'>>>(true)
 check<Equal<keyof Commands['ts.add']['inputs'], 'amount' | 'default'>>(true)
 const id: CommandId = 'ts.add'

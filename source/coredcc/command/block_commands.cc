@@ -440,7 +440,7 @@ Status registerBlockCommands(Runtime &rt)
     del.uiName("Delete Block")
         .flags(CommandFlags::RerunSafe)
         .input(PropertyDef::pointerProp("block", StructId()))
-        .input(PropertyDef::stringProp("blocks"))
+        .input(PropertyDef::stringProp("blocks").defaultValue(PropValue::ofString("")))
         .input(PropertyDef::boolProp("cascade").defaultValue(PropValue::ofBool(true)))
         .output(PropertyDef::intProp("count"));
     Result<const CommandDef *> d = addNativeCommand<DeleteBlock>(rt, std::move(del));

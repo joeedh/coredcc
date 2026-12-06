@@ -96,6 +96,7 @@ Status registerEcho(Runtime &rt)
     litestl::util::Vector<PropertyDef> stop;
     stop.append(PropertyDef::floatProp("position").range(0, 1));
     stop.append(PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1));
+    stop.append(PropertyDef::floatProp("tint").access(PropAccess::Optional));
     const PropertyDef defs[4] = {
         PropertyDef::listProp("faces", PropertyDef::intProp("face")),
         PropertyDef::listProp("stops", PropertyDef::structProp("stop", std::move(stop))),
@@ -104,7 +105,8 @@ Status registerEcho(Runtime &rt)
             "modes", PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1)),
     };
     for (const PropertyDef &d : defs) {
-      output ? def.output(d) : def.input(d);
+      /* An input left out is the empty value (docs/optional-audit.md). */
+      output ? def.output(d) : def.input(PropertyDef(d).defaultValue(d.defaultValue()));
     }
   }
   def.output(PropertyDef::intProp("count"));
@@ -382,6 +384,10 @@ Host *create()
   return litestl::alloc::New<Host>("testapp::Host", true);
 }
 /** A document without blocks, to load into. */
+void destroy(Host *h)
+{
+  litestl::alloc::Delete(h);
+}
 Host *createEmpty()
 {
   return litestl::alloc::New<Host>("testapp::Host", false);

@@ -591,13 +591,14 @@ addressOf(Context &ctx, const ResolvedPath &rp, const PointerRef &target)
 }
 
 /* A value member's whole value, checked against its def: a getter returning another
- * type (or a failed foreign call's default) is an error, not an abort later. */
+ * type (or a failed foreign call's default) is an error, not an abort later. An Optional
+ * member may be Undefined. */
 Result<PropValue> readMember(Context &ctx, const ResolvedPath &rp)
 {
   const ApiMember &m = *rp.member;
   PropValue v = m.value().get(rp.ptr, ctx);
   const PropValue::Type want = valueTypeFor(m.def().kind());
-  if (v.type() != want) {
+  if (v.type() != want && !(v.isUndefined() && m.def().isOptional())) {
     return err(StatusCode::Internal,
                std::string("the getter of '") + m.name() + "' returned a " +
                    propValueTypeName(v.type()) + ", not a " + propValueTypeName(want));
@@ -641,6 +642,9 @@ Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
   const PropValue &v = *read;
   if (rp.kind == ResolvedPath::Kind::Inside) {
     return detail::insideGet(v, m.name(), {rp.inside.data(), size_t(rp.inside.size())});
+  }
+  if (v.isUndefined() && rp.kind != ResolvedPath::Kind::Member) {
+    return err(StatusCode::NotFound, std::string("'") + m.name() + "' has no value");
   }
   if (rp.kind == ResolvedPath::Kind::Component) {
     return PropValue::ofFloat(v.component(rp.component));
@@ -776,6 +780,10 @@ Result<PropValue> widen(Context &ctx, const ResolvedPath &rp, const PropValue &v
     return read.status();
   }
   const PropValue &whole = *read;
+  if (whole.isUndefined()) {
+    return err(StatusCode::FailedPrecondition,
+               std::string("'") + m.name() + "' has no value to change a part of");
+  }
   if (rp.kind == ResolvedPath::Kind::Inside) {
     return detail::insideSet(effectiveDef(ctx, rp),
                              whole,

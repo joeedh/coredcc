@@ -110,7 +110,15 @@ void testNodes()
   test_assert(def.unlink(l).ok() && value() == 6);
   test_assert(d.is(path("g", b, ".params.count"), PropValue::ofInt(3)));
   test_assert(d.is(path("g", b, ".inputs.a"), fl(2)) &&
-              d.is(path("g", b, ".params.maybe"), fl(0)));
+              d.is(path("g", b, ".params.maybe"), PropValue()));
+  /* An Optional param reads Undefined while unset, and Undefined unsets it again; a
+   * param that isn't Optional refuses it. */
+  test_assert(d.set(path("g", b, ".params.maybe"), fl(0.5)).ok() &&
+              d.is(path("g", b, ".params.maybe"), fl(0.5)));
+  test_assert(d.set(path("g", b, ".params.maybe"), PropValue()).ok() &&
+              d.is(path("g", b, ".params.maybe"), PropValue()));
+  test_assert(hasCode(d.set(path("g", b, ".params.count"), PropValue()),
+                      StatusCode::InvalidArgument));
   test_assert(d.set(path("g", b, ".params.count"), PropValue::ofInt(100)).ok() &&
               value() == 18);
   test_assert(d.set(path("g", b, ".inputs.a"), fl(-1)).ok() && value() == 0);

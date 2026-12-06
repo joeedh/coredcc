@@ -419,11 +419,16 @@ struct Setup {
         rt,
         CommandDef("test.add")
             .input(PropertyDef::intProp("amount").defaultValue(PropValue::ofInt(1)))
-            .input(PropertyDef::intProp("mem"))
-            .input(PropertyDef::enumProp("mode").item("FAST", 0).item("SLOW", 1))
+            .input(PropertyDef::intProp("mem").defaultValue(PropValue::ofInt(0)))
+            .input(PropertyDef::enumProp("mode")
+                       .item("FAST", 0)
+                       .item("SLOW", 1)
+                       .defaultValue(PropValue::ofEnum(0)))
             .output(PropertyDef::intProp("result")));
     parent = *addNativeCommand<Parent>(
-        rt, CommandDef("test.parent").input(PropertyDef::intProp("fail")));
+        rt,
+        CommandDef("test.parent")
+            .input(PropertyDef::intProp("fail").defaultValue(PropValue::ofInt(0))));
     refuse = *addNativeCommand<Refuse>(rt, CommandDef("test.refuse"));
     fold = *addNativeCommand<Foldable>(
         rt, CommandDef("test.fold").input(PropertyDef::intProp("key")));

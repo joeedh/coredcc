@@ -42,9 +42,18 @@ Result<std::string> pathMeta(Context &ctx, std::string_view path);
  * - List: `item`, the item def as an object of these fields, with `minCount` and
  * `maxCount`; StructValue: `fields`, an array of such objects; Bytes: `maxSize`, and
  * `format` if any;
- * - `default`: as scripts write it (an enum's key, a flags' keys, a pointer's text or
- * null; a list as an array, a struct value as an object, bytes as hex). An infinite bound is left out, and integers past 2^53 are strings.
+ * - `default`, unless it is Undefined: as scripts write it (an enum's key, a flags' keys,
+ * a pointer's text; a list as an array, a struct value as an object, bytes as hex). An
+ * infinite bound is left out, and integers past 2^53 are strings.
  */
 void writePropertyMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def);
+
+/**
+ * The same for a command's input: `required` (true) when it must be given (it isn't
+ * Optional and has no explicit default), and `default` only for an explicit default. An
+ * implicit one ("", 0, an enum's first item) isn't a value anyone chose, and a UI that
+ * filled an input with it would satisfy "required" for them.
+ */
+void writeInputMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def);
 
 } // namespace coredcc

@@ -137,7 +137,9 @@ ApiStruct sceneObjectStruct()
     ctx.library()->noteRefsChanged();
     return Status();
   };
-  st.addPointer(PropertyDef::pointerProp("parent", parent.target), std::move(parent));
+  st.addPointer(
+      PropertyDef::pointerProp("parent", parent.target).access(PropAccess::Optional),
+      std::move(parent));
 
   PointerAccessor data;
   data.target = StructId::of(kObjectDataStruct);
@@ -146,7 +148,9 @@ ApiStruct sceneObjectStruct()
                ? blockRoot(ctx, liveBlock(*ctx.library(), readOf(p, ctx).info.data))
                : PointerRef();
   };
-  st.addPointer(PropertyDef::pointerProp("data", data.target), std::move(data));
+  st.addPointer(
+      PropertyDef::pointerProp("data", data.target).access(PropAccess::Optional),
+      std::move(data));
 
   PointerAccessor transform;
   transform.get = [](const PointerRef &p, Context &ctx) {
@@ -213,7 +217,9 @@ ApiStruct objectStruct()
     return setCell(ctx, self(p).parent.cell(), target);
   };
   parent.cell = [](const PointerRef &p, Context &) { return &self(p).parent.cell(); };
-  st.addPointer(PropertyDef::pointerProp("parent", parent.target), std::move(parent));
+  st.addPointer(
+      PropertyDef::pointerProp("parent", parent.target).access(PropAccess::Optional),
+      std::move(parent));
 
   PointerAccessor data;
   data.target = StructId::of(kObjectDataStruct);
@@ -225,7 +231,9 @@ ApiStruct objectStruct()
     return setCell(ctx, self(p).data.cell(), target);
   };
   data.cell = [](const PointerRef &p, Context &) { return &self(p).data.cell(); };
-  st.addPointer(PropertyDef::pointerProp("data", data.target), std::move(data));
+  st.addPointer(
+      PropertyDef::pointerProp("data", data.target).access(PropAccess::Optional),
+      std::move(data));
 
   PointerAccessor transform;
   transform.get = [](const PointerRef &p, Context &ctx) {

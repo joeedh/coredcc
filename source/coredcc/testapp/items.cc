@@ -140,7 +140,7 @@ void registerItems(Runtime &rt)
   };
   s.add(PropertyDef::stringProp("name").maxLength(64), std::move(name));
   s.addField(PropertyDef::floatProp("weight").range(0, 100), &Item::weight);
-  s.addPointer(PropertyDef::pointerProp("other", kItem),
+  s.addPointer(PropertyDef::pointerProp("other", kItem).access(PropAccess::Optional),
                pointerIn([](const PointerRef &self, Context &) {
                  return &static_cast<Item *>(self.data)->other;
                }));
@@ -200,7 +200,9 @@ void addItemMembers(ApiStruct &root, RefCell &cell)
   items.activeMember = "activeItem";
   items.itemStruct = kItem;
   root.addCollection(PropertyDef::collectionProp("items", kItem), std::move(items));
-  root.addPointer(PropertyDef::pointerProp("activeItem", kItem), std::move(active));
+  root.addPointer(
+      PropertyDef::pointerProp("activeItem", kItem).access(PropAccess::Optional),
+      std::move(active));
 }
 
 } // namespace testapp

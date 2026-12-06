@@ -1,5 +1,6 @@
 #include "coredcc/props/def.h"
 
+#include "coredcc/base/runtime.h"
 #include "coredcc/base/text.h"
 
 #include <cmath>
@@ -502,7 +503,17 @@ Status PropertyDef::validate() const
     }
   }
   if (kind_ == PropKind::Collection) {
+    if (isOptional()) {
+      return fail("a Collection can't be Optional");
+    }
     return default_.isUndefined() ? Status() : fail("a Collection has no default value");
+  }
+  if (isOptional() && defaultSet_) {
+    return fail("an Optional property has no default value");
+  }
+  if (defaultSet_ && default_.isUndefined()) {
+    /* Not required, yet holding Undefined: an Optional under another name. */
+    return fail("the default value is Undefined: make it Optional instead");
   }
   if (std::string why; !detail::validateCompound(*this, why).ok()) {
     return fail(why);
@@ -712,6 +723,16 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
                           ": a dynamic def must be resolved for its owner first")
                              .c_str());
   }
+  /* Every Pointer may be empty until the Pointers' Optional marks (plan 13, O3). */
+  if (v.isUndefined() && (def.isOptional() || def.kind() == PropKind::Pointer)) {
+    return v;
+  }
+  if (v.isUndefined() && def.kind() != PropKind::Collection) {
+    return Status::error(
+        StatusCode::InvalidArgument,
+        (std::string(def.apiName().c_str()) + ": needs a value (it isn't Optional)")
+            .c_str());
+  }
   const NumericMeta *num = def.numeric();
   switch (def.kind()) {
   case PropKind::Bool:
@@ -817,9 +838,6 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
       }
       return v;
     }
-    if (v.isUndefined()) {
-      return v; /* every Pointer may be empty, until the Optional marks */
-    }
     return mismatch(def, v);
   case PropKind::Collection:
     return Status::error(
@@ -832,6 +850,57 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
     return detail::coerceCompound(def, v);
   }
   return mismatch(def, v);
+}
+
+namespace {
+
+/* `v` with each pointer whose struct inherits from its def's target typed as that target,
+ * as far as `v` fits `def`; what doesn't fit is coerce's to refuse. */
+PropValue narrowed(const StructHierarchy &h, const PropertyDef &def, const PropValue &v)
+{
+  if (!def.holdsPointer()) {
+    return v;
+  }
+  if (const StableRef *ref = v.tryPointer()) {
+    const StructId want = def.target() ? def.target()->target : StructId();
+    if (!want || !ref->type || ref->type == want || !h.isA(ref->type, want)) {
+      return v;
+    }
+    StableRef out = *ref;
+    out.type = want;
+    return PropValue::ofPointer(std::move(out));
+  }
+  if (const ListMeta *m = def.listMeta();
+      m && m->item && v.type() == PropValue::Type::List)
+  {
+    litestl::util::Vector<PropValue> items;
+    for (size_t i = 0; i < v.listSize(); i++) {
+      items.append(narrowed(h, *m->item, v.listItem(i)));
+    }
+    return PropValue::ofList(std::move(items));
+  }
+  if (const StructMeta *m = def.structMeta(); m && v.type() == PropValue::Type::Struct) {
+    litestl::util::Vector<PropValue::Field> fields;
+    for (size_t i = 0; i < v.structSize(); i++) {
+      const PropertyDef *f = m->find(v.structName(i).c_str());
+      const PropValue value = v.structValue(i);
+      fields.append({v.structName(i), f ? narrowed(h, *f, value) : value});
+    }
+    return PropValue::ofStruct(std::move(fields));
+  }
+  return v;
+}
+
+} // namespace
+
+Result<PropValue>
+coerce(const Runtime &rt, const PropertyDef &def, const PropValue &value)
+{
+  const StructHierarchy *h = rt.findExt<StructHierarchy>();
+  if (!h || !h->isA || def.isDynamic()) {
+    return coerce(def, value);
+  }
+  return coerce(def, narrowed(*h, def, value));
 }
 
 } // namespace coredcc

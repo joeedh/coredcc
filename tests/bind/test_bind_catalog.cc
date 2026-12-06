@@ -93,18 +93,21 @@ void test_small()
   c.active = [](const PointerRef &, Context &) { return PointerRef(); };
   root.addCollection(PropertyDef::collectionProp("list2", StructId::of("Base")), c);
   test_assert(reg.add(std::move(root)).ok());
-  test_assert(addNativeCommand<Nothing>(
-                  rt,
-                  CommandDef("test.a")
-                      .uiName("Do A")
-                      .description("does A")
-                      .icon("a")
-                      .flags(CommandFlags::NoUndo | CommandFlags::UndoBarrier)
-                      .input(PropertyDef::boolProp("on").dynamic(
-                          [](PropertyDef &, const void *) {}))
-                      .input(PropertyDef::boolProp("hidden").access(PropAccess::Private))
-                      .output(PropertyDef::stringProp("out")))
-                  .ok());
+  test_assert(
+      addNativeCommand<Nothing>(
+          rt,
+          CommandDef("test.a")
+              .uiName("Do A")
+              .description("does A")
+              .icon("a")
+              .flags(CommandFlags::NoUndo | CommandFlags::UndoBarrier)
+              .input(
+                  PropertyDef::boolProp("on").dynamic([](PropertyDef &, const void *) {}))
+              .input(PropertyDef::boolProp("hidden").access(PropAccess::Private))
+              .input(PropertyDef::intProp("n").defaultValue(PropValue::ofInt(2)))
+              .input(PropertyDef::stringProp("maybe").access(PropAccess::Optional))
+              .output(PropertyDef::stringProp("out")))
+          .ok());
   test_assert(
       addNativeCommand<Nothing>(rt, CommandDef("test.b").flags(CommandFlags::Private))
           .ok());
@@ -138,8 +141,13 @@ void test_small()
       "\"commands\":[{\"id\":\"test.a\",\"uiName\":\"Do A\",\"description\":\"does "
       "A\",\"icon\":"
       "\"a\",\"flags\":[\"NoUndo\",\"UndoBarrier\"],\"inputs\":[{\"kind\":\"Bool\","
-      "\"dynamic\":true,\"name\":\"on\","
-      "\"uiName\":\"On\",\"access\":[],\"ui\":{},\"default\":false}],\"outputs\":[{"
+      "\"dynamic\":true,\"required\":true,\"name\":\"on\","
+      "\"uiName\":\"On\",\"access\":[],\"ui\":{}},"
+      /* An input's default only when it is explicit, and none for an Optional one. */
+      "{\"kind\":\"Int\",\"name\":\"n\",\"uiName\":\"N\",\"access\":[],\"ui\":{},"
+      "\"precision\":0,\"default\":2},"
+      "{\"kind\":\"String\",\"name\":\"maybe\",\"uiName\":\"Maybe\",\"access\":"
+      "[\"Optional\"],\"ui\":{}}],\"outputs\":[{"
       "\"kind\":"
       "\"String\",\"name\":\"out\",\"uiName\":\"Out\",\"access\":[],\"ui\":{},"
       "\"default\":\"\"}]}]}";

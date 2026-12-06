@@ -31,6 +31,7 @@ coredcc_test(test_scene_outline SOURCES scene/test_scene_outline.cc DEPS coredcc
 coredcc_test(test_scene_documents SOURCES scene/test_scene_documents.cc DEPS coredcc_scene)
 coredcc_test(test_scene_objects SOURCES scene/test_scene_objects.cc DEPS coredcc_scene)
 coredcc_test(test_scene_rerun SOURCES scene/test_scene_rerun.cc DEPS coredcc_bind coredcc_scene)
+coredcc_test(test_scene_optional SOURCES scene/test_scene_optional.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_pick SOURCES scene/test_scene_pick.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_geometry
   SOURCES scene/test_scene_geometry.cc "${PROJECT_SOURCE_DIR}/source/coredcc/testapp/boxes.cc"
@@ -74,6 +75,7 @@ coredcc_test(test_props_value_compound SOURCES props/test_value_compound.cc DEPS
 coredcc_test(test_props_units SOURCES props/test_units.cc DEPS coredcc_props)
 coredcc_test(test_props_unit_settings SOURCES props/test_unit_settings.cc DEPS coredcc_props)
 coredcc_test(test_props_value_io SOURCES props/test_value_io.cc DEPS coredcc_props)
+coredcc_test(test_props_optional SOURCES props/test_optional.cc DEPS coredcc_props)
 coredcc_test(test_parse_path SOURCES parse/test_path.cc DEPS coredcc_parse)
 coredcc_test(test_parse_invocation SOURCES parse/test_invocation.cc DEPS coredcc_parse)
 coredcc_test(test_parse_fuzz SOURCES parse/test_fuzz.cc DEPS coredcc_parse)
@@ -108,6 +110,7 @@ coredcc_test(test_api_change_bus SERIAL SOURCES api/test_change_bus.cc DEPS core
 coredcc_test(test_command_history SOURCES command/test_command_history.cc DEPS coredcc_command)
 coredcc_test(test_command_finish SOURCES command/test_command_finish.cc DEPS coredcc_command)
 coredcc_test(test_command_values SOURCES command/test_command_values.cc DEPS coredcc_command)
+coredcc_test(test_command_optional SOURCES command/test_command_optional.cc DEPS coredcc_command)
 coredcc_test(test_command_rerun SOURCES command/test_command_rerun.cc DEPS coredcc_command)
 coredcc_test(test_command_made_blocks SOURCES command/test_command_made_blocks.cc DEPS coredcc_command)
 coredcc_test(test_command_groups SOURCES command/test_command_groups.cc DEPS coredcc_command)
@@ -161,6 +164,16 @@ coredcc_test(test_bind_facades SOURCES bind/test_bind_facades.cc DEPS coredcc_bi
 coredcc_test(test_bind_foreign SOURCES bind/test_bind_foreign.cc DEPS coredcc_bind)
 coredcc_test(test_bind_made_blocks SOURCES bind/test_bind_made_blocks.cc DEPS coredcc_bind)
 coredcc_test(test_bind_review SOURCES bind/test_bind_review.cc DEPS coredcc_bind)
+# Natively only: it reads its golden file, and builds the test app's host in, as its N-API
+# addon does.
+if(NOT EMSCRIPTEN)
+  set(_ta "${PROJECT_SOURCE_DIR}/source/coredcc/testapp")
+  coredcc_test(test_optional_inventory
+    SOURCES bind/test_optional_inventory.cc "${_ta}/boxes.cc" "${_ta}/host.cc" "${_ta}/items.cc"
+    DEPS coredcc_bind binding_generators)
+  target_compile_definitions(test_optional_inventory PRIVATE
+    COREDCC_INVENTORY_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/bind/optional_inventory.txt")
+endif()
 coredcc_test(test_bind_layout SOURCES bind/test_bind_layout.cc DEPS coredcc_bind)
 coredcc_test(test_bind_run SOURCES bind/test_bind_run.cc DEPS coredcc_bind)
 coredcc_test(test_bind_reader SOURCES bind/test_bind_reader.cc DEPS coredcc_bind)

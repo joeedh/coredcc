@@ -106,7 +106,9 @@ enum class PropAccess : uint16_t {
   Private = 1 << 1,
   /** Sets don't create undo steps. */
   NoUndo = 1 << 2,
-  /** May be unset (a command input without a default). */
+  /** May be Undefined: no value. Any kind but Collection, and never with an explicit
+   * default (PropertyDef::validate). An input that isn't Optional and has no explicit
+   * default is required (PropertyDef::isRequired). */
   Optional = 1 << 3,
   /** A command input remembered between runs (LastUsedStore). */
   SaveLastValue = 1 << 4,

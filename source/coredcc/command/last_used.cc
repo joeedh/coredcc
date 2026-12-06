@@ -123,6 +123,9 @@ void LastUsedStore::readArgs(const CommandDef &def, const Invocation &inv, bool 
 
 void LastUsedStore::remember(const CommandDef &def, const PropertyBag &inputs)
 {
+  /* An input given as unset (givenUnset) isn't recorded, so the value remembered before
+   * stays, and the next run that doesn't give the input gets it back (plan 13, OQ-O10).
+   * The bag's "given as unset" state would let this become a policy: erase on unset. */
   for (int i : inputs.setOrder()) {
     if (inputs.wasSet(i) && storable(inputs.def(i))) {
       set(def, inputs.def(i).apiName().c_str(), inputs.value(i)).ignore(); /* coerced */
@@ -138,8 +141,10 @@ void LastUsedStore::apply(const CommandDef &def, PropertyBag &bag) const
   }
   for (int i : e->setOrder()) {
     const char *name = e->def(i).apiName().c_str();
-    if (e->wasSet(i) && bag.indexOf(name) >= 0) {
-      bag.set(name, e->value(i)).ignore(); /* a def that changed: keep the default */
+    const int at = bag.indexOf(name);
+    /* An input given as unset stays so: run(id, {pivot: null}) means no pivot. */
+    if (e->wasSet(i) && at >= 0 && !bag.givenUnset(at)) {
+      bag.setAt(at, e->value(i)).ignore(); /* a def that changed: keep the default */
     }
   }
 }

@@ -345,10 +345,15 @@ static void test_defs()
   test_assert(hasMsg(PropertyDef::structProp("s", std::move(same)).validate(),
                      "two fields are called 'a'"));
   test_assert(hasMsg(PropertyDef::bytesProp("b").maxSize(-1).validate(), "maxSize"));
-  /* A pointer inside, at any depth, until bags keep cells for them. */
+  /* A Pointer item must be Optional; and a pointer inside, at any depth, is refused until
+   * bags keep cells for them. */
   test_assert(
       hasMsg(PropertyDef::listProp("l", PropertyDef::pointerProp("p", StructId{})).validate(),
-             "a pointer inside"));
+             "a Pointer item def must be Optional"));
+  test_assert(hasMsg(PropertyDef::listProp(
+                         "l", PropertyDef::pointerProp("p", StructId{}).access(PropAccess::Optional))
+                         .validate(),
+                     "a pointer inside"));
   Vector<PropertyDef> withPtr;
   withPtr.append(PropertyDef::listProp("targets", PropertyDef::pointerProp("p", StructId{})));
   const PropertyDef deepPtr = PropertyDef::structProp("s", std::move(withPtr));

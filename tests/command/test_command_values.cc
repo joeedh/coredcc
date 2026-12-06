@@ -264,12 +264,14 @@ static void test_last_used_unknown()
    * input is replaced and the others stay, both for `apply` and in the save. */
   lu.clear();
   test_assert(lu.load("addon.late(x=1 amount=2 mem=4)\n").ok());
-  test_assert(addNativeCommand<AddCount>(rt,
-                                         CommandDef("addon.late")
-                                             .input(PropertyDef::intProp("x"))
-                                             .input(PropertyDef::intProp("amount"))
-                                             .input(PropertyDef::intProp("mem")))
-                  .ok());
+  test_assert(
+      addNativeCommand<AddCount>(
+          rt,
+          CommandDef("addon.late")
+              .input(PropertyDef::intProp("x"))
+              .input(PropertyDef::intProp("amount").defaultValue(PropValue::ofInt(0)))
+              .input(PropertyDef::intProp("mem")))
+          .ok());
   const CommandDef *late = rt.ext<CommandRegistry>().find("addon.late");
   PropertyBag fresh = late->newInputs();
   lu.apply(*late, fresh);

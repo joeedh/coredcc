@@ -39,7 +39,12 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **An item def's own name is `item`,** whatever it was made with.
 - **Item and field defs** may be of any kind but Collection, a list's and a struct's included. They can't be
   dynamic, and for now can't hold a Pointer at any depth: `validate` refuses such a def.
-- **Defaults:** the empty list, a struct of its fields' defaults, no bytes.
+- **Optional** (plan 13, `plans/2026-12-02-optional-props.md` §4.5): a field of any kind may be Optional, and a
+  Pointer field must be. Only a Pointer item def may be Optional, and it must be: an absent item is `Undefined`
+  in its place, which only a pointer whose target can go away needs.
+- **An absent field is left out of the struct,** never held as `Undefined`: `makeStruct` and `ofStruct` drop a
+  field given as `Undefined`, so a struct with an absent field equals, and hashes as, the one made without it.
+- **Defaults:** the empty list, a struct of its fields' defaults without its Optional fields, no bytes.
 - **Use a Collection for things that are edited in place and referred to; a list value for data.** A
   Collection's items are structs with identity, reached by path and key. A list's items are values, and an
   index is a place, not an identity.
@@ -49,8 +54,11 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   conforms comes back as it is, with its payload.
   - It also takes a Vec2, Vec3, Vec4 or Mat4 when the item def is Int, Float, Bool, Enum or Flags, since a
     script's short array of numbers arrives as one of those.
-- **A StructValue def** takes a Struct. A field the value lacks gets the field's default; a field the def
-  lacks is an error that names it. The result has the def's fields in the def's order.
+- **A StructValue def** takes a Struct. A field the value lacks gets the field's default, or stays absent when
+  it is Optional; a field the def lacks is an error that names it. The result has the def's fields in the def's
+  order.
+- **`Undefined`** is taken by an Optional def, and refused by any other (InvalidArgument, "needs a value"),
+  inside a value too: `faces[1]: needs a value (it isn't Optional)`.
 - **A Bytes def** takes Bytes within `maxSize`.
 - **A Flags def also takes a List of Strings,** its keys, and the empty list as no flags. An Enum def takes
   a List of one String.
@@ -110,8 +118,11 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
      a vector or a matrix, as before. A List property of numbers, enums or booleans takes those, so
      `faces: [3, 7, 12]` works. With a bigint past 2^53 in it the array is a list of Ints, which keeps
      every digit;
-  5. any other array, the empty one too: a list of its items, each made as it would be alone;
+  5. any other array, the empty one too: a list of its items, each made as it would be alone, and
+     `undefined` as an absent item;
   6. a plain object: a struct value of its own enumerable properties, without those that are undefined.
+- **Read,** an absent item is `undefined` in its place, and an absent field isn't a property of the object, so
+  a value read and written back unchanged is the same value.
 - **A Flags property takes a list of its keys,** so `set(ctx, 'flags', ['SELECT', 'HIDE'])` and `[]` work as
   they did. An Enum property takes a list of one key.
 - **What changed for scripts that worked:**
@@ -187,6 +198,10 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **An index is a place, not an identity.** After an insert, `stops[2]` is another stop. A gesture that
   writes `stops[2].position` while something inserts a stop writes to the stop that is third now.
 - **A struct value's field may be called `length`:** `.length` means the count only on a list.
+- **A place that has no value:** a path into an `Undefined` value (an unset Optional list's `stops.length` or
+  `stops[0]`), an absent field, or a component or key of an `Undefined` member reads NotFound. A write into one
+  is FailedPrecondition, "'stops' has no value to change a part of", except that a write to an absent Optional
+  field adds it, in the def's order. Writing `null` to an Optional field takes it out again.
 
 ## Editing a list
 | Command | Does | Inputs |
@@ -203,6 +218,8 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   command's own record would undo nothing and redo the edit again.
 - **`insert` takes no value.** A literal is converted by its input's def before the command runs, and no
   def can say "an item of that path's list". Insert, then set the new item's fields by path.
+- **An Optional list that is `Undefined` is refused** (FailedPrecondition): set an empty list first. An absent
+  item moves as any item does, and an inserted item is the item def's default, without its Optional fields.
 - They are registered with the block commands (`registerBlockCommands`), or alone with
   `registerListCommands`.
 

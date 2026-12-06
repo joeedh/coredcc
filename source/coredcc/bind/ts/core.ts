@@ -74,9 +74,9 @@ export const quat = (x: number, y: number, z: number, w: number) => new QuatValu
 /** A list, whatever its length and items: `list([1, 2, 3])` is three Ints, where the bare array
  * is a Vec3. */
 export class ListValue {
-  constructor(readonly items: ArrayLike<Writable>) {}
+  constructor(readonly items: ArrayLike<Writable | undefined>) {}
 }
-export const list = (items: ArrayLike<Writable>) => new ListValue(items)
+export const list = (items: ArrayLike<Writable | undefined>) => new ListValue(items)
 
 /** A value scripts can write. A whole number is an Int (use `float()` for a Float); null is
  * Undefined, no value, which empties a pointer. Arrays of 2-4 numbers are vectors, and of 16 a
@@ -84,7 +84,9 @@ export const list = (items: ArrayLike<Writable>) => new ListValue(items)
  *
  * Any other array is a list of its items, an array of strings among them: a Flags property
  * takes a list of its keys (`[]` for none). A `Uint8Array` is bytes, and a plain object a struct
- * value of its own properties. `list()` makes a list of an array that would be a vector. */
+ * value of its own properties. `list()` makes a list of an array that would be a vector.
+ * Inside an array `undefined` is an absent item, and a property that is `undefined` is an
+ * absent field, so a value read and written back is the same. */
 export type Writable =
   | boolean
   | number
@@ -98,7 +100,7 @@ export type Writable =
   | null
   | PropValue
   | ListValue
-  | readonly Writable[]
+  | readonly (Writable | undefined)[]
   | Uint8Array
   | {readonly [name: string]: Writable | undefined}
 
@@ -435,7 +437,7 @@ const isComponent = (k: unknown) =>
   typeof k === 'boolean' ||
   (typeof k === 'bigint' && k >= -(2n ** 53n) && k <= 2n ** 53n)
 
-function listOf(ctx: Context | undefined, items: ArrayLike<Writable>): PropValue {
+function listOf(ctx: Context | undefined, items: ArrayLike<Writable | undefined>): PropValue {
   const n = items.length
   /* Numbers that are all Ints, or all Floats, as they would be alone: in one call. */
   let ints = n > 0
@@ -450,7 +452,8 @@ function listOf(ctx: Context | undefined, items: ArrayLike<Writable>): PropValue
   if (floats) return take(cd.valueListOfNumbers(Float64Array.from(items as ArrayLike<number>)), copyValue)
   const parts = cd.newValueParts()
   try {
-    for (let i = 0; i < n; i++) withValue(ctx, items[i], (pv) => check(cd.valuePartsAdd(parts, '', pv)))
+    /* An absent item is Undefined in its place: the list keeps its length. */
+    for (let i = 0; i < n; i++) withValue(ctx, items[i] ?? null, (pv) => check(cd.valuePartsAdd(parts, '', pv)))
     return take(cd.valueListMake(parts), copyValue)
   } finally {
     parts[Symbol.dispose]()
@@ -488,9 +491,10 @@ function mat4(c: number[]): PropValue {
  *
  * An array, or a typed array, of 2, 3, 4 or 16 numbers, bigints or booleans is a vector or a
  * Mat4. A Uint8Array is bytes at any length. Any other array is a list of its items, each made
- * as it would be alone, and a plain object is a struct value of its own enumerable properties,
- * without those that are undefined. null is Undefined; `undefined` itself is a TypeError, since an
- * undefined variable is more often a mistake than a choice. */
+ * as it would be alone (`undefined` as an absent item), and a plain object is a struct value of
+ * its own enumerable properties, without those that are undefined. null is Undefined;
+ * `undefined` itself is a TypeError, since an undefined variable is more often a mistake than a
+ * choice. */
 export function fromJs(ctx: Context | undefined, x: Writable): PropValue {
   if (x === null) return cd.makeUndefined()
   if (x instanceof Ref) return take(cd.makePointer(pointerCtx(ctx), x.text), copyValue)
@@ -516,7 +520,7 @@ export function fromJs(ctx: Context | undefined, x: Writable): PropValue {
       if (n === 4) return cd.makeVec4(c[0], c[1], c[2], c[3])
       return mat4(c)
     }
-    return listOf(ctx, x as ArrayLike<Writable>)
+    return listOf(ctx, x as ArrayLike<Writable | undefined>)
   }
   if (isBoundValue(x)) return copyValue(x)
   if (isPlainObject(x)) return structOf(ctx, x)

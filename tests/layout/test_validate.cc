@@ -57,9 +57,13 @@ struct LayoutWorld {
                 .input(PropertyDef::pointerProp("any", StructId()))
                 .input(PropertyDef::pointerProp("base", kIdBase))
                 .input(PropertyDef::pointerProp("brush", kBrush))
-                .input(PropertyDef::intProp("amount"))
-                .input(PropertyDef::vecProp("offset", 3))
-                .input(PropertyDef::enumProp("mode").item("FAST", 0).item("SLOW", 1)))
+                .input(PropertyDef::intProp("amount").defaultValue(PropValue::ofInt(0)))
+                .input(PropertyDef::vecProp("offset", 3)
+                           .defaultValue(PropValue::ofVec3(0, 0, 0)))
+                .input(PropertyDef::enumProp("mode")
+                           .item("FAST", 0)
+                           .item("SLOW", 1)
+                           .defaultValue(PropValue::ofEnum(0))))
             .ok());
     /* What the fixture's scene has, the last-used inputs, and a pointer of no known type.
      */

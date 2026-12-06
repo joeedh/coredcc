@@ -784,12 +784,12 @@ static void test_nested_sub_commands()
 static void test_budget_across_a_barrier()
 {
   Setup s;
-  const CommandDef *barrier =
-      *addNativeCommand<AddCount>(s.w.rt,
-                                  CommandDef("review.barrier")
-                                      .flags(CommandFlags::UndoBarrier)
-                                      .input(PropertyDef::intProp("amount"))
-                                      .input(PropertyDef::intProp("mem")));
+  const CommandDef *barrier = *addNativeCommand<AddCount>(
+      s.w.rt,
+      CommandDef("review.barrier")
+          .flags(CommandFlags::UndoBarrier)
+          .input(PropertyDef::intProp("amount").defaultValue(PropValue::ofInt(0)))
+          .input(PropertyDef::intProp("mem").defaultValue(PropValue::ofInt(0))));
   test_assert(s.runAdd(1, 100).ok() && s.runAdd(1, 100).ok());
   test_assert(s.ex.run(s.ctx, *barrier, barrier->newInputs()).ok());
   test_assert(s.runAdd(1, 100).ok());
@@ -808,7 +808,7 @@ static void test_discard_exactly_once()
     Setup s;
     CommandDef d("review.counted");
     for (const char *in : {"refuse", "fail", "key", "mem"}) {
-      d.input(PropertyDef::intProp(in));
+      d.input(PropertyDef::intProp(in).defaultValue(PropValue::ofInt(0)));
     }
     const CommandDef *def = *addNativeCommand<Counted>(s.w.rt, std::move(d));
     auto run = [&](int64_t refuse, int64_t fail, int64_t key, int64_t mem) {

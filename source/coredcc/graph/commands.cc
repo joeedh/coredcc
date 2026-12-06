@@ -243,8 +243,8 @@ Status registerGraphCommands(Runtime &rt)
 
   CommandDef add = graphCommand(kAddGraphNodeCommand, "Add Node");
   add.input(PropertyDef::stringProp("type"))
-      .input(PropertyDef::vecProp("position", 2))
-      .input(PropertyDef::stringProp("label"))
+      .input(PropertyDef::vecProp("position", 2).defaultValue(PropValue::ofVec2(0, 0)))
+      .input(PropertyDef::stringProp("label").defaultValue(PropValue::ofString("")))
       .output(PropertyDef::intProp("node"));
   CDCC_TRY(addOnce<GraphCommand<addNode>>(rt, add));
 

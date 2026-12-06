@@ -145,6 +145,13 @@ PropValue PropValue::ofInts(std::span<const int64_t> ints)
 
 Result<PropValue> PropValue::makeStruct(Vector<Field> fields)
 {
+  /* An absent field is left out, never held as Undefined: one form for ==, the hash and
+   * the watchers. */
+  for (int i = int(fields.size()) - 1; i >= 0; i--) {
+    if (fields[i].value.isUndefined()) {
+      fields.remove_at(i);
+    }
+  }
   const int n = int(fields.size());
   if (size_t(n) > kStructMaxFields) {
     return Status::error(StatusCode::OutOfRange, "a struct of more than 2^16 fields");

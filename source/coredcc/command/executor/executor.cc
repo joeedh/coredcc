@@ -17,8 +17,11 @@ using detail::SlotScope;
 
 namespace {
 
-/* def.newInputs() with the caller's set values copied in. */
-Result<PropertyBag> conformInputs(const CommandDef &def, const PropertyBag &given)
+/* def.newInputs() with the caller's entries copied in: the values given, those given as
+ * unset, and the record of a struct value's missing fields, which the coerced values
+ * can't show again. */
+Result<PropertyBag>
+conformInputs(const Runtime &rt, const CommandDef &def, const PropertyBag &given)
 {
   PropertyBag bag = def.newInputs();
   for (int i : given.setOrder()) {
@@ -30,10 +33,10 @@ Result<PropertyBag> conformInputs(const CommandDef &def, const PropertyBag &give
           ("'" + std::string(def.name().c_str()) + "' has no input '" + name + "'")
               .c_str());
     }
-    if (!given.wasSet(i)) {
+    if (!given.wasSet(i) && !given.givenUnset(i)) {
       continue;
     }
-    if (Status s = bag.setAt(at, given.value(i)); !s.ok()) {
+    if (Status s = bag.copyEntry(rt, at, given, i); !s.ok()) {
       return Status::error(StatusCode::InvalidArgument,
                            ("'" + std::string(def.name().c_str()) + "' input '" + name +
                             "': " + s.message())
@@ -173,7 +176,7 @@ Result<RecordPtr> CommandExecutor::start(Context &ctx,
     return Status::error(StatusCode::FailedPrecondition,
                          "the Context belongs to another executor");
   }
-  Result<PropertyBag> bag = conformInputs(def, inputs);
+  Result<PropertyBag> bag = conformInputs(rt_, def, inputs);
   if (!bag.ok()) {
     if (cmd) {
       SlotScope slot(slotDepth_);
@@ -548,7 +551,7 @@ Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
                           "' was run from an instance, so its inputs can't re-run it")
                              .c_str());
   }
-  Result<PropertyBag> fresh = conformInputs(def, newInputs);
+  Result<PropertyBag> fresh = conformInputs(rt_, def, newInputs);
   if (!fresh.ok()) {
     return fresh.status();
   }

@@ -221,7 +221,7 @@ Status detail::registerLibraryCommands(Runtime &rt)
   CommandDef duplicate(kDuplicateBlockCommand);
   duplicate.uiName("Duplicate Block")
       .input(PropertyDef::pointerProp("block", StructId()))
-      .input(PropertyDef::stringProp("blocks"))
+      .input(PropertyDef::stringProp("blocks").defaultValue(PropValue::ofString("")))
       .output(PropertyDef::pointerProp("block", StructId()))
       .output(PropertyDef::stringProp("blocks"));
   CDCC_TRY(addCommandOnce<DuplicateBlock>(rt, std::move(duplicate)));

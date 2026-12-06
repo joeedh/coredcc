@@ -585,6 +585,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - For TS, copy the file to the scratchpad first and copy it back afterwards, then grep
   for the disabled marker to confirm it's gone.
 
+### Scripted edits on Windows: CRLF and clang-format noise
+- **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
+  line. Pass `newline='
+'`; to repair, `sed -i 's/$//' <file>`. `git diff --stat` showing every line of a
+  file changed is the sign.
+- **`clang-format -i` on a changed file reflows lines the change didn't touch:** much of `tests/` and some
+  of `source/` aren't in its current form. Format only the lines you wrote, or drop the whitespace-only
+  hunks afterwards. Dropping them with `git apply --unidiff-zero` after leaving some out misplaces the rest
+  (the line numbers no longer match); apply the kept hunks by their old line numbers instead, and check that
+  the file, whitespace removed, equals the formatted one.
+
 ### MSVC: LNK1235 "corrupt or invalid COFF symbol table"
 - **Cause:** incremental linking. A build that changes many files (a rebase, a checkout) links
   some executables against stale `.ilk` files. The library named in the error is fine, and the

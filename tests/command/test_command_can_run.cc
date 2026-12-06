@@ -55,10 +55,12 @@ struct CanWorld {
   const CommandDef *def = nullptr;
   CanWorld()
   {
-    def = *addNativeCommand<NeedsRadius>(s.w.rt,
-                                         CommandDef("test.needs")
-                                             .input(PropertyDef::floatProp("least"))
-                                             .input(PropertyDef::boolProp("sticky")));
+    def = *addNativeCommand<NeedsRadius>(
+        s.w.rt,
+        CommandDef("test.needs")
+            .input(PropertyDef::floatProp("least").defaultValue(PropValue::ofFloat(0)))
+            .input(
+                PropertyDef::boolProp("sticky").defaultValue(PropValue::ofBool(false))));
     g_log.clear();
   }
 };

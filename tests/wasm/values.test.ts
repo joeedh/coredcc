@@ -196,6 +196,23 @@ test('a command that takes and returns them', () => {
     assert.deepEqual(echo({modes: echo({modes}).modes as Writable}).modes, modes)
   }
   assert.deepEqual(echo({stops: out.stops as Writable}).stops, out.stops)
+  /* An Optional field that isn't given is absent, not undefined; a property that is undefined is
+   * one not given. So a value read and written back unchanged is the same value. */
+  const tinted = echo({stops: [{position: 0.5, tint: 0.25}, {position: 1, tint: undefined}]}).stops as {
+    [name: string]: Value
+  }[]
+  assert.deepEqual(tinted.map((s) => Object.keys(s)), [
+    ['position', 'mode', 'tint'],
+    ['position', 'mode'],
+  ])
+  assert.equal('tint' in tinted[1], false)
+  assert.deepEqual(echo({stops: tinted as Writable}).stops, tinted)
+  /* Inside an array, undefined is an absent item, which a list of Ints doesn't take: the place is
+   * named. */
+  assert.throws(
+    () => echo({faces: [1, undefined, 3]}),
+    (e: unknown) => e instanceof ScriptError && e.message.includes('faces[1]')
+  )
   /* Empty, and absent. */
   assert.deepEqual(echo({faces: []}).faces, [])
   assert.deepEqual(echo({}).faces, [])

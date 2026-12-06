@@ -23,7 +23,8 @@ namespace coredcc {
  * `flags` (names), and `inputs` and `outputs`.
  *
  * Members, inputs and outputs have `kind` (a PropKind's name) and what writePropertyMeta
- * writes; members also `readOnly`. `dynamic` is true if that is only what is known
+ * writes, inputs what writeInputMeta writes (`required`, and `default` only when it is
+ * explicit); members also `readOnly`. `dynamic` is true if that is only what is known
  * without an instance: a hook may change the range, the items and the access. A Pointer
  * member without a static target has `targets`, the structs that it may be. A Collection
  * member's `active` says whether it has an active item. Private members, inputs, outputs
