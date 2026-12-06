@@ -863,3 +863,37 @@ v6 hasn't been reviewed.
     a compile definition, against `docs/debugging.md`'s "no string define may hold a path". The shared build cache
     leaves the checkout's folder out of its key, so other checkouts failed once the O2 worktree was removed. CI
     builds its own, so it passed. The path now comes from the test's environment.
+- **O3** (`24fe8bb`, 2026-12-06), built by a fresh agent from the O3 row; the coordinator reviewed the executor,
+  the bag and the Pointer rules. Kept on branch `optional-o3` until A2's P1a and P2 are ready (OQ-O13).
+  - **A refused output write is kept on the bag** (`PropertyBag::refused()`, `clearRefused()`), since C++
+    commands often ignore a write's error. `execFrame` fails the run on it.
+  - **`checkMadeBlocks` became `checkExec`,** one clean-up for made blocks and bad outputs. It rolls back
+    sub-commands, then calls the command's own `undo` once, then destroys made blocks, as `checkMadeBlocks` did.
+  - **Readings of the plan:**
+    - A NoUndo or UndoBarrier command's own `undo` isn't called when only its outputs are wrong. Its
+      sub-commands are still rolled back.
+    - With no history, outputs are still checked and `undo` is called. The "no history" exemption covers made
+      blocks only.
+    - `rerunHead` has no fromContext skip, since fromContext arrives in O6. O6 must add it to `missingInput`.
+  - **No code change in `command/literal.cc`:** `parsePointer` already gives `Undefined` for `""`, and `setAt`
+    and `coerce` decide by the def's Optional flag. So P1a's items, always Optional, keep `""` as absent.
+  - **`layout/validate.cc:320`** keeps flagging `x=""` for a non-Optional Pointer, since invoking it is
+    refused. A required input left out of an invocation isn't flagged: a remembered value may fill it.
+  - **Error codes:** a refused `Undefined` write fails with the write's InvalidArgument. An unset output or a
+    missing input fails with FailedPrecondition.
+  - **More Optional marks than the audit's Pointer table named:**
+    - `transform` on `coredcc.SceneObject` and `coredcc.Object` (its getter is empty for an unregistered
+      transform type);
+    - the Document's and the test app's `scene` and `evaluated`, which widens their TS reads to `| undefined`;
+    - test fixtures that leave pointers empty.
+  - **A generic negative test for every required input:** `test_optional_inventory` runs `canRun` with each
+    required input left out, and checks that the count equals the golden file's `required` lines.
+  - **Spike apps** (`apps/ubertopo-spike`, `apps/unreal-spike`) aren't built by any gate and weren't changed.
+    The UberTopo spike's `complex` input is now required, and its code already refuses an empty one.
+  - **Hosts:** `docs/optional-audit.md`, "What each host sees from O3".
+  - **Results:** native-clang-debug 204/204; pre-commit gate 202; `wasm-st-debug` 198; `native-msvc-debug` 201
+    with no warnings; the test app's typecheck. No `OPTIONAL_AUDIT_PRINT` anywhere.
+  - **Twenty-four deliberate faults, all caught,** across `coerce`, `start`'s check and discard, `rerunHead`,
+    the redo reset, the refused-write record, unset outputs, the clean-up's undo count and NoUndo case, the
+    sub-command roll-back, the interactive check at begin and at commit, `setPointer`, the getter, five Optional
+    marks, a def without a decision, a field named as an input, and the TS typing.
