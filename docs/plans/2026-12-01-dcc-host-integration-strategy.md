@@ -773,7 +773,12 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      P1), and with it the change of the inputs that take block ids as text into lists of blocks (P2). The
      owner agreed to P2's break of C++ callers on 2026-12-04.
    - **P1 and P2 are pushed in one window with the optional-properties plan's O3** (the owner, 2026-12-05,
-     that plan's OQ-O13), so the hosts change once. The hosts are told when O2 lands.
+     that plan's OQ-O13), so the hosts change once. The hosts were told on 2026-12-06, when O2 landed:
+     UberTopo has nothing to change, and forgedcc has one call in its render kit and three test invocations.
+   - **P1 is split after its pressure test** (2026-12-06, the A2 plan's §13). P1a, a list of pointers as a
+     command's input or output or a computed member, is what P2 needs and is being built. P1b, a list of
+     pointers that a block keeps (cells, files, undo), is where the test's breaks were. Nothing uses it yet,
+     and it doesn't break hosts, so it waits for a block type that needs it.
 3. The render-geometry capability (§8 lists what the renderer needs of it). **Done and reviewed**
    (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
    and timings (`2026-12-03-a3-render-geometry.md`). Active attributes, which say what a bare `uv` means

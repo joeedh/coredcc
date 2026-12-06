@@ -4,8 +4,10 @@
   2026-12-04, each as recommended. **V0 to V5b are built** (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`,
   `0d89e52`), and V7, the times and the feature review, is done (`419dcd1`, `70abbb9`). §12 says what
   building found. What works is in [values.md](../values.md).
-- **Left: P1 and P2.** They are built after the optional-properties plan's O2, and pushed in one window with
-  its O3, so the hosts change once (the owner, 2026-12-05, that plan's OQ-O13; §8 here).
+- **Left: P1a, P2 and P1b.** P1 is split after its pressure test (2026-12-06, §3.9, §13). P1a and P2 are
+  pushed in one window with the optional-properties plan's O3, so the hosts change once (the owner,
+  2026-12-05, that plan's OQ-O13; §8 here). P1b, pointers that a block keeps, waits for a block type that
+  needs it.
 - **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
 - **Verified against:** coredcc master `1345679`, by a survey that read every use of `PropValue` and `PropKind`,
@@ -312,8 +314,39 @@
   counts a payload once for each record that holds it.
 
 ### 3.9 Pointers inside values (stage P1, after the optional-properties plan's O2)
-Rewritten 2026-12-06 against master `5665be7`, which has O1 and O2 (§13 has its pressure test). Paths are under
-`source/coredcc/`.
+Rewritten 2026-12-06 against master `5665be7`, which has O1 and O2, and split in two after its pressure
+test (§13). Paths are under `source/coredcc/`.
+
+**The split**
+- **P1a is a list of pointers as a value that nothing stores:** a command's input or output, and a member
+  that is computed and read-only. It is all that P2 needs, and it is pushed with O3 and P2.
+  - `validate` stops refusing a def that holds a pointer inside (`props/def_compound.cc:383`).
+  - **Text:** an item of a list of pointers in an invocation is resolved as a Pointer argument is, by ref
+    text or a path, with the Context, and narrowed to the item def's target. `""` is an absent item.
+    `listLiteral` and `literalValue` take no Context today (`command/literal.cc:208`, `:358`), and
+    `inputsFromInvocation` routes only a top-level Pointer to `parsePointer` (`command/invoke.cc:29`).
+  - **A layout's validation** of such an argument checks each item (`layout/validate.cc:313`).
+  - **Scripts:** an array of Refs each way, with `undefined` for an absent item, and the nested path reader.
+  - **Narrowing:** `parseLiteral` and `inputsFromInvocation` coerce with the Runtime, so a Ref typed as its
+    real struct goes into a list whose items target a base struct (`coredcc.SceneObject` into
+    `coredcc.Object`). Script run inputs and `copyEntry` already do.
+  - **Where such a value can't be kept, it is refused,** since nothing would hold its cells:
+    - `ApiRegistry::add`, for a member that can be set and whose def holds a pointer inside
+      (`api/struct.cc:168`). A read-only member computes its Refs at each read, as a Pointer member's
+      `get` does, and is allowed. `addField` for a kept `PropValue` or `Vector` is refused, being settable.
+    - `BagRefs::setAt`, with Unsupported, and the file writer, as today (`props/value_io.cc:287`).
+    - A node type's parameter (`graph/node_type.cc:484`), and a graph's stored extras, on a set
+      (`graph/def_edit.cc:279`) and on a read (`graph/def_io.cc:234`, which tests only the top type).
+  - **A path into a value may end at a pointer place** of a read-only member: the read gives the Ref, or
+    `Undefined` for an absent item, as `resolve_inside.cc` does today. A step after it stays
+    InvalidArgument, and a pointer argument can't be such a path (`literal.cc:424`).
+  - Command inputs hold their pointers without cells, pins or remapping, as a Pointer input does today.
+- **P1b is a list of pointers that a block keeps:** cells, the file form, the two views and undo. Everything
+  below this list is P1b's design.
+  - **It is not built with P1a.** Nothing uses it: P2 changes only inputs and outputs, and neither host
+    keeps a list of pointers in a block. Every break the pressure test found is in it.
+  - It doesn't break hosts, so it needn't be in the window with O3. It is built when a block type needs
+    it, after a pressure test of its own, with the changes §13 lists.
 
 **What exists**
 - **`lib/bag_refs.h`:** `BagRefs` keeps one `RefCell` for each Pointer property of a bag, by name. The cell is
@@ -400,21 +433,37 @@ Rewritten 2026-12-06 against master `5665be7`, which has O1 and O2 (§13 has its
 - **It pins every block either value names,** at any depth. The pins become a set, found by handle, so
   100,000 are linear.
 
-**Text, layouts, scripts**
-- **In an invocation,** an item of a list of pointers is resolved as a Pointer argument is, by ref text or
-  a path, and `""` is an absent item (`command/literal.cc`). `formatLiteral` writes them the same way.
-- **A layout's validation** of such an argument does the same for each item (`layout/validate.cc:313`).
-- **A script** gives and gets an array of Refs, with `undefined` for an absent item. O2 built the array and
-  object forms; P1 tests them with Refs, and fixes what the nested path reader lacks.
-- **A path into a value** may end at a pointer place: a read gives the Ref or NotFound, and a write sets that
-  one item through the stored view. Nothing can follow it: `objects[0].name` is Unsupported, and the caller
-  reads the Ref and uses it.
+**Paths, in P1b**
+- A write through a path that ends at a pointer place sets that one item through the stored view.
 
-**Refused**
-- **Graph parameters:** a node type whose parameter holds a pointer inside a list or struct is refused when
-  it is registered, and `GraphDef::setExtra` already refuses one. A Pointer parameter stays the one way.
+**Refused in both**
+- **Graph parameters:** a Pointer parameter stays the one way for a node to refer to a block.
 - **Tool settings and remembered inputs** don't take the three kinds (§3.4), so no pointer inside reaches
   them.
+
+**What P1b's design must change, from its pressure test (§13)**
+- **Rows in files.** A save writes the row of a deleted target null, and the value read back then has one
+  pointer fewer than the entry has rows.
+  - The reader counts rows by the codec's reads, and takes an entry whose indices are 0, 1, 2 in order,
+    each once. A null row gives an absent item.
+  - An entry with a pointer inside that no bag takes is kept as bytes with its rows, never as a parsed
+    value: written from a parsed value, the pointers after an absent one would take the wrong rows. This
+    holds for `BlockReader::entries` too, which scene objects, the driver list and graph extras use.
+  - A presence byte other than 0 or 1 is Unsupported, so the entry is kept whole.
+- **Narrowing on every write path:** `setValue`, `insideSet`, and a `BagRefs::setAt` that takes the Runtime,
+  which `BlockReader::bag` uses with `sameTarget` in `keptValue`.
+- **The stored view outside `SetProperty`:** a script command's own `undo`, and a C++ undo handler, read with
+  `get` and write back. Scripts get a stored read, or such a write is refused; `ApiRegistry::add` refuses a
+  settable member that holds pointers and has no `getStored`.
+- **Costs.** The items of 100,000 pointers are about 26 MB, not 4.8: each holds a 216-byte ref. `listItem`
+  copies the item, so the walk needs a reader in `props/` that doesn't. After a duplicate the cells differ
+  from the bag's value for good, so the stored view is written back or cached. Ids are compared canonical.
+  One edit of a large list keeps two whole lists in the history.
+- **`BagRefs` for a list property:** what `reset`, `isSet`, `find` and `cell(name)` mean. A pointer into a
+  block with no cell fails the write, as today.
+- **A write checks a Live target** (it resolves, and is of the item's struct), as `setPointer` does.
+- **A member on an owner that isn't a block** (a tool, the context) has no provider: say that its list is
+  weak, not remapped, and filtered by its getter.
 
 ### 3.10 Commands that take sets of blocks (stage P2)
 - **Inputs that are ids in text become lists of pointers:** `objects` of the scene and object commands,
@@ -466,12 +515,13 @@ Rewritten 2026-12-06 against master `5665be7`, which has O1 and O2 (§13 has its
 | V4 | **Built.** Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
 | V5a | **Built.** The datapath, whole values: members of the three kinds, `addField` for a kept `PropValue` and for vectors, undo and watchers of the whole member; such members on the test app, and the path reader's nested form read by a script | A member read and written whole, by C++ and by a script; a refused write leaves it; an Int too wide for the field; undo and redo; a watcher that hears a change and not an equal set; the path reader's list, struct and bytes |
 | V5b | **Built.** The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
-| P1 | Pointers inside values (§3.9). Built after O2 and on O3; pushed with O3 and P2 | Cells for a list of pointers; a Pointer item def that isn't Optional refused; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted; undo of a whole-list write over an absent item; a write of one item, and `core.list.insert`, with another item's target deleted, which is there again after the undo of its delete; pins of 100,000 blocks in linear time; a file with such a list read by a build without P1 (the entry kept whole, by the tag) and an all-absent list; an invocation and a layout argument with a list of refs; a script's array of Refs, with `undefined` in it; `addField` with a def that holds a pointer refused; a graph parameter with a pointer inside refused |
-| P2 | Commands that take sets of blocks (§3.10). Built on P1; pushed with O3 and P1 | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
+| P1a | Pointers inside a value that nothing stores (§3.9). Built after O2, rebased onto O3; pushed with O3 and P2 | A def with a pointer inside validates, and a Pointer item def that isn't Optional doesn't; an invocation with a list of refs and of paths, an absent item, a ref of a subtype, and one of another type refused; a layout argument with such a list, good and bad; a command with a list-of-pointers input and output run from C++ and from a script, with `undefined` in the array; a read-only member that gives a list of Refs, read whole and by index from C++ and a script; a settable member, `addField`, `BagRefs::setAt`, a node parameter and a graph extra with a pointer inside refused; the file writer still refuses one |
+| P1b | Pointers inside a value that a block keeps (§3.9): cells, files, the two views, undo. Not scheduled: when a block type needs it, after its own pressure test | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted, loaded and saved again, for an entry a bag takes and one it doesn't; undo of a whole-list write over an absent item; a write of one item, and `core.list.insert`, with another item's target deleted, which is there again after the undo of its delete; pins of 100,000 blocks in linear time; a file read by a build without P1b |
+| P2 | Commands that take sets of blocks (§3.10). Built on P1a; pushed with O3 and P1a | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
 
 - Each V stage is gated and pushed on its own. V1 and V3 land close together, and hosts take V3.
-- P1 and P2 are each gated, and pushed in one window with O3 (§8).
+- P1a and P2 are each gated, and pushed in one window with O3 (§8). P1b is pushed on its own.
 - V0 to V5 have no pointer in them, and deliver sets of faces, color ramps and struct values to commands and
   scripts. P1 and P2 are what sets of blocks need.
 - Step 5 (schemas in files) maps litestl's arrays, nested structs and blobs onto these three, and needs V3.
@@ -833,3 +883,48 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **`keptValue` no longer vouches for a change between a compound type and another,** but for a vector
     into a list, compared component by item.
   - **`addField` checks the field's type against the def's kind** where the member is declared.
+
+## 13. Third pressure test: stage P1 (2026-12-06)
+A fresh agent had §3.9 as rewritten that day, the P1 row, plan 13's §4.5 and §10, and the code at master
+`20d0420`, and not the author's reasoning. It read code, and both hosts' uses of bags; it built and ran
+nothing.
+
+**Survived**
+- What §3.9 says exists: `BagRefs`, a cell keeping the id of a block that isn't Live, the entry's rows,
+  `SetProperty`'s cell and pins, and O2's rules.
+- **The stored view through undo:** a list `[A, B]` with B deleted, then a write of item 0, the three list
+  commands, each undone, then the undo of B's delete, has every link where the design says, and writes of
+  two items in one gesture fold into one record. The same with B a placeholder, across a save and a load.
+- **Cells after duplicate and append** line up with the places, also for a struct with an absent pointer
+  field between two present ones.
+- **A build from V3 to O2 keeps an entry with tag 16 whole,** with its rows, and an all-absent list too. A
+  struct with only an absent pointer field loses nothing when such a build parses it.
+- A def that changes between a save and a load drops nothing silently: the entry goes unread.
+- Tool settings, remembered inputs and graph extras don't take a pointer inside. Block snapshot undo needs
+  nothing new.
+
+**Broke**
+- **A list saved while a target is deleted was unread on load.** The save writes that row null, the value
+  read back has one pointer fewer than the entry has rows, and the reader's rule (as many rows as pointers)
+  refuses it. → The reader counts rows by the codec's reads (§3.9, "What P1b's design must change").
+- **An entry kept as a parsed value lost a link when written again:** an absent item takes no row, so the
+  pointers after it took the rows before theirs. → Such an entry is kept as bytes.
+- **No write path narrowed.** `setValue`, `insideSet`, `BagRefs::setAt`, `parseLiteral` and
+  `inputsFromInvocation` use the plain `coerce`, which refuses a Ref typed as its real struct for an item
+  that targets a base struct. coredcc's own scene objects are that case. → P1a narrows in the two that
+  commands use; P1b in the rest.
+- **The stored view didn't reach every reader that writes back:** a script command's own `undo` and a C++
+  undo handler read the live view. → Listed for P1b.
+- **`addField` wasn't the guard it was said to be:** a member with a hand-written accessor takes any def.
+  → The guard is in `ApiRegistry::add`.
+- **The costs were wrong.** 100,000 pointer items are about 26 MB, the walk allocates for each item it
+  reads, and after a duplicate every read rebuilt the list. → Listed for P1b.
+
+**Changed**
+- **P1 is split.** P1a is a list of pointers that nothing stores, which is all P2 needs. P1b is a list of
+  pointers that a block keeps; every break above but narrowing is in it, and nothing uses it yet, so it is
+  not built now and gets a pressure test of its own first.
+- **A path that ends at a pointer place** reads `Undefined` for an absent item, and a step after it is
+  InvalidArgument, as the code does. The rewrite had said NotFound and Unsupported.
+- **Not decided here:** whether a write should check that a target is Live and of the item's struct (P1b),
+  and what a list of pointers on an owner that isn't a block is (P1b).
