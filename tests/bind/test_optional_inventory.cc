@@ -4,7 +4,10 @@
  * compared with the golden file optional_inventory.txt beside this file, so a new def
  * changes that file in the same commit, and docs/optional-audit.md decides it.
  *
- * Run with COREDCC_UPDATE_INVENTORY=1 to write the golden file instead.
+ * ctest gives the golden file's path in COREDCC_INVENTORY_GOLDEN. It isn't compiled in:
+ * the build cache is shared between checkouts, and would hand this one an object file with
+ * another checkout's path. Run it through ctest with COREDCC_UPDATE_INVENTORY=1 set to
+ * write the golden file instead.
  *
  * A line is `<role> <owner>.<name> <kind>[-><target>] <state>[ cell]`:
  * - role: member (of a struct), input, output, param (of a node type), setting (of a
@@ -259,7 +262,12 @@ int main()
     got += line + "\n";
   }
 
-  const char *path = COREDCC_INVENTORY_GOLDEN;
+  const char *path = getenv("COREDCC_INVENTORY_GOLDEN");
+  if (!path) {
+    fprintf(stderr, "COREDCC_INVENTORY_GOLDEN isn't set: run this through ctest\n");
+    test_assert(path != nullptr);
+    return test_end();
+  }
   if (getenv("COREDCC_UPDATE_INVENTORY")) {
     FILE *f = fopen(path, "wb");
     test_assert(f != nullptr);
@@ -270,6 +278,9 @@ int main()
     return test_end();
   }
   const std::string want = readFile(path);
+  if (want.empty()) {
+    fprintf(stderr, "the golden file %s is missing or empty\n", path);
+  }
   if (got != want) {
     /* The first line that differs, and the counts. */
     size_t at = 0;

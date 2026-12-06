@@ -620,6 +620,11 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   `tools/cache.mjs`.
 - **No string define may hold a path.** The key has its checkout's folder removed, so
   another checkout would get the wrong string.
+  - **What it looks like:** a test that opens a file by a compiled-in path fails in every checkout but the
+    one that compiled it first, and in that one too once its folder is removed. `test_optional_inventory`
+    did (2026-12-06): its golden file's path was a compile definition, and other checkouts got an object
+    with a removed worktree's path. A test gets such a path from its environment, set where it is
+    registered (`set_property(TEST ... APPEND PROPERTY ENVIRONMENT ...)` in `tests/CMakeLists.txt`).
 - **wasm in a worktree** uses the main checkout's emsdk (`cmake/Emscripten.cmake`). Build
   folders from before 2026-11-24 need `cmake --fresh --preset wasm-st`.
 - **CI's cache** is mozilla's sccache, not the fork (`docs/building.md`, "CI").

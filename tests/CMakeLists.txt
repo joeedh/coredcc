@@ -171,8 +171,10 @@ if(NOT EMSCRIPTEN)
   coredcc_test(test_optional_inventory
     SOURCES bind/test_optional_inventory.cc "${_ta}/boxes.cc" "${_ta}/host.cc" "${_ta}/items.cc"
     DEPS coredcc_bind binding_generators)
-  target_compile_definitions(test_optional_inventory PRIVATE
-    COREDCC_INVENTORY_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/bind/optional_inventory.txt")
+  # The path goes in the test's environment, not in a compile definition: the build cache
+  # is shared between checkouts, and an object file would carry another checkout's path.
+  set_property(TEST test_optional_inventory APPEND PROPERTY ENVIRONMENT
+    "COREDCC_INVENTORY_GOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/bind/optional_inventory.txt")
 endif()
 coredcc_test(test_bind_layout SOURCES bind/test_bind_layout.cc DEPS coredcc_bind)
 coredcc_test(test_bind_run SOURCES bind/test_bind_run.cc DEPS coredcc_bind)
