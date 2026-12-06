@@ -589,6 +589,18 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** an assertion about a crash or an exit right after a call with a short
   `timeoutMs`. A timeout and a closed socket both give `ok: false`.
 
+### A test app test fails with "EPERM, Permission denied" on a folder in `test-artifacts`
+- **Symptom:** in `testapp_napi`, "two instances run side by side, and both profiles are deleted"
+  (`ta0.test.ts`) failed in `close`, at `fs.rmSync` of `apps/testapp/test-artifacts/pair-a-...`. Seen once
+  in ten local runs of `native-clang-debug`, on a machine busy with other builds (2026-12-06). One more of
+  the ten failed, and its output wasn't kept.
+- **Cause:** `close` (`tests/harness.ts`) deleted the test's artifacts folder right after NW.js exited, and
+  Windows still held it. The profile next to it is deleted by `deleteProfile`, which tries again for three
+  seconds; the artifacts folder had one try.
+- **Fix:** the `rmSync` has `maxRetries`, which tries again on EPERM, EBUSY and ENOTEMPTY.
+- **How to spot it next time:** the error is from `rm`, not an assertion, in a test that passed everything
+  before its `close`, and the same test passes when run again.
+
 ## Techniques
 
 ### Checking that a regression test can fail

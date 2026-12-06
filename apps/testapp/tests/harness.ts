@@ -86,7 +86,9 @@ export async function startApp(opts: AppOptions): Promise<App> {
       }
     }
     deleteProfile(inst.profileDir)
-    if (!keep) fs.rmSync(artifactsDir, {recursive: true, force: true})
+    /* Windows may hold the folder a moment after NW.js exits, as it does the profile. */
+    const again = {maxRetries: 30, retryDelay: 20}
+    if (!keep) fs.rmSync(artifactsDir, {recursive: true, force: true, ...again})
   }
 
   return {
