@@ -1049,8 +1049,15 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
     assertions on what is remembered.
   - **The fixtures `DriveDoc` and `Many` have a `list()` of their own,** so the tests' helpers are `refsTo`
     and `refsOut`.
-  - **The two spikes are changed by hand and not built:** `apps/ubertopo-spike`'s adapter test and
-    `apps/unreal-spike`'s `SpikeDoc`. No gate builds them.
+  - **The two spikes are changed by hand, and no gate builds them:** `apps/ubertopo-spike`'s adapter test and
+    `apps/unreal-spike`'s `SpikeDoc`.
+    - **The UberTopo spike was built once after the commit,** with its pin moved for the run to UberTopo's
+      commit for this window (`46b16a7`). The change to lists compiles and passes.
+    - **It showed one assertion that P2 broke:** the history's bytes were equal to the journal's, and each
+      record now also counts its `complex` pointer. The test says so now.
+    - **The spike was stale before P2,** in its pin and in two assertions about a failed undo. The task
+      list has it.
+    - **The Unreal spike is not built at all.**
   - **The same 100,000 blocks, timed again** (`node tools/bench.mjs values`, RelWithDebInfo):
 
     | | As a list | As text |

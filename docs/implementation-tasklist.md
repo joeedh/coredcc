@@ -164,6 +164,16 @@ then.
   - With it go its tests (`test_id_text` in `tests/command/test_command_pointer_lists.cc`, the end of
     `testOthers` in `tests/scene/test_scene_objects.cc`, "the objects input" in `tests/wasm/scene.test.ts`)
     and the lines about it in `docs/values.md`.
+- **The UberTopo spike is stale** (`apps/ubertopo-spike`, `tools/ubertopo-spike.mjs`; found 2026-12-06 while
+  checking A2's stage P2). No gate builds it, and UberTopo has its own coredcc integration since.
+  - **It doesn't build at its pin.** `tools/ubertopo.json` pins UberTopo `0175d8a`, whose litestl
+    (`c88ed58`) has no `litestl::alloc::tryAlloc`, which `lib/io/pack.cc` uses.
+  - **With the pin at UberTopo `46b16a7`** (its branch for the O3 window, not committed here) and
+    `--fetch-litestl`, it builds, and 44 of its 45 tests pass.
+  - **`test_ubertopo_spike_adapter` fails two assertions in `test_outside_write`.** They expect a failed
+    undo to drop the record, and since `26a6f59` (2026-12-02) a failed undo is rolled forward and a barrier
+    is set. The adapter probably wants a `checkUndo` that answers `HistoryLost` for a stale journal.
+  - **To decide:** move the pin and fix the adapter, or retire the spike.
 - **A smaller pointer in a list of blocks.** An item is 264 bytes, of which a pointer to a whole block needs
   the id's 16: a set of 100,000 objects is 26 MB in each record that holds it (the A2 plan's §12).
   - Either a ref without inline room for key segments, or a flat payload for a list whose items are all

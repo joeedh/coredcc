@@ -271,7 +271,9 @@ static void test_release()
     journal += txnBytes(d.j, i);
   }
   const uint64_t used = s.history->memoryUsed();
-  test_assert(used == journal && used > 0);
+  /* A record also counts what its inputs hold: for each of the six, the `complex` pointer. */
+  const uint64_t held = 6 * s.refsTo({s.complex}).listItem(0).deepBytes();
+  test_assert(used == journal + held && journal > 0);
   s.history->setMemoryBudget(used / 2);
   test_assert(s.history->size() < 6 && d.j.undo_count() == 6);
   printf("REPORT eviction: history keeps %d of 6 records, %llu bytes by its count; the journal "
