@@ -240,11 +240,8 @@ void testPivotAndSize()
   const BlockHandle a = d.box("a", 0, 0, 0);
   const BlockHandle b = d.box("b", 4, 2, 0);
   const BlockHandle hidden = d.box("hidden", 100, 0, 0);
-  const BlockId hiddenId = d.idOf(hidden);
   d.ok(kSetObjectFlagsCommand,
-       {{"objects",
-         PropValue::ofString(
-             formatBlockIds(d.rt, std::span<const BlockId>(&hiddenId, 1)))},
+       {{"objects", d.refsTo({hidden})},
         {"flags", PropValue::ofFlags(1)},
         {"on", PropValue::ofBool(true)}});
   d.select({a, b, hidden});

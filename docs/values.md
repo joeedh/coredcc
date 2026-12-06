@@ -259,6 +259,44 @@ PropertyDef::listProp("objects",
   - a graph node type's parameter, and a graph's stored extras.
 - A command's inputs hold their pointers as a Pointer input does: with no cell, pin or remapping.
 
+## Sets of blocks
+A command that works on several blocks takes them as a list of pointers: `objects` of the scene and object
+commands, `blocks` of `core.block.delete` and `core.block.duplicate`. `core.block.duplicate` and
+`core.object.duplicate` give their copies back the same way.
+
+```cpp
+#include "coredcc/lib/block_list.h"
+
+CDCC_TRY(in.set("objects", blockList(lib, handles)));   // or blockList(ids)
+Result<Vector<BlockId>> copies = blockIdsOf(*out.get("objects"), "objects");
+```
+- **The items point to any block** (`blockListProp(name)` is the def), as the singular `object` and `block`
+  inputs do. So a ref of any type, or of none, is taken as it is, by a plain `PropertyBag::set` too, and the
+  command says what is wrong with a block: "objects: there is no block ...", "'Cube': isn't in the scene".
+- **`blockIdsOf` reads one:** the ids in order. An absent item, and a ref that isn't into a block, are
+  InvalidArgument with the place: "objects[2]: no block is given". A ref to a place inside a block gives
+  the block.
+- **From a script** it is an array of `Ref`s: `run(ctx, 'core.scene.select', {objects: [a, b]})`. The
+  outputs, and `lastCommand().inputs.objects`, read as arrays of `Ref`s.
+- **In an invocation** it is a list of references or paths: `core.scene.select(objects=["...", "..."])`.
+  - An invocation is at most 1 MiB, which is 14,000 to 20,000 blocks by how long a reference is. A larger
+    set is given as a value, or is the selection.
+- **`core.object.setWorld`'s `matrices`** is a list with a Mat4 for each object:
+  `matrices=[(1, 0, 0, 0, ...), (...)]`, and from a script an array of arrays of 16 numbers.
+- **Not given isn't empty.** `objects` is Optional: left out, the command works on the selection. An empty
+  list is "no object": a command that needs one refuses it.
+- **Until A2's stage P2 these inputs were text,** the blocks' ids with `;` between them
+  (`formatBlockIds`), and the outputs too.
+  - **An invocation's text may still give the ids so, for one release:** `objects="id;id"`, for any list
+    of pointers. Layouts and agents' invocations keep working until they are changed.
+  - **A value may not:** `PropertyBag::set` of a String, and a script's `run` with one, are TypeMismatch.
+    `blockList` and an array of Refs take their place. `setWorld`'s `matrices` as text of numbers is gone.
+  - **`blocks` isn't remembered any more.** It was a last-used input, so `core.block.delete()` by text
+    without it took the last run's blocks. No list is remembered.
+- **What it costs:** a pointer in a list is 264 bytes, where an id in the text was 39. For 100,000 blocks:
+  14 ms to make the list, under 1 ms to set it on the inputs, 2 ms to read the ids, and 26 MB while the
+  command's record is in the history. The history's memory budget counts a record's inputs and outputs.
+
 ## What it costs
 Measured with `node tools/bench.mjs values` on 2026-12-04, a release build on a machine that was busy with
 other builds, so the numbers are upper bounds.
@@ -300,6 +338,7 @@ other builds, so the numbers are upper bounds.
 | The datapath: a struct member of these kinds, read and written whole, with undo and watchers | works: see "On the datapath" below |
 | The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | works: see "Paths into a value" below |
 | A pointer inside a list or struct, as a command's input or output and as a computed member | works: see "Pointers inside a value" below |
+| A set of blocks as a command's input or output | a list of pointers: see "Sets of blocks" below |
 | A pointer inside a list or struct that a block or a settable member keeps | refused where it would be kept: stage P1b of the plan, not scheduled |
 | Remembered inputs and tool settings | never: a list, struct or bytes input starts each run at its default |
 

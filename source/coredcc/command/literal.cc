@@ -3,6 +3,7 @@
 #include "coredcc/api/ref_text.h"
 #include "coredcc/api/resolve.h"
 #include "coredcc/base/text.h"
+#include "coredcc/lib/block_list.h"
 
 #include <cerrno>
 #include <cmath>
@@ -210,6 +211,20 @@ Result<PropValue>
 listLiteral(const Runtime &rt, Context *ctx, const PropertyDef &def, const RawValue &raw)
 {
   const ListMeta *m = def.listMeta();
+  /* The ids of blocks as text, which the inputs that are lists of pointers to blocks
+   * were until A2's stage P2: read for one release (the A2 plan, section 3.10). */
+  if (const RawScalar *text = raw.asString();
+      text && m->item && m->item->kind() == PropKind::Pointer)
+  {
+    Result<litestl::util::Vector<BlockId>> ids = parseBlockIds(rt, text->text.c_str());
+    if (!ids.ok()) {
+      return bad(def,
+                 std::string("expected a list of references, as [\"a\", \"b\"], or the "
+                             "ids of blocks as text: ") +
+                     ids.status().message());
+    }
+    return blockList(std::span<const BlockId>(ids->data(), size_t(ids->size())));
+  }
   if (!raw.isSequence() || !m->item) {
     return bad(def, std::string("expected a list, as [a, b], got ") + raw.describe());
   }

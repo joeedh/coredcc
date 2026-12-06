@@ -76,13 +76,6 @@ struct Spike : CommandDoc {
   Oracle oracle;
   uint64_t ids = 100;
 
-  /* The `objects` input text that names one block. */
-  std::string idText(BlockHandle h)
-  {
-    const BlockId id = lib->get(h)->id();
-    return formatBlockIds(rt, {&id, size_t(1)});
-  }
-
   Spike()
   {
     must(registerUberTopo(rt));
@@ -144,10 +137,10 @@ static void test_interleaved_with_objects()
 {
   Spike s;
   const BlockHandle o = s.blockOut(s.ok("core.object.new", {{"name", PropValue::ofString("o")}}), "object");
-  const std::string objects = s.idText(o);
+  const PropValue objects = s.refsTo({o});
   const auto nudge = [&] {
     s.ok("core.object.applyDelta",
-         {{"objects", PropValue::ofString(objects.c_str())},
+         {{"objects", objects},
           {"vector", PropValue::ofVec3(1, 0, 0)}});
   };
   s.vertex(1);

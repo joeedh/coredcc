@@ -289,11 +289,11 @@ void testModel()
     const sc::MatrixResult m = sc::worldMatrix(*d.ctx, str(textOf(d, a)));
     test_assert(m.status.ok() &&
                 lengthOf(solve::translationOf(m.value) - double3(3, 4, 3)) < 1e-12);
+    /* blockIdText is the block's id, as formatBlockId writes it. */
+    test_assert(std::string(sc::blockIdText(*d.ctx, str(textOf(d, a))).value.c_str()) ==
+                formatBlockId(d.rt, d.idOf(a)));
     d.cycle(kApplyObjectDeltaCommand,
-            {{"vector", PropValue::ofVec3(1, 1, 0)},
-             {"objects",
-              PropValue::ofString(
-                  sc::blockIdText(*d.ctx, str(textOf(d, a))).value.c_str())}});
+            {{"vector", PropValue::ofVec3(1, 1, 0)}, {"objects", d.refsTo({a})}});
     d.evaluate();
     test_assert(isNear(d, a, 4, 5, 3) && model.deltas == 0);
 

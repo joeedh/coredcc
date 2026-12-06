@@ -11,7 +11,7 @@ import {Ref, ScriptError, Session, StatusCode, type Context} from 'coredcc-scrip
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
-import './fixture.ts' /* loads the module or the addon */
+import {refList} from './fixture.ts' /* which loads the module or the addon */
 
 const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
   e instanceof ScriptError && e.code === code && re.test(e.message)
@@ -42,7 +42,7 @@ afterEach(() => {
 
 const add = (args: string) => cdcc.invoke(ctx, `core.object.new(${args})`).object as Ref
 const where = (o: Ref) => cdcc.worldMatrix(ctx, o).slice(12, 15)
-const select = (...objects: Ref[]) => cdcc.invoke(ctx, `core.scene.select(objects="${cdcc.blockIdText(ctx, objects)}")`)
+const select = (...objects: Ref[]) => cdcc.invoke(ctx, `core.scene.select(objects=${refList(objects)})`)
 /** As a host's frame: the event, then an evaluation. */
 const send = (event: Partial<cdcc.ToolEvent> & {type: cdcc.ToolEventType}) => {
   const used = cdcc.sendToolEvent(ctx, view, event)

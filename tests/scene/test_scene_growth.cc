@@ -62,8 +62,7 @@ struct Many : CommandDoc {
     for (size_t i = 0; i < all.size(); i += size_t(step)) {
       ids.append(idOf(all[i]));
     }
-    return PropValue::ofString(
-        formatBlockIds(rt, {ids.data(), size_t(ids.size())}).c_str());
+    return blockList({ids.data(), size_t(ids.size())});
   }
 };
 

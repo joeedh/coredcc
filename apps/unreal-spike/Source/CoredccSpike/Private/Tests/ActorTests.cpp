@@ -131,7 +131,7 @@ bool FCoredccS10::RunTest(const FString&)
 		TestTrue(TEXT("reads the actor"), D.Where(*H).Equals(FVector(100, 0, 0), 1e-9));
 
 		const FString E = D.Run(kApplyObjectDeltaCommand,
-			{{"vector", PropValue::ofVec3(0, 50, 0)}, {"objects", PropValue::ofString(D.Objects({*H}).c_str())}});
+			{{"vector", PropValue::ofVec3(0, 50, 0)}, {"objects", D.Objects({*H})}});
 		TestEqual(TEXT("applyDelta"), E, FString());
 		TestTrue(TEXT("the actor moved"), Actor->GetActorLocation().Equals(FVector(100, 50, 0), 1e-6));
 		const UTransBuffer* B = CastChecked<UTransBuffer>(GEditor->Trans);

@@ -1,5 +1,4 @@
 /* core.object.duplicate and core.scene.duplicate. They run other commands. */
-#include "coredcc/api/ref_text.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
@@ -71,12 +70,7 @@ Result<PropertyBag> run(Context &ctx,
 
 PropValue idsOf(const Library &lib, const Vector<BlockHandle> &blocks)
 {
-  Vector<BlockId> ids;
-  for (BlockHandle h : blocks) {
-    ids.append(lib.get(h)->id());
-  }
-  const std::span<const BlockId> all(ids.data(), size_t(ids.size()));
-  return PropValue::ofString(formatBlockIds(lib.runtime(), all).c_str());
+  return blockList(lib, std::span<const BlockHandle>(blocks.data(), size_t(blocks.size())));
 }
 
 /* The copies, in the order of the blocks. */
@@ -88,8 +82,7 @@ Result<Vector<BlockHandle>> copy(Context &ctx, const Copied &copied)
   if (!out.ok()) {
     return out.status();
   }
-  Result<Vector<BlockId>> ids =
-      parseBlockIds(ctx.runtime(), out->get("blocks")->asString().c_str());
+  Result<Vector<BlockId>> ids = blockIdsOf(*out->get("blocks"), "blocks");
   if (!ids.ok()) {
     return ids.status();
   }
@@ -268,7 +261,7 @@ Status detail::registerDuplicateCommands(Runtime &rt)
       .input(flag("linkData", true))
       .input(flag("children", false))
       .input(flag("select", true))
-      .output(PropertyDef::stringProp("objects"))
+      .output(blockListProp("objects"))
       .output(PropertyDef::intProp("count"));
   CDCC_TRY(addCommandOnce<DuplicateObjects>(rt, std::move(objects)));
 

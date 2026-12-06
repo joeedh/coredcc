@@ -1,6 +1,5 @@
 /* Selecting with a click or a box: core.tool.select, and the transform tool's presses
  * that miss its gizmo. */
-#include "coredcc/api/ref_text.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/pick_scene.h"
@@ -19,7 +18,7 @@ using litestl::util::Vector;
 namespace {
 
 Status
-runSelect(Context &ctx, const char *mode, BlockHandle object, const std::string *objects)
+runSelect(Context &ctx, const char *mode, BlockHandle object, const PropValue *objects)
 {
   const CommandDef *def = ctx.runtime().ext<CommandRegistry>().find(kSelectSceneCommand);
   if (!def || !ctx.executor() || !ctx.library()) {
@@ -38,7 +37,7 @@ runSelect(Context &ctx, const char *mode, BlockHandle object, const std::string 
     CDCC_TRY(in.set("object", detail::pointerTo(*ctx.library(), object)));
   }
   if (objects) {
-    CDCC_TRY(in.set("objects", PropValue::ofString(*objects)));
+    CDCC_TRY(in.set("objects", *objects));
   }
   return ctx.executor()->run(ctx, *def, std::move(in)).status();
 }
@@ -68,20 +67,20 @@ Status boxSelect(
   const ViewRegion region = view.regionFromRect(a.x, a.y, b.x, b.y);
   Vector<RegionHit> hits;
   CDCC_TRY(pickRegion(ctx, ctx.scene(), region, ElementDomain::None, PickFilter(), hits));
-  Vector<BlockId> ids;
+  Vector<BlockHandle> picked;
   for (const RegionHit &h : hits) {
-    ids.append(ctx.library()->get(h.object)->id());
+    picked.append(h.object);
   }
-  const std::string text = formatBlockIds(
-      ctx.runtime(), std::span<const BlockId>(ids.data(), size_t(ids.size())));
+  const PropValue list = blockList(
+      *ctx.library(), std::span<const BlockHandle>(picked.data(), size_t(picked.size())));
   const char *mode = (mods & modifiers::kCtrl)    ? "REMOVE"
                      : (mods & modifiers::kShift) ? "ADD"
                                                   : "SET";
-  if (ids.size() == 0) {
+  if (picked.size() == 0) {
     return std::string(mode) == "SET" ? runSelect(ctx, "SET", BlockHandle(), nullptr)
                                       : Status();
   }
-  return runSelect(ctx, mode, BlockHandle(), &text);
+  return runSelect(ctx, mode, BlockHandle(), &list);
 }
 
 } // namespace

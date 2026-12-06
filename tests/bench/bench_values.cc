@@ -13,6 +13,7 @@
 #include "coredcc/base/bytes.h"
 #include "coredcc/base/runtime.h"
 #include "coredcc/command/literal.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/parse/invocation.h"
 #include "coredcc/props/bag.h"
@@ -200,7 +201,28 @@ void pointers(size_t count)
   } else {
     printf("  %-44s\n", "(over an invocation's 1 MiB: not parsed)");
   }
+  /* As a command's `objects` is: the items point to any block, and the refs are untyped
+   * (lib/block_list.h). */
+  printf(" as `objects`\n");
+  const PropertyDef any = blockListProp("objects");
+  PropValue blocks;
+  line("blockList", timeOf([&] { blocks = blockList({ids.data(), ids.size()}); }));
+  Result<PropValue> taken = PropValue();
+  line("coerce with the Runtime", timeOf([&] { taken = coerce(rt, any, blocks); }));
+  must(taken.status());
+  PropertyBag in;
+  must(in.add(any));
+  line("set in a bag", timeOf([&] { must(in.setAt(0, blocks)); }));
+  line("blockIdsOf", timeOf([&] {
+         Result<Vector<BlockId>> read = blockIdsOf(in.value(0), "objects");
+         must(read.status());
+         sink = sink + uint64_t(read->size());
+       }));
+  Result<std::string> anyText = formatLiteral(rt, any, blocks);
+  must(anyText.status());
+  printf("  %-44s %9zu bytes\n", "as a literal", anyText->size());
   /* The same blocks as the text of their ids. */
+  printf(" as text\n");
   std::string idText;
   line("ids as text: format",
        timeOf([&] { idText = formatBlockIds(rt, {ids.data(), ids.size()}); }));

@@ -246,6 +246,18 @@ PropValue PropValue::listItem(size_t i) const
   return listOf(heap_).items[int(i)];
 }
 
+bool PropValue::listEachRaw(bool (*f)(void *, size_t, const PropValue &), void *fn) const
+{
+  CDCC_CHECK(type_ == Type::List, "PropValue accessed as the wrong type");
+  size_t i = 0;
+  for (const PropValue &item : listOf(heap_).items) {
+    if (!f(fn, i++, item)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool PropValue::listNumbers(std::span<double> out) const
 {
   CDCC_CHECK(out.size() == listSize(), "listNumbers: one place for each item");

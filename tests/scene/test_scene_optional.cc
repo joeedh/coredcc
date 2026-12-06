@@ -120,14 +120,10 @@ static void test_newly_optional()
   d.ok(kSelectSceneCommand, {{"mode", PropValue::ofString("ALL")}});
   test_assert(d.sc().selection().size() == 2);
   /* core.block.duplicate and core.block.delete by `blocks`, without `block`. */
-  const BlockId ids[1] = {d.idOf(a)};
-  const PropValue blocks = PropValue::ofString(formatBlockIds(d.rt, ids).c_str());
-  PropertyBag dup = d.ok(kDuplicateBlockCommand, {{"blocks", blocks}});
+  PropertyBag dup = d.ok(kDuplicateBlockCommand, {{"blocks", d.refsTo({a})}});
   const BlockHandle twin = d.blockOut(dup, "block");
   test_assert(twin && twin != a);
-  const BlockId twinIds[1] = {d.idOf(twin)};
-  d.ok(kDeleteBlockCommand,
-       {{"blocks", PropValue::ofString(formatBlockIds(d.rt, twinIds).c_str())}});
+  d.ok(kDeleteBlockCommand, {{"blocks", d.refsTo({twin})}});
   test_assert(!d.lib->get(twin) || d.lib->get(twin)->state() != BlockState::Live);
   /* core.object.new without a parent or data. */
   test_assert(d.blockOut(d.ok(kNewObjectCommand), "object"));

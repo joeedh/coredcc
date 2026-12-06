@@ -11,7 +11,7 @@ import {Ref, ScriptError, Session, StatusCode, type Context, type ObjectTypeSpec
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
-import {isNapi} from './fixture.ts' /* loads the module or the addon */
+import {isNapi, refList} from './fixture.ts' /* loads the module or the addon */
 
 /* `detail` is the Status's message, without the code's name in front. */
 const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
@@ -129,7 +129,8 @@ const make = (key: number, location: number[], half = 1, scale = 1) => {
   return ref
 }
 const where = (o: Ref) => cdcc.worldMatrix(ctx, o).slice(12, 15)
-const ids = (...refs: Ref[]) => cdcc.blockIdText(ctx, refs)
+/** The objects as an invocation's list of references: `objects=${ids(a, b)}`. */
+const ids = (...refs: Ref[]) => refList(refs)
 
 /** Grabs the transform gizmo's X arrow of an object at (x, 0, 0); the pixel it grabbed at, or 0. */
 const grabArrow = (x: number) => {
@@ -163,7 +164,7 @@ test('objects of a script type: evaluated with the script transform type', () =>
 
 test('applyDelta, undo and redo write the script object', () => {
   const o = make(1, [1, 0, 0])
-  cdcc.invoke(ctx, `core.object.applyDelta(vector=(2, 0, 0) objects="${ids(o)}")`)
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(2, 0, 0) objects=${ids(o)})`)
   near(objects.get(1)!.location, [3, 0, 0])
   cdcc.undo(ctx)
   near(objects.get(1)!.location, [1, 0, 0])
@@ -178,7 +179,7 @@ test('applyDelta, undo and redo write the script object', () => {
 
 test('the transform gizmo drags a script object, and undo puts it back', () => {
   const o = make(1, [2, 0, 0])
-  cdcc.invoke(ctx, `core.scene.select(objects="${ids(o)}")`)
+  cdcc.invoke(ctx, `core.scene.select(objects=${ids(o)})`)
   cdcc.setActiveTool(ctx, 'core.tool.transform')
   cdcc.evaluateScene(ctx)
   const x = grabArrow(2)
@@ -233,7 +234,7 @@ test('picking by local bounds, which the evaluator keeps until told', () => {
   objects.get(1)!.half = 5
   const [mx, my] = pixel(1.5, 0) /* only the new box reaches x = 1.5 */
   assert.deepEqual(cdcc.pick(ctx, view, mx, my), [])
-  cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects="${ids(o)}")`)
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects=${ids(o)})`)
   assert.equal(cdcc.pick(ctx, view, mx, my)[0]?.object.text, o.text)
 })
 
@@ -247,13 +248,13 @@ test('a coredcc call from inside writeChannels is Busy; a throwing slot is a Sta
       inside = e
     }
   }
-  cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects="${ids(o)}")`)
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects=${ids(o)})`)
   assert.ok(inside instanceof ScriptError && inside.code === StatusCode.Busy, String(inside))
   inWrite = () => {
     throw new Error('boom')
   }
   assert.throws(
-    () => cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects="${ids(o)}")`),
+    () => cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects=${ids(o)})`),
     fails(StatusCode.Internal, /boom/)
   )
   near(objects.get(1)!.location, [1, 0, 0])
@@ -261,8 +262,8 @@ test('a coredcc call from inside writeChannels is Busy; a throwing slot is a Sta
 
 test('a throwing slot during a gizmo drag cancels it, and leaves no record', () => {
   const o = make(1, [2, 0, 0])
-  cdcc.invoke(ctx, `core.scene.select(objects="${ids(o)}")`)
-  cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects="${ids(o)}")`)
+  cdcc.invoke(ctx, `core.scene.select(objects=${ids(o)})`)
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects=${ids(o)})`)
   const moved = cdcc.historyState(ctx)
   cdcc.setActiveTool(ctx, 'core.tool.transform')
   cdcc.evaluateScene(ctx)
@@ -294,7 +295,7 @@ test('a save or a duplicate of one fails, naming the type', () => {
   assert.throws(() => cdcc.saveLibrary(ctx), fails(StatusCode.FailedPrecondition, /host\.object/))
   let error: unknown
   try {
-    cdcc.invoke(ctx, `core.object.duplicate(objects="${ids(o)}")`)
+    cdcc.invoke(ctx, `core.object.duplicate(objects=${ids(o)})`)
   } catch (e) {
     error = e
   }
@@ -320,7 +321,7 @@ test('registration and newForeignObject errors', () => {
 test('the host hears of parents, flags and locks, through undo and redo', () => {
   const a = make(1, [0, 0, 0])
   const b = make(2, [1, 0, 0])
-  cdcc.invoke(ctx, `core.object.setParent(objects="${ids(a)}" parent="${b.text}" keepWorld=false)`)
+  cdcc.invoke(ctx, `core.object.setParent(objects=${ids(a)} parent="${b.text}" keepWorld=false)`)
   assert.deepEqual(calls.heard, [`parent 1: ${b.text} 2`])
   cdcc.undo(ctx)
   cdcc.redo(ctx)
@@ -328,8 +329,8 @@ test('the host hears of parents, flags and locks, through undo and redo', () => 
   /* The world is the parent's (the host's matrix would be too, now that it knows). */
   near(where(a), [1, 0, 0])
   calls.heard = []
-  cdcc.invoke(ctx, `core.object.setFlags(objects="${ids(a)}" flags="HIDDEN")`)
-  cdcc.invoke(ctx, `core.object.setLocks(objects="${ids(a)}")`)
+  cdcc.invoke(ctx, `core.object.setFlags(objects=${ids(a)} flags="HIDDEN")`)
+  cdcc.invoke(ctx, `core.object.setLocks(objects=${ids(a)})`)
   cdcc.undo(ctx)
   assert.deepEqual(calls.heard, ['flags 1: 1', 'locks 1: 15', 'locks 1: 0'])
 })
@@ -353,14 +354,14 @@ test('release runs when coredcc destroys the block: clearHistory after a delete,
   const a = make(1, [0, 0, 0])
   make(2, [1, 0, 0])
   make(3, [2, 0, 0])
-  cdcc.invoke(ctx, `core.object.delete(objects="${ids(a)}")`)
+  cdcc.invoke(ctx, `core.object.delete(objects=${ids(a)})`)
   assert.deepEqual(calls.released, []) /* the history keeps it */
   /* Inside release, coredcc is Busy: it runs inside clearHistory. */
   let inside: unknown
   inRelease = () => {
     try {
       cdcc.historyState(ctx)
-      cdcc.invoke(ctx, 'core.scene.select(objects="")')
+      cdcc.invoke(ctx, 'core.scene.select(objects=[])')
     } catch (e) {
       inside = e
     }
@@ -383,7 +384,7 @@ test("openDocument: a document of coredcc's own, without the test app", () => {
   const o = make(1, [1, 0, 0])
   cdcc.evaluateScene(ctx)
   near(where(o), [1, 0, 0])
-  cdcc.invoke(ctx, `core.object.applyDelta(vector=(2, 0, 0) objects="${ids(o)}")`)
+  cdcc.invoke(ctx, `core.object.applyDelta(vector=(2, 0, 0) objects=${ids(o)})`)
   near(objects.get(1)!.location, [3, 0, 0])
   assert.ok(cdcc.historyState(ctx).undoId > 0)
   cdcc.undo(ctx)
@@ -419,13 +420,13 @@ test('measure: evaluateScene and a pick over 1,000 script objects, against 1,000
     return (performance.now() - t0) / 5
   }
   const evalScript = time(() => {
-    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects="${ids(first)}")`)
+    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects=${ids(first)})`)
     cdcc.evaluateScene(ctx)
   })
   const pickScript = time(() => void cdcc.pick(ctx, view, 50, 50))
   /* Every object again: each is read by a script call. */
   const allScript = time(() => {
-    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects="${ids(...cdcc.sceneObjects(ctx).map((r) => r!))}")`)
+    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects=${ids(...cdcc.sceneObjects(ctx).map((r) => r!))})`)
     cdcc.evaluateScene(ctx)
   })
   session[Symbol.dispose]()
@@ -437,12 +438,12 @@ test('measure: evaluateScene and a pick over 1,000 script objects, against 1,000
     if (i === 0) first = o
   }
   const evalBoxes = time(() => {
-    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects="${ids(first)}")`)
+    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects=${ids(first)})`)
     cdcc.evaluateScene(ctx)
   })
   const pickBoxes = time(() => void cdcc.pick(ctx, view, 50, 50))
   const allBoxes = time(() => {
-    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects="${ids(...cdcc.sceneObjects(ctx).map((r) => r!))}")`)
+    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 0, 0) objects=${ids(...cdcc.sceneObjects(ctx).map((r) => r!))})`)
     cdcc.evaluateScene(ctx)
   })
   console.log(

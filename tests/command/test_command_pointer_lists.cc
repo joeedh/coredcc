@@ -5,6 +5,7 @@
 
 #include "coredcc/api/ref_text.h"
 #include "coredcc/lib/bag_refs.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/parse/invocation.h"
 
 #include <cstring>
@@ -344,11 +345,174 @@ static void test_members()
   test_assert(refs.setAt(bag, 1, whole->listItem(0)).ok());
 }
 
+/* A set of blocks as a list of pointers (lib/block_list.h), the walk it is read by, and
+ * what a list that conforms costs: nothing is made again. */
+static void test_block_lists()
+{
+  Setup s;
+  World &w = s.w;
+  Runtime &rt = w.rt;
+  rt.ext<ApiRegistry>();
+  const BlockId ids[3] = {w.meshId(0), BlockId(), w.meshId(1)};
+  const PropValue list = blockList(ids);
+  /* Untyped refs, and an absent item for the null id. */
+  test_assert(list.listSize() == 3 && list.listItem(1).isUndefined());
+  test_assert(isMesh(w, list.listItem(0), 0, StructId()) &&
+              isMesh(w, list.listItem(2), 1, StructId()));
+  const BlockHandle handles[2] = {w.lib.find(w.meshId(1)), BlockHandle()};
+  const PropValue byHandle = blockList(w.lib, handles);
+  test_assert(byHandle.listSize() == 2 && isMesh(w, byHandle.listItem(0), 1, StructId()) &&
+              byHandle.listItem(1).isUndefined());
+
+  /* blockIdsOf: in order, twice for one given twice; a ref into a block gives the block. */
+  StableRef inside = meshRef(w, 0);
+  inside.key.append(KeySegment::member("name"));
+  Result<litestl::util::Vector<BlockId>> read = blockIdsOf(
+      listOf({list.listItem(2), PropValue::ofPointer(inside), list.listItem(2)}), "blocks");
+  test_assert(read.ok() && read->size() == 3 && (*read)[0] == w.meshId(1) &&
+              (*read)[1] == w.meshId(0) && (*read)[2] == w.meshId(1));
+  test_assert(blockIdsOf(listOf({}), "blocks").ok());
+  /* What isn't a block is refused with its place, after the name given. */
+  Status bad = blockIdsOf(list, "objects").status();
+  test_assert(bad.code() == StatusCode::InvalidArgument &&
+              hasMsg(bad, "objects[1]: no block is given"));
+  StableRef prefs;
+  prefs.owner = OwnerKey::ofRuntime(11);
+  bad = blockIdsOf(listOf({list.listItem(0), PropValue::ofPointer(prefs)}), "x").status();
+  test_assert(bad.code() == StatusCode::InvalidArgument && hasMsg(bad, "x[1]: not a block"));
+  bad = blockIdsOf(listOf({PropValue::ofInt(3)}), "x").status();
+  test_assert(hasMsg(bad, "x[0]: no block is given"));
+  test_assert(blockIdsOf(PropValue::ofString("a;b"), "x").status().code() ==
+              StatusCode::InvalidArgument);
+
+  /* The def: any block, so every ref is taken as it is, with or without the Runtime. */
+  const PropertyDef def = blockListProp("objects");
+  test_assert(def.validate().ok() && def.holdsPointer() &&
+              !def.listMeta()->item->target()->target);
+  const PropValue mixed = listOf({PropValue::ofPointer(meshRef(w, 0)),
+                                  PropValue::ofPointer(meshRef(w, 1, kIdBase)),
+                                  PropValue(),
+                                  PropValue::ofPointer(inside)});
+  Result<PropValue> plain = coerce(def, mixed), with = coerce(rt, def, mixed);
+  test_assert(plain.ok() && with.ok() && *plain == mixed && *with == mixed);
+  PropertyBag bag;
+  test_assert(bag.add(def).ok() && bag.set("objects", mixed).ok());
+  test_assert(*bag.get("objects") == mixed);
+
+  /* listEach: each item with its index, by reference, and it stops when told to. */
+  size_t seen = 0, sum = 0;
+  test_assert(mixed.listEach([&](size_t i, const PropValue &item) {
+    seen++;
+    sum += i;
+    return item.isUndefined() == (i == 2);
+  }));
+  test_assert(seen == 4 && sum == 6);
+  seen = 0;
+  test_assert(!mixed.listEach([&](size_t i, const PropValue &) {
+    seen++;
+    return i < 1;
+  }));
+  test_assert(seen == 2);
+  test_assert(listOf({}).listEach([](size_t, const PropValue &) { return false; }));
+
+  /* A typed item def: a list that conforms comes back as it is, one ref of a subtype
+   * retypes that ref and no other, and what doesn't fit is refused with its place even
+   * behind items that conform. */
+  const PropertyDef picks = picksDef();
+  const PropValue base = PropValue::ofPointer(meshRef(w, 0, kIdBase));
+  const PropValue conforms = listOf({base, PropValue(), base});
+  Result<PropValue> same = coerce(rt, picks, conforms);
+  test_assert(same.ok() && *same == conforms);
+  Result<PropValue> one =
+      coerce(rt, picks, listOf({base, PropValue(), PropValue::ofPointer(meshRef(w, 1))}));
+  test_assert(one.ok() && one->listSize() == 3 && one->listItem(0) == base &&
+              one->listItem(1).isUndefined() && isMesh(w, one->listItem(2), 1, kIdBase));
+  for (const PropValue &last :
+       {PropValue::ofPointer(meshRef(w, 1, kTool)), PropValue::ofInt(1)})
+  {
+    const Status refused = coerce(rt, picks, listOf({base, PropValue(), last})).status();
+    test_assert(refused.code() == StatusCode::TypeMismatch && hasMsg(refused, "picks[2]"));
+  }
+  test_assert(hasMsg(coerce(picks, listOf({base, PropValue::ofPointer(meshRef(w, 1))}))
+                         .status(),
+                     "picks[1]"));
+  /* Inside a struct, and in a list of structs, the same. */
+  const PropertyDef links = PropertyDef::listProp("links", linkDef());
+  litestl::util::Vector<PropValue::Field> f;
+  f.append({"target", PropValue::ofPointer(meshRef(w, 1))});
+  f.append({"weight", PropValue::ofInt(2)});
+  Result<PropValue> linked = coerce(rt, links, listOf({PropValue::ofStruct(std::move(f))}));
+  test_assert(linked.ok() &&
+              isMesh(w, *linked->listItem(0).field("target"), 1, kIdBase));
+
+  /* A list given as a default changes after a conforming item: the items before it are
+   * kept. */
+  const PropertyDef numbers = PropertyDef::listProp("n", PropertyDef::floatProp("x"));
+  Result<PropValue> floats =
+      coerce(numbers, listOf({PropValue::ofFloat(1.5), PropValue::ofInt(2)}));
+  test_assert(floats.ok() && floats->listItem(0).asFloat() == 1.5 &&
+              floats->listItem(1).type() == PropValue::Type::Float);
+
+  /* The history's budget counts what a record's inputs and outputs hold: the command
+   * gives its `picks` back as `picked`, so twice the list. */
+  const CommandDef *take = addTake(rt);
+  PropertyBag in = take->newInputs();
+  const BlockId many[4] = {w.meshId(0), w.meshId(1), w.meshId(0), w.meshId(1)};
+  const PropValue four = blockList(many);
+  test_assert(in.set("picks", four).ok());
+  const uint64_t before = s.history.memoryUsed();
+  test_assert(s.ex.run(s.ctx, *take, std::move(in)).ok());
+  test_assert(four.deepBytes() > 4 * sizeof(StableRef) &&
+              s.history.memoryUsed() - before >= 2 * four.deepBytes());
+  g_picks = PropValue();
+  g_link = PropValue();
+}
+
+/* The ids of blocks as text, which the inputs that are lists of pointers were: an
+ * invocation's text still gives them so, for one release (the A2 plan, section 3.10). */
+static void test_id_text()
+{
+  Setup s;
+  World &w = s.w;
+  Runtime &rt = w.rt;
+  rt.ext<ApiRegistry>();
+  const BlockId ids[2] = {w.meshId(1), w.meshId(0)};
+  const std::string text = formatBlockIds(rt, ids);
+  for (const PropertyDef &def : {blockListProp("objects"), picksDef("objects")}) {
+    Result<PropValue> v = parseLiteral(rt, def, rawOf("\"" + text + "\""));
+    test_assert(v.ok() && v->listSize() == 2 && isMesh(w, v->listItem(0), 1, StructId()) &&
+                isMesh(w, v->listItem(1), 0, StructId()));
+    Result<PropValue> arg = parseArgument(s.ctx, def, rawOf("'" + text + "'"));
+    test_assert(arg.ok() && *arg == *v);
+    Result<PropValue> none = parseLiteral(rt, def, rawOf("\"\""));
+    test_assert(none.ok() && none->listSize() == 0);
+    test_assert(checkLiteral(rt, def, rawOf("\"" + text + "\"")).ok());
+    /* What isn't ids says both forms, after the def's name. */
+    for (const char *bad : {"\"nonsense\"", "\"a;;b\"", "'scene.objects[0]'"}) {
+      const Status st = parseLiteral(rt, def, rawOf(bad)).status();
+      test_assert(st.code() == StatusCode::InvalidArgument &&
+                  hasMsg(st, "objects: expected a list of references") &&
+                  hasMsg(st, "ids of blocks as text"));
+    }
+    /* Not a string, and not a list: as before. */
+    test_assert(hasMsg(parseLiteral(rt, def, rawOf("3")).status(), "expected a list"));
+  }
+  /* Only for a list of pointers: a list of strings takes no bare string. */
+  const PropertyDef names = PropertyDef::listProp("names", PropertyDef::stringProp("n"));
+  test_assert(!parseLiteral(rt, names, rawOf("\"" + text + "\"")).ok());
+  /* And only text: a String value isn't a list. */
+  test_assert(coerce(rt, blockListProp("objects"), PropValue::ofString(text.c_str()))
+                  .status()
+                  .code() == StatusCode::TypeMismatch);
+}
+
 int main()
 {
   test_defs();
   test_invocation();
   test_run();
   test_members();
+  test_block_lists();
+  test_id_text();
   return test_end();
 }

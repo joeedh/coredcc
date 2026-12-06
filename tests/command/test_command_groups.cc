@@ -369,11 +369,14 @@ static void test_budget()
   test_assert(s.ex.beginGroup(s.ctx, "g").ok());
   test_assert(s.runAdd(1, 50).ok() && s.runAdd(1, 70).ok());
   test_assert(s.history.memoryUsed() == 100);
-  test_assert(s.ex.endGroup(s.ctx).ok() && s.history.memoryUsed() == 220);
+  /* A record's inputs count too: the group's label is a string. */
+  test_assert(s.ex.endGroup(s.ctx).ok());
+  const uint64_t label = s.history.at(1).inputs().get("label")->deepBytes();
+  test_assert(label > 0 && s.history.memoryUsed() == 220 + label);
   /* Over the budget the oldest record goes; the group is newest and stays whole. */
-  s.history.setMemoryBudget(150);
+  s.history.setMemoryBudget(150 + label);
   test_assert(s.history.size() == 1 && s.history.at(0).subCount() == 2);
-  test_assert(s.history.memoryUsed() == 120);
+  test_assert(s.history.memoryUsed() == 120 + label);
   checkClean(s);
 }
 

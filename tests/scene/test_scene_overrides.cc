@@ -231,7 +231,7 @@ void testProvider()
       isError(computeState(*d.lib, b, 0.0).status(), StatusCode::FailedPrecondition));
   test_assert(isError(
       d.fails(kApplyObjectDeltaCommand,
-              {{"objects", PropValue::ofString(formatBlockId(d.rt, d.idOf(a)).c_str())}}),
+              {{"objects", d.refsTo({a})}}),
       StatusCode::FailedPrecondition,
       "no value"));
   /* A script's exception. */

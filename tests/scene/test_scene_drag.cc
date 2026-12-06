@@ -118,7 +118,7 @@ void testEach()
                   {"axis", PropValue::ofVec3(t.axis[0], t.axis[1], t.axis[2])},
                   {"pivot", PropValue::ofVec3(t.pivot[0], t.pivot[1], t.pivot[2])},
                   {"angle", PropValue::ofFloat(t.angle)},
-                  {"objects", PropValue::ofString(formatBlockId(one.rt, id).c_str())}});
+                  {"objects", blockList({&id, size_t(1)})}});
       test_assert(out.get("skipped")->asInt() == 0);
       const double e =
           difference(d.stateOf(all[at]).world, one.stateOf(others[at]).world);

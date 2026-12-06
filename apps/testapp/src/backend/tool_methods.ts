@@ -88,7 +88,7 @@ export function installToolMethods(method: DefineMethod, ctx: () => Context, gpu
     }
     const a = box('a', 0)
     const b = box('b', 3)
-    cdcc.invoke(c, `core.scene.select(objects="${cdcc.blockIdText(c, [a])}")`)
+    cdcc.run(c, 'core.scene.select', {objects: [a]})
     cdcc.setActiveTool(c, 'core.tool.transform')
     camera = DEFAULT_CAMERA
     cdcc.evaluateScene(c)

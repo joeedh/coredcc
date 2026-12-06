@@ -7,6 +7,7 @@
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/library_commands.h"
+#include "coredcc/lib/block_list.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/map.h"
@@ -440,7 +441,7 @@ Status registerBlockCommands(Runtime &rt)
     del.uiName("Delete Block")
         .flags(CommandFlags::RerunSafe)
         .input(PropertyDef::pointerProp("block", StructId()).access(PropAccess::Optional))
-        .input(PropertyDef::stringProp("blocks").defaultValue(PropValue::ofString("")))
+        .input(blockListProp("blocks").defaultValue(PropValue::ofList({})))
         .input(PropertyDef::boolProp("cascade").defaultValue(PropValue::ofBool(true)))
         .output(PropertyDef::intProp("count"));
     Result<const CommandDef *> d = addNativeCommand<DeleteBlock>(rt, std::move(del));

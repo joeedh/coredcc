@@ -98,8 +98,9 @@ O3's; O2 changes no run.
     `symmetry` false;
   - `core.object.new`'s `location` (0, 0, 0) and `select` false; `core.scene.select`'s `mode` SET;
     `core.object.setWorld`'s `mode` CLOSEST;
-  - text that is empty for "none": `core.block.delete` and `duplicate`'s `blocks` (then `block` is used),
-    `core.block.unlinkRef`'s `attachment` (the block's own refs), `core.object.setLocks`' `channels`,
+  - the empty list for "none": `core.block.delete` and `duplicate`'s `blocks` (then `block` is used; a
+    list of pointers since A2's stage P2, see "Lists of blocks" below);
+  - text that is empty for "none": `core.block.unlinkRef`'s `attachment` (the block's own refs), `core.object.setLocks`' `channels`,
     `core.scene.duplicate`'s `name` (keep the name), `core.graph.node.add`'s `label`, and `core.graph.edit`'s
     `name` (registered on the first edit, so the inventory can't see it; `runGraphEdit` sets it only on its
     `runInstance` branch);
@@ -127,6 +128,20 @@ O3's; O2 changes no run.
   and `many`, `compound.take`'s `faces` and `stop`, the layout test's `test.take` values, `review.counted`'s
   and `review.barrier`'s Ints, `test.needs`' `least` and `sticky`, `addon.late`'s `amount`). The others are
   always given, so the rule changes nothing for them.
+
+## Lists of blocks (A2 stage P2)
+
+The inputs and outputs that were the ids of blocks as text are lists of pointers since A2's stage P2
+(`docs/values.md`, "Sets of blocks"). The inventory shows each as a `List` line and an `item` line.
+
+- **`objects`** (16 commands) stays Optional: not given is "the selection", or `object`.
+- **`core.object.setWorld`'s `objects` and `matrices`** stay required.
+- **`blocks`** of `core.block.delete` and `duplicate` keeps an explicit default, now the empty list.
+- **The outputs** `core.block.duplicate.blocks` and `core.object.duplicate.objects` are written on every
+  run that succeeds, so they stay non-Optional.
+- **The items** (`item …objects[] Pointer->* optional`, 17 lines) are Optional because every item Pointer
+  must be: a list has no other way to hold a place. The commands refuse an absent one with its place
+  (`blockIdsOf`), so none is ever acted on.
 
 ## Layouts (O3)
 

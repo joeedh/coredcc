@@ -10,7 +10,7 @@ import {setFlagsFromString} from 'node:v8'
 import {runInNewContext} from 'node:vm'
 
 import * as cdcc from 'coredcc-script'
-import {ScriptError, Session, StatusCode, type Context} from 'coredcc-script'
+import {ScriptError, Session, StatusCode, type Context, type Ref} from 'coredcc-script'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as spike from 'coredcc-gen/testapp/functions'
 
@@ -31,6 +31,10 @@ export const gc = runInNewContext('gc') as () => void
 /** A ScriptError with `code` whose message matches `re`. */
 export const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
   e instanceof ScriptError && e.code === code && re.test(e.message)
+
+/** Blocks as an invocation's list of references, for an `objects` or `blocks` input:
+ * `objects=${refList([a, b])}`. */
+export const refList = (refs: readonly Ref[]) => `[${refs.map((r) => JSON.stringify(r.text)).join(', ')}]`
 
 export const open = () => {
   const host = spike.create() as Host

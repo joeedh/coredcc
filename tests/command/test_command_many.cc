@@ -8,6 +8,7 @@
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/library_commands.h"
+#include "coredcc/lib/block_list.h"
 
 #include "../lib/io_fixture.h"
 #include "fuzz.h"
@@ -46,27 +47,28 @@ struct CommandWorld {
   }
   /* `block` is null for none. */
   Result<PropertyBag>
-  run(const char *command, BlockId block, const std::string &blocks, bool cascade = true)
+  run(const char *command, BlockId block, const PropValue &blocks, bool cascade = true)
   {
     PropertyBag in = w.rt.ext<CommandRegistry>().find(command)->newInputs();
     if (!block.isNull()) {
       test_assert(in.set("block", pointer(block)).ok());
     }
-    if (!blocks.empty()) {
-      test_assert(in.set("blocks", PropValue::ofString(blocks.c_str())).ok());
+    if (blocks.listSize() > 0) {
+      test_assert(in.set("blocks", blocks).ok());
     }
     if (in.indexOf("cascade") >= 0) {
       test_assert(in.set("cascade", PropValue::ofBool(cascade)).ok());
     }
     return ex.run(ctx, command, std::move(in));
   }
-  std::string list(std::initializer_list<uint64_t> ns) const
+  /* Pointers to them: what `blocks` takes. */
+  PropValue list(std::initializer_list<uint64_t> ns) const
   {
     Vector<BlockId> ids;
     for (uint64_t n : ns) {
       ids.append(cid(n));
     }
-    return formatBlockIds(w.rt, std::span<const BlockId>(ids.data(), size_t(ids.size())));
+    return blockList(std::span<const BlockId>(ids.data(), size_t(ids.size())));
   }
   bool isLive(uint64_t n) const
   {
@@ -130,24 +132,33 @@ static void test_delete()
   test_assert(w.lib.destroyFromHistory(twice).ok() && w.docs.destroyed == destroyed + 6);
   test_assert(w.lib.size() == 1 && w.valid());
 
-  /* What isn't a block, or the text of one. */
+  /* What isn't a block, or a list of pointers to them. */
   w.doc(7, "d7");
-  test_assert(refusedWith(c.run(kDeleteBlockCommand, BlockId(), ""), "no such block"));
+  test_assert(refusedWith(c.run(kDeleteBlockCommand, BlockId(), c.list({})), "no such block"));
   test_assert(
       refusedWith(c.run(kDeleteBlockCommand, cid(99), c.list({7})), "no such block"));
   test_assert(refusedWith(c.run(kDeleteBlockCommand, BlockId(), c.list({7, 99})),
                           "no such block coredcc,00000000000000070000000000000063"));
-  r = c.run(kDeleteBlockCommand, BlockId(), "nonsense");
-  test_assert(r.status().code() == StatusCode::InvalidArgument &&
-              hasMsg(r.status(), "blocks: "));
-  test_assert(refusedWith(c.run(kDeleteBlockCommand, BlockId(), ";"), "") ||
-              !c.run(kDeleteBlockCommand, BlockId(), ";").ok());
-  test_assert(
-      refusedWith(c.run(kDeleteBlockCommand, BlockId(), " "), "no block is named"));
+  /* An absent item, and a pointer that isn't into a block, with their places. */
+  StableRef prefs;
+  prefs.owner = OwnerKey::ofRuntime(7);
+  for (const auto &[second, why] :
+       {std::pair<PropValue, const char *>{PropValue(), "blocks[1]: no block is given"},
+        {PropValue::ofPointer(prefs), "blocks[1]: not a block"}})
+  {
+    r = c.run(kDeleteBlockCommand,
+              BlockId(),
+              PropValue::ofList({pointer(cid(7)), second}));
+    test_assert(r.status().code() == StatusCode::InvalidArgument &&
+                hasMsg(r.status(), why));
+  }
   Context noLib(&w.rt, nullptr, PointerRef());
   noLib.setExecutor(&c.ex);
   PropertyBag in = w.rt.ext<CommandRegistry>().find(kDeleteBlockCommand)->newInputs();
-  test_assert(in.set("blocks", PropValue::ofString(c.list({7}).c_str())).ok());
+  /* The ids as text aren't a value of it: only an invocation's text is read so. */
+  test_assert(in.set("blocks", PropValue::ofString("nonsense")).code() ==
+              StatusCode::TypeMismatch);
+  test_assert(in.set("blocks", c.list({7})).ok());
   test_assert(
       refusedWith(c.ex.run(noLib, kDeleteBlockCommand, std::move(in)), "no Library"));
   test_assert(c.isLive(7) && c.history.size() == 0);
@@ -221,7 +232,7 @@ static void test_delete_names()
     c.w.link(c.w.doc(n, "user"), c.w.at(1));
   }
   test_assert(
-      refusedWith(c.run(kDeleteBlockCommand, cid(1), "", false), "user and 10 more"));
+      refusedWith(c.run(kDeleteBlockCommand, cid(1), c.list({}), false), "user and 10 more"));
 }
 
 /* Deleting, undoing, redoing and dropping many blocks takes time by their number.
@@ -246,8 +257,8 @@ static void test_delete_time()
     }
   }
   w.lib.noteRefsChanged();
-  const std::string text =
-      formatBlockIds(w.rt, std::span<const BlockId>(ids.data(), size_t(ids.size())));
+  const PropValue text =
+      blockList(std::span<const BlockId>(ids.data(), size_t(ids.size())));
   const auto start = std::chrono::steady_clock::now();
   Result<PropertyBag> r = c.run(kDeleteBlockCommand, BlockId(), text);
   test_assert(r.ok() && r->get("count")->asInt() == int64_t(kDeleted));
@@ -273,8 +284,7 @@ static void test_duplicate()
   w.link(w.at(2), w.at(1));
   Result<PropertyBag> r = c.run(kDuplicateBlockCommand, cid(2), c.list({1, 2}));
   test_assert(r.ok() && w.lib.size() == 5 && c.history.size() == 1);
-  Result<Vector<BlockId>> copies =
-      parseBlockIds(w.rt, r->get("blocks")->asString().c_str());
+  Result<Vector<BlockId>> copies = blockIdsOf(*r->get("blocks"), "blocks");
   test_assert(copies.ok() && copies->size() == 2);
   test_assert(r->get("block")->asPointer().owner.block == (*copies)[0]);
   /* In the order they were given, and they point at each other. */
@@ -287,9 +297,10 @@ static void test_duplicate()
               w.lib.get(two)->state() == BlockState::InHistory);
   test_assert(c.ex.redo(c.ctx).ok() && w.lib.get(one)->state() == BlockState::Live);
   /* One, as before. */
-  r = c.run(kDuplicateBlockCommand, cid(3), "");
-  test_assert(r.ok() && formatBlockId(w.rt, r->get("block")->asPointer().owner.block) ==
-                            r->get("blocks")->asString().c_str());
+  r = c.run(kDuplicateBlockCommand, cid(3), c.list({}));
+  copies = blockIdsOf(*r->get("blocks"), "blocks");
+  test_assert(r.ok() && copies.ok() && copies->size() == 1 &&
+              r->get("block")->asPointer().owner.block == (*copies)[0]);
   /* All or none. */
   w.lib.onHostDestroyed(cid(3)).ignore();
   const int size = w.lib.size();
@@ -309,7 +320,7 @@ static void test_memory()
   w.link(w.at(2), w.at(1));
   test_assert(w.lib.byteSize(w.at(1)) > 1000000 && w.lib.byteSize(BlockHandle()) == 0);
   const auto used = [&]() { return c.history.memoryUsed() / 1000000; };
-  test_assert(c.run(kDeleteBlockCommand, cid(1), "").ok() && used() == 2);
+  test_assert(c.run(kDeleteBlockCommand, cid(1), c.list({})).ok() && used() == 2);
   test_assert(c.ex.undo(c.ctx).ok() && used() == 0 && c.history.validate().ok());
   test_assert(c.ex.redo(c.ctx).ok() && used() == 2);
   test_assert(c.ex.undo(c.ctx).ok());
@@ -320,8 +331,8 @@ static void test_memory()
   /* Over the budget, the oldest go. */
   c.history.clear();
   c.history.setMemoryBudget(1500000);
-  test_assert(c.run(kDuplicateBlockCommand, cid(1), "").ok() && c.history.size() == 1);
-  test_assert(c.run(kDeleteBlockCommand, cid(1), "").ok() && c.history.size() == 1);
+  test_assert(c.run(kDuplicateBlockCommand, cid(1), c.list({})).ok() && c.history.size() == 1);
+  test_assert(c.run(kDeleteBlockCommand, cid(1), c.list({})).ok() && c.history.size() == 1);
   /* A placeholder's payload counts too. */
   PlaceholderInfo info;
   info.typeName = "x.Gone";

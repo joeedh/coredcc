@@ -335,8 +335,7 @@ void testOutOfReach()
   for (BlockHandle x : {a, b, h}) {
     ids.append(d.idOf(x));
   }
-  const PropValue named =
-      PropValue::ofString(formatBlockIds(d.rt, {ids.data(), size_t(3)}).c_str());
+  const PropValue named = blockList({ids.data(), size_t(3)});
   d.ok(kApplyObjectDeltaCommand, {{"vector", kStep}, {"objects", named}});
   test_assert(xOf(d, a) == 11.0 && xOf(d, b) == 12.0 && xOf(d, c) == 13.0 &&
               xOf(d, h) == 14.0);

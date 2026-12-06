@@ -29,7 +29,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
 | 12b | [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md) | Track A, step 3 (G1–G5) | 12 | reviewed (2026-12-03): G1 `973b2e0`, G2 `a765d18`, G3 `baa564b`, G5 `a30a48f`, G4 `423f82d`, the review's fixes `260977d` | [render geometry](reports/feature-report-render-geometry-2026-12-03.md) |
 | 12d | [A3b: active attributes](plans/2026-12-03-a3b-active-attributes.md) | Track A, with step 3 (B1–B3) | 12b | reviewed (2026-12-04): B1 `2cd8c8c`, B2 `3fd8864`, B3 `89a26ad`, the review's fixes `a816a98` | [active attributes](reports/feature-report-active-attributes-2026-12-04.md) |
-| 12e | [A2: list, struct and bytes values](plans/2026-12-04-a2-list-struct-bytes-values.md) | Track A, step 2 (V0–V5, P1, P2, V7) | P1 and P2 on 13 (O2); V0–V5 on the owner's answer (its §9) | in progress: V0 to V5a done (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`) and V5b (`0d89e52`) done; V7's times (`419dcd1`) and feature review done (fixes `70abbb9`): reviewed; P1 was pressure-tested on 2026-12-06 and split (the plan's §13): P1a (a list of pointers that nothing stores) built on branch `a2-p1` (`0d5ff49`, 2026-12-06; not pushed), then P2, which is built on row 13's O3 once that is gated; both are pushed with O3; P1b (pointers a block keeps) not scheduled, until a block type needs it; draft 3 after two pressure tests; the owner answered §9 on 2026-12-04 (yes to all) | — |
+| 12e | [A2: list, struct and bytes values](plans/2026-12-04-a2-list-struct-bytes-values.md) | Track A, step 2 (V0–V5, P1, P2, V7) | P1 and P2 on 13 (O2); V0–V5 on the owner's answer (its §9) | in progress: V0 to V5a done (`aaab2b2`, `028713c`, `c10e3ac`, `d687486`, `7102b5e`, `1935864`) and V5b (`0d89e52`) done; V7's times (`419dcd1`) and feature review done (fixes `70abbb9`): reviewed; P1 was pressure-tested on 2026-12-06 and split (the plan's §13): P1a (a list of pointers that nothing stores) built on branch `a2-p1` (2026-12-06; `801afeb` after its rebase onto row 13's O3), and P2 (sets of blocks as lists; pressure-tested 2026-12-06, the plan's §14) built on it the same day; neither is pushed: both go up with O3 once the hosts are ready; P1b (pointers a block keeps) not scheduled, until a block type needs it; draft 3 after two pressure tests; the owner answered §9 on 2026-12-04 (yes to all) | — |
 | 12c | Aspects of a datapath write (no plan yet; "Tracked, without a plan yet" below) | Track A, step 7 | 13 (O2) | todo | — |
 | 13 | [Optional properties and one absence value](plans/2026-12-02-optional-props.md) (audit: [optional-audit.md](optional-audit.md)) | O1–O3 | — | O1 done (`1e9a175`, 2026-12-05; the plan's §10 has what building found). O2 done (`024f98d`, 2026-12-06; §10). O3 claimed and in progress (branch `optional-o3`, 2026-12-06); it stays local for A2's P1a and P2 (A2 split P1; P1b is not scheduled), and the three are pushed together. v6 (2026-12-05) answers review 5, which found no blocker; v5 answered review 4 with the owner's decisions and built on A2 | — |
 | 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | v6 (2026-12-05) answers review 5 | — |
@@ -156,6 +156,21 @@ then.
   one's color: value inputs are remembered between runs unless they say `NotRemembered`. Either commands
   with a block output default to not remembering, or `docs/embedding.md` says to mark them (same source).
   The optional-properties plan's stage O3 is where input rules are being settled.
+
+- **Take out the reading of block ids as text** (A2's stage P2, the plan's §3.10): `listLiteral` in
+  `command/literal.cc` reads a quoted string given for a list of pointers as `formatBlockIds` text, so that
+  layouts and agents' invocations written before P2 keep working.
+  - **When:** one release after P2 is pushed, and once forgedcc's three test invocations by text are lists.
+  - With it go its tests (`test_id_text` in `tests/command/test_command_pointer_lists.cc`, the end of
+    `testOthers` in `tests/scene/test_scene_objects.cc`, "the objects input" in `tests/wasm/scene.test.ts`)
+    and the lines about it in `docs/values.md`.
+- **A smaller pointer in a list of blocks.** An item is 264 bytes, of which a pointer to a whole block needs
+  the id's 16: a set of 100,000 objects is 26 MB in each record that holds it (the A2 plan's §12).
+  - Either a ref without inline room for key segments, or a flat payload for a list whose items are all
+    pointers to blocks. `PropValue::listEach` and `blockIdsOf` are how callers read such a list, so neither
+    changes them.
+  - **When:** if histories of bulk commands on large scenes run into the memory budget, which counts a
+    record's inputs since P2.
 
 ## Current focus
 - litestl #4-#6, #8-#11 and #14 merged; coredcc pins litestl master `e36c8fd` (2026-11-25).

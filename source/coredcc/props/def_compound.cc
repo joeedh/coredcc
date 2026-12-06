@@ -219,6 +219,24 @@ bool takesNumber(PropKind kind)
          kind == PropKind::Enum || kind == PropKind::Flags;
 }
 
+/* Whether coerce() would give `item` back as it is, for the items that are dear to copy
+ * and cheap to check: an absent one, and a Pointer. False is "ask coerce()". */
+bool fitsAsItIs(const PropertyDef &def, const PropValue &item)
+{
+  if (def.isDynamic()) {
+    return false;
+  }
+  if (item.isUndefined()) {
+    return def.isOptional();
+  }
+  const StableRef *ref = def.kind() == PropKind::Pointer ? item.tryPointer() : nullptr;
+  if (!ref) {
+    return false;
+  }
+  const StructId want = def.target()->target;
+  return !(want && ref->type && ref->type != want);
+}
+
 Result<PropValue> coerceList(const PropertyDef &def, const PropValue &given)
 {
   const ListMeta &m = *def.listMeta();
@@ -251,21 +269,35 @@ Result<PropValue> coerceList(const PropertyDef &def, const PropValue &given)
    * coerce() changes, from the items before it. */
   Vector<PropValue> out;
   bool changed = false;
-  for (size_t i = 0; i < n; i++) {
-    const PropValue item = v.listItem(i);
+  Status failed;
+  v.listEach([&](size_t i, const PropValue &item) {
+    if (fitsAsItIs(*m.item, item)) {
+      if (changed) {
+        out.append(item);
+      }
+      return true;
+    }
     Result<PropValue> r = coerce(*m.item, item);
     if (!r.ok()) {
-      return placed(r.status(), name + "[" + std::to_string(i) + "]", "item");
+      failed = placed(r.status(), name + "[" + std::to_string(i) + "]", "item");
+      return false;
     }
     if (!changed && *r != item) {
       changed = true;
-      for (size_t j = 0; j < i; j++) {
-        out.append(v.listItem(j));
-      }
+      v.listEach([&](size_t j, const PropValue &before) {
+        if (j < i) {
+          out.append(before);
+        }
+        return j < i;
+      });
     }
     if (changed) {
       out.append(std::move(*r));
     }
+    return true;
+  });
+  if (!failed.ok()) {
+    return failed;
   }
   if (!changed) {
     return v;

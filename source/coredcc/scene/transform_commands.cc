@@ -1,6 +1,5 @@
 #include "coredcc/scene/commands.h"
 
-#include "coredcc/api/ref_text.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
@@ -492,15 +491,11 @@ struct DeleteObjects : ChangesCommand {
     }
     const CommandDef *del =
         ctx.runtime().ext<CommandRegistry>().find(kDeleteBlockCommand);
-    Vector<BlockId> ids;
-    for (BlockHandle h : objects) {
-      ids.append(s.lib->get(h)->id());
-    }
     PropertyBag in = del->newInputs();
-    Status set =
-        in.set("blocks",
-               PropValue::ofString(
-                   formatBlockIds(ctx.runtime(), {ids.data(), ids.size()}).c_str()));
+    Status set = in.set(
+        "blocks",
+        blockList(*s.lib,
+                  std::span<const BlockHandle>(objects.data(), size_t(objects.size()))));
     Result<PropertyBag> out = set.ok() ? ctx.executor()->runSub(ctx, *del, std::move(in))
                                        : Result<PropertyBag>(set);
     if (!out.ok()) {

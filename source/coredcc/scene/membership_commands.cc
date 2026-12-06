@@ -6,6 +6,7 @@
 #include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/scene/builtins.h"
 #include "coredcc/scene/solve.h"
 
@@ -35,18 +36,16 @@ Result<SceneOf> sceneOf(Context &ctx)
 
 PropertyDef objectsInput()
 {
-  return PropertyDef::stringProp("objects").access(PropAccess::Optional |
-                                                   PropAccess::NotRemembered);
+  return blockListProp("objects").access(PropAccess::Optional |
+                                         PropAccess::NotRemembered);
 }
 
 Result<Vector<BlockHandle>> blocksNamed(Context &ctx)
 {
   const Library &lib = *ctx.library();
-  const litestl::util::string text = ctx.inputs()->get("objects")->asString();
-  Result<Vector<BlockId>> ids = parseBlockIds(ctx.runtime(), text.c_str());
+  Result<Vector<BlockId>> ids = blockIdsOf(*ctx.inputs()->get("objects"), "objects");
   if (!ids.ok()) {
-    return Status::error(ids.status().code(),
-                         (std::string("objects: ") + ids.status().message()).c_str());
+    return ids.status();
   }
   Vector<BlockHandle> out;
   litestl::util::Map<BlockHandle, char> seen;

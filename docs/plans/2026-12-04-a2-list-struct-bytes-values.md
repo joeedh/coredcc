@@ -614,7 +614,7 @@ test (§14).
 | V5b | **Built.** The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
 | P1a | **Built, on branch `a2-p1`.** Pointers inside a value that nothing stores (§3.9). Rebased onto O3 when that is gated; pushed with O3 and P2 | A def with a pointer inside validates, and a Pointer item def that isn't Optional doesn't; an invocation with a list of refs and of paths, an absent item, a ref of a subtype, and one of another type refused; a layout argument with such a list, good and bad; a command with a list-of-pointers input and output run from C++ and from a script, with `undefined` in the array; a read-only member that gives a list of Refs, read whole and by index from C++ and a script; a settable member, `addField`, `BagRefs::setAt`, a node parameter and a graph extra with a pointer inside refused; the file writer still refuses one |
 | P1b | Pointers inside a value that a block keeps (§3.9): cells, files, the two views, undo. Not scheduled: when a block type needs it, after its own pressure test | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted, loaded and saved again, for an entry a bag takes and one it doesn't; undo of a whole-list write over an absent item; a write of one item, and `core.list.insert`, with another item's target deleted, which is there again after the undo of its delete; pins of 100,000 blocks in linear time; a file read by a build without P1b |
-| P2 | Commands that take sets of blocks (§3.10). Built on P1a; pushed with O3 and P1a | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
+| P2 | **Built, on branch `a2-p1`.** Commands that take sets of blocks (§3.10). Built on P1a; pushed with O3 and P1a | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
 
 - Each V stage is gated and pushed on its own. V1 and V3 land close together, and hosts take V3.
@@ -1032,6 +1032,64 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **A literal holds about 16,000 pointers** before an invocation's 1 MiB. The text of ids held about
     27,000.
   - What P2 does about it is in §3.10.
+- **P2** (2026-12-06, on branch `a2-p1`, not pushed: it goes up with O3 and P1a): the sixteen `objects`
+  inputs, `setWorld`'s `objects` and `matrices`, the `blocks` input and the two outputs are lists.
+  - **The helpers are in `lib/block_list.h`,** not `scene/commands.h`: `command/` has the `blocks` input and
+    is below `scene/`.
+  - **Each reader kept its own checks and messages,** as §14 said it must: `blocksNamed`, `blocksInput` and
+    `setWorld` read the ids with `blockIdsOf` and do the rest themselves.
+  - **A dead branch went.** `blocksInput` could not reach "block, blocks: no block is named": with neither
+    given it asks for `block`, which refuses first.
+  - **`setWorld` reads its numbers from Mat4 values,** so `parseNumbers` went, and a NaN is refused when the
+    input is set.
+  - **A record counts what its inputs and outputs hold** (`CommandRecord::byteSize`). `test_command_groups`
+    checks exact byte counts, and they grew by the group label's string.
+  - **Last-used inputs reach the tests.** A test that runs `select` by text after one that ran it with
+    `mode: 'REMOVE'` gets that mode. The new tests give `mode`, and the grace's native tests run after the
+    assertions on what is remembered.
+  - **The fixtures `DriveDoc` and `Many` have a `list()` of their own,** so the tests' helpers are `refsTo`
+    and `refsOut`.
+  - **The two spikes are changed by hand and not built:** `apps/ubertopo-spike`'s adapter test and
+    `apps/unreal-spike`'s `SpikeDoc`. No gate builds them.
+  - **The same 100,000 blocks, timed again** (`node tools/bench.mjs values`, RelWithDebInfo):
+
+    | | As a list | As text |
+    |---|---|---|
+    | Made | 14.2 ms (`blockList`) | 24.9 ms to format |
+    | `coerce` with the Runtime | 0.4 ms | |
+    | Set in a bag | 0.3 ms | |
+    | The ids read | 2.0 ms (`blockIdsOf`) | 24.2 ms to parse |
+    | As a literal | 5.1 MB | 3.9 MB |
+    | Held | 26.4 MB | 3.9 MB |
+
+    - **The whole path is about 17 ms where the text's is about 49 ms,** and before P2 a list's was about
+      90 ms. That is §3.10's bar.
+    - **A list whose items are retyped** costs 31.6 ms to coerce, from 59.6 ms, and one that conforms
+      1.6 ms, from 22.7 ms. Setting it in a bag is 1.3 ms, from 25.2 ms.
+    - **Making stays an allocation for each ref,** and the size stays. A smaller pointer for these lists is
+      in the task list.
+  - **The scene commands, timed against the commit before** (`node tools/bench.mjs scene_commands`, 100,000
+    objects): none is slower. `--against` waited an hour for an idle machine and gave up, so this is two
+    plain runs of each on a busy one, and it can show only a large change.
+  - **Still not measured:** the cost through scripts for 100,000 objects, and the parse time of a 1 MiB
+    literal of refs.
+  - **Tests:** every changed command by list in the scene, tool, drive and bind suites; `test_block_lists`
+    and `test_id_text` in `tests/command/test_command_pointer_lists.cc` (the helpers, the grace and its
+    refusals, the record's count); `test_scene_objects`'s table of refusals (an absent item, a ref that
+    isn't to a block, an unknown id, a deleted block); `test_scene_locks` for `setWorld`; the script suites
+    with `refList`, values, `Ref[]` outputs and `lastCommand().inputs.objects`; the optional inventory, with
+    seventeen new item lines.
+  - **Eighteen deliberate faults, all caught:** in `blockIdsOf` (a ref that isn't to a block passes, an
+    absent item is skipped), the item def without Optional, each reader's checks (one given twice kept, a
+    block that isn't Live taken, neither `block` nor `blocks` given), `setWorld`'s three refusals, the
+    grace taken out, `coerceList`'s and `coerce`'s two shortcuts made wrong, the record's count without its
+    inputs and without its outputs, and `listEach` with a wrong index and without its stop.
+  - **Results, run here because CI doesn't see the branch until the push:** `native-clang-release` 205 of
+    205, `native-msvc-debug` 202 of 202, `wasm-st-debug` 199 of 199, with the script suites and the test
+    app; `native-clang-debug` 204 of 205 and then 205, see below. The pre-commit gate is in the commit's
+    message.
+  - **Found on the way:** the test app's `close` deleted its artifacts folder with one try, and a run on a
+    busy machine failed with EPERM. It tries again now (`docs/debugging.md`); it is a commit of its own.
 
 ## 13. Third pressure test: stage P1 (2026-12-06)
 A fresh agent had §3.9 as rewritten that day, the P1 row, plan 13's §4.5 and §10, and the code at master
@@ -1120,7 +1178,7 @@ It read the code and the two hosts; it built and ran nothing, since a benchmark 
 - The comments that say "text".
 
 ### Still unverified
-- **All times,** until P2 is built and measured.
+- **All times,** until P2 is built and measured. *Since measured:* §12's P2 entry has them, and the bar is met.
 - **The cost through scripts** for 100,000 objects, which has no bar.
 - **The parse time of a 1 MiB literal of refs.**
 - **forgedcc's copy of coredcc in `extern/`,** and scripts of hosts outside the two repos.

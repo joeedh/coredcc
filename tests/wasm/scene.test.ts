@@ -10,7 +10,7 @@ import {Ref, ScriptError, Session, StatusCode, type Context, type TransformTypeS
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
-import './fixture.ts' /* loads the module or the addon */
+import {refList} from './fixture.ts' /* which loads the module or the addon */
 
 const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
   e instanceof ScriptError && e.code === code && re.test(e.message)
@@ -126,20 +126,20 @@ const suite = () => {
     near(where(o), [3, 4, 7])
 
     /* Moved through setWorld, with the parent moving it too. */
-    const both = cdcc.blockIdText(ctx, [root, o])
-    cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects="${cdcc.blockIdText(ctx, [o])}")`)
+    const both = refList([root, o])
+    cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects=${refList([o])})`)
     near(where(o), [4, 4, 7])
-    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 1, 0) objects="${both}")`)
+    cdcc.invoke(ctx, `core.object.applyDelta(vector=(0, 1, 0) objects=${both})`)
     near(where(o), [4, 5, 7])
     near(where(root), [0, 1, 5])
     cdcc.undo(ctx)
     cdcc.undo(ctx)
     near(where(o), [3, 4, 7])
     /* As a TRS object, and back. */
-    const only = cdcc.blockIdText(ctx, [o])
-    assert.equal(cdcc.invoke(ctx, `core.object.setTransformType(objects="${only}")`).approximate, 0)
+    const only = refList([o])
+    assert.equal(cdcc.invoke(ctx, `core.object.setTransformType(objects=${only})`).approximate, 0)
     near(where(o), [3, 4, 7])
-    cdcc.invoke(ctx, `core.object.setTransformType(type="ts.polar" objects="${only}")`)
+    cdcc.invoke(ctx, `core.object.setTransformType(type="ts.polar" objects=${only})`)
     near(where(o), [3, 4, 7])
   })
 
@@ -166,10 +166,10 @@ const suite = () => {
     cdcc.set(ctx, 'scene.units.fps', 10)
     cdcc.set(ctx, 'scene.frame', 5)
     near(where(o), [1, 2, 3.5])
-    const only = cdcc.blockIdText(ctx, [o])
+    const only = refList([o])
     cdcc.invoke(
       ctx,
-      `core.object.applyDelta(kind='TRANSLATE' vector=(1, 2, 3) pivot=(4, 5, 6) axis=(0, 1, 0) angle=0.5 objects="${only}")`
+      `core.object.applyDelta(kind='TRANSLATE' vector=(1, 2, 3) pivot=(4, 5, 6) axis=(0, 1, 0) angle=0.5 objects=${only})`
     )
     near(where(o), [2, 4, 6.5])
     assert.deepEqual(seen, [
@@ -234,10 +234,10 @@ const suite = () => {
     run(() => ({}))
     near(where(o), [0, 0, 0])
 
-    const only = cdcc.blockIdText(ctx, [o])
+    const only = refList([o])
     const move = (f: () => unknown) => {
       solve = f
-      cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects="${only}")`)
+      cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects=${only})`)
     }
     assert.throws(() => move(boom), fails(StatusCode.Internal, /boom/))
     const coded = () => {
@@ -290,17 +290,36 @@ const suite = () => {
     const b = add('name="b"')
     const selected = () => [0, 1].slice(0, cdcc.get(ctx, 'scene.selectedObjects.length') as number)
       .map((i) => cdcc.get(ctx, `scene.selectedObjects[${i}].name`))
-    cdcc.invoke(ctx, `core.scene.select(objects="${cdcc.blockIdText(ctx, [b, a, b])}")`)
+    cdcc.invoke(ctx, `core.scene.select(objects=${refList([b, a, b])})`)
     assert.deepEqual(selected(), ['b', 'a'])
-    cdcc.invoke(ctx, `core.scene.select(mode='REMOVE' objects="${cdcc.blockIdText(ctx, [b])}")`)
+    cdcc.invoke(ctx, `core.scene.select(mode='REMOVE' objects=${refList([b])})`)
     assert.deepEqual(selected(), ['a'])
-    assert.equal(cdcc.invoke(ctx, `core.object.delete(objects="${cdcc.blockIdText(ctx, [b])}")`).count, 1)
+    assert.equal(cdcc.invoke(ctx, `core.object.delete(objects=${refList([b])})`).count, 1)
     assert.throws(() => cdcc.blockIdText(ctx, [b]), fails(StatusCode.NotFound, /no block/))
     cdcc.undo(ctx)
     assert.equal(cdcc.blockIdText(ctx, [a, b]).split(';').length, 2)
+    /* As values, the Refs themselves; and a command gives its objects back so. */
+    cdcc.run(ctx, 'core.scene.select', {mode: 'SET', objects: [b]})
+    assert.deepEqual(selected(), ['b'])
+    cdcc.run(ctx, 'core.scene.select', {mode: 'SET', objects: [a, b]})
+    assert.deepEqual(selected(), ['a', 'b'])
+    const copies = cdcc.run(ctx, 'core.object.duplicate', {objects: [a], select: false}).objects as Ref[]
+    assert.ok(copies.length === 1 && copies[0] instanceof Ref && copies[0].text !== a.text)
+    const given = cdcc.lastCommand(ctx)?.inputs.objects as Ref[]
+    assert.ok(given.length === 1 && given[0] instanceof Ref && cdcc.blockIdText(ctx, given) === cdcc.blockIdText(ctx, [a]))
+    cdcc.undo(ctx)
+    assert.throws(() => cdcc.run(ctx, 'core.scene.select', {objects: [a, undefined]}), fails(StatusCode.InvalidArgument, /objects\[1\]/))
+    /* The ids as text, which the input was: an invocation's text still reads them, for one release. A value
+     * doesn't. */
+    cdcc.invoke(ctx, `core.scene.select(mode='SET' objects="${cdcc.blockIdText(ctx, [b, a])}")`)
+    assert.deepEqual(selected(), ['b', 'a'])
     assert.throws(
       () => cdcc.invoke(ctx, 'core.object.delete(objects="nonsense")'),
-      fails(StatusCode.InvalidArgument, /objects/)
+      fails(StatusCode.InvalidArgument, /objects: expected a list/)
+    )
+    assert.throws(
+      () => cdcc.run(ctx, 'core.scene.select', {objects: cdcc.blockIdText(ctx, [a])}),
+      fails(StatusCode.TypeMismatch, /objects/)
     )
   })
 
@@ -429,8 +448,8 @@ const suite = () => {
       },
     })
     const o = add('name="o" location=(0, 2, 0)')
-    const only = cdcc.blockIdText(ctx, [o])
-    cdcc.invoke(ctx, `core.object.setTransformType(type="ts.more" objects="${only}")`)
+    const only = refList([o])
+    cdcc.invoke(ctx, `core.object.setTransformType(type="ts.more" objects=${only})`)
     const path = 'scene.objects["o"].transform'
     cdcc.set(ctx, `${path}.offset`, 4)
     cdcc.set(ctx, `${path}.axis`, 'X')

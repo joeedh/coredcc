@@ -78,7 +78,7 @@ void testHierarchy()
   /* A reparent within the document, by a command (it notifies). */
   d.ok(kSetObjectParentCommand,
        {{"parent", d.ptr(q)},
-        {"objects", PropValue::ofString(formatBlockId(d.rt, d.idOf(b)))},
+        {"objects", d.refsTo({b})},
         {"keepWorld", PropValue::ofBool(false)}});
   d.evaluate();
   test_assert(d.evaluatedAt(a, 101));
@@ -89,7 +89,7 @@ void testHierarchy()
   /* Its transform type changed: another node type. */
   d.ok(kSetObjectTransformTypeCommand,
        {{"type", PropValue::ofString(kFbxTransform)},
-        {"objects", PropValue::ofString(formatBlockId(d.rt, d.idOf(b)))}});
+        {"objects", d.refsTo({b})}});
   d.evaluate();
   test_assert(d.evaluatedAt(a, 11));
   const TransformState *gb = d.drivers->generatedState(d.idOf(b));

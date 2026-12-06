@@ -19,7 +19,7 @@ export function openDocument(): Session {
   return new Session(doc as unknown as Disposable, cd.scriptDocumentContext(doc) as Context)
 }
 
-/** A block's id as text, as `core.block.duplicate(blocks=...)` takes it, and its name. */
+/** A block's id as text (`blockIdText` gives the same for a Ref), and its name. */
 export interface BlockEntry {
   block: string
   name: string

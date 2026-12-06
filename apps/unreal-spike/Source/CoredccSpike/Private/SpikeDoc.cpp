@@ -5,6 +5,7 @@
 #include "CoredccIncludesBegin.h"
 #include "coredcc/api/ref_text.h"
 #include "coredcc/api/struct.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/object.h"
 #include "coredcc/scene/scene.h"
@@ -113,9 +114,7 @@ FVector FSpikeDoc::Where(BlockHandle Object) const
 	return FVector(W[12], W[13], W[14]);
 }
 
-std::string FSpikeDoc::Objects(std::initializer_list<BlockHandle> Handles) const
+PropValue FSpikeDoc::Objects(std::initializer_list<BlockHandle> Handles) const
 {
-	litestl::util::Vector<BlockId> Ids;
-	for (BlockHandle H : Handles) Ids.append(Lib->get(H)->id());
-	return formatBlockIds(*Rt, std::span<const BlockId>(Ids.data(), size_t(Ids.size())));
+	return blockList(*Lib, std::span<const BlockHandle>(Handles.begin(), Handles.size()));
 }

@@ -17,25 +17,9 @@ PropValue text(const std::string &s)
   return PropValue::ofString(s.c_str());
 }
 
-Vector<BlockHandle>
-handlesOf(CommandDoc &d, const PropertyBag &out, const char *name = "objects")
+Vector<BlockHandle> handlesOf(CommandDoc &d, const PropertyBag &out)
 {
-  Vector<BlockHandle> list;
-  Result<Vector<BlockId>> ids = parseBlockIds(d.rt, out.get(name)->asString().c_str());
-  test_assert(ids.ok());
-  for (int i = 0; ids.ok() && i < int(ids->size()); i++) {
-    list.append(d.lib->find((*ids)[i]));
-  }
-  return list;
-}
-
-std::string idsOf(CommandDoc &d, std::initializer_list<BlockHandle> handles)
-{
-  Vector<BlockId> ids;
-  for (BlockHandle h : handles) {
-    ids.append(d.idOf(h));
-  }
-  return formatBlockIds(d.rt, {ids.data(), size_t(ids.size())});
+  return d.refsOut(out, "objects");
 }
 
 /* ---- objects ---- */
@@ -91,9 +75,9 @@ void testObjects()
       }
     }
     const int members = int(d.sc().objects(*d.lib).size());
-    const std::string named_ = formatBlockIds(d.rt, {ids.data(), size_t(ids.size())});
+    const PropValue named_ = blockList({ids.data(), size_t(ids.size())});
     PropertyBag out = d.cycle(kDuplicateObjectCommand,
-                              {{"objects", text(named_)},
+                              {{"objects", named_},
                                {"children", PropValue::ofBool(children)},
                                {"select", PropValue::ofBool(select)}});
     const Vector<BlockHandle> copies = handlesOf(d, out);
@@ -262,7 +246,7 @@ void testAdd()
               d.sc().active(*d.lib) == p);
   d.redo();
   test_assert(heard == 2);
-  d.ok(kSelectSceneCommand, {{"objects", text(idsOf(d, {p}))}});
+  d.ok(kSelectSceneCommand, {{"objects", d.refsTo({p})}});
   test_assert(heard == 3);
   d.undo();
   test_assert(heard == 4);
@@ -287,21 +271,21 @@ void testLink()
   for (BlockHandle h : {a, b}) {
     d.lib->setFlag(h, BlockFlags::FakeUser, true);
   }
-  d.cycle(kLinkSceneCommand, {{"objects", text(idsOf(d, {b, a, b}))}});
+  d.cycle(kLinkSceneCommand, {{"objects", d.refsTo({b, a, b})}});
   Vector<BlockHandle> now = d.sc().objects(*d.lib);
   test_assert(now.size() == 3 && now[1] == b && now[2] == a);
   d.undo();
   test_assert(d.sc().objects(*d.lib).size() == 1);
-  test_assert(d.fails(kLinkSceneCommand, {{"objects", text(idsOf(d, {a, c}))}}).code() ==
+  test_assert(d.fails(kLinkSceneCommand, {{"objects", d.refsTo({a, c})}}).code() ==
               StatusCode::AlreadyExists);
-  test_assert(isError(d.fails(kLinkSceneCommand, {{"objects", text(idsOf(d, {a, s}))}}),
+  test_assert(isError(d.fails(kLinkSceneCommand, {{"objects", d.refsTo({a, s})}}),
                       StatusCode::FailedPrecondition,
                       "'s' isn't Transformable"));
-  test_assert(d.fails(kLinkSceneCommand, {{"objects", text("")}}).code() ==
+  test_assert(d.fails(kLinkSceneCommand, {{"objects", d.refsTo({})}}).code() ==
               StatusCode::FailedPrecondition);
   test_assert(d.fails(kLinkSceneCommand).code() == StatusCode::FailedPrecondition);
   test_assert(
-      d.fails(kLinkSceneCommand, {{"objects", text(idsOf(d, {a}))}, {"object", d.ptr(b)}})
+      d.fails(kLinkSceneCommand, {{"objects", d.refsTo({a})}, {"object", d.ptr(b)}})
           .code() == StatusCode::InvalidArgument);
   d.cycle(kLinkSceneCommand, {{"object", d.ptr(a)}});
   test_assert(d.sc().contains(*d.lib, a));

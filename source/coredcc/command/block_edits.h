@@ -23,8 +23,8 @@ namespace detail {
 /** The block a command's `block` input points into. FailedPrecondition when there is no
  * Library, or no such block. */
 Result<BlockHandle> blockInput(Context &ctx);
-/** The blocks that a command's `block` input and its `blocks` (formatBlockIds text) name,
- * each once. FailedPrecondition when there is no Library, none is named, or one isn't
+/** The blocks that a command's `block` input and its `blocks` (a list of pointers:
+ * lib/block_list.h) name, each once. FailedPrecondition when there is no Library, none is named, or one isn't
  * there. */
 Result<litestl::util::Vector<BlockHandle>> blocksInput(Context &ctx);
 Status registerBlockEdits(Runtime &rt);

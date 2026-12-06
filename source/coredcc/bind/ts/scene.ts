@@ -29,7 +29,7 @@ import type {ViewMath} from 'coredcc-gen/coredcc/ViewMath'
 import type {PropSubtype, UnitFamily} from './index.ts'
 import {run} from './run.ts'
 import {
-  bagToJs, check, checkCtx, inSlot, statusOf, sync, take, withValue, Ref, toJs, type Value, type Writable,
+  check, checkCtx, inSlot, list, statusOf, sync, take, withValue, Ref, toJs, type Value, type Writable,
 } from './core.ts'
 
 /** A place's status in SceneResults, the generated enum: the numbers cross as they are, one per place. */
@@ -369,7 +369,8 @@ export function newScene(ctx: Context, name: string): Ref {
 export function setScene(ctx: Context, scene: Ref | undefined) {
   check(cd.setScene(ctx, scene === undefined ? '' : scene.text))
 }
-/** For the `objects` input of commands. */
+/** The blocks' ids as text, with `;` between them. The `objects` and `blocks` inputs of commands take the
+ * Refs themselves, as an array. */
 export function blockIdText(ctx: Context, blocks: readonly Ref[]): string {
   return blocks.map((b) => take(cd.blockIdText(ctx, b.text), (s) => s)).join(';')
 }
@@ -431,12 +432,13 @@ export function sceneChildren(ctx: Context, object: Ref | undefined): Ref[] {
  * have it. Returns the outputs of core.object.setWorld. */
 export function setWorld(ctx: Context, objects: readonly Ref[], matrices: ArrayLike<number>, exact = false) {
   checkNumbers('setWorld', matrices, objects.length * 16)
-  const mode = exact ? 'EXACT' : 'CLOSEST'
-  const numbers = Array.from(matrices, String).join(' ')
-  const out = take(
-    cd.invoke(ctx, `core.object.setWorld(objects="${blockIdText(ctx, objects)}" matrices="${numbers}" mode="${mode}")`),
-    (bag) => bagToJs(ctx, bag)
-  )
+  const each = objects.map((_, i) => Array.from({length: 16}, (_, k) => Number(matrices[i * 16 + k])))
+  /* list(): two, three or four objects aren't a vector, and nor are their matrices. */
+  const out = run(ctx, 'core.object.setWorld', {
+    objects: list(objects),
+    matrices: list(each),
+    mode: exact ? 'EXACT' : 'CLOSEST',
+  })
   return out as {approximate: number; skipped: number}
 }
 /** Where an object is now. */

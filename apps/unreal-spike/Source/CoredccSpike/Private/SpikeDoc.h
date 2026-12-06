@@ -41,7 +41,7 @@ struct FSpikeDoc
 	/** Its world translation, as the scene computes it now. */
 	FVector Where(coredcc::BlockHandle Object) const;
 	/** The `objects` input that names these. */
-	std::string Objects(std::initializer_list<coredcc::BlockHandle> Handles) const;
+	coredcc::PropValue Objects(std::initializer_list<coredcc::BlockHandle> Handles) const;
 
 	std::unique_ptr<coredcc::Runtime> Rt;
 	std::unique_ptr<coredcc::Library> Lib;

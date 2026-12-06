@@ -5,9 +5,9 @@
  * are blocks.
  *
  * Those that take several objects work on the scene's selection, or on the objects that
- * the optional String input `objects` names: block ids as text (parseBlockIds), in that
- * order, with repeated ones ignored. Bad text is InvalidArgument, an id without a Live
- * block NotFound, and an object outside the scene FailedPrecondition.
+ * the optional List input `objects` holds pointers to (lib/block_list.h makes one), in
+ * that order, with repeated ones ignored. An absent item is InvalidArgument, a pointer
+ * to no Live block NotFound, and an object outside the scene FailedPrecondition.
  *
  * Objects that are hidden or unselectable by now stay selected, but the commands don't
  * work on them because of that: nobody sees them, or can take them out of the selection.
@@ -20,6 +20,7 @@
  */
 
 #include "coredcc/command/command.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/lib/pin.h"
 #include "coredcc/scene/pending_writes.h"
 #include "coredcc/scene/scene.h"
@@ -86,8 +87,8 @@ inline constexpr const char *kSetObjectRotationModeCommand =
 inline constexpr const char *kApplyObjectDeltaCommand = "core.object.applyDelta";
 /** The same as an Interactive command: see ApplyDelta. */
 inline constexpr const char *kDragObjectDeltaCommand = "core.object.dragDelta";
-/** `matrices`: 16 numbers, column by column, for each of `objects`, which must be given
- * and name none twice: where they are to be, parents first. `mode`: EXACT, or CLOSEST,
+/** `matrices`: a list with a Mat4 for each of `objects`, which must be given and hold
+ * none twice: where they are to be, parents first. `mode`: EXACT, or CLOSEST,
  * which the output `approximate` counts. Locked channels stay. */
 inline constexpr const char *kSetObjectWorldCommand = "core.object.setWorld";
 /** `flags` (HIDDEN, UNSELECTABLE), and whether they are `on`. */

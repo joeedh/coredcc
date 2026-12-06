@@ -60,7 +60,7 @@ struct Random {
   }
   PropValue named(BlockHandle h)
   {
-    return PropValue::ofString(formatBlockId(d.rt, d.idOf(h)));
+    return d.refsTo({h});
   }
 
   void edit()

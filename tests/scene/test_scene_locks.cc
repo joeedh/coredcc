@@ -245,8 +245,7 @@ void testFlags()
   const auto flags = [](ObjectFlags f) { return PropValue::ofFlags(uint32_t(f)); };
   d.cycle(kSetObjectFlagsCommand, {{"flags", flags(ObjectFlags::Unselectable)}});
   test_assert(d.obj(a).flags == ObjectFlags::Unselectable);
-  const PropValue both =
-      text(formatBlockId(d.rt, d.idOf(a)) + ";" + formatBlockId(d.rt, d.idOf(b)));
+  const PropValue both = d.refsTo({a, b});
   test_assert(
       !d.run(kSetObjectFlagsCommand, {{"flags", flags(ObjectFlags::Hidden)}}).ok());
   d.cycle(kSetObjectFlagsCommand,
@@ -261,16 +260,14 @@ void testFlags()
 
 /* ---- setWorld ---- */
 
-std::string numbers(const mat4d &m)
+/* The input `matrices`: a list with a Mat4 for each. */
+PropValue mats(std::initializer_list<mat4d> all)
 {
-  std::string out;
-  const double *d = m;
-  for (int i = 0; i < 16; i++) {
-    char buf[40];
-    snprintf(buf, sizeof(buf), "%.17g ", d[i]);
-    out += buf;
+  Vector<PropValue> items;
+  for (const mat4d &m : all) {
+    items.append(PropValue::ofComponents(PropValue::Type::Mat4, m));
   }
-  return out;
+  return PropValue::ofList(std::move(items));
 }
 
 void testSetWorld()
@@ -279,8 +276,8 @@ void testSetWorld()
   for (int k = 0; k < 40 * coredcc_test::testScale(); k++) {
     CommandDoc d;
     Rand r(k);
-    Vector<BlockHandle> all;
-    std::string ids, matrices;
+    Vector<BlockHandle> all, moved;
+    Vector<PropValue> matrices;
     Vector<mat4d> want;
     for (int i = 0; i < 10; i++) {
       all.append(d.object(("o" + std::to_string(i)).c_str(), r.range(-3, 3)));
@@ -306,20 +303,19 @@ void testSetWorld()
         e[12 + c] = r.range(-5, 5);
       }
       want.append(m);
-      ids += (ids.empty() ? "" : ";") + formatBlockId(d.rt, d.idOf(all[i]));
-      matrices += numbers(m);
+      moved.append(all[i]);
+      matrices.append(PropValue::ofComponents(PropValue::Type::Mat4, m));
     }
-    if (ids.empty()) {
+    if (moved.size() == 0) {
       continue;
     }
-    PropertyBag out = d.cycle(kSetObjectWorldCommand,
-                              {{"objects", text(ids)}, {"matrices", text(matrices)}});
+    PropertyBag out = d.cycle(
+        kSetObjectWorldCommand,
+        {{"objects", d.refsTo(moved)}, {"matrices", PropValue::ofList(matrices)}});
     test_assert(out.get("approximate")->asInt() == 0 && out.get("skipped")->asInt() == 0);
     for (int i = 0; i < 10; i++) {
       const double *e = want[i];
-      if (e[15] == 1.0 &&
-          ids.find(formatBlockId(d.rt, d.idOf(all[i]))) != std::string::npos)
-      {
+      if (e[15] == 1.0 && moved.contains(all[i])) {
         test_assert(difference(d.stateOf(all[i]).world, want[i]) < 1e-9);
       }
     }
@@ -327,41 +323,49 @@ void testSetWorld()
 
   CommandDoc d;
   const BlockHandle a = d.object("a"), b = d.object("b");
-  const std::string ia = formatBlockId(d.rt, d.idOf(a)),
-                    ib = formatBlockId(d.rt, d.idOf(b));
   mat4d m;
   m.identity();
   static_cast<double *>(m)[12] = 4.0;
-  const std::string one = numbers(m);
-  const auto run = [&](const std::string &ids, const std::string &matrices) {
-    return d
-        .fails(kSetObjectWorldCommand,
-               {{"objects", text(ids)}, {"matrices", text(matrices)}})
+  const mat4d one = m;
+  const auto run = [&](const PropValue &objects, const PropValue &matrices) {
+    return d.fails(kSetObjectWorldCommand, {{"objects", objects}, {"matrices", matrices}})
         .code();
   };
-  test_assert(run(ia, "") == StatusCode::InvalidArgument);
-  test_assert(run("", "") == StatusCode::InvalidArgument);
-  test_assert(run(ia, one + "1") == StatusCode::InvalidArgument);
-  test_assert(run(ia, one + "x") == StatusCode::InvalidArgument);
-  test_assert(run(ia, "1x " + one) == StatusCode::InvalidArgument);
-  test_assert(run(ia + ";" + ia, one + one) == StatusCode::InvalidArgument);
-  test_assert(run(ia + ";" + ia, one) == StatusCode::InvalidArgument);
-  test_assert(run("what", one) == StatusCode::InvalidArgument);
-  std::string nan = one;
-  nan.replace(0, 1, "nan");
-  test_assert(run(ia, nan) == StatusCode::InvalidArgument);
-  std::string commas = one;
-  for (char &c : commas) {
-    c = c == ' ' ? ',' : c;
+  /* A matrix for each object, at least one object, and none twice. */
+  test_assert(run(d.refsTo({a}), mats({})) == StatusCode::InvalidArgument);
+  test_assert(run(d.refsTo({}), mats({})) == StatusCode::InvalidArgument);
+  test_assert(run(d.refsTo({a}), mats({one, one})) == StatusCode::InvalidArgument);
+  test_assert(run(d.refsTo({a, b}), mats({one})) == StatusCode::InvalidArgument);
+  test_assert(isError(d.fails(kSetObjectWorldCommand,
+                              {{"objects", d.refsTo({a, a})}, {"matrices", mats({one, one})}}),
+                      StatusCode::InvalidArgument,
+                      "objects: one is given twice"));
+  test_assert(run(d.refsTo({a, a}), mats({one})) == StatusCode::InvalidArgument);
+  /* What isn't a list of Mat4s doesn't get as far as the command: the set refuses it, a
+   * NaN as any Mat4 property does. */
+  {
+    const CommandDef *def = d.rt.ext<CommandRegistry>().find(kSetObjectWorldCommand);
+    PropertyBag in = def->newInputs();
+    mat4d nan = one;
+    static_cast<double *>(nan)[0] = NAN;
+    test_assert(in.set("matrices", mats({nan})).code() == StatusCode::OutOfRange);
+    test_assert(in.set("matrices", PropValue::ofString("1 0 0 0")).code() ==
+                StatusCode::TypeMismatch);
+    test_assert(in.set("matrices", PropValue::ofList({PropValue::ofVec3(1, 0, 0)})).code() ==
+                StatusCode::TypeMismatch);
+    test_assert(in.set("objects", PropValue::ofString("what")).code() ==
+                StatusCode::TypeMismatch);
+    /* Neither is given: both are required. */
+    test_assert(!d.ex->run(*d.ctx, *def, def->newInputs()).ok());
   }
-  d.ok(kSetObjectWorldCommand, {{"objects", text(ia)}, {"matrices", text(commas)}});
+  d.ok(kSetObjectWorldCommand, {{"objects", d.refsTo({a})}, {"matrices", mats({one})}});
   test_assert(d.obj(a).channels.get(0) == 4.0);
 
   must(writeLocks(*d.ctx, a, 1));
   static_cast<double *>(m)[12] = 9.0;
   static_cast<double *>(m)[13] = 6.0;
   PropertyBag held = d.ok(kSetObjectWorldCommand,
-                          {{"objects", text(ia)}, {"matrices", text(numbers(m))}});
+                          {{"objects", d.refsTo({a})}, {"matrices", mats({m})}});
   test_assert(held.get("approximate")->asInt() == 1 &&
               lengthOf(get(d.obj(a).channels, 0) - double3(4, 6, 0)) == 0.0);
   must(writeLocks(*d.ctx, a, 0));
@@ -370,19 +374,19 @@ void testSetWorld()
 
   /* A shear: EXACT leaves it out, CLOSEST counts it. */
   static_cast<double *>(m)[4] = 0.5;
-  const std::string sheared = numbers(m) + one;
+  const PropValue sheared = mats({m, one});
   PropertyBag out = d.ok(kSetObjectWorldCommand,
-                         {{"objects", text(ia + ";" + ib)},
-                          {"matrices", text(sheared)},
+                         {{"objects", d.refsTo({a, b})},
+                          {"matrices", sheared},
                           {"mode", PropValue::ofEnum(int64_t(SetWorldMode::Exact))}});
   test_assert(out.get("skipped")->asInt() == 1 && d.obj(b).channels.get(0) == 4.0);
   out = d.cycle(kSetObjectWorldCommand,
-                {{"objects", text(ia + ";" + ib)}, {"matrices", text(sheared)}});
+                {{"objects", d.refsTo({a, b})}, {"matrices", sheared}});
   test_assert(out.get("skipped")->asInt() == 0 && out.get("approximate")->asInt() == 1);
   test_assert(
       isError(d.fails(kSetObjectWorldCommand,
-                      {{"objects", text(ia)},
-                       {"matrices", text(numbers(m))},
+                      {{"objects", d.refsTo({a})},
+                       {"matrices", mats({m})},
                        {"mode", PropValue::ofEnum(int64_t(SetWorldMode::Exact))}}),
               StatusCode::FailedPrecondition,
               "'a'"));

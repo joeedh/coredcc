@@ -10,7 +10,7 @@ import {Ref, ScriptError, Session, StatusCode, type Context} from 'coredcc-scrip
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
-import './fixture.ts' /* loads the module or the addon */
+import {refList} from './fixture.ts' /* which loads the module or the addon */
 
 const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
   e instanceof ScriptError && e.code === code && re.test(e.message)
@@ -59,7 +59,7 @@ const suite = () => {
     cdcc.addDriverGraph(ctx, graph)
     assert.deepEqual(evaluatedAt(b), [3, 4, 5])
     assert.deepEqual(where(b), [3, 4, 5])
-    cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects="${cdcc.blockIdText(ctx, [a])}")`)
+    cdcc.invoke(ctx, `core.object.applyDelta(vector=(1, 0, 0) objects=${refList([a])})`)
     assert.deepEqual(evaluatedAt(b), [4, 4, 5])
     cdcc.undo(ctx)
     cdcc.undo(ctx)

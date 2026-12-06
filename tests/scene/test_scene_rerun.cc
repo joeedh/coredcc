@@ -290,23 +290,15 @@ PropValue text(const std::string &s)
   return PropValue::ofString(s.c_str());
 }
 
-std::string ids(CommandDoc &d, std::initializer_list<BlockHandle> handles)
-{
-  std::string s;
-  for (BlockHandle h : handles) {
-    s += (s.empty() ? "" : ";") + formatBlockId(d.rt, d.idOf(h));
-  }
-  return s;
-}
 
-std::string translation(double x)
+/* The input `matrices` for one object, at `x`. */
+PropValue translation(double x)
 {
-  std::string out;
+  double m[16];
   for (int i = 0; i < 16; i++) {
-    const double v = i == 12 ? x : (i % 5 == 0 ? 1.0 : 0.0);
-    out += std::to_string(v) + " ";
+    m[i] = i == 12 ? x : (i % 5 == 0 ? 1.0 : 0.0);
   }
-  return out;
+  return PropValue::ofList({PropValue::ofComponents(PropValue::Type::Mat4, m)});
 }
 
 /* Objects a, b, c in the scene, b selected; l is loose. */
@@ -339,7 +331,7 @@ std::vector<Case> cases()
        }},
       {"core.scene.unlink",
        [](AllDoc &d, BlockHandle, BlockHandle, BlockHandle c, BlockHandle) {
-         return In{{"objects", text(ids(d, {c}))}};
+         return In{{"objects", d.refsTo({c})}};
        }},
       {"core.scene.setActive",
        [](AllDoc &d, BlockHandle, BlockHandle, BlockHandle c, BlockHandle) {
@@ -348,42 +340,42 @@ std::vector<Case> cases()
       {"core.scene.select",
        [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle c, BlockHandle) {
          return In{{"mode", PropValue::ofEnum(0)} /* SET */,
-                   {"objects", text(ids(d, {a, c}))}};
+                   {"objects", d.refsTo({a, c})}};
        }},
       {"core.object.setParent",
        [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle c, BlockHandle) {
-         return In{{"parent", d.ptr(a)}, {"objects", text(ids(d, {c}))}};
+         return In{{"parent", d.ptr(a)}, {"objects", d.refsTo({c})}};
        }},
       {"core.object.setTransformType",
        [](AllDoc &d, BlockHandle, BlockHandle b, BlockHandle, BlockHandle) {
-         return In{{"type", text(kMatrixTransform)}, {"objects", text(ids(d, {b}))}};
+         return In{{"type", text(kMatrixTransform)}, {"objects", d.refsTo({b})}};
        }},
       {"core.object.setRotationMode",
        [](AllDoc &d, BlockHandle, BlockHandle b, BlockHandle, BlockHandle) {
          return In{{"mode", PropValue::ofEnum(trs::kQuaternionMode)},
-                   {"objects", text(ids(d, {b}))}};
+                   {"objects", d.refsTo({b})}};
        }},
       {"core.object.delete",
        [](AllDoc &d, BlockHandle, BlockHandle, BlockHandle c, BlockHandle) {
-         return In{{"objects", text(ids(d, {c}))}};
+         return In{{"objects", d.refsTo({c})}};
        }},
       {"core.object.applyDelta",
        [](AllDoc &d, BlockHandle a, BlockHandle b, BlockHandle, BlockHandle) {
          return In{{"vector", PropValue::ofVec3(1, 2, 3)},
-                   {"objects", text(ids(d, {a, b}))}};
+                   {"objects", d.refsTo({a, b})}};
        }},
       {"core.object.setFlags",
        [](AllDoc &d, BlockHandle, BlockHandle b, BlockHandle, BlockHandle) {
          return In{{"flags", PropValue::ofFlags(uint64_t(ObjectFlags::Hidden))},
-                   {"objects", text(ids(d, {b}))}};
+                   {"objects", d.refsTo({b})}};
        }},
       {"core.object.setLocks",
        [](AllDoc &d, BlockHandle, BlockHandle b, BlockHandle, BlockHandle) {
-         return In{{"channels", text("location.0")}, {"objects", text(ids(d, {b}))}};
+         return In{{"channels", text("location.0")}, {"objects", d.refsTo({b})}};
        }},
       {"core.object.setWorld",
        [](AllDoc &d, BlockHandle, BlockHandle b, BlockHandle, BlockHandle) {
-         return In{{"objects", text(ids(d, {b}))}, {"matrices", text(translation(7))}};
+         return In{{"objects", d.refsTo({b})}, {"matrices", translation(7)}};
        }},
   };
 }

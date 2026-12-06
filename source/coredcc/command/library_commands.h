@@ -2,9 +2,10 @@
 
 /** \file
  * Undoable ways to add blocks to a library:
- * - `core.block.duplicate(block=<Pointer> blocks="")` copies the block and those of
- * `blocks` (formatBlockIds text) together (lib/duplicate.h). Outputs the copies: `block`
- * is the first, and `blocks` all of them, in order. Registered by registerBlockCommands.
+ * - `core.block.duplicate(block=<Pointer> blocks=[])` copies the block and those of
+ * `blocks` (a list of pointers: lib/block_list.h) together (lib/duplicate.h). Outputs
+ * the copies: `block` is the first, and `blocks` all of them, in order, as such a list.
+ * Registered by registerBlockCommands.
  * - appendUndo, for a file's blocks.
  * Undo moves what they made to the history; redo brings it back with its ids. A block
  * that filled a MissingBlock is one again after the undo.

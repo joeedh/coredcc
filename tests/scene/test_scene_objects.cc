@@ -15,13 +15,22 @@ PropValue text(const std::string &s)
   return PropValue::ofString(s.c_str());
 }
 
-std::string ids(CommandDoc &d, std::initializer_list<BlockHandle> handles)
+/* `items`, with `last` behind them. */
+PropValue with(const PropValue &items, PropValue last)
 {
-  std::string s;
-  for (BlockHandle h : handles) {
-    s += (s.empty() ? "" : ";") + formatBlockId(d.rt, d.idOf(h));
+  Vector<PropValue> all;
+  for (size_t i = 0; i < items.listSize(); i++) {
+    all.append(items.listItem(i));
   }
-  return s;
+  all.append(std::move(last));
+  return PropValue::ofList(std::move(all));
+}
+
+PropValue refTo(const BlockId &id)
+{
+  StableRef ref;
+  ref.owner = OwnerKey::ofBlock(id);
+  return PropValue::ofPointer(ref);
 }
 
 std::string names(CommandDoc &d, const Vector<BlockHandle> &handles)
@@ -58,7 +67,7 @@ struct Five : CommandDoc {
     setParent(c, b);
     select({f});
   }
-  Result<PropertyBag> runCase(const Case &k, const std::string *objects)
+  Result<PropertyBag> runCase(const Case &k, const PropValue *objects)
   {
     const CommandDef *def = rt.ext<CommandRegistry>().find(k.command);
     PropertyBag bag = def->newInputs();
@@ -66,7 +75,7 @@ struct Five : CommandDoc {
       must(bag.set(name, value));
     }
     if (objects) {
-      must(bag.set("objects", text(*objects)));
+      must(bag.set("objects", *objects));
     }
     return ex->run(*ctx, *def, std::move(bag));
   }
@@ -103,11 +112,13 @@ void testSameAsSelected()
         chosen.append(s.idOf(h));
       }
       s.sc().setSelection(*s.lib, chosen);
-      std::string named;
-      for (BlockHandle h : pick(n)) {
-        named += formatBlockId(n.rt, n.idOf(h)) + ";";
+      Vector<BlockHandle> twice;
+      for (int pass = 0; pass < 2; pass++) {
+        for (BlockHandle h : pick(n)) {
+          twice.append(h);
+        }
       }
-      named += named; /* each twice, with a ';' at the end */
+      const PropValue named = n.refsTo(twice); /* each twice */
       const std::string before = n.describe();
       Result<PropertyBag> x = s.runCase(k, nullptr), y = n.runCase(k, &named);
       test_assert(x.ok() && y.ok());
@@ -157,42 +168,52 @@ void testRefusals()
     Five d;
     const BlockHandle outside = d.loose("outside"), shape = d.shapeBlock("shape", 1.0),
                       gone = d.object("gone");
-    const std::string goneId = ids(d, {gone});
+    const BlockId goneBlock = d.idOf(gone);
+    const std::string goneId = formatBlockId(d.rt, goneBlock);
     must(d.lib->markDeleted(gone));
-    const std::string good = ids(d, {d.a, d.e});
+    const PropValue good = d.refsTo({d.a, d.e});
+    BlockId unknown = d.idOf(d.a);
+    unknown.local.lo ^= 0x5555;
+    StableRef prefs;
+    prefs.owner = OwnerKey::ofRuntime(7);
     struct Bad {
-      std::string objects;
+      PropValue objects;
       StatusCode code;
-      const char *message;
+      std::string message;
     };
     const Bad bad[] = {
-        {"nonsense", StatusCode::InvalidArgument, "objects: "},
-        {good + ",", StatusCode::InvalidArgument, "objects: "},
-        {good + ";coredcc,12", StatusCode::InvalidArgument, "objects: "},
-        {good + ";;" + good, StatusCode::InvalidArgument, "objects: "},
-        {good + ";coredcc,0123456789abcdef0123456789abcdef",
+        /* An absent item, and a ref that isn't into a block, with their places. */
+        {with(good, PropValue()),
+         StatusCode::InvalidArgument,
+         "objects[2]: no block is given"},
+        {with(d.refsTo({d.a}), PropValue::ofPointer(prefs)),
+         StatusCode::InvalidArgument,
+         "objects[1]: not a block"},
+        {with(good, refTo(unknown)),
          StatusCode::NotFound,
-         "coredcc,0123456789abcdef0123456789abcdef"},
-        {good + ";" + goneId, StatusCode::NotFound, goneId.c_str()},
-        {good + ";" + ids(d, {outside}),
+         formatBlockId(d.rt, unknown)},
+        {with(good, refTo(goneBlock)), StatusCode::NotFound, goneId},
+        {d.refsTo({d.a, d.e, outside}),
          StatusCode::FailedPrecondition,
          "'outside': isn't in"},
-        {ids(d, {shape}) + ";" + good,
-         StatusCode::FailedPrecondition,
-         "'shape': isn't in"},
+        {d.refsTo({shape, d.a, d.e}), StatusCode::FailedPrecondition, "'shape': isn't in"},
     };
     for (const Bad &b : bad) {
       const std::string before = d.describe();
       const int steps = d.history->size();
       const Status s = d.runCase(k, &b.objects).status();
-      if (!isError(s, b.code, b.message)) {
-        fprintf(stderr, "%s(%s): %s\n", k.command, b.objects.c_str(), s.message());
+      if (!isError(s, b.code, b.message.c_str())) {
+        fprintf(stderr,
+                "%s(%s): %s\n",
+                k.command,
+                b.objects.toString().c_str(),
+                s.message());
       }
-      test_assert(isError(s, b.code, b.message));
+      test_assert(isError(s, b.code, b.message.c_str()));
       test_assert(d.describe() == before && d.history->size() == steps);
     }
     if (strcmp(k.command, kSelectSceneCommand) != 0) {
-      const std::string none;
+      const PropValue none = d.refsTo({});
       test_assert(isError(
           d.runCase(k, &none).status(), StatusCode::FailedPrecondition, "objects"));
     }
@@ -203,28 +224,28 @@ void testSelect()
 {
   Five d;
   enum { kSet, kAdd, kRemove, kToggle, kAll, kNone };
-  const auto select = [&](int m, const std::string &objects) {
-    d.cycle(kSelectSceneCommand,
-            {{"mode", PropValue::ofEnum(m)}, {"objects", text(objects)}});
+  const auto select = [&](int m, const PropValue &objects) {
+    d.cycle(kSelectSceneCommand, {{"mode", PropValue::ofEnum(m)}, {"objects", objects}});
     return selected(d);
   };
-  test_assert(select(kSet, ids(d, {d.e, d.a, d.e})) == "ea");
-  test_assert(select(kAdd, ids(d, {d.f, d.a, d.c})) == "eafc");
-  test_assert(select(kRemove, ids(d, {d.f, d.b, d.e})) == "ac");
-  test_assert(select(kToggle, ids(d, {d.c, d.b, d.c})) == "ab");
-  test_assert(select(kAdd, "") == "ab" && select(kSet, "").empty());
+  test_assert(select(kSet, d.refsTo({d.e, d.a, d.e})) == "ea");
+  test_assert(select(kAdd, d.refsTo({d.f, d.a, d.c})) == "eafc");
+  test_assert(select(kRemove, d.refsTo({d.f, d.b, d.e})) == "ac");
+  test_assert(select(kToggle, d.refsTo({d.c, d.b, d.c})) == "ab");
+  test_assert(select(kAdd, d.refsTo({})) == "ab" && select(kSet, d.refsTo({})).empty());
   /* ALL and NONE don't read it. */
-  test_assert(select(kAll, "nonsense") == "abcef" && select(kNone, "nonsense").empty());
+  const PropValue absent = with(d.refsTo({}), PropValue());
+  test_assert(select(kAll, absent) == "abcef" && select(kNone, absent).empty());
 
   d.obj(d.b).flags = ObjectFlags::Unselectable;
-  test_assert(select(kSet, ids(d, {d.a, d.b})) == "a");
+  test_assert(select(kSet, d.refsTo({d.a, d.b})) == "a");
   const PropertyBag selectOut = d.ok(kSelectSceneCommand,
                                      {{"mode", PropValue::ofEnum(kSet)},
-                                      {"objects", text(ids(d, {d.b, d.a, d.b, d.c}))}});
+                                      {"objects", d.refsTo({d.b, d.a, d.b, d.c})}});
   test_assert(selectOut.get("skipped")->asInt() == 1);
-  test_assert(select(kRemove, ids(d, {d.a, d.b, d.c})).empty());
+  test_assert(select(kRemove, d.refsTo({d.a, d.b, d.c})).empty());
   test_assert(isError(d.fails(kSelectSceneCommand,
-                              {{"object", d.ptr(d.a)}, {"objects", text(ids(d, {d.a}))}}),
+                              {{"object", d.ptr(d.a)}, {"objects", d.refsTo({d.a})}}),
                       StatusCode::InvalidArgument,
                       "both"));
 }
@@ -235,7 +256,7 @@ void testOthers()
   Five d;
   const CommandDef *def = d.rt.ext<CommandRegistry>().find(kDragObjectDeltaCommand);
   PropertyBag in = def->newInputs();
-  must(in.set("objects", text(ids(d, {d.e, d.a}))));
+  must(in.set("objects", d.refsTo({d.e, d.a})));
   must(d.ex->beginInteractive(*d.ctx, *def, std::move(in)));
   TransformDelta delta;
   delta.basis = quatd(0, 0, 0, 1);
@@ -250,17 +271,18 @@ void testOthers()
 
   test_assert(
       isError(d.fails(kSetObjectParentCommand,
-                      {{"parent", d.ptr(d.c)}, {"objects", text(ids(d, {d.e, d.a}))}}),
+                      {{"parent", d.ptr(d.c)}, {"objects", d.refsTo({d.e, d.a})}}),
               StatusCode::FailedPrecondition,
               "'c': is below one of the objects"));
   d.cycle(kSetObjectParentCommand,
-          {{"parent", d.ptr(d.c)}, {"objects", text(ids(d, {d.e}))}});
+          {{"parent", d.ptr(d.c)}, {"objects", d.refsTo({d.e})}});
   test_assert(d.lib->resolveRef(d.obj(d.e).parent.cell()) == d.c && selected(d) == "f");
 
-  /* As an invocation's text. */
-  const std::string call =
-      "core.object.applyDelta(vector=(0, 0, 7) objects=\"" + ids(d, {d.f}) + "\")";
-  must(invoke(*d.ctx, call).status());
+  /* As an invocation's text: a list of references. */
+  const std::string f = formatBlockId(d.rt, d.idOf(d.f));
+  const std::string ref = formatRef(d.rt, d.refsTo({d.f}).listItem(0).asPointer());
+  must(invoke(*d.ctx, "core.object.applyDelta(vector=(0, 0, 7) objects=[\"" + ref + "\"])")
+           .status());
   d.evaluate();
   test_assert(d.isAt(d.f, 5, 0, 7) && d.isAt(d.a, 1));
   /* The next one is about the selection again, though it gets the vector. */
@@ -268,6 +290,20 @@ void testOthers()
   must(invoke(*d.ctx, "core.object.applyDelta").status());
   d.evaluate();
   test_assert(d.isAt(d.f, 5, 0, 7) && d.isAt(d.a, 1, 0, 7));
+  /* And the ids as text, which `objects` was before it was a list: read for one release
+   * (the A2 plan, section 3.10). What isn't ids is refused, with the input's name. */
+  must(invoke(*d.ctx, "core.object.applyDelta(vector=(0, 0, 1) objects=\"" + f + "\")")
+           .status());
+  d.evaluate();
+  test_assert(d.isAt(d.f, 5, 0, 8));
+  for (const std::string &bad : {std::string("nonsense"), f + ",", f + ";;" + f}) {
+    const Status s =
+        invoke(*d.ctx, "core.object.applyDelta(vector=(0, 0, 1) objects=\"" + bad + "\")")
+            .status();
+    test_assert(isError(s, StatusCode::InvalidArgument, "objects: expected a list"));
+  }
+  must(invoke(*d.ctx, "core.scene.select(mode=SET objects=\"\")").status());
+  test_assert(selected(d).empty());
 }
 
 } // namespace

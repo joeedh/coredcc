@@ -76,6 +76,27 @@ struct CommandDoc : Doc {
     const StableRef *r = out.get(name)->tryPointer();
     return r ? lib->find(r->owner.block) : BlockHandle();
   }
+  /** Pointers to the blocks, as the inputs `objects` and `blocks` take them. */
+  PropValue refsTo(std::initializer_list<BlockHandle> handles)
+  {
+    return blockList(*lib, std::span<const BlockHandle>(handles.begin(), handles.size()));
+  }
+  PropValue refsTo(const Vector<BlockHandle> &handles)
+  {
+    return blockList(
+        *lib, std::span<const BlockHandle>(handles.data(), size_t(handles.size())));
+  }
+  /** The blocks of an output that is such a list. */
+  Vector<BlockHandle> refsOut(const PropertyBag &out, const char *name)
+  {
+    Result<Vector<BlockId>> ids = blockIdsOf(*out.get(name), name);
+    test_assert(ids.ok());
+    Vector<BlockHandle> handles;
+    for (const BlockId &id : ids.ok() ? *ids : Vector<BlockId>()) {
+      handles.append(lib->find(id));
+    }
+    return handles;
+  }
   void select(std::initializer_list<BlockHandle> handles)
   {
     Vector<BlockId> ids;

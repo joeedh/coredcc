@@ -853,6 +853,37 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
 
 namespace {
 
+/* Whether narrowed() would retype a pointer in `v`. A list is visited, not copied. */
+bool retypes(const StructHierarchy &h, const PropertyDef &def, const PropValue &v)
+{
+  if (!def.holdsPointer()) {
+    return false;
+  }
+  if (const StableRef *ref = v.tryPointer()) {
+    const StructId want = def.target() ? def.target()->target : StructId();
+    return want && ref->type && ref->type != want && h.isA(ref->type, want);
+  }
+  if (const ListMeta *m = def.listMeta();
+      m && m->item && v.type() == PropValue::Type::List)
+  {
+    const PropertyDef &item = *m->item;
+    if (item.kind() == PropKind::Pointer && !item.target()->target) {
+      return false; /* it takes any */
+    }
+    return !v.listEach(
+        [&](size_t, const PropValue &x) { return !retypes(h, item, x); });
+  }
+  if (const StructMeta *m = def.structMeta(); m && v.type() == PropValue::Type::Struct) {
+    for (size_t i = 0; i < v.structSize(); i++) {
+      const PropertyDef *f = m->find(v.structName(i).c_str());
+      if (f && f->holdsPointer() && retypes(h, *f, v.structValue(i))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /* `v` with each pointer whose struct inherits from its def's target typed as that target,
  * as far as `v` fits `def`; what doesn't fit is coerce's to refuse. */
 PropValue narrowed(const StructHierarchy &h, const PropertyDef &def, const PropValue &v)
@@ -899,7 +930,9 @@ coerce(const Runtime &rt, const PropertyDef &def, const PropValue &value)
   if (!h || !h->isA || def.isDynamic()) {
     return coerce(def, value);
   }
-  return coerce(def, narrowed(*h, def, value));
+  /* Most values need none, and narrowed() makes every list and struct again. */
+  return retypes(*h, def, value) ? coerce(def, narrowed(*h, def, value))
+                                 : coerce(def, value);
 }
 
 } // namespace coredcc

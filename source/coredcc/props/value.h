@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace litestl::binding {
 struct BindingBase;
@@ -152,6 +153,19 @@ public:
   /* ---- List: items are read by index, by value, or all at once as numbers ---- */
   size_t listSize() const;
   PropValue listItem(size_t i) const;
+  /** Each item in order, by reference, as `f(index, item)`, until `f` returns false;
+   * whether it reached the end. For a walk of a long list: listItem copies the item,
+   * which allocates for a Pointer, String or Mat4. The reference is good only inside
+   * the call. */
+  template <typename F> bool listEach(F &&f) const
+  {
+    using Fn = std::remove_reference_t<F>;
+    return listEachRaw(
+        [](void *fn, size_t i, const PropValue &item) {
+          return bool((*static_cast<Fn *>(fn))(i, item));
+        },
+        const_cast<void *>(static_cast<const void *>(&f)));
+  }
   /** Every item into `out`, which has listSize() places. False, with `out` unspecified,
    * unless each item is a Float or an Int. */
   bool listNumbers(std::span<double> out) const;
@@ -253,6 +267,7 @@ private:
   {
     return type_ == Type::List || type_ == Type::Struct || type_ == Type::Bytes;
   }
+  bool listEachRaw(bool (*f)(void *, size_t, const PropValue &), void *fn) const;
   /* The compound types' share of the above and of ==, hash and toString
    * (value_compound.cc). heap_ is their payload, counted and constant. */
   void *compoundShare() const;

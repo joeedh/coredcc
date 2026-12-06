@@ -5,6 +5,7 @@
 #include "coredcc/base/kit.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/history_block.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/lib/type_names.h"
 
 #include "litestl/binding/binding.h"
@@ -35,12 +36,16 @@ Result<BlockHandle> blockInput(Context &ctx)
 
 Result<litestl::util::Vector<BlockHandle>> blocksInput(Context &ctx)
 {
-  const std::string text = ctx.inputs()->get("blocks")->asString().c_str();
+  Result<litestl::util::Vector<BlockId>> ids =
+      blockIdsOf(*ctx.inputs()->get("blocks"), "blocks");
+  if (!ids.ok()) {
+    return ids.status();
+  }
   const PropValue *block = ctx.inputs()->get("block");
   const bool hasBlock = block->tryPointer() != nullptr;
   litestl::util::Vector<BlockHandle> out;
   litestl::util::Map<BlockHandle, bool> seen;
-  if (hasBlock || text.empty()) {
+  if (hasBlock || ids->size() == 0) {
     Result<BlockHandle> h = blockInput(ctx);
     if (!h.ok()) {
       return h.status();
@@ -51,11 +56,6 @@ Result<litestl::util::Vector<BlockHandle>> blocksInput(Context &ctx)
   Library *lib = ctx.library();
   if (!lib) {
     return Status::error(StatusCode::FailedPrecondition, "the Context has no Library");
-  }
-  Result<litestl::util::Vector<BlockId>> ids = parseBlockIds(ctx.runtime(), text);
-  if (!ids.ok()) {
-    return Status::error(ids.status().code(),
-                         (std::string("blocks: ") + ids.status().message()).c_str());
   }
   for (const BlockId &id : *ids) {
     const BlockHandle h = lib->find(id);
@@ -69,11 +69,7 @@ Result<litestl::util::Vector<BlockHandle>> blocksInput(Context &ctx)
       out.append(h);
     }
   }
-  if (out.size() == 0) {
-    return Status::error(StatusCode::FailedPrecondition,
-                         "block, blocks: no block is named");
-  }
-  return out;
+  return out; /* at least one: with neither given, `block` was asked for */
 }
 
 } // namespace detail

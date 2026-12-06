@@ -1,11 +1,11 @@
 #include "coredcc/command/library_commands.h"
 
-#include "coredcc/api/ref_text.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/command/history_block.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/lib/duplicate.h"
 
 #include "litestl/binding/binding.h"
@@ -83,9 +83,9 @@ struct DuplicateBlock {
     StableRef out;
     out.owner = OwnerKey::ofBlock(copies[0]);
     CDCC_TRY(ctx.outputs()->set("block", PropValue::ofPointer(out)));
-    const std::string text = formatBlockIds(
-        ctx.runtime(), std::span<const BlockId>(copies.data(), size_t(copies.size())));
-    return ctx.outputs()->set("blocks", PropValue::ofString(text.c_str()));
+    return ctx.outputs()->set(
+        "blocks",
+        blockList(std::span<const BlockId>(copies.data(), size_t(copies.size()))));
   }
   void undo(Context &ctx)
   {
@@ -221,9 +221,9 @@ Status detail::registerLibraryCommands(Runtime &rt)
   CommandDef duplicate(kDuplicateBlockCommand);
   duplicate.uiName("Duplicate Block")
       .input(PropertyDef::pointerProp("block", StructId()).access(PropAccess::Optional))
-      .input(PropertyDef::stringProp("blocks").defaultValue(PropValue::ofString("")))
+      .input(blockListProp("blocks").defaultValue(PropValue::ofList({})))
       .output(PropertyDef::pointerProp("block", StructId()))
-      .output(PropertyDef::stringProp("blocks"));
+      .output(blockListProp("blocks"));
   CDCC_TRY(addCommandOnce<DuplicateBlock>(rt, std::move(duplicate)));
   CommandDef append(kAppendLibraryCommand);
   append.uiName("Append").flags(CommandFlags::Private);

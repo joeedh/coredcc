@@ -67,8 +67,9 @@ private:
 
 /**
  * Registers the built-in block commands (idempotent):
- * - `core.block.delete(block=<Pointer to a block> blocks="" cascade=true)` deletes the
- * block, those of `blocks` (formatBlockIds text) and their preview, in one step. With
+ * - `core.block.delete(block=<Pointer to a block> blocks=[] cascade=true)` deletes the
+ * block, those of `blocks` (a list of pointers: lib/block_list.h) and their preview, in
+ * one step. With
  * `cascade=false` a non-empty cascade is FailedPrecondition naming the users. Undo
  * restores them all with their ids. Outputs `count`.
  * - `core.block.rename` and `core.block.unlinkRef` (block_edits.h).

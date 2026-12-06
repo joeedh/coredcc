@@ -29,9 +29,20 @@ void RecordDeleter::operator()(CommandRecord *r) const
   litestl::alloc::Delete(r);
 }
 
+/* What a bag's values keep outside themselves: a set of 100,000 blocks is 26 MB. */
+static uint64_t valueBytes(const PropertyBag &bag)
+{
+  uint64_t n = 0;
+  for (int i = 0; i < bag.size(); i++) {
+    n += bag.value(i).deepBytes();
+  }
+  return n;
+}
+
 uint64_t CommandRecord::byteSize() const
 {
   uint64_t n = const_cast<Owned<Command> &>(cmd_).get().byteSize();
+  n += valueBytes(inputs_) + valueBytes(outputs_);
   for (const CommandRecord *s : subs_) {
     n += s->byteSize();
   }

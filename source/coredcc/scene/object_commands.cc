@@ -1,7 +1,7 @@
 /* Commands that write what an object has: flags, locks, and world matrices. */
-#include "coredcc/api/ref_text.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/command/executor.h"
+#include "coredcc/lib/block_list.h"
 #include "coredcc/scene/channel_io.h"
 #include "coredcc/scene/object_command.h"
 #include "coredcc/scene/state_cache.h"
@@ -119,27 +119,6 @@ struct SetLocks : MaskCommand {
 
 /* ---- setWorld ---- */
 
-/* The numbers of a text, with spaces, commas or semicolons between them. */
-bool parseNumbers(const char *text, Vector<double> &out)
-{
-  const auto between = [](char c) {
-    return c == ' ' || c == ',' || c == ';' || c == '\n';
-  };
-  while (*text) {
-    if (between(*text)) {
-      text++;
-      continue;
-    }
-    char *end = nullptr;
-    out.append(std::strtod(text, &end));
-    if (end == text || (*end && !between(*end))) {
-      return false;
-    }
-    text = end;
-  }
-  return true;
-}
-
 struct SetWorld : ChangesCommand {
   struct Target {
     BlockHandle object;
@@ -162,18 +141,13 @@ struct SetWorld : ChangesCommand {
     if (!objects.ok()) {
       return objects.status();
     }
-    Vector<double> numbers;
-    const litestl::util::string text = ctx.inputs()->get("matrices")->asString();
-    if (!parseNumbers(text.c_str(), numbers)) {
-      return invalid("matrices: not numbers");
+    /* objectsOf has each block once, so a shorter answer is one given twice. */
+    if (size_t(objects->size()) != ctx.inputs()->get("objects")->listSize()) {
+      return invalid("objects: one is given twice");
     }
-    const litestl::util::string names = ctx.inputs()->get("objects")->asString();
-    Result<Vector<BlockId>> ids = parseBlockIds(ctx.runtime(), names.c_str());
-    if (!ids.ok() || ids->size() != objects->size()) {
-      return invalid("objects: one is named twice");
-    }
-    if (objects->size() == 0 || numbers.size() != objects->size() * 16) {
-      return invalid("matrices: there must be 16 numbers for each of the objects");
+    const PropValue &matrices = *ctx.inputs()->get("matrices");
+    if (objects->size() == 0 || matrices.listSize() != size_t(objects->size())) {
+      return invalid("matrices: there must be one for each of the objects");
     }
     const Library &lib = *ctx.library();
     HandleSet set;
@@ -185,10 +159,6 @@ struct SetWorld : ChangesCommand {
     for (int i = 0; i < int(objects->size()); i++) {
       Target t;
       t.object = (*objects)[i];
-      double *m = t.matrix;
-      for (int k = 0; k < 16; k++) {
-        m[k] = numbers[i * 16 + k];
-      }
       Result<detail::Ancestry::Place> place = ancestry.place(t.object);
       if (!place.ok()) {
         return detail::about(lib, t.object, place.status());
@@ -196,6 +166,13 @@ struct SetWorld : ChangesCommand {
       t.depth = place->parentDepth;
       out.append(t);
     }
+    matrices.listEach([&](size_t i, const PropValue &m) {
+      double *to = out[int(i)].matrix;
+      for (int k = 0; k < 16; k++) {
+        to[k] = m.component(k);
+      }
+      return true;
+    });
     std::stable_sort(out.data(),
                      out.data() + out.size(),
                      [](const Target &a, const Target &b) { return a.depth < b.depth; });
@@ -298,8 +275,9 @@ Status detail::registerObjectCommands(Runtime &rt)
   CommandDef world(kSetObjectWorldCommand);
   world.uiName("Set World Matrix")
       .flags(CommandFlags::RerunSafe)
-      .input(PropertyDef::stringProp("objects").access(PropAccess::NotRemembered))
-      .input(PropertyDef::stringProp("matrices").access(PropAccess::NotRemembered))
+      .input(blockListProp("objects").access(PropAccess::NotRemembered))
+      .input(PropertyDef::listProp("matrices", PropertyDef::mat4Prop("matrix"))
+                 .access(PropAccess::NotRemembered))
       .input(PropertyDef::enumProp("mode")
                  .item("CLOSEST", int64_t(SetWorldMode::Closest))
                  .item("EXACT", int64_t(SetWorldMode::Exact))

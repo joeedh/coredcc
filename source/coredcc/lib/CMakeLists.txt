@@ -5,6 +5,7 @@ coredcc_library(coredcc_lib
     attachment.cc
     bag_refs.cc
     bindings.cc
+    block_list.cc
     block_io.cc
     duplicate.cc
     gc.cc

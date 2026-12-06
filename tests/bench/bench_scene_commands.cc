@@ -96,8 +96,7 @@ struct Doc {
     for (int i = 0; i < n; i++) {
       out.append(lib->get(objects[size_t(i * step)])->id());
     }
-    return PropValue::ofString(
-        formatBlockIds(rt, {out.data(), size_t(out.size())}).c_str());
+    return blockList({out.data(), size_t(out.size())});
   }
   using In = std::vector<std::pair<const char *, PropValue>>;
   void run(const char *command, const In &in = {})
