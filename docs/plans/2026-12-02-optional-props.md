@@ -859,3 +859,7 @@ v6 hasn't been reviewed.
     missing-field record, `makeStruct`, struct defaults, `conformInputs`, LastUsedStore, component reads, the list
     commands, the override check both ways, cell members, field order, `readMember`, input metadata, the graph
     param getter, `sameTarget` and node Pointer params.
+  - **Fixed after landing (`aa6f522`, by the A2 session):** O2 gave the inventory test its golden file's path as
+    a compile definition, against `docs/debugging.md`'s "no string define may hold a path". The shared build cache
+    leaves the checkout's folder out of its key, so other checkouts failed once the O2 worktree was removed. CI
+    builds its own, so it passed. The path now comes from the test's environment.
