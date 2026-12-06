@@ -489,6 +489,11 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
     if (p.def.kind() == PropKind::Pointer && p.def.target()->target.isNull()) {
       return invalid(where + ": param '" + name + "' names no target struct");
     }
+    if (p.def.kind() != PropKind::Pointer && p.def.holdsPointer()) {
+      return invalid(where + ": param '" + name +
+                     "' holds pointers in a list or struct; a Pointer param is the one way " +
+                     "to refer to a block");
+    }
     if (p.weak && p.def.kind() != PropKind::Pointer) {
       return invalid(where + ": param '" + name + "' is weak, but isn't a pointer");
     }

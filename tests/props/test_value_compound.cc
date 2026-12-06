@@ -345,19 +345,22 @@ static void test_defs()
   test_assert(hasMsg(PropertyDef::structProp("s", std::move(same)).validate(),
                      "two fields are called 'a'"));
   test_assert(hasMsg(PropertyDef::bytesProp("b").maxSize(-1).validate(), "maxSize"));
-  /* A Pointer item must be Optional; and a pointer inside, at any depth, is refused until
-   * bags keep cells for them. */
+  /* A Pointer item must be Optional, at any depth. One that is, is a def like another:
+   * what would keep such a value refuses it, not validate. */
   test_assert(
       hasMsg(PropertyDef::listProp("l", PropertyDef::pointerProp("p", StructId{})).validate(),
              "a Pointer item def must be Optional"));
-  test_assert(hasMsg(PropertyDef::listProp(
-                         "l", PropertyDef::pointerProp("p", StructId{}).access(PropAccess::Optional))
-                         .validate(),
-                     "a pointer inside"));
+  const PropertyDef optPtr =
+      PropertyDef::pointerProp("p", StructId{}).access(PropAccess::Optional);
+  test_assert(PropertyDef::listProp("l", optPtr).validate().ok());
   Vector<PropertyDef> withPtr;
   withPtr.append(PropertyDef::listProp("targets", PropertyDef::pointerProp("p", StructId{})));
   const PropertyDef deepPtr = PropertyDef::structProp("s", std::move(withPtr));
   test_assert(deepPtr.holdsPointer() && !deepPtr.validate().ok());
+  Vector<PropertyDef> withOpt;
+  withOpt.append(PropertyDef::listProp("targets", optPtr));
+  const PropertyDef deepOpt = PropertyDef::structProp("s", std::move(withOpt));
+  test_assert(deepOpt.holdsPointer() && deepOpt.validate().ok());
   /* Too deep. */
   PropertyDef deep = PropertyDef::intProp("i");
   for (int i = 0; i < kValueMaxDepth + 1; i++) {

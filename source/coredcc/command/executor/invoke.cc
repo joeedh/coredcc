@@ -26,9 +26,7 @@ inputsFromInvocation(Context &ctx, const CommandDef &def, const Invocation &inv)
         continue;
       }
       const PropertyDef in = bag.resolvedDef(i);
-      Result<PropValue> v = in.kind() == PropKind::Pointer
-                                ? parsePointer(ctx, in, arg.value)
-                                : parseLiteral(rt, in, arg.value);
+      Result<PropValue> v = parseArgument(ctx, in, arg.value);
       if (!v.ok()) {
         return v.status();
       }

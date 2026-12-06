@@ -56,4 +56,12 @@ Result<PropValue> coercePointer(Runtime &rt, const PropertyDef &def, StableRef r
  */
 Result<PropValue> parsePointer(Context &ctx, const PropertyDef &def, const RawValue &raw);
 
+/**
+ * An invocation's argument as a value of `def`: parsePointer for a Pointer, parseLiteral
+ * for a def that holds no pointer, and for a List or Struct that holds some, a literal
+ * whose pointers are each read as parsePointer reads one. So an item of a list of pointers
+ * may be a datapath, and `""` is an absent item.
+ */
+Result<PropValue> parseArgument(Context &ctx, const PropertyDef &def, const RawValue &raw);
+
 } // namespace coredcc

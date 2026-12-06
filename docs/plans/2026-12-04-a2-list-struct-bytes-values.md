@@ -515,7 +515,7 @@ test (§13). Paths are under `source/coredcc/`.
 | V4 | **Built.** Scripts: the builders and facades, `toJs` and `fromJs`, the types, `PathReader`'s nested form, the catalog's item and field defs | On N-API and WASM: each kind there and back; the six writing rules and each listed change; an object from another realm, on the test app; a struct with a `__proto__` field; a list of 100,000 Floats and one of 100,000 Ints in one call each way, Ints past 2^53 exact; `get` then `set` of a list of enums at lengths 3 and 5; a command with a list input and a struct output, added to the test app's module and run from a script. `tests/wasm/spike.test.ts:152` and `:156` change |
 | V5a | **Built.** The datapath, whole values: members of the three kinds, `addField` for a kept `PropValue` and for vectors, undo and watchers of the whole member; such members on the test app, and the path reader's nested form read by a script | A member read and written whole, by C++ and by a script; a refused write leaves it; an Int too wide for the field; undo and redo; a watcher that hears a change and not an equal set; the path reader's list, struct and bytes |
 | V5b | **Built.** The datapath, inside a value: paths into a value and their metadata, watchers of them, the three list commands | `stops[2].position` and `stops[2].color[0]` read, written with undo and redo, and watched; OutOfRange at read time; a write of one item keeps the others; the metadata and kind name of a path into a value; a write into a value on a member with an undo handler of its own; insert (default, and a copy), remove and move with undo; static resolve and the typed TS paths |
-| P1a | Pointers inside a value that nothing stores (§3.9). Built after O2, rebased onto O3; pushed with O3 and P2 | A def with a pointer inside validates, and a Pointer item def that isn't Optional doesn't; an invocation with a list of refs and of paths, an absent item, a ref of a subtype, and one of another type refused; a layout argument with such a list, good and bad; a command with a list-of-pointers input and output run from C++ and from a script, with `undefined` in the array; a read-only member that gives a list of Refs, read whole and by index from C++ and a script; a settable member, `addField`, `BagRefs::setAt`, a node parameter and a graph extra with a pointer inside refused; the file writer still refuses one |
+| P1a | **Built, on branch `a2-p1`.** Pointers inside a value that nothing stores (§3.9). Rebased onto O3 when that is gated; pushed with O3 and P2 | A def with a pointer inside validates, and a Pointer item def that isn't Optional doesn't; an invocation with a list of refs and of paths, an absent item, a ref of a subtype, and one of another type refused; a layout argument with such a list, good and bad; a command with a list-of-pointers input and output run from C++ and from a script, with `undefined` in the array; a read-only member that gives a list of Refs, read whole and by index from C++ and a script; a settable member, `addField`, `BagRefs::setAt`, a node parameter and a graph extra with a pointer inside refused; the file writer still refuses one |
 | P1b | Pointers inside a value that a block keeps (§3.9): cells, files, the two views, undo. Not scheduled: when a block type needs it, after its own pressure test | Cells for a list of pointers; duplicate with targets inside and outside the set; append; the collector; a target deleted and brought back, with the item absent and then there again, the list's length unchanged; a save while it is deleted, loaded and saved again, for an entry a bag takes and one it doesn't; undo of a whole-list write over an absent item; a write of one item, and `core.list.insert`, with another item's target deleted, which is there again after the undo of its delete; pins of 100,000 blocks in linear time; a file read by a build without P1b |
 | P2 | Commands that take sets of blocks (§3.10). Built on P1a; pushed with O3 and P1a | Each changed command by list, and by the old text in an invocation; outputs are lists; undo and redo; forgedcc's and UberTopo's callers, by their sessions |
 | V7 | Times, and the feature review | Lists of 100,000 Ints and of 100,000 pointers: made, coerced, set in a bag, watched, saved, loaded, passed to a command from a script. What decides whether a list of numbers gets a flat payload (§7): more than 10 ms for any of those on the Int list |
@@ -883,6 +883,37 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
   - **`keptValue` no longer vouches for a change between a compound type and another,** but for a vector
     into a list, compared component by item.
   - **`addField` checks the field's type against the def's kind** where the member is declared.
+
+- **P1a** (2026-12-06, on branch `a2-p1`, not pushed: it goes up with O3 and P2): a list or struct that
+  holds pointers, as a command's input or output, an invocation's argument and a read-only member.
+  - **What changed in code is small.** O2 had built the rules and the script side already. P1a removed
+    `validate`'s refusal, taught the invocation's literals to read a pointer inside as `parsePointer` does
+    (`parseArgument`), made a layout's check of an argument recursive, and added the four refusals.
+  - **A script needed no change.** An array of Refs with `undefined` in it goes through `run` and back, and
+    the path reader reads a computed list, on N-API. The WASM run is CI's.
+  - **A node type with such a parameter was refused already,** by `ApiRegistry::add`, since a parameter
+    is a settable member. The check in `graph/node_type.cc` gives the message that says what to use.
+  - **A blank pointer literal needed no code:** `parseRef` of blank text is the null ref, which is
+    `Undefined`. A check written for it was dead, and a deliberate fault showed it.
+  - **`parseArgument` coerces without the Runtime:** each pointer comes from `parsePointer`, narrowed.
+    `parseLiteral`, which has no Context, coerces with the Runtime.
+  - **A C++ caller of a command narrows the list itself,** with `coerce(rt, def, value)`, or gives refs
+    with no type: `PropertyBag::set` has no Runtime. P2's `blockList` must do one of the two.
+  - **Found on the way, fixed on master (`aa6f522`):** `test_optional_inventory` had its golden file's path
+    in a compile definition, and the shared build cache gave this worktree an object file with a removed
+    worktree's path. The path is in the test's environment now (`docs/debugging.md`, "Build cache and
+    worktrees").
+  - **A mistake in the worktree, undone before any commit:** the new test file was written over an existing
+    one of the same name, `tests/command/test_command_pointers.cc`. It was restored from git, and the new
+    file is `test_command_pointer_lists.cc`.
+  - **Tests:** `tests/command/test_command_pointer_lists.cc` (defs and coerce, invocations, a run from
+    C++, members and refusals), and additions to the layout validation, graph API, props and script
+    suites. The test app's `testapp.echo` takes and gives `targets`, and its root has a computed
+    `sceneObjects`; the optional inventory has three new lines for them.
+  - **Nine deliberate faults:** eight caught. The ninth was the dead check above, which was removed. One
+    was caught only after a test's assertion was made to name the right message.
+  - **Results:** native-clang-debug 203 of 203; `native-msvc-debug` builds the changed targets with no
+    warnings; the pre-commit gate is in the commit's message.
 
 ## 13. Third pressure test: stage P1 (2026-12-06)
 A fresh agent had §3.9 as rewritten that day, the P1 row, plan 13's §4.5 and §10, and the code at master

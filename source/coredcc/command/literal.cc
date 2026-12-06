@@ -201,12 +201,13 @@ namespace {
 
 static_assert(kRawValueMaxDepth == kValueMaxDepth);
 
+/* `ctx` is null without one: a pointer is then a reference's text, and never a path. */
 Result<PropValue>
-literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw);
+literalValue(const Runtime &rt, Context *ctx, const PropertyDef &def, const RawValue &raw);
 
 /* A sequence as a list: each item is a literal of the item def. */
 Result<PropValue>
-listLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
+listLiteral(const Runtime &rt, Context *ctx, const PropertyDef &def, const RawValue &raw)
 {
   const ListMeta *m = def.listMeta();
   if (!raw.isSequence() || !m->item) {
@@ -214,7 +215,7 @@ listLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
   }
   litestl::util::Vector<PropValue> items;
   for (size_t i = 0; i < raw.items.size(); i++) {
-    Result<PropValue> v = literalValue(rt, *m->item, raw.items[i]);
+    Result<PropValue> v = literalValue(rt, ctx, *m->item, raw.items[i]);
     if (!v.ok()) {
       return detail::placedError(
           v.status(),
@@ -229,7 +230,7 @@ listLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
 /* A struct as a struct value: each field is a literal of the field's def. A field that
  * isn't given is left out, and coerce() gives it its default. */
 Result<PropValue>
-structLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
+structLiteral(const Runtime &rt, Context *ctx, const PropertyDef &def, const RawValue &raw)
 {
   const StructMeta *m = def.structMeta();
   if (raw.kind != RawValue::Kind::Struct) {
@@ -251,7 +252,7 @@ structLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
       sg.addTo(err);
       return err;
     }
-    Result<PropValue> v = literalValue(rt, *field, raw.items[i]);
+    Result<PropValue> v = literalValue(rt, ctx, *field, raw.items[i]);
     if (!v.ok()) {
       return detail::placedError(
           v.status(), std::string(def.apiName().c_str()) + "." + name, name);
@@ -263,8 +264,11 @@ structLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
 
 /* A literal as a value of the def's kind, whatever its range, items and length are. */
 Result<PropValue>
-literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
+literalValue(const Runtime &rt, Context *ctx, const PropertyDef &def, const RawValue &raw)
 {
+  if (ctx && def.kind() == PropKind::Pointer) {
+    return parsePointer(*ctx, def, raw);
+  }
   const int comps = componentCount(def.kind());
   if (comps > 1) {
     const std::string want = "expected a tuple of " + std::to_string(comps) + " numbers";
@@ -286,10 +290,10 @@ literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
     return PropValue::ofComponents(valueTypeFor(def.kind()), c);
   }
   if (def.kind() == PropKind::List) {
-    return listLiteral(rt, def, raw);
+    return listLiteral(rt, ctx, def, raw);
   }
   if (def.kind() == PropKind::StructValue) {
-    return structLiteral(rt, def, raw);
+    return structLiteral(rt, ctx, def, raw);
   }
   if (def.kind() == PropKind::Bytes) {
     if (raw.kind != RawValue::Kind::Bytes) {
@@ -391,13 +395,14 @@ literalValue(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
 Result<PropValue>
 parseLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
 {
-  Result<PropValue> v = literalValue(rt, def, raw);
-  return v.ok() ? coerce(def, *v) : v;
+  Result<PropValue> v = literalValue(rt, nullptr, def, raw);
+  /* With the Runtime, so that a ref of a struct that inherits from an item's is taken. */
+  return v.ok() ? coerce(rt, def, *v) : v;
 }
 
 Status checkLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
 {
-  return (def.isDynamic() ? literalValue(rt, def, raw) : parseLiteral(rt, def, raw))
+  return (def.isDynamic() ? literalValue(rt, nullptr, def, raw) : parseLiteral(rt, def, raw))
       .status();
 }
 
@@ -441,6 +446,20 @@ Result<PropValue> coercePointer(Runtime &rt, const PropertyDef &def, StableRef r
 {
   rt.ext<ApiRegistry>(); /* it fills the struct hierarchy coerce narrows by */
   return coerce(rt, def, PropValue::ofPointer(std::move(ref)));
+}
+
+Result<PropValue> parseArgument(Context &ctx, const PropertyDef &def, const RawValue &raw)
+{
+  Runtime &rt = ctx.runtime();
+  if (def.kind() == PropKind::Pointer) {
+    return parsePointer(ctx, def, raw);
+  }
+  if (!def.holdsPointer()) {
+    return parseLiteral(rt, def, raw);
+  }
+  /* Each pointer came from parsePointer, typed as its def's target already. */
+  Result<PropValue> v = literalValue(rt, &ctx, def, raw);
+  return v.ok() ? coerce(def, *v) : v;
 }
 
 } // namespace coredcc

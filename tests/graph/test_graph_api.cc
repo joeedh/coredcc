@@ -159,6 +159,18 @@ void testNodes()
   for (const char *part : {"coredcc.GraphNode:t.taken", "coredcc.GraphParams:t.taken"}) {
     test_assert(!d.rt.ext<ApiRegistry>().find(StructId::of(part)));
   }
+
+  /* A param can't hold pointers in a list: a node has a cell for a Pointer param only. */
+  NodeTypeDef refs("t.refs");
+  refs.output("value", "float");
+  refs.param(PropertyDef::listProp(
+      "things",
+      PropertyDef::pointerProp("thing", StructId()).access(PropAccess::Optional)));
+  Result<Owned<GraphKernel>> rk = makeKernel<FnKernel<scaleKernel>>(d.rt, "t.refs#kernel");
+  refs.kernel(std::move(rk).value());
+  Result<const NodeType *> refused = d.rt.ext<NodeTypeRegistry>().add(std::move(refs));
+  test_assert(hasCode(refused, StatusCode::InvalidArgument) &&
+              strstr(refused.status().message(), "a Pointer param is the one way"));
 }
 
 void testInterface()

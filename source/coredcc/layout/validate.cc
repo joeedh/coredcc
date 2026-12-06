@@ -309,11 +309,62 @@ private:
   Status
   argument(int i, const LayoutAttr &a, const PropertyDef &in, const InvocationArg &arg)
   {
-    const bool text = arg.value.asString() != nullptr;
-    if (in.kind() != PropKind::Pointer || !text) {
-      return checkLiteral(rt_, in, arg.value);
+    return value(i, a, in, arg.value, arg.name.c_str());
+  }
+
+  /* The pointers inside a list or struct argument, each as a pointer argument is checked;
+   * `name` is the place, for messages. False if `raw` isn't of the def's shape, which
+   * checkLiteral then says. */
+  bool inside(int i,
+              const LayoutAttr &a,
+              const PropertyDef &in,
+              const RawValue &raw,
+              const std::string &name,
+              Status &out)
+  {
+    if (const ListMeta *m = in.listMeta(); m && m->item && raw.isSequence()) {
+      const int64_t n = int64_t(raw.items.size());
+      if (n < m->minCount || n > m->maxCount) {
+        out = invalid(name + ": " + std::to_string(n) + " items, outside " +
+                      std::to_string(m->minCount) + " to " + std::to_string(m->maxCount));
+        return true;
+      }
+      for (size_t k = 0; k < raw.items.size() && out.ok(); k++) {
+        out = value(i, a, *m->item, raw.items[k], name + "[" + std::to_string(k) + "]");
+      }
+      return true;
     }
-    const std::string_view s = arg.value.scalar.text.c_str();
+    const StructMeta *st = in.structMeta();
+    if (!st || raw.kind != RawValue::Kind::Struct) {
+      return false;
+    }
+    for (size_t k = 0; k < raw.items.size() && out.ok(); k++) {
+      const PropertyDef *field = st->find(raw.names[k].c_str());
+      if (!field) {
+        return false;
+      }
+      out = value(i, a, *field, raw.items[k], name + "." + raw.names[k].c_str());
+    }
+    return true;
+  }
+
+  Status value(int i,
+               const LayoutAttr &a,
+               const PropertyDef &in,
+               const RawValue &raw,
+               const std::string &name)
+  {
+    const bool text = raw.asString() != nullptr;
+    if (in.kind() != PropKind::Pointer && in.holdsPointer() && !in.isDynamic()) {
+      Status s;
+      if (inside(i, a, in, raw, name, s)) {
+        return s;
+      }
+    }
+    if (in.kind() != PropKind::Pointer || !text) {
+      return checkLiteral(rt_, in, raw);
+    }
+    const std::string_view s = raw.scalar.text.c_str();
     const size_t first = s.find_first_not_of(" \t");
     /* Empty text is no pointer, which coerce refuses for one that isn't Optional: an
      * error here, as invoking it would be (plan 13 O3). */
@@ -347,7 +398,7 @@ private:
     const ApiStruct *st = rt_.ext<ApiRegistry>().find(want);
     return fits
                ? Status()
-               : invalid(std::string(arg.name.c_str()) + ": '" + std::string(s) +
+               : invalid(name + ": '" + std::string(s) +
                          "' isn't a " + (st ? st->name().c_str() : "struct of its type"));
   }
 

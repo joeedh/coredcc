@@ -62,6 +62,11 @@ struct LayoutWorld {
                 .input(optional(PropertyDef::pointerProp("any", StructId())))
                 .input(optional(PropertyDef::pointerProp("base", kIdBase)))
                 .input(optional(PropertyDef::pointerProp("brush", kBrush)))
+                .input(PropertyDef::listProp("picks",
+                                             PropertyDef::pointerProp("pick", kIdBase)
+                                                 .access(PropAccess::Optional))
+                           .countRange(0, 2)
+                           .defaultValue(PropValue::ofList({})))
                 .input(PropertyDef::intProp("amount").defaultValue(PropValue::ofInt(0)))
                 .input(PropertyDef::vecProp("offset", 3)
                            .defaultValue(PropValue::ofVec3(0, 0, 0)))
@@ -443,6 +448,28 @@ static void test_commands()
                                        : "any: expected a quoted reference or path"));
   }
   test_assert(w.issues("<layout>" + command("any='a..b'") + "</layout>").size() == 1);
+  /* A list of pointers: each item as a pointer argument is, with its place. */
+  test_assert(w.fine(command("picks=['objects[0].data', '']")));
+  test_assert(w.fine(command("picks=[" + quoted + "]") + command("picks=[]")));
+  test_assert(w.fine(command("picks=['data', ' ']"), "objects.active"));
+  test_assert(w.one(command("picks=['objects[0].data', 'tool']"),
+                    "<command> invocation: picks[1]: 'tool' isn't a IdBase",
+                    "invocation="));
+  test_assert(w.one(command("picks=['data']"),
+                    "<command> invocation: no member 'data' in LayoutRoot (at offset 0)",
+                    "invocation="));
+  test_assert(w.one(command("picks=['', '', '']"),
+                    "<command> invocation: picks: 3 items, outside 0 to 2",
+                    "invocation="));
+  test_assert(w.one(command("picks=['gone']"),
+                    std::string("<command> invocation: ") + kUnknown,
+                    "invocation=",
+                    LayoutSeverity::Warning));
+  for (const char *value : {"'objects[0].data'", "3", "[3]", "{a=1}"}) {
+    test_assert(
+        w.issues("<layout>" + command(std::string("picks=") + value) + "</layout>")
+            .size() == 1);
+  }
 }
 
 /* What the validator accepts runs. */
@@ -452,6 +479,7 @@ static void test_runs()
   Context ctx = w.s.ctx;
   for (const char *args : {"any='tool' brush='tool.activeBrush' base='objects[0].data'",
                            "any='' base=' '",
+                           "picks=['objects[0].data', '']",
                            "amount=3 offset=(1,2,3) mode=FAST"})
   {
     Result<PropertyBag> r = invoke(ctx, "test.take(" + std::string(args) + ")");
@@ -465,6 +493,9 @@ static void test_runs()
                            "any='data'",
                            "amout=3",
                            "offset=(1,2)",
+                           "picks=['objects[0].data', 'tool']",
+                           "picks=['', '', '']",
+                           "picks='objects[0].data'",
                            "mode=OTHER",
                            "any=3",
                            "any='\nnonsense'",

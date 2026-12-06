@@ -53,7 +53,8 @@ namespace lbt = litestl::binding::types;
 namespace {
 
 /* testapp.echo: gives back what it is given, for values that only commands carry so far
- * (a list, a struct value, bytes). `count` is how many faces there were. */
+ * (a list, a struct value, bytes, a list of pointers). `count` is how many faces there
+ * were. */
 struct EchoCommand {
   Status canRun(Context &) const
   {
@@ -61,7 +62,7 @@ struct EchoCommand {
   }
   Status exec(Context &ctx)
   {
-    for (const char *name : {"faces", "stops", "key", "modes"}) {
+    for (const char *name : {"faces", "stops", "key", "modes", "targets"}) {
       CDCC_TRY(ctx.outputs()->set(name, *ctx.inputs()->get(name)));
     }
     return ctx.outputs()->set(
@@ -97,12 +98,17 @@ Status registerEcho(Runtime &rt)
     stop.append(PropertyDef::floatProp("position").range(0, 1));
     stop.append(PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1));
     stop.append(PropertyDef::floatProp("tint").access(PropAccess::Optional));
-    const PropertyDef defs[4] = {
+    const PropertyDef defs[5] = {
         PropertyDef::listProp("faces", PropertyDef::intProp("face")),
         PropertyDef::listProp("stops", PropertyDef::structProp("stop", std::move(stop))),
         PropertyDef::bytesProp("key").maxSize(1 << 20),
         PropertyDef::listProp(
             "modes", PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1)),
+        /* An item whose target is gone is absent, so a Pointer item is Optional. */
+        PropertyDef::listProp(
+            "targets",
+            PropertyDef::pointerProp("target", StructId::of(kSceneObjectStruct))
+                .access(PropAccess::Optional)),
     };
     for (const PropertyDef &d : defs) {
       /* An input left out is the empty value (docs/optional-audit.md). */
@@ -363,6 +369,25 @@ private:
     s.addPointer(
         PropertyDef::pointerProp("scene", scene.target).access(PropAccess::Optional),
         std::move(scene));
+    /* A list of pointers that is computed at each read: nothing keeps it, so it needs no
+     * cells, and it has no setter. */
+    ValueAccessor objects;
+    objects.get = [](const PointerRef &, Context &ctx) {
+      litestl::util::Vector<PropValue> refs;
+      const Library *lib = ctx.library();
+      const Scene *in = lib ? Scene::of(*lib, ctx.scene()) : nullptr;
+      if (in) {
+        for (BlockHandle h : in->objects(*lib)) {
+          refs.append(coredcc::detail::pointerTo(*lib, h));
+        }
+      }
+      return PropValue::makeList(std::move(refs)).value();
+    };
+    s.add(PropertyDef::listProp(
+              "sceneObjects",
+              PropertyDef::pointerProp("object", StructId::of(kSceneObjectStruct))
+                  .access(PropAccess::Optional)),
+          std::move(objects));
     addEvaluated(s);
     CDCC_CHECK(reg.add(std::move(s)).ok(), "testapp: registering the root struct");
     Data *data = &data_;

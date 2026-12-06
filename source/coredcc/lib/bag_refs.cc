@@ -2,6 +2,7 @@
 
 #include "coredcc/base/text.h"
 
+#include <string>
 #include <utility>
 
 namespace coredcc {
@@ -38,6 +39,13 @@ RefCell &BagRefs::cell(std::string_view name)
 
 Status BagRefs::setAt(PropertyBag &bag, int index, const PropValue &value)
 {
+  if (bag.def(index).kind() != PropKind::Pointer && bag.def(index).holdsPointer()) {
+    /* There is one cell for a property, and none for the pointers inside a value. */
+    return Status::error(StatusCode::Unsupported,
+                         (std::string("'") + bag.def(index).apiName().c_str() +
+                          "': a block can't keep pointers inside a list or struct yet")
+                             .c_str());
+  }
   CDCC_TRY(bag.setAt(index, value));
   const char *name = bag.def(index).apiName().c_str();
   const StableRef *ref = blockPointer(bag.value(index));

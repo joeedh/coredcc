@@ -132,6 +132,7 @@ coredcc_test(test_command_documents SOURCES command/test_command_documents.cc DE
 coredcc_test(test_command_attachments SOURCES command/test_command_attachments.cc DEPS coredcc_command)
 coredcc_test(test_command_review SOURCES command/test_command_review.cc DEPS coredcc_command)
 coredcc_test(test_command_compound SOURCES command/test_command_compound.cc DEPS coredcc_command)
+coredcc_test(test_command_pointer_lists SOURCES command/test_command_pointer_lists.cc DEPS coredcc_command)
 coredcc_test(test_command_evaluating SOURCES command/test_command_evaluating.cc DEPS coredcc_command)
 coredcc_test(test_graph_values SOURCES graph/test_graph_values.cc DEPS coredcc_graph)
 coredcc_test(test_graph_node_types SOURCES graph/test_graph_node_types.cc DEPS coredcc_graph)

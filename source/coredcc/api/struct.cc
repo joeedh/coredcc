@@ -180,6 +180,11 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
       if (!m.value().get) {
         return fail("member '" + mname + "' has no getter");
       }
+      if (m.value().set && m.def().holdsPointer()) {
+        /* Nothing keeps cells for them, so the collector would free their targets. */
+        return fail("member '" + mname +
+                    "' holds pointers in a list or struct, which only a read-only member can");
+      }
       break;
     case MemberKind::Pointer:
       if (!m.pointer().get) {

@@ -38,7 +38,7 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   that is what a script is told for a path to a struct instance.
 - **An item def's own name is `item`,** whatever it was made with.
 - **Item and field defs** may be of any kind but Collection, a list's and a struct's included. They can't be
-  dynamic, and for now can't hold a Pointer at any depth: `validate` refuses such a def.
+  dynamic. One may be a Pointer, which nothing can store yet: see "Pointers inside a value".
 - **Optional** (plan 13, `plans/2026-12-02-optional-props.md` §4.5): a field of any kind may be Optional, and a
   Pointer field must be. Only a Pointer item def may be Optional, and it must be: an absent item is `Undefined`
   in its place, which only a pointer whose target can go away needs.
@@ -223,6 +223,42 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - They are registered with the block commands (`registerBlockCommands`), or alone with
   `registerListCommands`.
 
+## Pointers inside a value
+A list or struct may hold pointers when nothing stores it: a command's input or output, an invocation's
+argument, and a member that computes its value at each read.
+
+```cpp
+PropertyDef::listProp("objects",
+                      PropertyDef::pointerProp("object", StructId::of(kSceneObjectStruct))
+                          .access(PropAccess::Optional))
+```
+- **A Pointer item or field def must be Optional.** An absent item is `Undefined` in its place, and the list
+  keeps its length. An absent field is left out of the struct.
+- **In an invocation** an item is what a Pointer argument is: a datapath, a reference's text, or `""` for an
+  absent item. `inputsFromInvocation` reads it with `parseArgument` (`command/literal.h`).
+  ```
+  mesh.join(objects=['scene.objects["Cube"]', 'scene.active', ''])
+  ```
+  - `parseLiteral`, which has no Context, takes a reference's text or `""`, and never a path.
+  - A layout's validation checks each item as it checks a Pointer argument, and names the place:
+    `objects[1]: 'tool' isn't a SceneObject`.
+- **A ref typed as a struct that inherits from the item's target** is taken, typed as the target, wherever
+  the Runtime is at hand: an invocation, a script's `run`, `coerce(rt, def, value)`.
+  - **A `PropertyBag` has no Runtime.** A C++ caller that sets such a list on a command's inputs narrows it
+    first with `coerce(rt, def, value)`, or gives refs with no type. `PropertyBag::set` of a ref typed as a
+    subtype is TypeMismatch.
+- **From a script** it is an array of `Ref`s, with `undefined` for an absent item, each way.
+- **A read-only member may compute such a list.** It has a getter and no setter, and its Refs are made at
+  each read, as a Pointer member's target is.
+  - A path may end at an item: `sceneObjects[0]` reads the Ref, or `Undefined` for an absent item. Nothing
+    can follow it: read the Ref and use it.
+- **What would keep such a value refuses it,** because nothing holds a reference cell for a pointer inside
+  a value, so the collector wouldn't see it and a duplicate wouldn't remap it:
+  - `ApiRegistry::add`, for a member with a setter (InvalidArgument), `addField` for a kept field included;
+  - `BagRefs::setAt` (Unsupported), and the file writer (Unsupported);
+  - a graph node type's parameter, and a graph's stored extras.
+- A command's inputs hold their pointers as a Pointer input does: with no cell, pin or remapping.
+
 ## What it costs
 Measured with `node tools/bench.mjs values` on 2026-12-04, a release build on a machine that was busy with
 other builds, so the numbers are upper bounds.
@@ -263,7 +299,8 @@ other builds, so the numbers are upper bounds.
 | Scripts: reading and writing the values | works: see "From a script" below |
 | The datapath: a struct member of these kinds, read and written whole, with undo and watchers | works: see "On the datapath" below |
 | The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | works: see "Paths into a value" below |
-| A pointer inside a list or struct | refused by `validate`: stage P1, after the optional-properties plan |
+| A pointer inside a list or struct, as a command's input or output and as a computed member | works: see "Pointers inside a value" below |
+| A pointer inside a list or struct that a block or a settable member keeps | refused where it would be kept: stage P1b of the plan, not scheduled |
 | Remembered inputs and tool settings | never: a list, struct or bytes input starts each run at its default |
 
 - **An input of these kinds isn't remembered** because the next run without one would get the last set

@@ -378,11 +378,8 @@ Status validateCompound(const PropertyDef &def, std::string &why)
   if (defDepth(def, 0) > kValueMaxDepth) {
     return fail("nested more than " + std::to_string(kValueMaxDepth) + " levels");
   }
-  /* A bag keeps no cells for such pointers yet, so the collector would free their
-   * targets and a duplicate wouldn't remap them. */
-  if (def.holdsPointer()) {
-    return fail("a pointer inside a list or struct value isn't supported yet");
-  }
+  /* A pointer inside is a value nothing keeps: an input, an output, a computed member.
+   * What would store it refuses it (ApiRegistry::add, BagRefs, a file, a node param). */
   return Status();
 }
 

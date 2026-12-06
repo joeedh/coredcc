@@ -75,6 +75,8 @@ input core.stroke.apply.object Pointer->* required
 input core.stroke.apply.radiusIsWorld Bool required
 input core.stroke.apply.space Enum required
 input core.stroke.apply.symmetry Bool required
+item TestApp.sceneObjects[] Pointer->coredcc.SceneObject optional
+item testapp.echo.targets[] Pointer->coredcc.SceneObject optional
 member TestApp.activeItem Pointer->TestItem optional cell
 member TestApp.evaluated Pointer->coredcc.EvaluatedScene optional
 member TestApp.scene Pointer->coredcc.Scene optional
@@ -137,6 +139,7 @@ output testapp.echo.faces List implicit
 output testapp.echo.key Bytes implicit
 output testapp.echo.modes List implicit
 output testapp.echo.stops List implicit
+output testapp.echo.targets List implicit
 param scene.drive.bool.object Pointer->coredcc.SceneObject optional
 param scene.drive.float.object Pointer->coredcc.SceneObject optional
 param scene.drive.int.object Pointer->coredcc.SceneObject optional

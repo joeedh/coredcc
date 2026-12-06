@@ -231,7 +231,7 @@ private:
     if (e.unknownTag) {
       b_.fail(StatusCode::Unsupported, "a graph: a value of a type that isn't known");
     }
-    check(e.refs.size() == 0 && e.value.type() != PropValue::Type::Pointer,
+    check(e.refs.size() == 0 && !e.value.holdsPointer(),
           "a graph: a pointer among the values");
     return std::move(e.value);
   }

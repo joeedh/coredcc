@@ -407,3 +407,53 @@ test('large lists cross in one call each way', () => {
   assert.ok(refs[0] instanceof Ref && (refs[0] as Ref).text === cube.text)
   assert.ok(refs.length === 2 && refs[1] === undefined)
 })
+
+test('a list of pointers: a command takes and gives one, and a member computes one', () => {
+  cdcc.setScene(ctx, cdcc.newScene(ctx, 'Scene'))
+  const add = (name: string) => cdcc.invoke(ctx, `core.object.new(name="${name}")`).object as Ref
+  const a = add('a')
+  const b = add('b')
+  /* Which block a Ref is to, whatever struct it is typed as. */
+  const id = (r: Ref | undefined) => cdcc.blockIdText(ctx, [r as Ref])
+  /* An array of Refs is a list of pointers, and an absent item is `undefined` in its place. A Ref
+   * of an object goes into a list whose items are of the struct that objects inherit from. */
+  const out = echo({targets: list([a, undefined, b])}).targets as (Ref | undefined)[]
+  assert.equal(out.length, 3)
+  assert.ok(out[0] instanceof Ref && out[2] instanceof Ref && out[1] === undefined)
+  assert.equal(id(out[0]), id(a))
+  assert.equal(id(out[2]), id(b))
+  assert.deepEqual(echo({targets: []}).targets, [])
+  /* A length of two is a list here too: a Ref isn't a vector's component. */
+  assert.equal((echo({targets: [a, b]}).targets as Ref[]).length, 2)
+  /* By invocation: a path, a reference's text, and nothing. */
+  const text = JSON.stringify(b.text)
+  const inv = cdcc.invoke(ctx, `testapp.echo(targets=['scene.objects["a"]', '', ${text}])`).targets as (Ref | undefined)[]
+  assert.ok(inv.length === 3 && inv[1] === undefined)
+  assert.ok(id(inv[0]) === id(a) && id(inv[2]) === id(b))
+  /* What isn't an object is refused, with its place. */
+  const cube = cdcc.get(ctx, 'items["Cube"]') as Ref
+  assert.throws(
+    () => echo({targets: [a, cube, b]}),
+    (e: unknown) => e instanceof ScriptError && /targets\[1\]/.test(e.message)
+  )
+  assert.throws(() => echo({targets: [1, 2, 3, 4, 5]}), ScriptError)
+
+  /* The test app's `sceneObjects` is computed at each read, so it is read-only. */
+  const all = cdcc.get(ctx, 'sceneObjects') as Ref[]
+  assert.equal(all.length, 2)
+  assert.deepEqual(all.map(id), [id(a), id(b)])
+  assert.equal(cdcc.get(ctx, 'sceneObjects.length'), 2)
+  const first = cdcc.get(ctx, 'sceneObjects[0]') as Ref
+  assert.ok(first instanceof Ref && id(first) === id(a))
+  assert.throws(() => cdcc.set(ctx, 'sceneObjects', []), ScriptError)
+  const meta = cdcc.meta(ctx, 'sceneObjects')
+  assert.equal(meta.item?.name, 'item')
+  /* It is what the command takes, whole. */
+  assert.equal((echo({targets: all}).targets as Ref[]).length, 2)
+  /* The path reader gives the same. */
+  const reader = new cdcc.PathReader(ctx, ['sceneObjects', 'sceneObjects[1]'])
+  reader.read()
+  const read = reader.value(0) as Ref[]
+  assert.ok(read.length === 2 && read[1] instanceof Ref && read[1].text === all[1].text)
+  assert.equal((reader.value(1) as Ref).text, all[1].text)
+})

@@ -154,11 +154,10 @@ static void test_validate()
   ptrField.append(PropertyDef::pointerProp("target", StructId()));
   test_assert(hasMsg(PropertyDef::structProp("s", std::move(ptrField)).validate(),
                      "field 'target' is a Pointer, so it must be Optional"));
-  /* An Optional one is still refused, until bags keep cells for them (A2's P1). */
+  /* An Optional one is a def like another. */
   Vector<PropertyDef> optPtrField;
   optPtrField.append(optional(PropertyDef::pointerProp("target", StructId())));
-  test_assert(hasMsg(PropertyDef::structProp("s", std::move(optPtrField)).validate(),
-                     "a pointer inside"));
+  test_assert(PropertyDef::structProp("s", std::move(optPtrField)).validate().ok());
   /* A field of any kind may be Optional, but not with a default. */
   Vector<PropertyDef> optFields;
   optFields.append(optional(PropertyDef::floatProp("tint")));
