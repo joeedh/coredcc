@@ -1,6 +1,0 @@
-{
-  "comment": "The UberTopo commit the UberTopo spike builds against (P6b step 6), and its litestl gitlink, which is coredcc's own pin. tools/ubertopo-spike.mjs reads it; repository is relative to the coredcc checkout's parent directory.",
-  "repository": "UberTopo",
-  "commit": "0175d8a",
-  "litestl": "c88ed58"
-}

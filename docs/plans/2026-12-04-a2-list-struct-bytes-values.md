@@ -1055,8 +1055,8 @@ reasoning. It read code and compiled one file for sizes: `Heap` 400 bytes, `Stab
       commit for this window (`46b16a7`). The change to lists compiles and passes.
     - **It showed one assertion that P2 broke:** the history's bytes were equal to the journal's, and each
       record now also counts its `complex` pointer. The test says so now.
-    - **The spike was stale before P2,** in its pin and in two assertions about a failed undo. The task
-      list has it.
+    - **The spike was stale before P2,** in its pin and in two assertions about a failed undo. It was
+      retired on 2026-12-06 (the owner's decision); `9349aa1` is the last commit that has it.
     - **The Unreal spike is not built at all.**
   - **The same 100,000 blocks, timed again** (`node tools/bench.mjs values`, RelWithDebInfo):
 

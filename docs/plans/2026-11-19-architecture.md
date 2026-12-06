@@ -1272,7 +1272,8 @@ Each phase ends with tests passing on native. P1 onward also builds as `wasm-st`
 - A faberforge spike: a property sheet from a layout, and a gizmo tool, with a TS object
   implemented in TS through foreign vtables.
 - A ubertopo spike: commands delegating to `Editor<C>`. Done (P6b steps 6 and 7): it works on today's API, and
-  needs UberTopo's transaction ids, generations and `release` for barriers and memory.
+  needs UberTopo's transaction ids, generations and `release` for barriers and memory. The spike was retired on
+  2026-12-06: UberTopo has those ids and its own coredcc layer (`source/ubertopo/dcc/`).
 - `UnrealHistory` if the P4 spike succeeded. Done (P6b step 8).
 - The faberforge spike: objects, the gizmo and undo through faberforge's tool stack work (P6b steps 9 and 10);
   the property sheet is open.

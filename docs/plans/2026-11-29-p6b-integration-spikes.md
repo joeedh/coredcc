@@ -3,6 +3,9 @@
 - Status: steps 1 to 11 implemented (2026-11-29 and 30; coredcc branch `p6b-spikes`, faberforge branch
   `coredcc-spike`), and steps 1 to 5 reviewed ([report](../reports/feature-report-p6b-2026-11-30.md)). See "Outcome" at the end. Pressure-tested 2026-11-29 and revised (the summary is under
   "Pressure test", the full record in the appendix). The owner's answers are under "Decisions (user, 2026-11-29)".
+- **The UberTopo spike was retired on 2026-12-06** (the owner's decision): `apps/ubertopo-spike`,
+  `tools/ubertopo-spike.mjs` and `tools/ubertopo.json` are gone, and `9349aa1` is the last commit that has them.
+  UberTopo's own adapter (`source/ubertopo/dcc/`) replaced it. What this plan says of the spike is history.
 - Phase: the rest of P6 (architecture §14, "P6 — Integration"; task list row 11b). P6a, the N-API addon, is done
   ([plan](2026-11-28-p6a-napi-addon.md), [review](../reports/feature-report-napi-2026-11-28.md)).
 - Depends on: P6a's addon and TS layer; the P4 Unreal spike (`apps/unreal-spike/`, passed 11 of 11 checks, P4 plan

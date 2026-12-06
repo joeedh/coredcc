@@ -303,22 +303,18 @@ its DEC-023, which builds on DEC-020.
   `invalidateData`.
 
 ## UberTopo's Editor as coredcc commands
-`apps/ubertopo-spike/` (`node tools/ubertopo-spike.mjs`; P6b steps 6 and 7) builds coredcc inside UberTopo's
-host layout and runs coredcc commands over UberTopo's `Editor<double>` journal.
-- **The build:** UberTopo is added first and supplies litestl and its flags (`/fp:precise` on its TUs, none on
-  coredcc's, no `/arch:`, `-mfma` or `-march` anywhere); coredcc is added after it with `COREDCC_LITESTL_SYSTEM=OFF`.
-  coredcc's command, lib and scene-evaluation tests pass under those flags, and `coredcc_command` builds there
-  with `COREDCC_WERROR` on.
-- **The adapter, on today's UberTopo API:** a block type holding a `Complex<double>`, its journal and its editor,
-  and commands that undo and redo through the journal. Each transaction is labelled with its command's token, and
-  an undo checks that the journal's top is its own before undoing it.
-- **What works:** interleaving with object moves, drags (committed, cancelled, unmoved), an outside write (the
-  undo fails with `JournalStale`, the history drops it and what came after), a host's own commit (refused by the
-  label check), eviction and `clear`.
-- **What needs UberTopo's changes** (its delegated-undo plan, section 3.2): transaction ids and generations (the
-  barrier ABA case fails without them), `release(id)` (eviction and `clear` leave the journal holding every
-  transaction: 6 against coredcc's 3, so coredcc's budget counts 2,619 bytes of the journal's 5,238), and
-  `txn_bytes(id)` (the adapter estimates each record's size from the transaction's log and snapshot).
+UberTopo runs coredcc commands over its `Editor<double>` journal in its own repository: `source/ubertopo/dcc/`,
+built when its `UBERTOPO_COREDCC` option is on. Read that code for a working adapter.
+- **The build:** UberTopo is added first and supplies litestl and its flags; coredcc is added after it with
+  `COREDCC_LITESTL_SYSTEM=OFF`. coredcc's `host_litestl_werror` test builds that layout in every gate.
+- **The adapter:** a block type holding a `Complex<double>`, its journal and its editor, and commands that undo
+  and redo through the journal. A command holds a `{generation, id}` handle for each transaction it committed,
+  and an undo checks that the journal's top is its own before undoing it.
+- **A failed undo is rolled forward:** the executor redoes what it undid and sets a barrier (since `26a6f59`). A
+  host whose journal was written from outside answers that in `checkUndo`.
+- **History:** coredcc had a spike of this, `apps/ubertopo-spike` (P6b steps 6 and 7), on UberTopo's API before
+  it had transaction ids. It was retired on 2026-12-06, once UberTopo's own layer had replaced it; `9349aa1` is
+  the last commit that has it.
 
 ## Tools and the viewport
 - **One `ToolManager` per viewport**, given to the Context with `Context::setTools`. Call `shutdown` with a

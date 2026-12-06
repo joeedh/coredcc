@@ -419,8 +419,9 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Symptom:** `ctest -R "^(a|b)$"` run through `cmd.exe /c tools\devshell.cmd` failed with "'b$' is not
   recognized as an internal or external command".
 - **Cause:** cmd.exe reads the `|` in the regex as a pipe; Node's `spawnSync` doesn't quote it.
-- **Fix:** run `ctest.exe` directly (it needs no Developer environment): `tools/ubertopo-spike.mjs` takes it from
-  beside the `CMAKE_COMMAND` in `CMakeCache.txt`.
+- **Fix:** run `ctest.exe` directly (it needs no Developer environment). It sits beside the `CMAKE_COMMAND` that
+  `CMakeCache.txt` names, which is where the tool that hit this (the retired `tools/ubertopo-spike.mjs`) took it
+  from.
 
 ### An Unreal automation test fails although every check passed
 - **Symptom:** `Coredcc.History.S12` reported `Fail` with no failed `Test*` call; the log showed only the

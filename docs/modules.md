@@ -146,4 +146,3 @@ There is no tutorial yet. These tests are small and complete:
 - `tests/tool/tool_fixture.h`: a headless host of tools, driven by events.
 - `tests/wasm/spike.test.ts`, `scene.test.ts`, `ui.test.ts` and `tool.test.ts`: all of it from TypeScript.
 - `source/coredcc/testapp/`: a host, as a WASM module and as an N-API addon. `apps/unreal-spike/`: an Unreal Editor host of the history and the tools.
-  `apps/ubertopo-spike/`: commands over UberTopo's `Editor<double>`, built in UberTopo's host layout.

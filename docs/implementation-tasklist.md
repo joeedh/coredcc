@@ -24,7 +24,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 10 | [P5c scene evaluator](plans/2026-11-25-p5c-scene-evaluator.md) | P5c | 7, 9 | reviewed | [scene evaluator](reports/feature-report-scene-evaluator-2026-11-25.md) |
 | 10b | [Naming pass](plans/2026-11-26-naming-pass.md) (audit: [naming](reports/naming-audit-2026-11-26.md)) | before P6 | 8, 10 | reviewed | [naming pass](reports/feature-report-naming-2026-11-26.md) |
 | 11 | [P6a N-API addon](plans/2026-11-28-p6a-napi-addon.md) (risks: [appendix](plans/2026-11-28-p6a-napi-addon-risks.md)) | P6a, TA4 | 8, 10, 10b | reviewed | [N-API addon](reports/feature-report-napi-2026-11-28.md) |
-| 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
+| 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed; the UberTopo spike (steps 6 and 7) was retired on 2026-12-06, replaced by UberTopo's own `source/ubertopo/dcc/` | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
 | 12 | [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md) | after P6 | 11b | planned | — |
 | 12a | [A1: kits](plans/2026-12-01-a1-kits.md) | Track A, step 1 | 12 | done | 2026-12-01 |
 | 12b | [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md) | Track A, step 3 (G1–G5) | 12 | reviewed (2026-12-03): G1 `973b2e0`, G2 `a765d18`, G3 `baa564b`, G5 `a30a48f`, G4 `423f82d`, the review's fixes `260977d` | [render geometry](reports/feature-report-render-geometry-2026-12-03.md) |
@@ -164,16 +164,6 @@ then.
   - With it go its tests (`test_id_text` in `tests/command/test_command_pointer_lists.cc`, the end of
     `testOthers` in `tests/scene/test_scene_objects.cc`, "the objects input" in `tests/wasm/scene.test.ts`)
     and the lines about it in `docs/values.md`.
-- **The UberTopo spike is stale** (`apps/ubertopo-spike`, `tools/ubertopo-spike.mjs`; found 2026-12-06 while
-  checking A2's stage P2). No gate builds it, and UberTopo has its own coredcc integration since.
-  - **It doesn't build at its pin.** `tools/ubertopo.json` pins UberTopo `0175d8a`, whose litestl
-    (`c88ed58`) has no `litestl::alloc::tryAlloc`, which `lib/io/pack.cc` uses.
-  - **With the pin at UberTopo `46b16a7`** (its branch for the O3 window, not committed here) and
-    `--fetch-litestl`, it builds, and 44 of its 45 tests pass.
-  - **`test_ubertopo_spike_adapter` fails two assertions in `test_outside_write`.** They expect a failed
-    undo to drop the record, and since `26a6f59` (2026-12-02) a failed undo is rolled forward and a barrier
-    is set. The adapter probably wants a `checkUndo` that answers `HistoryLost` for a stale journal.
-  - **To decide:** move the pin and fix the adapter, or retire the spike.
 - **A smaller pointer in a list of blocks.** An item is 264 bytes, of which a pointer to a whole block needs
   the id's 16: a set of 100,000 objects is 26 MB in each record that holds it (the A2 plan's §12).
   - Either a ref without inline room for key segments, or a flat payload for a list whose items are all
