@@ -54,8 +54,8 @@ inline constexpr uint64_t kValueMaxParts = uint64_t(1) << 26;
  *
  * The `as*` accessors abort on the wrong type (a programmer error); the `try*` ones
  * return nothing instead. Read an Optional input or member with `try*` or isUndefined():
- * it may hold Undefined. A non-Optional one always holds a value of its kind (a Pointer
- * from plan 13's O3 on), so `as*` is right for it.
+ * it may hold Undefined. A non-Optional one always holds a value of its kind, Pointers
+ * included, so `as*` is right for it.
  */
 class PropValue {
 public:

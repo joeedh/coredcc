@@ -836,10 +836,12 @@ struct AddObject {
 
 /* A block given to a command, and one it gives back: decided apart
  * (docs/optional-audit.md), since an input may be left out where an output is always set.
+ * Each input made here may be: `object` when `objects` is given, or to clear the active
+ * object or select by mode; `parent` and `data` of a new object.
  */
 PropertyDef blockInputProp(const char *name)
 {
-  return PropertyDef::pointerProp(name, StructId());
+  return PropertyDef::pointerProp(name, StructId()).access(PropAccess::Optional);
 }
 
 PropertyDef blockOutputProp(const char *name)

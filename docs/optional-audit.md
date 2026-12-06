@@ -3,10 +3,10 @@
 The method of the audit in `docs/plans/2026-12-02-optional-props.md` §4.4, and its decisions. Paths are under
 `source/coredcc/`; line numbers are from coredcc master `2aadbec`.
 
-- **Status:** O2 decided the value inputs and outputs (below). The Pointer table covers defs in `source/` that
-  the plan's author read; O3 decides the rest of the Pointers from the inventory. The list of defs is the
-  golden file `tests/bind/optional_inventory.txt`, which `test_optional_inventory` compares against (plan
-  §4.4); this document keeps the decisions and their reasons.
+- **Status:** O2 decided the value inputs and outputs (below), and O3 the Pointers (the table at the end), with
+  the rules that enforce them. Every line of the inventory has a decision. The list of defs is the golden file
+  `tests/bind/optional_inventory.txt`, which `test_optional_inventory` compares against (plan §4.4); this
+  document keeps the decisions and their reasons.
 - **Decisions:** Optional (it can be empty in a valid state), required (an input that must be given), or
   non-Optional (a member or output that always has a target).
 
@@ -42,6 +42,8 @@ The method of the audit in `docs/plans/2026-12-02-optional-props.md` §4.4, and 
 - **The test-app host is built only as an N-API addon or WASM** (`testapp/CMakeLists.txt:6-20`), so the test
   compiles `testapp/host.cc`, `items.cc` and `boxes.cc` into itself, as the N-API addon does, and makes a
   host with `testapp::create` (`testapp/host.h`).
+- **It also checks the required inputs:** for every command, each input it lists as `required` is left out of
+  a `canRun` that gives the others, which must refuse naming it (plan O3's negative test for each).
 - **It can't see** defs that scripts register, kits that aren't loaded, commands that `tests/` fixtures
   register (about 90 value inputs without a default, for example `tests/command/command_fixture.h:385`,
   `:422-429`, which tests run with `newInputs()`, `tests/command/test_command_review.cc:690-691`), or
@@ -126,10 +128,54 @@ O3's; O2 changes no run.
   and `review.barrier`'s Ints, `test.needs`' `least` and `sticky`, `addon.late`'s `amount`). The others are
   always given, so the rule changes nothing for them.
 
+## Layouts (O3)
+
+`validateLayout` flags `x=""` in a command's invocation when `x` is a Pointer input that isn't Optional
+(`layout/validate.cc`, through `coercePointer`): invoking it is refused the same way, by `bagFor`, so the
+layout would hold a button that never runs. An Optional one takes `""` as unset. It doesn't flag a required
+input left out of an invocation: a remembered value may fill it, and `canRun` says so at run time.
+
+## Test fixtures (O3)
+
+Pointer defs in `tests/` that a test leaves empty became Optional: `test.take`'s inputs and outputs in
+`test_command_pointers.cc` and its inputs in `test_validate.cc` (each run gives one of them), the scene
+fixture's `plainData` and `anyData` (`tests/api/scene_fixture.h`), and the doc fixture's bag pointers `target`
+and `other` (`tests/lib/doc_fixture.h`), whose cells can be unlinked. Tests that ran a command without a
+required input now give it or expect the refusal (`test_scene_rerun`'s re-run rule, `test_scene_locks`'s
+`setFlags`, `test_graph_commands`' node add without a graph, the echo stops in `tests/wasm/values.test.ts`).
+
 ## Hosts: known cases
 
 Each host decides its own before it takes O2 and O3, and readies one commit for O3 with A2's P1a and P2, which are
-pushed together (plan §4.4).
+pushed together (plan §4.4). `docs/embedding.md` ("Optional properties") says what to do.
+
+### What each host sees from O3
+
+Found by reading their code at the time of O3 (2026-12-05); each host's own tests are the check.
+- **Every Pointer def that isn't marked** refuses `Undefined`: `""` for it in an invocation and `null` from a
+  script are InvalidArgument, a member getter that returns `PointerRef()` reads an Internal error, and a run
+  that leaves such an input out is refused in `start`: "'X' needs input 'y'".
+- **forgedcc:**
+  - `render.scene.setCamera`'s `camera` input: `setCamera(camera="")` is refused, so "leave the camera empty" no
+    longer works until it is Optional;
+  - Assign Material's `material` input likewise ("leave the material empty"), and its `target` input is
+    required: a run without it is refused before `canRun`;
+  - look_at's `object` input is required (its exec refuses an empty one anyway: Optional isn't needed), and its
+    `target` point (Vec3, no default) is required since O2's rule;
+  - the `camera` and slot `material` members have cells, so they must be Optional already (O2 refuses a cell
+    member that isn't when it registers);
+  - the host's `scene` member (`source/forgedcc/host/host.cc:110`) reads an Internal error without a scene
+    until it is Optional;
+  - the `object` outputs of Add Camera and Add Light, and New Material's `material`, are written last on every
+    success, so they may stay as they are.
+- **UberTopo:**
+  - `ubertopo.complex.drag`'s `block` input is required: a drag begun without one is refused in `start`;
+  - `ubertopo.complex.newObject`'s `parent` and `data` are required until marked Optional, and `select` (Bool,
+    no default) is required. Its exec copies all five into `core.object.new`, whose `parent` and `data` are
+    Optional now, so an unset one passes through as "given as unset";
+  - its `object` output is written last, from `core.object.new`'s, which always sets it;
+  - the test rig's edit commands (`dcc_rig.h:444-448`, `:462`) have Int inputs without a default that
+    `test_dcc_random.cc:391-397` leaves out on a re-run: those runs are refused now.
 
 ### UberTopo
 
@@ -163,12 +209,12 @@ forgedcc relies on "empty means none" (paths under `C:\dev\forgedcc`; master at 
 | `block` of rename, unlink-ref, attachment commands (`command/block_edits.cc:236`, `:241`, `command/attachment_commands.cc:346`) | `blockInput` fails on null (`command/block_edits.cc:27-31`) | required |
 | `graph` of graph edits (`graph/commands.cc:219`) and the driver commands (`drive/commands.cc:318`, `:322`) | "no such graph" in `canRun` (`graph/commands.cc:47-49`); InvalidArgument (`drive/commands.cc:45-50`) | required |
 | `scene` of scene duplicate (`scene/duplicate_commands.cc:277`) | null means the active scene (`:204`) | Optional |
-| scene duplicate's `scene` output (`scene/duplicate_commands.cc:281`), New Graph's `graph` output (`graph/commands.cc:241`) | to check: set on every successful run? | to decide |
+| scene duplicate's `scene` output (`scene/duplicate_commands.cc:281`), New Graph's `graph` output (`graph/commands.cc:241`) | written last on every successful run (`:246`; `graph/commands.cc:115`) | non-Optional |
 | `parent` of set-parent (`scene/transform_commands.cc:575`) | null clears (`:139-141`) | Optional |
 | `object` of the stroke command (`tool/stroke_command.cc:289`) | "no object" in exec (`:79-83`) | required |
-| `blockInputProp` inputs (`scene/membership_commands.cc`; O2 split `blockInputDef` in two) | `object` or `objects`; `parent` and `data` may be absent | Optional, per input |
-| New Scene's `scene` and Add Object's `object` outputs, made by `blockOutputProp` (`scene/membership_commands.cc`) | to check | to decide |
-| `scene` (`bind/document.cc:47`, `testapp/host.cc:226`), `activeObject` (`scene/scene.cc:619`), `parent`, `data`, `transform` (`scene/object_struct.cc:140-161`, `:216-238`), `group` (`graph/api.cc:693`), test app `other` and `activeItem` (`testapp/items.cc:143`, `:203`) | getters that can return nothing | Optional. O2 marked those with a cell (`activeObject`, `coredcc.Object`'s `parent` and `data`, `group`, `other`, `activeItem`), and `coredcc.SceneObject`'s `parent` and `data`, which `coredcc.Object` overrides and so must agree with |
+| `blockInputProp` inputs (`scene/membership_commands.cc`; O2 split `blockInputDef` in two): link's, select's and set-active's `object`, Add Object's `parent` and `data` | `object` or `objects`; set-active without one clears the active object; select by mode needs none; `parent` and `data` may be absent | Optional (each of them, so the helper marks them) |
+| New Scene's `scene` and Add Object's `object` outputs, made by `blockOutputProp` (`scene/membership_commands.cc`) | written last on every successful run, after `CreatedBlocks` took the block | non-Optional |
+| `scene` (`bind/document.cc:47`, `testapp/host.cc:226`), `activeObject` (`scene/scene.cc:619`), `parent`, `data`, `transform` (`scene/object_struct.cc:140-161`, `:216-238`), `group` (`graph/api.cc:693`), test app `other` and `activeItem` (`testapp/items.cc:143`, `:203`) | getters that can return nothing | Optional. O2 marked those with a cell (`activeObject`, `coredcc.Object`'s `parent` and `data`, `group`, `other`, `activeItem`), and `coredcc.SceneObject`'s `parent` and `data`, which `coredcc.Object` overrides and so must agree with. O3 marked the rest: both roots' `scene` (empty without a scene) and both structs' `transform` (empty for a transform type that isn't registered) |
 | `activeAttributes` of `coredcc.ObjectData` (`scene/active_attributes.cc`, added 2026-12-03) | always a target: it answers for the block, with or without the attachment | non-Optional |
 | `block` of `core.attribute.setActive` (`scene/active_attributes.cc`, added 2026-12-03) | `blockInput` fails on null | required |
 | `evaluated` (`scene/evaluated.cc:208`) | null while the evaluated owner isn't registered (`:194`, `:206`) | Optional |

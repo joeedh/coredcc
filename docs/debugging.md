@@ -502,6 +502,19 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the message names both commands. In tests, a fake script
   command registered with the slots "canRun exec undo byteSize discard" has no redo.
 
+### "'X' needs input 'y'", "'X' left its output 'y' unset", or "y: needs a value (it isn't Optional)"
+- **Symptom:** a run, `canRun`, a redo or an interactive commit that worked before optional-props O3 fails
+  with one of these; or a datapath read of a pointer gives "the getter of 'y' returned no target".
+- **Cause:** only an Optional property may be absent (`docs/plans/2026-12-02-optional-props.md` §4.2-§4.3).
+  An input without an explicit default that isn't Optional must be given; an output like it must be written,
+  and not with `Undefined`; a Pointer member whose getter can give no target must be Optional.
+- **Fix:** decide the def (`docs/optional-audit.md`, "Deciding"): mark it `PropAccess::Optional` if it may
+  be empty in a valid state, give it an explicit default if the implicit one is meant, or give the input in
+  the caller. A test fixture's def is decided the same way. Regenerate the inventory's golden file
+  (`COREDCC_UPDATE_INVENTORY=1`) if the def is in `source/`.
+- **How to spot it next time:** the message names the command and the property. A required input is refused
+  before the command's `canRun` runs, so a breakpoint there is never hit.
+
 ### Undo fails with "undo: a group is open"
 - **Symptom:** every undo and redo fails with "a group is open" (or "a group is open until
   the interactive command ends"), and nothing changes.
@@ -588,7 +601,8 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 ### Scripted edits on Windows: CRLF and clang-format noise
 - **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
   line. Pass `newline='
-'`; to repair, `sed -i 's/$//' <file>`. `git diff --stat` showing every line of a
+'`; to repair, `sed -i 's/
+$//' <file>`. `git diff --stat` showing every line of a
   file changed is the sign.
 - **`clang-format -i` on a changed file reflows lines the change didn't touch:** much of `tests/` and some
   of `source/` aren't in its current form. Format only the lines you wrote, or drop the whitespace-only

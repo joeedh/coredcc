@@ -30,7 +30,15 @@ namespace coredcc {
  * - `canRun`: ok, or why not (FailedPrecondition with a reason for the UI).
  * - `exec`: does the work and captures what undo needs. On failure the executor undoes
  *   the sub-commands it ran, and the command is dropped without its own `undo`, so exec
- *   must leave nothing half-done.
+ *   must leave nothing half-done. It may read every required input with `as*`: a run
+ *   without one is refused before canRun.
+ * - Outputs: exec writes every output that isn't Optional and has no explicit default,
+ *   and never writes Undefined to one (the write is refused, and the refusal kept even
+ *   if exec ignores it). If an exec that returned ok got its outputs wrong, the executor
+ *   rolls back its sub-commands, calls its own `undo` once (RollForward::Off) and fails
+ *   the run; an interactive command's outputs are checked at commit, which cancels it.
+ *   So `undo` must cope with an exec that returned ok but stopped part-way: in practice,
+ *   write outputs last, after the edits they describe and the undo state for them.
  * - `undo`, and the optional `redo`. Without `redo`, redo runs `exec` again: right
  *   only for commands whose result depends on their inputs alone. Interactive
  *   commands must have `redo`. A failing `undo` (a sticky error) or `redo` must leave

@@ -44,7 +44,9 @@ Context makeContext(Runtime &rt, Library &lib, Root &root)
   scene.get = [](const PointerRef &, Context &ctx) {
     return coredcc::detail::blockRoot(ctx, ctx.scene());
   };
-  s.addPointer(PropertyDef::pointerProp("scene", scene.target), std::move(scene));
+  s.addPointer(
+      PropertyDef::pointerProp("scene", scene.target).access(PropAccess::Optional),
+      std::move(scene));
   rt.ext<LastUsedStore>().addCollectionTo(s);
   rt.ext<ToolSettingsStore>().addCollectionTo(s);
   addEvaluated(s);

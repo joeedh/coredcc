@@ -27,9 +27,18 @@ class LastUsedStore;
  *
  * - Input bags are checked against the def: a run gets `def.newInputs()` with the
  *   caller's set values copied in. Unknown names and values that don't coerce are
- *   InvalidArgument.
+ *   InvalidArgument. A required input (PropertyDef::isRequired) that wasn't given, or a
+ *   required field missing from a struct value given as one, is FailedPrecondition
+ *   ("'core.stroke.apply' needs input 'object'"), before the instance is made and before
+ *   its canRun; so canRun answers it too, and canRun and exec may read every required
+ *   input with `as*`. Sub-commands, instance runs and rerunHead are checked alike.
  * - A failed exec, or a sticky error left by it, undoes its sub-commands in reverse and
  *   returns the error. Nothing reaches the history.
+ * - After an exec returns ok, its outputs are checked (checkOutputs): a write of
+ *   Undefined to an output that isn't Optional was refused, or one with no explicit
+ *   default was left unset. Either fails the run: the sub-commands are rolled back and
+ *   the command's own `undo` runs (command.h). A redo that runs exec again is checked
+ *   the same way, and an interactive command at commit.
  * - Every instance the executor makes or takes is discarded exactly once, including
  *   one whose canRun refused.
  * - Sticky errors are collected after every slot call the executor makes and returned
@@ -104,8 +113,9 @@ public:
    * Either way a record that stays has the old record's history id.
    *
    * Refused before anything is undone for Interactive commands (their values come from
-   * the drag) and for commands made by runInstance (setValueUndo: their state isn't in
-   * the inputs), and when the old run's undo preflight refuses (a HistoryLost answer is
+   * the drag), for commands made by runInstance (setValueUndo: their state isn't in
+   * the inputs), when `newInputs` lacks a required input or field (as `run` would refuse
+   * it), and when the old run's undo preflight refuses (a HistoryLost answer is
    * returned as an error, with no barrier set).
    *
    * If undoing the old run fails and rolls forward, it stays at the head, applied, and
@@ -221,7 +231,9 @@ public:
   /** Records the open command. A sticky error left by the live phase cancels it
    * instead, and is returned. Then the command's `finishInteractive` slot, if it has
    * one, finishes the live edit; if that fails or leaves a sticky error, the command is
-   * cancelled too, and the error returned. Only then is the record pushed. */
+   * cancelled too, and the error returned. Then its outputs, which any phase may write,
+   * are checked (checkOutputs); wrong ones cancel it as well. Only then is the record
+   * pushed. */
   Status commit(Context &ctx);
   Status cancel(Context &ctx);
 
@@ -261,19 +273,31 @@ private:
    * NoUndo or UndoBarrier command. */
   bool neverRedone() const;
   /**
-   * After `rec`'s exec returned `ran`: fails the run if the exec made blocks itself
-   * (Library::addRecord or adopt) and `rec` has no redo slot or is a script command,
-   * unless neverRedone(). The sub-commands are rolled back, the command's own undo runs,
-   * and the blocks are deleted and destroyed (rerun-determinism plan §4.1).
+   * After `rec`'s exec returned ok in `ran`, fails the run when:
+   * - the exec made blocks itself (Library::addRecord or adopt) and `rec` has no redo
+   *   slot or is a script command, unless neverRedone() (`exempt`; rerun-determinism
+   *   plan §4.1);
+   * - or its outputs fail checkOutputs, unless it is an interactive command being begun,
+   *   whose outputs commit checks (plan 13 §4.3).
+   *
+   * One clean-up for both: the sub-commands are rolled back, the command's own undo runs
+   * once (with RollForward::Off; not for the outputs of a NoUndo or UndoBarrier command),
+   * and blocks the exec made directly are deleted and destroyed. The record is left to
+   * the caller: a run discards it, and a redo's history keeps it.
    */
-  Status checkMadeBlocks(Context &ctx, CommandRecord &rec, bool exempt, Status ran);
+  Status checkExec(Context &ctx, CommandRecord &rec, bool exempt, Status ran);
+  /** Why a command's outputs are wrong once it is done: a refused write of Undefined
+   * (PropertyBag::refused), or an output that isn't Optional and has no explicit default
+   * left unset. Ok when neither. */
+  static Status checkOutputs(const CommandDef &def, const PropertyBag &outputs);
   Result<PropertyBag> runTop(Context &ctx,
                              const CommandDef &def,
                              Owned<Command> cmd,
                              PropertyBag inputs,
                              uint64_t gesture);
   Status execRecord(Context &ctx, CommandRecord &rec);
-  /** exec with `rec` on the sub-command stack, where runSub is allowed. */
+  /** exec with `rec` on the sub-command stack, where runSub is allowed, then checkExec.
+   * The outputs are reset first, and their refused write cleared. */
   Status execFrame(Context &ctx, CommandRecord &rec);
   Result<PropertyBag> finish(Context &ctx, RecordPtr rec);
   Status busy(const char *what) const;

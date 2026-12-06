@@ -205,7 +205,10 @@ void addEvaluated(ApiStruct &root)
   a.get = [](const PointerRef &, Context &ctx) {
     return ctx.runtime().ext<ApiRegistry>().runtimeOwner(kEvaluatedOwner);
   };
-  root.addPointer(PropertyDef::pointerProp("evaluated", a.target), std::move(a));
+  /* Empty while the evaluated owner isn't registered. */
+  root.addPointer(
+      PropertyDef::pointerProp("evaluated", a.target).access(PropAccess::Optional),
+      std::move(a));
 }
 
 } // namespace coredcc

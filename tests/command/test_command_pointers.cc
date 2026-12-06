@@ -43,14 +43,16 @@ struct PointerWorld {
   Setup s;
   PointerWorld()
   {
+    /* Each run gives one of them, and the outputs echo the inputs: all Optional. */
+    const PropAccess opt = PropAccess::Optional;
     CommandDef def("test.take");
-    def.input(
-           PropertyDef::pointerProp("any", StructId()).access(PropAccess::SaveLastValue))
-        .input(PropertyDef::pointerProp("base", kIdBase))
-        .input(PropertyDef::pointerProp("brush", kBrush))
-        .output(PropertyDef::pointerProp("any", StructId()))
-        .output(PropertyDef::pointerProp("base", StructId()))
-        .output(PropertyDef::pointerProp("brush", StructId()));
+    def.input(PropertyDef::pointerProp("any", StructId())
+                  .access(PropAccess::SaveLastValue | opt))
+        .input(PropertyDef::pointerProp("base", kIdBase).access(opt))
+        .input(PropertyDef::pointerProp("brush", kBrush).access(opt))
+        .output(PropertyDef::pointerProp("any", StructId()).access(opt))
+        .output(PropertyDef::pointerProp("base", StructId()).access(opt))
+        .output(PropertyDef::pointerProp("brush", StructId()).access(opt));
     test_assert(addNativeCommand<TakePointers>(s.w.rt, std::move(def)).ok());
   }
   Result<PropertyBag> run(const std::string &args)
@@ -169,7 +171,8 @@ static void test_literals()
 {
   PointerWorld p;
   const Runtime &rt = p.s.w.rt;
-  const PropertyDef def = PropertyDef::pointerProp("p", StructId());
+  const PropertyDef def =
+      PropertyDef::pointerProp("p", StructId()).access(PropAccess::Optional);
   StableRef odd;
   odd.owner = OwnerKey::ofBlock(p.s.w.objectId(0));
   odd.key.append(KeySegment::stringKey("say \"hi\\\"\n"));

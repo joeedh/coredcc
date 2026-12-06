@@ -48,6 +48,7 @@ const odd: cdcc.Catalog = {
         {...int('openFlags'), kind: 'Flags', items: [{key: 'A', value: 1, uiName: ''}], dynamic: true},
         {...int('f'), kind: 'Flags'},
         {...int('p'), kind: 'Pointer', target: 'string'},
+        {...int('op'), kind: 'Pointer', target: 'a-b', access: ['Optional']},
         {...int('q'), kind: 'Pointer', targets: ['a-b', 'Kinds']},
         {...int('gone'), kind: 'Pointer', target: 'nowhere'},
         {...int('any'), kind: 'Pointer'},
@@ -62,7 +63,7 @@ const odd: cdcc.Catalog = {
       ],
     },
   ],
-  commands: [{id: 'a"\'b', uiName: '', flags: [], inputs: [int('in'), {...int('p'), kind: 'Pointer', target: 'a-b'}], outputs: [{...int('o'), access: ['Optional']}]}],
+  commands: [{id: 'a"\'b', uiName: '', flags: [], inputs: [int('in'), {...int('p'), kind: 'Pointer', target: 'a-b'}], outputs: [{...int('o'), access: ['Optional']}, {...int('r'), kind: 'Pointer', target: 'a-b'}]}],
 }
 writeFileSync(oddOut, generatePaths(odd))
 const text = generatePaths(cdcc.apiCatalog(session.ctx))

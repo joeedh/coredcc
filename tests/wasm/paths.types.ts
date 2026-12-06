@@ -87,8 +87,10 @@ check<Equal<ValueOf<TestApp['items']>, never>>(true)
 check<Equal<ValueOf<odd.Kinds['maybe']>, Int | undefined>>(true)
 check<Equal<ValueOf<odd.Kinds['new']>, NamedValue>>(true)
 check<Equal<ValueOf<odd.Kinds['m']>, number[]>>(true)
-check<Equal<ValueOf<odd.Kinds['p']>, RefTo<'string' | 'a b' | 'a-b'> | undefined>>(true)
-check<Equal<ValueOf<odd.Kinds['any']>, RefTo | undefined>>(true)
+/* Only an Optional pointer may be empty. */
+check<Equal<ValueOf<odd.Kinds['p']>, RefTo<'string' | 'a b' | 'a-b'>>>(true)
+check<Equal<ValueOf<odd.Kinds['any']>, RefTo>>(true)
+check<Equal<ValueOf<odd.Kinds['op']>, RefTo<'a-b'> | undefined>>(true)
 check<Equal<WritableOf<TestApp['strength']>, number | FloatValue>>(true)
 check<Equal<WritableOf<TestApp['mode']>, 'OBJECT' | 'EDIT' | number>>(true)
 check<Equal<WritableOf<TestApp['flags']>, readonly ('SELECT' | 'HIDE')[] | Int>>(true)
@@ -105,7 +107,7 @@ check<Equal<At<TestApp, 'items.weight'>['$no'] extends `a collection has ${strin
 check<Equal<At<TestApp, 'cuont'>['$no'], "no member 'cuont'">>(true)
 type OddCommand = odd.Commands['a"\'b']
 check<Equal<InputsOf<OddCommand>, {in?: Int; p?: RefTo<'a-b'> | null}>>(true)
-check<Equal<OutputsOf<OddCommand>, {o: Int | undefined}>>(true)
+check<Equal<OutputsOf<OddCommand>, {o: Int | undefined; r: RefTo<'a-b'>}>>(true)
 
 /* ---- paths ---- */
 

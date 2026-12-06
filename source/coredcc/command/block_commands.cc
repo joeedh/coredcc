@@ -439,7 +439,7 @@ Status registerBlockCommands(Runtime &rt)
     CommandDef del(kDeleteBlockCommand);
     del.uiName("Delete Block")
         .flags(CommandFlags::RerunSafe)
-        .input(PropertyDef::pointerProp("block", StructId()))
+        .input(PropertyDef::pointerProp("block", StructId()).access(PropAccess::Optional))
         .input(PropertyDef::stringProp("blocks").defaultValue(PropValue::ofString("")))
         .input(PropertyDef::boolProp("cascade").defaultValue(PropValue::ofBool(true)))
         .output(PropertyDef::intProp("count"));

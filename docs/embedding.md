@@ -411,6 +411,38 @@ undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
 - **A change made outside the history** (a `NoUndo` command, the host) to a listed block is lost when an earlier
   step is undone, as with `SnapshotUndo`.
 
+## Optional properties (migrating to optional-props O3)
+coredcc has one absent value, `Undefined`, and only a property marked `PropAccess::Optional` may hold it
+(`docs/plans/2026-12-02-optional-props.md`). O3 applies that to Pointers too, and enforces required inputs and
+outputs. It lands with A2's P1a and P2 (lists of pointers as inputs and outputs), so a host changes once. Its
+own known cases are in `docs/optional-audit.md`, "Hosts: known cases".
+- **Pointer defs.** Mark every Pointer that may be empty in a valid state `.access(PropAccess::Optional)`:
+  a member whose getter can return `PointerRef()`, an input that may be left out or given as `""`, a bag entry
+  whose cell can be unlinked. Left unmarked, such a pointer is refused:
+  - an input: `""` in an invocation and `null` from a script are InvalidArgument, and leaving it out is refused
+    in `start` ("'X' needs input 'y'");
+  - a member: a getter returning `PointerRef()` reads an Internal error, and `setValue(path, Undefined)` is
+    InvalidArgument;
+  - a bag read from a file: an `Undefined` for it is a `BagIssue`, and the entry stays unset.
+  A member with a `PointerAccessor::cell` must be Optional already (O2), and so must an override whose parent
+  struct's member is. A node type's Pointer params become Optional when it registers.
+- **Required inputs.** An input without an explicit `defaultValue` that isn't Optional must be given, whatever
+  its kind: `start` refuses the run before the command's `canRun`, so `canRun` answers no, and an instance
+  handed to `runInstance` or `runSub` is discarded. A remembered value counts as given. Give an explicit
+  default where the implicit one (`0`, `""`, an enum's first item, an empty list) is meant. Watch sub-runs of
+  an instance, which pass `def.newInputs()`, and `rerunHead` with fresh inputs: both are checked. A struct
+  value given as an input must have every required field ("'X' needs 'ramp.stops[1].position'").
+- **Outputs.** An output that isn't Optional and has no explicit default must be written by every exec that
+  returns ok, and never with `Undefined` (that write is refused, and the refusal is kept even if exec ignores
+  it). Otherwise the run fails: the sub-commands are rolled back and the command's own `undo` runs once. A
+  redo that runs exec again is checked the same way, and an interactive command at commit, which cancels it.
+  - So `undo` must cope with an exec that returned ok but stopped part-way. In practice, write outputs last,
+    after the edits they describe and their undo state (`command/command.h`). `BlockSnapshot` copes already.
+  - A `NoUndo` or `UndoBarrier` command's undo isn't called for its outputs: such a run fails and undoes
+    nothing, so write its outputs on every path.
+- **Finding them.** Run the host's tests: each rule fails loudly. `tests/bind/test_optional_inventory.cc`
+  lists a Runtime's Pointer defs and inputs without a default, and can be copied for a host's registries.
+
 ## Kits
 A kit is a unit of code that registers things with a Runtime under one id, and coredcc records which kit
 registered each thing. A host loads its kits with `rt.kits().add(def)`, registers its own things as a kit, and

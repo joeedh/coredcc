@@ -572,7 +572,7 @@ Status detail::registerTransformCommands(Runtime &rt)
   CommandDef parent(kSetObjectParentCommand);
   parent.uiName("Set Parent")
       .flags(CommandFlags::RerunSafe)
-      .input(PropertyDef::pointerProp("parent", StructId()))
+      .input(PropertyDef::pointerProp("parent", StructId()).access(PropAccess::Optional))
       .input(keepWorld())
       .input(detail::objectsInput())
       .output(approximate())

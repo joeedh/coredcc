@@ -93,6 +93,18 @@ public:
   Status reset(std::string_view name);
   void resetAll();
 
+  /** The first write of Undefined to an entry that isn't Optional that the bag refused
+   * since clearRefused(), or ok. Kept because C++ commands often ignore an output write's
+   * error: the executor fails a run whose outputs bag has one (plan 13 §4.3). */
+  const Status &refused() const
+  {
+    return refused_;
+  }
+  void clearRefused()
+  {
+    refused_ = Status();
+  }
+
   /** Bound opaque, with a copy constructor: scripts read bags through bind/'s
    * facades, and never write them (a recorded command's inputs are read again later). */
   static const litestl::binding::types::Struct<PropertyBag> *defineBindings();
@@ -111,6 +123,7 @@ private:
   Status notFound(std::string_view name) const;
 
   litestl::util::Vector<Entry> entries_;
+  Status refused_;
 };
 
 } // namespace coredcc

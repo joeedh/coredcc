@@ -252,11 +252,13 @@ static void test_coerce_other()
               StatusCode::OutOfRange);
   test_assert(!coerce(s, PropValue::ofInt(1)).ok());
 
-  /* A Pointer has no default, and validates: Undefined skips the round trip. Until the
-   * Optional marks, every Pointer takes Undefined. */
+  /* A Pointer has no default, and validates: Undefined skips the round trip. Only an
+   * Optional one takes Undefined. */
   const PropertyDef p = PropertyDef::pointerProp("target", StructId::of("Object"));
   test_assert(p.defaultValue().isUndefined() && p.validate().ok());
-  test_assert(coerce(p, PropValue())->isUndefined());
+  test_assert(coerce(p, PropValue()).status().code() == StatusCode::InvalidArgument);
+  test_assert(
+      coerce(PropertyDef(p).access(PropAccess::Optional), PropValue())->isUndefined());
   test_assert(!coerce(p, PropValue::ofString("objects[0]")).ok());
   StableRef obj;
   obj.owner = OwnerKey::ofRuntime(1);

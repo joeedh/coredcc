@@ -125,15 +125,16 @@ static void test_bag_payload()
   test_assert(e.bagRefs.value(e.bag, 1) == pointerTo(w.id(c)));
   test_assert(e.bagRefs.find("other")->target == w.id(b) &&
               e.bagRefs.value(e.bag, 3).asPointer().owner == OwnerKey::ofBlock(w.id(b)));
-  /* Unlinked: a null pointer, and no row. */
+  /* Unlinked: no pointer, and no row; it reads back as given unset. */
   w.data(back)->bagRefs.cell("target").target = BlockId();
   w.lib.noteRefsChanged();
   Result<BlockPayload> cut = writePayload(w.lib, back);
   test_assert(cut.ok() && cut->refs.size() == 3);
   const BlockHandle again = emptyDoc(w.lib, "again");
   test_assert(readPayload(w.lib, again, *cut).ok());
-  test_assert(*w.data(again)->bag.get("target") == PropValue() &&
-              w.data(again)->bag.isSet("target"));
+  const PropertyBag &read = w.data(again)->bag;
+  test_assert(*read.get("target") == PropValue() &&
+              read.givenUnset(read.indexOf("target")));
 
   /* Set behind the cells' back: it fails instead of losing the reference. */
   test_assert(w.data(again)->bag.set("extra", PropValue::ofString("x")).ok());

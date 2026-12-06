@@ -16,6 +16,11 @@ using litestl::util::Vector;
 
 namespace {
 
+PropertyDef optional(PropertyDef d)
+{
+  return d.access(PropAccess::Optional);
+}
+
 struct Nothing {
   Status canRun(Context &) const
   {
@@ -54,9 +59,9 @@ struct LayoutWorld {
         addNativeCommand<Nothing>(
             rt,
             CommandDef("test.take")
-                .input(PropertyDef::pointerProp("any", StructId()))
-                .input(PropertyDef::pointerProp("base", kIdBase))
-                .input(PropertyDef::pointerProp("brush", kBrush))
+                .input(optional(PropertyDef::pointerProp("any", StructId())))
+                .input(optional(PropertyDef::pointerProp("base", kIdBase)))
+                .input(optional(PropertyDef::pointerProp("brush", kBrush)))
                 .input(PropertyDef::intProp("amount").defaultValue(PropValue::ofInt(0)))
                 .input(PropertyDef::vecProp("offset", 3)
                            .defaultValue(PropValue::ofVec3(0, 0, 0)))
@@ -389,6 +394,18 @@ static void test_commands()
   test_assert(
       w.fine(command("any='tool' brush='tool.activeBrush' base='objects[0].data'")));
   test_assert(w.fine(command("brush='tool.brushes[0]' any='' base=' '")));
+  /* "" is no pointer, which one that isn't Optional refuses, as invoking it would. */
+  test_assert(
+      addNativeCommand<Nothing>(
+          w.rt,
+          CommandDef("test.need").input(PropertyDef::pointerProp("object", StructId())))
+          .ok());
+  test_assert(w.one("<command invocation=\"test.need(object='')\"/>",
+                    "<command> invocation: object: needs a value (it isn't Optional)",
+                    "invocation="));
+  test_assert(!invoke(w.s.ctx, "test.need(object='')").ok() &&
+              invoke(w.s.ctx, "test.need(object='')").status().code() ==
+                  StatusCode::InvalidArgument);
   test_assert(w.fine(command("base='data' any='mod'"), "objects.active"));
   test_assert(w.one(command("any='tool.strength'"),
                     "<command> invocation: 'tool.strength' isn't a struct",

@@ -315,6 +315,8 @@ private:
     }
     const std::string_view s = arg.value.scalar.text.c_str();
     const size_t first = s.find_first_not_of(" \t");
+    /* Empty text is no pointer, which coerce refuses for one that isn't Optional: an
+     * error here, as invoking it would be (plan 13 O3). */
     if (first == std::string_view::npos || s[first] == '@') {
       Result<StableRef> ref = parseRef(rt_, s);
       return ref.ok() ? coercePointer(rt_, in, std::move(*ref)).status() : ref.status();

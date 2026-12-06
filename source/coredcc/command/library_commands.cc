@@ -220,7 +220,7 @@ Status detail::registerLibraryCommands(Runtime &rt)
   CoreKitScope kitScope(rt);
   CommandDef duplicate(kDuplicateBlockCommand);
   duplicate.uiName("Duplicate Block")
-      .input(PropertyDef::pointerProp("block", StructId()))
+      .input(PropertyDef::pointerProp("block", StructId()).access(PropAccess::Optional))
       .input(PropertyDef::stringProp("blocks").defaultValue(PropValue::ofString("")))
       .output(PropertyDef::pointerProp("block", StructId()))
       .output(PropertyDef::stringProp("blocks"));

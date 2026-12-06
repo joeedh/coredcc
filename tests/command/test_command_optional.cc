@@ -432,13 +432,25 @@ static void test_bag_states_in_runs()
   test_assert(unset.set("pivot", PropValue()).ok());
   lu.apply(def, unset);
   test_assert(unset.givenUnset(0) && unset.value(0).isUndefined());
-  /* The executor's copy of the bag keeps it, and the record of a missing field. */
+  /* The executor's copy of the bag keeps the record of a missing field, so the run is
+   * refused on it, by canRun too, naming the field (O3). */
   Vector<PropValue> stops;
   stops.append(structOf({{"weight", PropValue::ofInt(1)}}));
   test_assert(
       unset.set("ramp", structOf({{"stops", PropValue::ofList(std::move(stops))}})).ok());
+  const Status refused = s.ex.canRun(s.ctx, def, unset);
+  test_assert(hasCode(refused, StatusCode::FailedPrecondition) &&
+              strcmp(refused.message(), "'test.probe' needs 'ramp.stops[0].position'") ==
+                  0);
+  test_assert(hasCode(s.ex.run(s.ctx, def, unset), StatusCode::FailedPrecondition));
+  test_assert(!g_unset && g_missing.empty()); /* exec never ran */
+  /* And it keeps "given as unset". */
+  stops = Vector<PropValue>();
+  stops.append(structOf({{"position", PropValue::ofFloat(1)}}));
+  test_assert(
+      unset.set("ramp", structOf({{"stops", PropValue::ofList(std::move(stops))}})).ok());
   test_assert(s.ex.run(s.ctx, def, unset).ok());
-  test_assert(g_pivot.isUndefined() && g_unset && g_missing == "ramp.stops[0].position");
+  test_assert(g_pivot.isUndefined() && g_unset && g_missing.empty());
   /* A run that gave it as unset doesn't erase what was remembered. */
   test_assert(*lu.get(def, "pivot") == PropValue::ofInt(5));
   /* Through an invocation, which applies the remembered values first. */

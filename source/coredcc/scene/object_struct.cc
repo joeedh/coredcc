@@ -162,7 +162,8 @@ ApiStruct sceneObjectStruct()
                   : PointerRef();
   };
   transform.target = StructId::of(TransformRegistry::kChannelsStruct);
-  st.addPointer(PropertyDef::pointerProp("transform", transform.target),
+  st.addPointer(PropertyDef::pointerProp("transform", transform.target)
+                    .access(PropAccess::Optional),
                 std::move(transform));
 
   ValueAccessor type;
@@ -243,7 +244,8 @@ ApiStruct objectStruct()
     return t ? PointerRef{&self(p).channels, t->structId(), OwnerKey()} : PointerRef();
   };
   transform.target = StructId::of(TransformRegistry::kChannelsStruct);
-  st.addPointer(PropertyDef::pointerProp("transform", transform.target),
+  st.addPointer(PropertyDef::pointerProp("transform", transform.target)
+                    .access(PropAccess::Optional),
                 std::move(transform));
 
   ValueAccessor type; /* also one that isn't registered */

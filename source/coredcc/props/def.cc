@@ -723,8 +723,7 @@ Result<PropValue> coerce(const PropertyDef &def, const PropValue &v)
                           ": a dynamic def must be resolved for its owner first")
                              .c_str());
   }
-  /* Every Pointer may be empty until the Pointers' Optional marks (plan 13, O3). */
-  if (v.isUndefined() && (def.isOptional() || def.kind() == PropKind::Pointer)) {
+  if (v.isUndefined() && def.isOptional()) {
     return v;
   }
   if (v.isUndefined() && def.kind() != PropKind::Collection) {

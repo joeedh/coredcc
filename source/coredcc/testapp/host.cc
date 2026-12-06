@@ -360,7 +360,9 @@ private:
     scene.get = [](const PointerRef &, Context &ctx) {
       return coredcc::detail::blockRoot(ctx, ctx.scene());
     };
-    s.addPointer(PropertyDef::pointerProp("scene", scene.target), std::move(scene));
+    s.addPointer(
+        PropertyDef::pointerProp("scene", scene.target).access(PropAccess::Optional),
+        std::move(scene));
     addEvaluated(s);
     CDCC_CHECK(reg.add(std::move(s)).ok(), "testapp: registering the root struct");
     Data *data = &data_;

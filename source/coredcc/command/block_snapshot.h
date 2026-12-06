@@ -23,6 +23,11 @@ namespace coredcc {
  * first sub-command, and `end(ctx)` last. When exec fails after a willChange, an `end`
  * that failed included, it calls `rollback` and returns the error.
  * - Forward the command's undo, redo, byteSize and discard to it.
+ * - The executor may call the command's undo after an exec that returned ok but got its
+ * outputs wrong (command.h). undo restores the before images, so that copes: also after
+ * an `end` that wasn't reached, and also when exec called `rollback` before returning ok,
+ * where the before images are restored a second time, and a third when the snapshot is
+ * discarded. Each restores the same state, so this is harmless.
  * - Blocks that the command makes aren't listed: CreatedBlocks undoes those. Blocks that
  * a sub-command makes or changes are edited in a later sub-command, not by this command
  * (CommandExecutor's guidance on sub-commands): its before images are taken before any

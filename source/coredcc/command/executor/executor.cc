@@ -46,6 +46,21 @@ conformInputs(const Runtime &rt, const CommandDef &def, const PropertyBag &given
   return bag;
 }
 
+/* Why `inputs` can't run `def`: a required input that wasn't given, or a required field
+ * missing from a struct value given as one (plan 13 §4.3, §4.5). Ok when nothing is. */
+Status missingInput(const CommandDef &def, const PropertyBag &inputs)
+{
+  const std::string missing = inputs.missingRequired();
+  if (missing.empty()) {
+    return Status();
+  }
+  const bool input = inputs.indexOf(missing) >= 0;
+  return Status::error(StatusCode::FailedPrecondition,
+                       ("'" + std::string(def.name().c_str()) + "' needs " +
+                        (input ? "input " : "") + "'" + missing + "'")
+                           .c_str());
+}
+
 /* Deletes and destroys the blocks a refused exec made, newest first, as CreatedBlocks
  * would on undo and discard: a filled MissingBlock is one again. One the command's own
  * undo already deleted is only destroyed. Failures go to the sticky error. */
@@ -177,12 +192,13 @@ Result<RecordPtr> CommandExecutor::start(Context &ctx,
                          "the Context belongs to another executor");
   }
   Result<PropertyBag> bag = conformInputs(rt_, def, inputs);
-  if (!bag.ok()) {
+  const Status refused = bag.ok() ? missingInput(def, *bag) : bag.status();
+  if (!refused.ok()) {
     if (cmd) {
       SlotScope slot(slotDepth_);
       cmd.get().discard();
     }
-    return bag.status();
+    return refused;
   }
   std::optional<StableRef> prefix;
   if (ctx.hasPrefix()) {
@@ -248,6 +264,9 @@ bool CommandExecutor::neverRedone() const
 
 Status CommandExecutor::execFrame(Context &ctx, CommandRecord &rec)
 {
+  /* "Left unset" means unset by this exec: a redo without a redo slot runs it again. */
+  rec.outputs().resetAll();
+  rec.outputs().clearRefused();
   const int savedDepth = slotDepth_;
   slotDepth_ = 0;
   stack_.append(&rec);
@@ -255,39 +274,76 @@ Status CommandExecutor::execFrame(Context &ctx, CommandRecord &rec)
   const bool exempt = neverRedone();
   stack_.pop_back();
   slotDepth_ = savedDepth;
-  return checkMadeBlocks(ctx, rec, exempt, std::move(s));
+  return checkExec(ctx, rec, exempt, std::move(s));
 }
 
-Status CommandExecutor::checkMadeBlocks(Context &ctx,
-                                        CommandRecord &rec,
-                                        bool exempt,
-                                        Status ran)
+Status CommandExecutor::checkOutputs(const CommandDef &def, const PropertyBag &outputs)
+{
+  const std::string id = def.name().c_str();
+  if (const Status &w = outputs.refused(); !w.ok()) {
+    return Status::error(
+        w.code(),
+        ("'" + id + "' wrote no value to an output that isn't Optional: " + w.message())
+            .c_str());
+  }
+  for (int i = 0; i < outputs.size(); i++) {
+    if (outputs.isRequired(i) && !outputs.wasSet(i)) {
+      return Status::error(StatusCode::FailedPrecondition,
+                           ("'" + id + "' left its output '" +
+                            outputs.def(i).apiName().c_str() +
+                            "' unset, and it isn't Optional and has no default")
+                               .c_str());
+    }
+  }
+  return Status();
+}
+
+Status
+CommandExecutor::checkExec(Context &ctx, CommandRecord &rec, bool exempt, Status ran)
 {
   litestl::util::Vector<detail::RecordLatch::Made> made;
   std::swap(made, rec.latch_.made);
   const CommandDef &def = rec.def();
   /* A failed exec fails the run anyway, and leaves its state as a failed exec does. */
-  if (made.size() == 0 || exempt || !ran.ok() || rt_.hasStickyError() ||
-      (rec.command().hasRedo() && !def.isScript()))
-  {
+  if (!ran.ok() || rt_.hasStickyError()) {
     return ran;
   }
   const std::string id = def.name().c_str();
-  Status refused = Status::error(
-      StatusCode::FailedPrecondition,
-      def.isScript()
-          ? ("'" + id +
-             "' makes blocks directly: make them through sub-commands, and give it a "
-             "redo slot that does nothing")
-                .c_str()
-          : ("'" + id +
-             "' makes blocks in its own exec: give it a redo slot (CreatedBlocks)")
-                .c_str());
-  /* Its exec returned ok, so its own edits are applied: undo them too. */
+  const bool madeBad =
+      made.size() > 0 && !exempt && (!rec.command().hasRedo() || def.isScript());
+  Status refused;
+  if (madeBad) {
+    refused = Status::error(
+        StatusCode::FailedPrecondition,
+        def.isScript()
+            ? ("'" + id +
+               "' makes blocks directly: make them through sub-commands, and give it a "
+               "redo slot that does nothing")
+                  .c_str()
+            : ("'" + id +
+               "' makes blocks in its own exec: give it a redo slot (CreatedBlocks)")
+                  .c_str());
+  }
+  /* An interactive command's outputs are checked at commit. */
+  if (!def.has(CommandFlags::Interactive) || rec.sub_) {
+    if (Status o = checkOutputs(def, rec.outputs()); !o.ok()) {
+      refused = refused.ok() ? std::move(o) : combine(refused, "; also: ", o);
+    }
+  }
+  if (refused.ok()) {
+    return ran;
+  }
+  /* Its exec returned ok, so its own edits are applied: undo them once, whichever check
+   * failed. A NoUndo or UndoBarrier command's undo may do nothing, so it isn't called for
+   * its outputs. The record is the caller's to discard (or, on a redo, to keep). */
   SlotScope slot(slotDepth_);
   rec.rollBackSubs(ctx);
-  rec.undo(ctx, RollForward::Off);
-  destroyMade(rt_, made);
+  if (madeBad || !def.has(CommandFlags::NoUndo | CommandFlags::UndoBarrier)) {
+    rec.undo(ctx, RollForward::Off);
+  }
+  if (madeBad) {
+    destroyMade(rt_, made);
+  }
   return refused; /* the caller collects the sticky errors of the clean-up */
 }
 
@@ -555,6 +611,10 @@ Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
   if (!fresh.ok()) {
     return fresh.status();
   }
+  /* Before the undo: refused there, the old run would have to be redone. */
+  if (Status m = missingInput(def, *fresh); !m.ok()) {
+    return Status::error(m.code(), ("rerunHead: " + std::string(m.message())).c_str());
+  }
   Binding bind(ctx, this);
   CDCC_TRY(bind.status());
   Status pre;
@@ -771,6 +831,15 @@ Status CommandExecutor::commit(Context &ctx)
                                    .c_str());
       return c.ok() ? s : combine(s, "; also: ", c);
     }
+  }
+  /* Its outputs may be written in any phase, so they are checked once it is done. */
+  if (Status o = checkOutputs(open_->def(), open_->outputs()); !o.ok()) {
+    Status c = cancel(ctx);
+    Status s = Status::error(
+        o.code(),
+        ("commit: " + std::string(o.message()) + ", so the command was cancelled")
+            .c_str());
+    return c.ok() ? s : combine(s, "; also: ", c);
   }
   if (openLib_) {
     openLib_->endNoCollect();

@@ -185,8 +185,11 @@ inline void registerStructs(Runtime &rt, Scene &scene, Tool &tool)
       .addPointer(PropertyDef::pointerProp("data", kMesh).access(PropAccess::Optional),
                   std::move(data))
       .update(onUpdate);
-  /* The same without a cell. */
-  object.addPointer(PropertyDef::pointerProp("plainData", kMesh), std::move(plain))
+  /* The same without a cell. Both may be empty, so both are Optional. */
+  object
+      .addPointer(
+          PropertyDef::pointerProp("plainData", kMesh).access(PropAccess::Optional),
+          std::move(plain))
       .update(onUpdate);
   /* The same target, declared as the base struct and left untyped. */
   PointerAccessor anyData;
@@ -195,7 +198,9 @@ inline void registerStructs(Runtime &rt, Scene &scene, Tool &tool)
     return blockRef(
         lib, lib.resolveRef(static_cast<Object *>(self.data)->mesh), StructId());
   };
-  object.addPointer(PropertyDef::pointerProp("anyData", kIdBase), std::move(anyData));
+  object.addPointer(
+      PropertyDef::pointerProp("anyData", kIdBase).access(PropAccess::Optional),
+      std::move(anyData));
   /* A fixed nested struct: no owner, no setter, so the hop is stable. */
   PointerAccessor modPtr;
   modPtr.get = [](const PointerRef &self, Context &) {

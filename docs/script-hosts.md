@@ -79,8 +79,8 @@ A host with only scripts has no C++ of its own to make a Runtime, a Library and 
 coredcc has one absent value, `Undefined`: an empty pointer, an unset Optional property, a path read that has
 no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, stage O1).
 - **Reads give `undefined`** for every absent value, an empty pointer included. `Value` has no `null`, and a
-  typed Pointer reads as `RefOf<T> | undefined`. tsc still accepts `x === null` on such a type, and it is
-  never true: compare with `undefined`.
+  typed Optional Pointer reads as `RefOf<T> | undefined`; one that isn't Optional reads as `RefOf<T>` (O3).
+  tsc still accepts `x === null` on such a type, and it is never true: compare with `undefined`.
 - **Writes take `null` as `Undefined`,** for any property: `set(path, null)` empties a pointer, and a property
   that can't be absent refuses it. `fromJs(undefined)` is a TypeError, since an undefined variable is more
   often a mistake than a choice.
@@ -101,6 +101,16 @@ no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, s
   - an unset Optional member reads `undefined`, and a graph node's unset Optional param too (it read the
     param's default);
   - an Optional List or Bytes that is `undefined` isn't an empty one: `core.list.insert` refuses it.
+- **What changed for consumers (O3):** Pointers follow the same rules as every other kind.
+  - Only an Optional Pointer may be empty. `null` for one that isn't, as an input, a member write or an
+    output, is refused, and `""` for one in an invocation too. The typed reads narrow with it.
+  - A `required` input that isn't given refuses the run before the command's `canRun`, and `canRun` answers
+    "'core.stroke.apply' needs input 'object'". So does a struct value given without a required field
+    ("'testapp.echo' needs 'stops[1].mode'"). A remembered value counts as given.
+  - A run whose command leaves an output that isn't Optional unset, or writes it `undefined`, fails, and the
+    command's edits are undone. A script command writes all of its outputs that aren't Optional.
+  - The audit's marks are in `docs/optional-audit.md`: `core.object.setParent`'s `parent=""` clears the
+    parent, `core.scene.duplicate`'s `scene=""` copies the active scene, and so on.
 - **Layout conditions:** an `Undefined` value doesn't hold, so `!activeItem` is true without an active item;
   `!activeItem.locked` is false then, since the path names nothing. A container whose path reads `Undefined`
   isn't there.

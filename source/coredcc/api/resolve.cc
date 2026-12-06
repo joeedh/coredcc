@@ -627,6 +627,11 @@ Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
   if (m.kind() == MemberKind::Pointer) {
     PointerRef target = m.pointer().get(rp.ptr, ctx);
     if (target.isNull()) {
+      if (!m.def().isOptional()) { /* as readMember says of a value member */
+        return err(StatusCode::Internal,
+                   std::string("the getter of '") + m.name() +
+                       "' returned no target, and it isn't Optional");
+      }
       return PropValue();
     }
     Result<StableRef> addr = addressOf(ctx, rp, target);
@@ -734,6 +739,11 @@ namespace {
 Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 {
   const ApiMember &m = *rp.member;
+  if (value.isUndefined() && !m.def().isOptional()) {
+    /* setPointer doesn't call coerce, which says this for every other write. */
+    return err(StatusCode::InvalidArgument,
+               std::string(m.name()) + ": needs a value (it isn't Optional)");
+  }
   PointerRef target;
   if (!value.isUndefined()) {
     const StableRef *ref = value.tryPointer();

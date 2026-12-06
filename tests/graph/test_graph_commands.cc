@@ -206,9 +206,10 @@ void testCommands()
                       StatusCode::NotFound));
   test_assert(hasCode(d.run(kRemoveGraphLinkCommand, {{"graph", gp}, {"link", in(4)}}),
                       StatusCode::NotFound));
-  test_assert(hasCode(
-      d.run(kAddGraphNodeCommand, {{"graph", PropValue()}, {"type", str("t.add")}}),
-      StatusCode::FailedPrecondition));
+  /* `graph` is required: a run without it is refused before canRun. */
+  Result<PropertyBag> none = d.run(kAddGraphNodeCommand, {{"type", str("t.add")}});
+  test_assert(hasCode(none, StatusCode::FailedPrecondition) &&
+              strstr(none.status().message(), "needs input 'graph'"));
   test_assert(describe(def) == before && def.contentVersion() == version);
   test_assert(d.history.size() == steps);
 }

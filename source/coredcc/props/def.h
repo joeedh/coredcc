@@ -361,8 +361,7 @@ std::string uiNameFromApiName(std::string_view apiName);
  * "Integral" includes a Float holding an integer: JS numbers arrive as Float.
  * - Vec <- the same Vec, or a scalar broadcast; Quat <- Quat or Vec4.
  * - Undefined <- Undefined for an Optional def; any other is InvalidArgument ("'x' needs
- *   a value"). A Pointer def takes it whether or not it is Optional, until the Pointers'
- *   Optional marks (plan 13, O3).
+ *   a value"), Pointers included: an empty pointer is an Optional one.
  * - Pointer <- Pointer (of the target struct type, when both are known; coerce with a
  *   Runtime also takes a subtype's).
  * - String <- String, within maxLength.

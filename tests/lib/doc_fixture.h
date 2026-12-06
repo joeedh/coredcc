@@ -59,12 +59,15 @@ inline PropertyBag makeDocBag(const DocHost &host)
 {
   PropertyBag bag;
   test_assert(bag.add(PropertyDef::floatProp("size").range(0, 10)).ok());
-  test_assert(
-      bag.add(PropertyDef::pointerProp("target", StructId::of("acme.Mesh"))).ok());
+  /* Its pointers' cells can be unlinked, so they are Optional. */
+  test_assert(bag.add(PropertyDef::pointerProp("target", StructId::of("acme.Mesh"))
+                          .access(PropAccess::Optional))
+                  .ok());
   if (host.bagHasExtra) {
     test_assert(bag.add(PropertyDef::stringProp("extra")).ok());
-    test_assert(
-        bag.add(PropertyDef::pointerProp("other", StructId::of("acme.Mesh"))).ok());
+    test_assert(bag.add(PropertyDef::pointerProp("other", StructId::of("acme.Mesh"))
+                            .access(PropAccess::Optional))
+                    .ok());
     /* One of each compound kind. */
     test_assert(bag.add(PropertyDef::listProp("faces", PropertyDef::intProp("f"))).ok());
     Vector<PropertyDef> stop;

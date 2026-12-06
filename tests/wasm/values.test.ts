@@ -198,15 +198,25 @@ test('a command that takes and returns them', () => {
   assert.deepEqual(echo({stops: out.stops as Writable}).stops, out.stops)
   /* An Optional field that isn't given is absent, not undefined; a property that is undefined is
    * one not given. So a value read and written back unchanged is the same value. */
-  const tinted = echo({stops: [{position: 0.5, tint: 0.25}, {position: 1, tint: undefined}]}).stops as {
-    [name: string]: Value
-  }[]
+  const tinted = echo({
+    stops: [
+      {position: 0.5, mode: 0, tint: 0.25},
+      {position: 1, mode: 0, tint: undefined},
+    ],
+  }).stops as {[name: string]: Value}[]
   assert.deepEqual(tinted.map((s) => Object.keys(s)), [
     ['position', 'mode', 'tint'],
     ['position', 'mode'],
   ])
   assert.equal('tint' in tinted[1], false)
   assert.deepEqual(echo({stops: tinted as Writable}).stops, tinted)
+  /* A field that is required (not Optional, no default) and missing refuses the run, naming it. */
+  const lacking = {stops: [{position: 0.5, mode: 0}, {position: 1}]}
+  assert.equal(cdcc.canRun(ctx, 'testapp.echo', lacking), "'testapp.echo' needs 'stops[1].mode'")
+  assert.throws(
+    () => echo(lacking),
+    (e: unknown) => e instanceof ScriptError && e.message.includes("needs 'stops[1].mode'")
+  )
   /* Inside an array, undefined is an absent item, which a list of Ints doesn't take: the place is
    * named. */
   assert.throws(

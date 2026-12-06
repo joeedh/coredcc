@@ -192,6 +192,9 @@ Status PropertyBag::store(int i, const PropValue &value, const Runtime *rt)
   const PropertyDef def = resolvedDef(i);
   Result<PropValue> v = rt ? coerce(*rt, def, value) : coerce(def, value);
   if (!v.ok()) {
+    if (value.isUndefined() && refused_.ok()) {
+      refused_ = v.status();
+    }
     return v.status();
   }
   /* From the value as given: coerce has filled the missing fields in. */

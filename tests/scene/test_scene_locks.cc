@@ -168,7 +168,13 @@ void testCommand()
               "no channel 'location.0 no'"));
   d.select({h});
   test_assert(d.fails(kSetObjectLocksCommand).code() == StatusCode::Unsupported);
-  test_assert(d.fails(kSetObjectFlagsCommand).code() == StatusCode::Unsupported);
+  const PropValue hidden = PropValue::ofFlags(uint32_t(ObjectFlags::Hidden));
+  test_assert(d.fails(kSetObjectFlagsCommand, {{"flags", hidden}}).code() ==
+              StatusCode::Unsupported);
+  /* `flags` is required (docs/optional-audit.md). */
+  test_assert(isError(d.fails(kSetObjectFlagsCommand),
+                      StatusCode::FailedPrecondition,
+                      "'core.object.setFlags' needs input 'flags'"));
   d.select({a});
   d.ok(kSetObjectLocksCommand, {{"channels", text("location.2")}});
   test_assert(readObject(*d.lib, a)->info.locks == 5);

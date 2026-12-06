@@ -1,9 +1,11 @@
 /* A script's run takes a pointer to a subtype of an input's target (plan 13 O2, §4.2:
- * coerce with a Runtime), and an input given as unset stays so. */
+ * coerce with a Runtime), and an input given as unset stays so; the inputs O3 made
+ * Optional run without them. */
 #include "command_doc.h"
 
 #include "coredcc/api/ref_text.h"
 #include "coredcc/bind/run_facades.h"
+#include "coredcc/command/library_commands.h"
 #include "coredcc/scene/object.h"
 
 #include <cstring>
@@ -90,8 +92,54 @@ static void test_subtype_through_run()
   g_object = PropValue();
 }
 
+/* The inputs the audit made Optional (docs/optional-audit.md, plan 13 O3): each runs
+ * without it, and "" in an invocation gives it as unset. */
+static void test_newly_optional()
+{
+  CommandDoc d;
+  Context &ctx = *d.ctx;
+  const BlockHandle a = d.object("a", 1), b = d.object("b", 2);
+  /* core.object.setParent with parent="" clears the parent. */
+  d.select({b});
+  d.ok(kSetObjectParentCommand, {{"parent", d.ptr(a)}});
+  test_assert(d.objRaw(b).parent.target() == d.idOf(a));
+  test_assert(invoke(ctx, "core.object.setParent(parent='')").ok());
+  test_assert(d.objRaw(b).parent.target() == BlockId());
+  /* core.scene.duplicate with scene="" copies the active scene. */
+  Result<PropertyBag> copy = invoke(ctx, "core.scene.duplicate(scene='')");
+  test_assert(copy.ok());
+  const BlockHandle copied = d.blockOut(*copy, "scene");
+  test_assert(copied && copied != d.scene && Scene::of(*d.lib, copied) &&
+              Scene::of(*d.lib, copied)->objects(*d.lib).size() == 2);
+  /* core.scene.setActive without an object clears the active one. */
+  d.ok(kSetSceneActiveCommand, {{"object", d.ptr(a)}});
+  test_assert(d.sc().activeCell().target == d.idOf(a));
+  d.ok(kSetSceneActiveCommand);
+  test_assert(d.sc().activeCell().target == BlockId());
+  /* core.scene.select by mode, without an object. */
+  d.ok(kSelectSceneCommand, {{"mode", PropValue::ofString("ALL")}});
+  test_assert(d.sc().selection().size() == 2);
+  /* core.block.duplicate and core.block.delete by `blocks`, without `block`. */
+  const BlockId ids[1] = {d.idOf(a)};
+  const PropValue blocks = PropValue::ofString(formatBlockIds(d.rt, ids).c_str());
+  PropertyBag dup = d.ok(kDuplicateBlockCommand, {{"blocks", blocks}});
+  const BlockHandle twin = d.blockOut(dup, "block");
+  test_assert(twin && twin != a);
+  const BlockId twinIds[1] = {d.idOf(twin)};
+  d.ok(kDeleteBlockCommand,
+       {{"blocks", PropValue::ofString(formatBlockIds(d.rt, twinIds).c_str())}});
+  test_assert(!d.lib->get(twin) || d.lib->get(twin)->state() != BlockState::Live);
+  /* core.object.new without a parent or data. */
+  test_assert(d.blockOut(d.ok(kNewObjectCommand), "object"));
+  /* A required one refuses "" before the run starts: core.block.rename's block. */
+  test_assert(invoke(ctx, "core.block.rename(block='' name='x')").status().code() ==
+              StatusCode::InvalidArgument);
+  test_assert(!d.rt.hasStickyError());
+}
+
 int main()
 {
   test_subtype_through_run();
+  test_newly_optional();
   return test_end();
 }

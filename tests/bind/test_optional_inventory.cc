@@ -15,13 +15,18 @@
  * - target: the struct, `*` for any, or the candidates `a|b` of a pointer that refines;
  * - state: `optional`; `default` (an explicit one); and otherwise `required` for an
  *   input or a field of one, `implicit` for the rest (a member, an output, a param);
- * - cell: a member whose pointer is held in a RefCell. */
+ * - cell: a member whose pointer is held in a RefCell.
+ *
+ * It also runs each command's canRun once per required input, with that one left out and
+ * the others given: start refuses it, naming the input, before the command's own canRun
+ * (plan 13 O3's negative test for each required input). */
 
 #define _CRT_SECURE_NO_WARNINGS /* fopen and getenv */
 
 #include "coredcc/api/struct.h"
 #include "coredcc/bind/document.h"
 #include "coredcc/command/command.h"
+#include "coredcc/command/executor.h"
 #include "coredcc/command/last_used.h"
 #include "coredcc/graph/api.h"
 #include "coredcc/graph/node_type.h"
@@ -221,6 +226,58 @@ void inventory(Runtime &rt, std::vector<std::string> &lines)
   }
 }
 
+/* A value `d` takes, for an input that must be given: its implicit default, or a pointer
+ * to a block that needn't exist, since the required check comes before canRun. */
+PropValue someValue(const PropertyDef &d)
+{
+  if (d.kind() != PropKind::Pointer) {
+    return d.defaultValue();
+  }
+  StableRef r;
+  r.owner = OwnerKey::ofBlock(BlockId{ClientId::of("x"), {1, 1}});
+  r.type = d.target()->target;
+  return PropValue::ofPointer(r);
+}
+
+/* For every command and each of its required inputs: canRun with the others given and
+ * that one left out is refused, naming it; with all given, no input is named. Returns how
+ * many inputs it checked. */
+int requiredRefused(Context &ctx)
+{
+  Runtime &rt = ctx.runtime();
+  const CommandRegistry &commands = rt.ext<CommandRegistry>();
+  int checked = 0;
+  for (int i = 0; i < commands.size(); i++) {
+    const CommandDef &c = commands.at(i);
+    const PropertyBag fresh = c.newInputs();
+    for (int skip = -1; skip < fresh.size(); skip++) {
+      if (skip >= 0 && !fresh.isRequired(skip)) {
+        continue;
+      }
+      PropertyBag in = fresh;
+      for (int j = 0; j < in.size(); j++) {
+        if (j != skip && in.isRequired(j)) {
+          test_assert(in.setAt(rt, j, someValue(in.def(j))).ok());
+        }
+      }
+      const Status s = ctx.executor()->canRun(ctx, c, std::move(in));
+      if (skip < 0) {
+        test_assert(s.ok() || !strstr(s.message(), "' needs input '"));
+        continue;
+      }
+      const std::string want = "'" + std::string(c.name().c_str()) + "' needs input '" +
+                               fresh.def(skip).apiName().c_str() + "'";
+      if (s.code() != StatusCode::FailedPrecondition || want != s.message()) {
+        fprintf(stderr, "%s: %s\n", want.c_str(), s.ok() ? "ok" : s.message());
+      }
+      test_assert(s.code() == StatusCode::FailedPrecondition && want == s.message());
+      checked++;
+    }
+  }
+  test_assert(!rt.hasStickyError());
+  return checked;
+}
+
 std::string readFile(const char *path)
 {
   std::string out;
@@ -243,15 +300,30 @@ std::string readFile(const char *path)
 int main()
 {
   std::vector<std::string> lines;
+  int required = 0;
   {
     script::ScriptDocument doc;
     inventory(doc.context().runtime(), lines);
     test_assert(doc.context().runtime().validateAll().ok());
+    required += requiredRefused(doc.context());
+    /* "" is no pointer, which a required Pointer input refuses as the invocation is read,
+     * before the run starts. */
+    const Status empty = canInvoke(doc.context(), "core.stroke.apply(object='')");
+    test_assert(empty.code() == StatusCode::InvalidArgument &&
+                strstr(empty.message(), "object: needs a value (it isn't Optional)"));
   }
   testapp::Host *host = testapp::create();
   inventory(testapp::context(*host)->runtime(), lines);
   test_assert(testapp::context(*host)->runtime().validateAll().ok());
+  required += requiredRefused(*testapp::context(*host));
   testapp::destroy(host);
+  /* As many as the `input ... required` lines, counted in each runtime. */
+  int requiredLines = 0;
+  for (const std::string &line : lines) {
+    requiredLines += line.rfind("input ", 0) == 0 && line.size() > 9 &&
+                     line.compare(line.size() - 9, 9, " required") == 0;
+  }
+  test_assert(required == requiredLines && requiredLines > 40);
 
   std::sort(lines.begin(), lines.end());
   lines.erase(std::unique(lines.begin(), lines.end()), lines.end());

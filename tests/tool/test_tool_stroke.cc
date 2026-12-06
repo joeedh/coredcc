@@ -297,6 +297,8 @@ void testReplay()
   const Pixel c = d.pixelOf(double3(0, 0, 0));
   d.drag(Pixel{c.x - 40, c.y}, Pixel{c.x + 40, c.y}, 8);
   test_assert(d.history->size() == 1 && !d.ex->interactiveOpen());
+  /* It commits without writing `samples`, which is Optional (docs/optional-audit.md). */
+  test_assert(d.history->at(0).outputs().get("samples")->isUndefined());
   test_assert(gCalls.size() > 2 && gCalls[0].kind == 'b');
   test_assert(gCalls[0].object == formatRef(d.rt, *d.ptr(b).tryPointer()));
   const std::vector<StrokeSample> first = d.applied();

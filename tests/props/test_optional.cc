@@ -183,8 +183,10 @@ static void test_coerce()
     Result<PropValue> v = coerce(optional(d), someValue(d));
     test_assert(v.ok() && !v->isUndefined());
   }
-  /* Every Pointer takes it until its Optional marks (plan 13, O3). */
+  /* So does a Pointer: only an Optional one may be empty (plan 13 O3). */
   Result<PropValue> p = coerce(PropertyDef::pointerProp("p", StructId()), PropValue());
+  test_assert(hasCode(p, StatusCode::InvalidArgument));
+  p = coerce(optional(PropertyDef::pointerProp("p", StructId())), PropValue());
   test_assert(p.ok() && p->isUndefined());
   /* Inside a value the place is named. */
   Vector<PropValue> items;
@@ -395,30 +397,39 @@ static void test_copy_entry()
 
 static void test_read_bag()
 {
-  /* An Undefined in a file, for an entry that isn't Optional, is an issue: the entry
-   * stays unset. A Pointer entry (which takes Undefined until O3) writes one. */
-  PropertyBag written;
-  test_assert(written.add(PropertyDef::pointerProp("n", StructId())).ok());
-  test_assert(written.add(PropertyDef::pointerProp("m", StructId())).ok());
-  test_assert(written.setAt(0, PropValue()).ok() && written.setAt(1, PropValue()).ok());
+  /* An Undefined in a file (tag 0, which is also how an old file's null pointer reads),
+   * for an entry that isn't Optional, is an issue: the entry stays unset. A Pointer entry
+   * is no exception. writeBag never writes one now, so the bytes are made here. */
+  BytesWriter out;
+  const char *const names4[] = {"n", "m", "p", "q"};
+  out.u32(4);
+  for (const char *name : names4) {
+    out.str(name);
+    out.u8(uint8_t(ValueTag::Undefined));
+    out.endSection(out.beginSection());
+  }
+  test_assert(out.status().ok());
   Runtime rt;
   NameTable names;
   ValueCodec codec(rt, &names);
-  BytesWriter out;
-  writeBag(out, written, codec);
-  test_assert(out.status().ok());
   const Vector<uint8_t> bytes = out.take();
   PropertyBag bag;
   test_assert(bag.add(PropertyDef::intProp("n")).ok());
   test_assert(bag.add(optional(PropertyDef::intProp("m"))).ok());
+  test_assert(bag.add(PropertyDef::pointerProp("p", StructId())).ok());
+  test_assert(bag.add(optional(PropertyDef::pointerProp("q", StructId()))).ok());
   BytesReader in({bytes.data(), size_t(bytes.size())});
   Vector<BagIssue> issues;
   readBag(in, bag, codec, issues);
-  test_assert(in.ok() && issues.size() == 1 && strcmp(issues[0].name.c_str(), "n") == 0);
-  test_assert(issues[0].why.code() == StatusCode::InvalidArgument);
+  test_assert(in.ok() && issues.size() == 2 && strcmp(issues[0].name.c_str(), "n") == 0 &&
+              strcmp(issues[1].name.c_str(), "p") == 0);
+  test_assert(issues[0].why.code() == StatusCode::InvalidArgument &&
+              issues[1].why.code() == StatusCode::InvalidArgument);
   test_assert(!bag.wasSet(0) && bag.value(0) == PropValue::ofInt(0));
+  test_assert(!bag.wasSet(2) && bag.value(2).isUndefined() && bag.isRequired(2));
   /* An Optional entry takes it. */
   test_assert(!bag.wasSet(1) && bag.value(1).isUndefined());
+  test_assert(!bag.wasSet(3) && bag.givenUnset(3));
 }
 
 int main()

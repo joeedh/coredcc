@@ -235,6 +235,28 @@ void testEveryBuiltinDecided()
   test_assert(checked + lazy == int(std::size(kDecisions)));
 }
 
+/* def.newInputs() with each required input given (its implicit value, or a pointer to
+ * a block that needn't exist), so that a run gets past the required check to the re-run
+ * rule, which refuses before canRun. */
+PropertyBag requiredGiven(const CommandDef &def)
+{
+  PropertyBag in = def.newInputs();
+  for (int i = 0; i < in.size(); i++) {
+    if (!in.isRequired(i)) {
+      continue;
+    }
+    PropValue v = in.def(i).defaultValue();
+    if (in.def(i).kind() == PropKind::Pointer) {
+      StableRef r;
+      r.owner = OwnerKey::ofBlock(BlockId{ClientId::of("x"), {1, 1}});
+      r.type = in.def(i).target()->target;
+      v = PropValue::ofPointer(r);
+    }
+    must(in.setAt(i, v));
+  }
+  return in;
+}
+
 /* Each built-in that isn't RerunSafe is refused under the parent, before it runs. */
 void testUnmarkedRefused()
 {
@@ -248,7 +270,7 @@ void testUnmarkedRefused()
     const CommandDef *def = reg.find(dec.command);
     test_assert(def && !def->has(CommandFlags::RerunSafe));
     const std::string before = d.describe();
-    Result<PropertyBag> r = d.runUnder(*def, def->newInputs());
+    Result<PropertyBag> r = d.runUnder(*def, requiredGiven(*def));
     const std::string want =
         std::string("runSub(") + dec.command + "): 'test.rerunParent'";
     if (r.ok() || !strstr(r.status().message(), want.c_str())) {
