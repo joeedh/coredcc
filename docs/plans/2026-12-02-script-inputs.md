@@ -621,3 +621,39 @@ v6 hasn't been reviewed.
   - **Twenty-two deliberate faults, all caught,** across list and struct defaults, Optional items, pointer
     targets, count and size limits, gen-paths' `'Required'`, `WritableOf`, `Widen`, `StructFamilies`,
     `inputsOf`, `optional()`, the typed `rerunLast`'s id check, and the `CommandIo` check both ways.
+- **O6** (`521e020`, 2026-12-08), built by a fresh agent from the O6 row; the coordinator reviewed the capture's
+  place in `start` and `rerunHead`'s handling of `recapture`.
+  - **Capture** is in `command/executor/capture.cc`, called in `start` after `conformInputs` and before O3's
+    `missingInput` and `canRun`. `rerunHead`'s pre-check skips the entries `start` will capture.
+  - **`recapture`:** `rerunHead(ctx, bag, recapture)` refuses a name that isn't a fromContext input, or one
+    the re-run itself gives a value or gives as unset. The script `rerunLast` resets each named entry, so a
+    value the *first* run was given can be captured again; only a name given to the re-run is refused.
+  - **Static check:** arrivals live on `StaticResolution` (`StaticArrival`), not on each `StaticTarget`. Only
+    the path's last three places track declared structs. The script derivation uses only declared structs'
+    members when there are any, so an override that narrows a target still gives one target. An item by key
+    or index derives a required Pointer.
+  - **Tests in C++, not scripts,** where a script can't make the case (struct members and overrides):
+    a member only a subtype has, an override that narrows, members that differ in kind, a getter that fails or
+    starts a run, and `focus` with a hook-added item (`tests/command/test_command_context.cc`).
+  - **The stroke tool:** its seven settings capture `toolSettings["core.tool.stroke"].<name>`, and the tool
+    passes only `object`. `spacing` and `radius` lose their defaults (fromContext takes none). A host whose
+    root lacks `toolSettings` now fails a stroke, with a message saying so. forgedcc has `toolSettings` and
+    no stroke tool; UberTopo's `rerunHead(ctx, bag)` still compiles, since `recapture` defaults to none.
+  - **Names:** `activeOptional` in the catalog; `'ActiveOptional'`, `'FromContext'` and `'Dynamic'` in
+    gen-paths. `typedAt` types relative paths only and doesn't check the prefix at run time.
+  - **Open:** the catalog says `required: true` for a required fromContext input, though a run needn't give
+    it; a consumer has to read `fromContext` beside it. The "about 1.4 ms" cost of a whole-List capture in
+    `docs/script-hosts.md` is the plan's estimate, not measured.
+  - **For the re-run plan:** C2 can read `PropertyBag::captured(i)` on a record's inputs; C3's recapture reads
+    the context after the undo.
+  - **Flaky timing:** `test_layout_validate`'s 20 s budget failed in 3 of 5 `native-msvc-debug` gate runs, two
+    of them on O6's code. Run alone it takes the same time on master and on O6, so it is load on the machine,
+    not O6. The test isn't changed.
+  - **Results:** pre-commit gate 204; `wasm-st-debug` 200; `native-msvc-debug` 203 with no warnings; the
+    test app's typecheck; `spike_napi`.
+  - **Thirty deliberate faults, all caught,** across the capture (given values win, Optional with nothing
+    there, the static check and its cache, sticky errors after resolve and read, paths into values, kind,
+    unit, enum keys, clamps and broadcasts), the captured flag through `captureAt`, `copyEntry` and
+    `conformInputs`, `rerunHead`'s reset, refusals and pre-check, LastUsedStore, the refusals on other uses,
+    defaults and path syntax, the derivation of overrides and dynamic members, the stroke settings, the
+    script `rerunLast`, `lastCommand`'s `captured` and the metadata.
