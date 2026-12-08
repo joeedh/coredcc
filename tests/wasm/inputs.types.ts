@@ -18,8 +18,11 @@ import {
   type RefTo,
   type SpecInputs,
   type SpecValue,
+  type ContextAt,
+  type ContextInputsOf,
   type Typed,
   type Widen,
+  typedAt,
 } from 'coredcc-script'
 import type {Commands, Prop, Root, StructFamilies, Structs} from 'coredcc-paths'
 
@@ -31,7 +34,7 @@ type ObjectRef = RefOf<Objects>
 
 declare const ctx: Context
 declare const doc: Typed<Root, Commands>
-const {pointer, required, optional, listOf, structOf, bytes, commandSpec, inputsOf, run} = inputSpecs<
+const {pointer, required, optional, listOf, structOf, bytes, commandSpec, inputsOf, run, fromContext} = inputSpecs<
   Root,
   Structs,
   StructFamilies
@@ -223,6 +226,46 @@ doc.rerunLast('ts.add')
 doc.rerunLast('ts.nope')
 // @ts-expect-error: an Int
 doc.rerunLast('ts.nudge', {count: 'x'})
+
+/* ---- fromContext (O6) ---- */
+
+/* `.active` of a collection whose active member is Optional: a ref, or nothing. */
+check<Equal<ContextAt<Root, 'scene.objects.active'>['optional'], true>>(true)
+const byActive = fromContext('scene.objects.active')
+check<Equal<SpecValue<typeof byActive>, ObjectRef | undefined>>(true)
+check<Equal<SpecValue<ReturnType<typeof fromContext<'scene.objects.active', {required: true}>>>, ObjectRef>>(true)
+/* A value member: what it holds. An item by key is that item's ref. */
+check<Equal<SpecValue<ReturnType<typeof fromContext<'strength'>>>, number>>(true)
+check<Equal<SpecValue<ReturnType<typeof fromContext<'strength', {optional: true}>>>, number | undefined>>(true)
+check<Equal<SpecValue<ReturnType<typeof fromContext<'scene.activeObject'>>>, ObjectRef | undefined>>(true)
+check<Equal<SpecValue<ReturnType<typeof fromContext<'mode'>>>, number>>(true) /* an Enum reads as its number */
+fromContext('level') /* a dynamic Float: its kind is known */
+// @ts-expect-error: a typo
+fromContext('scene.objekts.active')
+// @ts-expect-error: a dynamic Enum is not captured
+fromContext('focus')
+// @ts-expect-error: nor a collection
+fromContext('scene.objects')
+/* In a spec, it reads as its value; a run needn't give it. */
+const focusOn = commandSpec({id: 'my.focus', inputs: {target: fromContext('scene.objects.active', {required: true})}})
+run(ctx, focusOn)
+run(ctx, focusOn, {target: active as ObjectRef})
+declare const seenFocus: ReturnType<typeof inputsOf<typeof focusOn>>
+check<Equal<typeof seenFocus.target, ObjectRef>>(true)
+
+/* The generated command: its fromContext inputs aren't required, and rerunLast recaptures them. */
+check<Equal<ContextInputsOf<Commands['ts.focus']>, 'target' | 'offset'>>(true)
+check<Equal<keyof InputsOf<Commands['ts.focus']>, 'target' | 'offset' | 'count'>>(true)
+doc.run('ts.focus', {count: 1})
+// @ts-expect-error: count is required
+doc.run('ts.focus')
+doc.rerunLast('ts.focus', {}, {recapture: ['target']})
+// @ts-expect-error: count isn't captured
+doc.rerunLast('ts.focus', {}, {recapture: ['count']})
+
+/* Under a prefix, paths are relative to what it names. */
+const atScene = typedAt<Root, Commands, 'scene'>(ctx)
+check<Equal<ReturnType<typeof atScene.get<'activeObject'>>, ObjectRef | undefined>>(true)
 
 function is(_: string | undefined) {}
 void (null as unknown as Ref)

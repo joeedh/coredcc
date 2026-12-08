@@ -161,6 +161,52 @@ no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, s
 - **What changed for scripts that worked:** a default of an array other than a vector's, or of an object, was
   refused and is now a List or a struct value input; a Mat4 or Quat default was refused and is now one.
 
+## Inputs captured from the context
+`fromContext(path, {required, optional})` makes an input that a run captures from the context at `path`
+when it isn't given (plan `plans/2026-12-02-script-inputs.md` §4.2, stage O6). C++ commands declare one
+with `PropertyDef::fromContext(path)`.
+- **The def comes from the member** the path names from the context root, checked when the command is
+  defined: kind, unit, range, items and Optional. An item or `.active` is a Pointer to the collection's
+  item struct. `required: true` makes it required even where the member is Optional; `optional: true` the
+  other way. The catalog and the metadata give the path as `fromContext`.
+- **Refused when defined:** a path the root can't have (a typo, `toolSettings["typo"]`), a collection, a
+  path into a list or struct value (`weights[0]`: an index is a place, not an identity), a dynamic Enum or
+  Flags member (its items depend on the instance), members of one name that differ in kind across
+  subtypes, and `fromContext` on an output, a struct member, a tool setting or a node param.
+- **At run time:** given, then captured, then nothing. Nothing there (an empty pointer, `.active` with no
+  active item, a member the active object's struct lacks) refuses a required input, naming the path, and
+  runs an Optional one with `undefined`. A missing collection key, a value that `coerce` would clamp or
+  broadcast, a change of kind or unit, or a getter that fails fails the run. An explicit `null` on an
+  Optional input means unset, and isn't captured.
+- **Not remembered:** LastUsedStore never keeps a `fromContext` input, so each fresh run captures again.
+- **`lastCommand()` gives `captured: string[]`** when some input was captured, and has no `captured` key
+  otherwise. Repeat a command with `run(id, lastCommand().inputs)` and the captured ones are passed as
+  given. Leave them out to capture again.
+- **`rerunLast(ctx, inputs, {recapture: [...]})`** keeps what the run captured, but for the names in
+  `recapture`. Those are captured from the context as it is after the undo of the head, not as a redo panel
+  showed it before. A name in both `inputs` and `recapture` is refused, and so is a name that isn't a
+  `fromContext` input. An Optional input that captured nothing stays so, unless it is recaptured.
+- **The stroke tool:** `core.stroke.apply`'s seven settings capture `toolSettings["core.tool.stroke"].<name>`,
+  so a script that begins `core.stroke.apply` itself and leaves a setting out gets the tool's setting, not a
+  default. A host root needs `ToolSettingsStore::addCollectionTo` for it; without it, the stroke fails,
+  saying the root has no `toolSettings`.
+- **Don't bind an input to a member its own exec changes.** Such a command reads the member itself, for its
+  undo (the test app's `AddCount` and `Weigh`, `apps/testapp/src/backend/methods.ts`), so the input adds
+  nothing, and on a re-run it holds the value from before the first run, not the one the command reads.
+- **Cost:** one path resolve per `fromContext` input each time a run starts, so per `canRun` too. That is
+  about a short `get`, or one JS call for a script object's member. A whole List member is read, coerced and
+  compared each time: about 1.4 ms for a list of 100,000 items, per button per poll when a layout polls
+  `canInvoke`. Bind such an input with care in a command that a button shows.
+- **A sub-command bound to state that isn't undone** (tool settings, anything written with NoUndo) captures
+  again whenever its parent re-runs, so a redo may see another value.
+- **Types:** `inputSpecs<Root, ...>().fromContext(path, opts)` checks the path against `Root` and types the
+  value with `ContextValue`. `ContextAt<Root, P>` says what the path names and whether it may be empty.
+  gen-paths marks such an input `'FromContext'`, so `typed(...).run` doesn't require it, and
+  `rerunLast(id, inputs, {recapture})` takes only those names (`ContextInputsOf`). `typedAt<Root, Commands,
+  Prefix>(ctx)` types relative paths from what the prefix names.
+  - The limits: an Enum reads as its number; a path that isn't a literal isn't checked; the type of a member
+    that only some subtypes have can't say it may be empty, and the run captures nothing there.
+
 ## Objects of a script host
 A script host whose objects are its own (faberforge's `SceneObject`s) gives coredcc one object type for them,
 with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`; P6b step 5).

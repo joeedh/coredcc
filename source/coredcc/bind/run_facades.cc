@@ -23,6 +23,8 @@ using detail::view;
 
 struct RunInputs::Core {
   std::vector<std::pair<std::string, PropValue>> values;
+  /** rerunLast's: the fromContext inputs to capture again. */
+  std::vector<std::string> recapture;
 };
 
 struct InvocationChecks::Core {
@@ -72,6 +74,12 @@ RunInputs newRunInputs()
 Status runInputsSet(const RunInputs &inputs, const string &name, const PropValue &value)
 {
   inputs.core().values.emplace_back(view(name), value);
+  return Status();
+}
+
+Status runInputsRecapture(const RunInputs &inputs, const string &name)
+{
+  inputs.core().recapture.emplace_back(view(name));
   return Status();
 }
 
@@ -338,6 +346,22 @@ BagResult lastCommandInputs(Context &ctx)
   return ok<BagResult>(PropertyBag((*head)->inputs()));
 }
 
+StringResult lastCommandCaptured(Context &ctx)
+{
+  Result<CommandRecord *> head = last(ctx, "lastCommand");
+  if (!head.ok() || !*head) {
+    return failed<StringResult>(head.ok() ? noLast() : head.status());
+  }
+  const PropertyBag &in = (*head)->inputs();
+  std::string names;
+  for (int i = 0; i < in.size(); i++) {
+    if (in.captured(i)) {
+      names += (names.empty() ? "" : ",") + std::string(in.def(i).apiName().c_str());
+    }
+  }
+  return ok<StringResult>(string(names.c_str()));
+}
+
 Status rerunLast(Context &ctx, const RunInputs &inputs)
 {
   Result<CommandRecord *> head = last(ctx, "rerunLast");
@@ -345,8 +369,24 @@ Status rerunLast(Context &ctx, const RunInputs &inputs)
     return head.ok() ? noLast() : head.status();
   }
   PropertyBag bag = (*head)->inputs();
+  const std::vector<std::string> &recapture = inputs.core().recapture;
+  for (const std::string &name : recapture) {
+    for (const auto &given : inputs.core().values) {
+      if (given.first == name) {
+        return error(StatusCode::InvalidArgument,
+                     "rerunLast: input '" + name +
+                         "' is given a value and named in recapture");
+      }
+    }
+    /* What the last run had for it, given or captured, gives way. rerunHead refuses a
+     * name that isn't a fromContext input. */
+    const int i = bag.indexOf(name);
+    if (i >= 0 && bag.def(i).isFromContext()) {
+      bag.reset(name).ignore();
+    }
+  }
   CDCC_TRY(setInputs(ctx.runtime(), (*head)->def(), inputs, bag));
-  return ctx.executor()->rerunHead(ctx, std::move(bag));
+  return ctx.executor()->rerunHead(ctx, std::move(bag), recapture);
 }
 
 } // namespace coredcc::script

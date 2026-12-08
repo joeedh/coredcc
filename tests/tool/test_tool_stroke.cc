@@ -112,7 +112,7 @@ struct MirrorBox {
 };
 
 struct StrokeDoc : ToolDoc {
-  StrokeDoc()
+  explicit StrokeDoc(bool settings = true) : ToolDoc(settings)
   {
     must(addNativeStrokeBrush<Recorder>(rt, "test.recorder"));
     test_assert(addNativeStrokeBrush<Recorder>(rt, "test.recorder").code() ==
@@ -130,7 +130,8 @@ struct StrokeDoc : ToolDoc {
   BlockHandle mirrorBox(const char *name, double x, uint32_t axes)
   {
     const BlockHandle h = object(name, x);
-    const BlockHandle data = addSlot<MirrorBox>("test.MirrorBox", (std::string(name) + ".box").c_str());
+    const BlockHandle data =
+        addSlot<MirrorBox>("test.MirrorBox", (std::string(name) + ".box").c_str());
     static_cast<MirrorBox *>(slot(data).data)->symAxes = axes;
     setData(h, data);
     return h;
@@ -156,14 +157,17 @@ struct StrokeDoc : ToolDoc {
     must(send(EventType::PointerDown, from.x, from.y).status());
     for (int i = 1; i <= steps; i++) {
       const double t = double(i) / steps;
-      must(send(EventType::PointerMove, from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t)
+      must(send(EventType::PointerMove,
+                from.x + (to.x - from.x) * t,
+                from.y + (to.y - from.y) * t)
                .status());
     }
     must(send(EventType::PointerUp, to.x, to.y).status());
   }
 };
 
-StrokeSampler sampler(const ViewMath &vm, double radius, double spacing, int method = 0, int space = 0)
+StrokeSampler
+sampler(const ViewMath &vm, double radius, double spacing, int method = 0, int space = 0)
 {
   StrokeSettings s;
   s.radius = radius;
@@ -232,8 +236,8 @@ void testGoldens()
   test_assert(g == nSamples);
 }
 
-/* Along a line of evenly spaced points: the spacing (within 1e-9 of the step), the ends, and
- * the pressure (linear, since the spline is). */
+/* Along a line of evenly spaced points: the spacing (within 1e-9 of the step), the ends,
+ * and the pressure (linear, since the spline is). */
 void testLine()
 {
   ToolDoc d;
@@ -247,7 +251,8 @@ void testLine()
   const double length = 7.5 * (n - 1);
   test_assert(count == int32_t(std::floor(length / 5.0)) + 1);
   const StrokeSample first = sm.sample(0);
-  test_assert(first.x == 100 && first.y == 300 && !first.interpolated && first.distance == 0);
+  test_assert(first.x == 100 && first.y == 300 && !first.interpolated &&
+              first.distance == 0);
   for (int32_t i = 1; i < count; i++) {
     const StrokeSample a = sm.sample(i - 1), b = sm.sample(i);
     test_assert(b.interpolated && near(b.step, 5.0, 1e-12));
@@ -286,8 +291,8 @@ void testLine()
   test_assert(sm.configure(bad).code() == StatusCode::InvalidArgument);
 }
 
-/* core.tool.stroke over a box: one step, the brush sees the samples, undo and redo replays
- * them exactly. */
+/* core.tool.stroke over a box: one step, the brush sees the samples, undo and redo
+ * replays them exactly. */
 void testReplay()
 {
   StrokeDoc d;
@@ -322,7 +327,8 @@ void testReplay()
   test_assert(again.size() == first.size());
   for (size_t i = 0; i < first.size(); i++) {
     test_assert(again[i].x == first[i].x && again[i].y == first[i].y);
-    test_assert(same(again[i].world, first[i].world) && again[i].pressure == first[i].pressure);
+    test_assert(same(again[i].world, first[i].world) &&
+                again[i].pressure == first[i].pressure);
   }
   /* head() is null after an undo: the record by its place. */
   test_assert(d.history->at(0).byteSize() >= 100 + first.size() * sizeof(StrokeSample));
@@ -371,8 +377,8 @@ void testMirror()
   }
 }
 
-/* DragDot: one sample per pointer sample, coalesced ones too. Anchored: at the anchor, with
- * the drag; off the object it makes no stroke. World spacing. */
+/* DragDot: one sample per pointer sample, coalesced ones too. Anchored: at the anchor,
+ * with the drag; off the object it makes no stroke. World spacing. */
 void testMethods()
 {
   StrokeDoc d;
@@ -442,8 +448,10 @@ void testErrors()
   const Pixel c = d.pixelOf(double3(0, 0, 0));
   must(d.send(EventType::PointerDown, c.x, c.y).status());
   test_assert(!d.ex->interactiveOpen() && d.history->size() == 0);
-  test_assert(std::string(d.tm.status().c_str()).find("no stroke brush 'test.recordr'") != std::string::npos);
-  Result<Owned<StrokeBrush>> typo = d.rt.ext<StrokeBrushRegistry>().make(d.rt, "test.recordr");
+  test_assert(std::string(d.tm.status().c_str()).find("no stroke brush 'test.recordr'") !=
+              std::string::npos);
+  Result<Owned<StrokeBrush>> typo =
+      d.rt.ext<StrokeBrushRegistry>().make(d.rt, "test.recordr");
   test_assert(typo.status().code() == StatusCode::NotFound);
   test_assert(typo.status().suggestions().size() == 1 &&
               std::string(typo.status().suggestions()[0].c_str()) == "test.recorder");
@@ -453,7 +461,69 @@ void testErrors()
   d.select({});
   d.set("brush", PropValue::ofString("test.recorder"));
   must(d.send(EventType::PointerDown, c.x, c.y).status());
-  test_assert(!d.ex->interactiveOpen() && std::string(d.tm.status().c_str()).find("no active object") != std::string::npos);
+  test_assert(!d.ex->interactiveOpen() &&
+              std::string(d.tm.status().c_str()).find("no active object") !=
+                  std::string::npos);
+}
+
+/* The stroke's settings are captured from `toolSettings` when a press begins it
+ * (script-inputs O6): the value set before the press, marked captured. */
+void testCaptured()
+{
+  StrokeDoc d;
+  const BlockHandle b = d.box("b");
+  d.select({b});
+  d.useTool(kStrokeTool);
+  const Pixel c = d.pixelOf(double3(0, 0, 0));
+  /* What the open stroke's inputs hold. */
+  auto inputs = [&d](const char *name, PropValue &value, bool &captured) {
+    must(d.ex->updateInteractive(*d.ctx, [&](Context &ctx, Command &) {
+      const PropertyBag &in = *ctx.inputs();
+      value = *in.get(name);
+      captured = in.captured(in.indexOf(name));
+      return Status();
+    }));
+  };
+  for (double radius : {12.0, 31.0}) {
+    d.set("radius", PropValue::ofFloat(radius));
+    d.set("method", PropValue::ofEnum(int64_t(StrokeMethod::Anchored)));
+    must(d.send(EventType::PointerDown, c.x, c.y).status());
+    test_assert(d.ex->interactiveOpen());
+    PropValue v;
+    bool captured = false;
+    inputs("radius", v, captured);
+    test_assert(v == PropValue::ofFloat(radius) && captured);
+    inputs("method", v, captured);
+    test_assert(v == PropValue::ofEnum(int64_t(StrokeMethod::Anchored)) && captured);
+    inputs("brush", v, captured);
+    test_assert(v == PropValue::ofString("test.recorder") && captured);
+    /* `object` is given by the tool. */
+    inputs("object", v, captured);
+    test_assert(v.tryPointer() && !captured);
+    must(d.send(EventType::PointerUp, c.x, c.y).status());
+    test_assert(!d.ex->interactiveOpen());
+  }
+  const PropertyBag &kept = d.history->head()->inputs();
+  test_assert(*kept.get("radius") == PropValue::ofFloat(31.0) &&
+              kept.captured(kept.indexOf("radius")));
+}
+
+/* A root without `toolSettings`: the press fails, saying so. */
+void testNoSettings()
+{
+  StrokeDoc d(false);
+  const BlockHandle b = d.box("b");
+  d.select({b});
+  d.useTool(kStrokeTool);
+  const Pixel c = d.pixelOf(double3(0, 0, 0));
+  must(d.send(EventType::PointerDown, c.x, c.y).status());
+  test_assert(!d.ex->interactiveOpen() && d.history->size() == 0);
+  const std::string status = d.tm.status().c_str();
+  test_assert(status.find("fromContext('toolSettings[\"core.tool.stroke\"].") !=
+                  std::string::npos &&
+              status.find("the context root 'test.Root' has no such path: no member "
+                          "'toolSettings'") != std::string::npos);
+  must(d.send(EventType::PointerUp, c.x, c.y).status());
 }
 
 /* A press whose stroke can't begin, because the host has a drag open: the host's drag
@@ -520,6 +590,8 @@ int main()
   testMethods();
   testErrors();
   testHostDragKept();
+  testCaptured();
+  testNoSettings();
   testFlood();
   return test_end();
 }

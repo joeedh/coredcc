@@ -22,9 +22,13 @@ export interface CatalogMember {
   target?: string
   targets?: string[]
   active?: boolean
+  /** A collection whose `.active` may name nothing: its activeMember is Optional, or it has none. */
+  activeOptional?: boolean
   items?: {key: string; value: number | string; uiName: string}[]
   /** An input that must be given: not Optional, and without an explicit default. */
   required?: boolean
+  /** An input captured from the context at this path when a run doesn't give it. */
+  fromContext?: string
   /** As scripts write it. An input has one only when its default is explicit. */
   default?: unknown
 }

@@ -93,6 +93,10 @@ inline Status combine(const Status &first, const char *joint, const Status &seco
                        (std::string(first.message()) + joint + second.message()).c_str());
 }
 
+/* Captures each fromContext input of `bag` that wasn't given and hasn't captured
+ * (capture.cc). Call it under a SlotScope: a script getter may run. */
+Status captureInputs(Context &ctx, const CommandDef &def, PropertyBag &bag);
+
 /* `s`, with a sticky error set by the slot call folded in: a failed foreign slot only
  * sets the sticky error, and returns an ok Status. */
 Status withSticky(Context &ctx, Status s);

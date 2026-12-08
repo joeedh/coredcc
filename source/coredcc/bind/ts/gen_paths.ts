@@ -6,7 +6,9 @@
  * - `Structs`, the interfaces by the structs' names; `StructFamilies`, each with those that inherit
  *   from it (what a pointer to it may point to); and `Root`, the context root's.
  * - `Commands`, the inputs and outputs of each command by its id, and `CommandId`. An input that a
- *   run must give is `'Required'`.
+ *   run must give is `'Required'`, unless it is also `'FromContext'`: captured when not given.
+ * - A collection whose `.active` may be empty is `'ActiveOptional'` as well as `'Active'`; a member
+ *   whose hook may change its range, items or access is `'Dynamic'`.
  *
  * They are not types of values: `ValueOf`, `NamedOf` and `WritableOf` (typed.ts) give those, and
  * `typed<Root, Commands>(ctx)` checks paths, values and inputs with them.
@@ -86,7 +88,10 @@ export function generatePaths(catalog: Catalog): string {
     if (m.readOnly || m.access?.includes('ReadOnly')) is.push("'ReadOnly'")
     if (m.access?.includes('Optional')) is.push("'Optional'")
     if (m.active) is.push("'Active'")
+    if (m.activeOptional) is.push("'ActiveOptional'")
     if (m.required) is.push("'Required'")
+    if (m.fromContext !== undefined) is.push("'FromContext'")
+    if (m.dynamic) is.push("'Dynamic'")
     const args = [quoted(m.kind), items, target, union(is)]
     while (args.at(-1) === 'never') args.pop()
     return `Prop<${args.join(', ')}>`
@@ -110,7 +115,7 @@ export function generatePaths(catalog: Catalog): string {
   out += '/** A member, an input or an output: its kind, keys (of an enum or flags), target (of a\n'
   out += ' * pointer or a collection) and what else it is. Not the type of its value. */\n'
   out += 'export interface Prop<Kind extends string, Keys extends string = never, Target = never,\n'
-  out += "  Is extends 'ReadOnly' | 'Optional' | 'Active' | 'Required' = never> {\n"
+  out += "  Is extends 'ReadOnly' | 'Optional' | 'Active' | 'ActiveOptional' | 'Required' | 'FromContext' | 'Dynamic' = never> {\n"
   out += '  readonly $kind: Kind\n  readonly $keys: Keys\n  readonly $target: Target\n  readonly $is: Is\n}\n'
   for (const s of catalog.structs) {
     out += '\n' + comment([s.description ?? s.uiName])

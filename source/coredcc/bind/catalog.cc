@@ -20,7 +20,7 @@ void text(JsonWriter &out, const char *key, const litestl::util::string &s)
   }
 }
 
-void writeMember(JsonWriter &out, const Runtime &rt, const ApiMember &m)
+void writeMember(JsonWriter &out, Runtime &rt, const ApiStruct &s, const ApiMember &m)
 {
   out.beginObject();
   out.key("kind").string(propKindName(m.def().kind()));
@@ -38,7 +38,16 @@ void writeMember(JsonWriter &out, const Runtime &rt, const ApiMember &m)
     out.endArray();
   }
   if (m.kind() == MemberKind::Collection) {
-    out.key("active").boolean(bool(m.collection().active));
+    const CollectionAccessor &c = m.collection();
+    out.key("active").boolean(bool(c.active));
+    /* `.active` can be empty: its activeMember is Optional, or there is none to say. */
+    const ApiMember *am =
+        c.active && c.activeMember.size() > 0
+            ? rt.ext<ApiRegistry>().findMember(s.id(), c.activeMember.c_str())
+            : nullptr;
+    if (c.active && (!am || am->def().isOptional())) {
+      out.key("activeOptional").boolean(true);
+    }
   }
   writePropertyMeta(out, rt, m.def());
   out.endObject();
@@ -53,7 +62,7 @@ void writeKit(JsonWriter &out, const Runtime &rt, const litestl::util::string &n
   }
 }
 
-void writeStruct(JsonWriter &out, const Runtime &rt, const ApiStruct &s)
+void writeStruct(JsonWriter &out, Runtime &rt, const ApiStruct &s)
 {
   out.beginObject();
   out.key("name").string(s.name().c_str());
@@ -66,7 +75,7 @@ void writeStruct(JsonWriter &out, const Runtime &rt, const ApiStruct &s)
   out.key("members").beginArray();
   for (int i = 0; i < s.memberCount(); i++) {
     if (!s.member(i).def().hasAccess(PropAccess::Private)) {
-      writeMember(out, rt, s.member(i));
+      writeMember(out, rt, s, s.member(i));
     }
   }
   out.endArray().endObject();

@@ -5,6 +5,7 @@
 #include "coredcc/tool/settings.h"
 #include "coredcc/tool/tool.h"
 
+#include <cstring>
 #include <string>
 
 test_init;
@@ -99,6 +100,15 @@ static void test_layouts()
                       .setting(PropertyDef::pointerProp("obj", StructId::of("Object"))))
                   .status()
                   .code() == StatusCode::InvalidArgument);
+  /* So is a fromContext setting: only a command input takes one (script-inputs §4.2). */
+  Status context =
+      addNativeTool<NopTool>(
+          rt,
+          ToolDef("test.tool.f")
+              .setting(PropertyDef::floatProp("r").fromContext("scene.frame")))
+          .status();
+  test_assert(context.code() == StatusCode::InvalidArgument &&
+              strstr(context.message(), "only a command input takes fromContext"));
   /* So are list, struct and bytes settings, by name. */
   const PropertyDef kinds[3] = {
       PropertyDef::listProp("faces", PropertyDef::intProp("f")),

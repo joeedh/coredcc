@@ -151,13 +151,27 @@ export function cancelInteractive(ctx: Context) {
 /* ---- the last command ---- */
 
 /** The last command in the history, if it can be run again with other inputs: not an interactive
- * one, nor a set, nor after an undo. */
-export function lastCommand(ctx: Context): {id: string; inputs: Record<string, Value>} | undefined {
+ * one, nor a set, nor after an undo. `captured` names the inputs it captured from the context
+ * (`fromContext`), and is there only when there are some: a host that runs it again with these
+ * `inputs` can leave those out, so they are captured anew rather than given stale. */
+export function lastCommand(ctx: Context): {id: string; inputs: Record<string, Value>; captured?: string[]} | undefined {
   const id = take(cd.lastCommandId(ctx), (s) => s)
-  return id === '' ? undefined : {id, inputs: take(cd.lastCommandInputs(ctx), (bag) => bagToJs(ctx, bag))}
+  if (id === '') return undefined
+  const inputs = take(cd.lastCommandInputs(ctx), (bag) => bagToJs(ctx, bag))
+  const captured = take(cd.lastCommandCaptured(ctx), (s) => s)
+  return captured === '' ? {id, inputs} : {id, inputs, captured: captured.split(',')}
 }
-/** Undoes it and runs it again where it ran, with `inputs` over those it had. If that fails, it
- * stays as it was, and this throws. */
-export function rerunLast(ctx: Context, inputs: Record<string, Writable | undefined>) {
-  withInputs(ctx, inputs, (raw) => check(cd.rerunLast(ctx, raw)))
+export interface RerunOptions {
+  /** fromContext inputs to capture again, from the context as it is after the undo: not what it
+   * was when a redo panel showed it. One also given in `inputs` is refused. */
+  recapture?: readonly string[]
+}
+/** Undoes it and runs it again where it ran, with `inputs` over those it had: what it captured from
+ * the context too, but for the inputs `recapture` names. If that fails, it stays as it was, and
+ * this throws. */
+export function rerunLast(ctx: Context, inputs: Record<string, Writable | undefined>, opts: RerunOptions = {}) {
+  withInputs(ctx, inputs, (raw) => {
+    for (const name of opts.recapture ?? []) check(cd.runInputsRecapture(raw, name))
+    check(cd.rerunLast(ctx, raw))
+  })
 }

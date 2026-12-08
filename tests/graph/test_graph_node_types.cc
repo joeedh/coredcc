@@ -168,6 +168,11 @@ void testRegistration()
   bad("weak value",
       kInvalid,
       std::move(good(rt, "test.x").param(PropertyDef::intProp("w"), true)));
+  /* Only a command input takes fromContext (script-inputs §4.2). */
+  bad("fromContext param",
+      kInvalid,
+      std::move(
+          good(rt, "test.x").param(PropertyDef::floatProp("f").fromContext("a.b"))));
   {
     EvaluationScope scope(rt);
     bad("evaluating", StatusCode::Busy, good(rt, "test.x"));

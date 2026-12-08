@@ -68,12 +68,18 @@ void PropertyBag::clear(Entry &e)
   e.value = unsetValue(e.def);
   e.wasSet = false;
   e.givenUnset = false;
+  e.captured = false;
   e.missingField = litestl::util::string();
 }
 
-std::string PropertyBag::missingRequired() const
+std::string PropertyBag::missingRequired(bool skipUncaptured) const
 {
   for (const Entry &e : entries_) {
+    if (skipUncaptured && e.def.isFromContext() && !e.wasSet && !e.givenUnset &&
+        !e.captured)
+    {
+      continue;
+    }
     if (e.def.isRequired() && !e.wasSet) {
       return e.def.apiName().c_str();
     }
@@ -94,7 +100,7 @@ Status PropertyBag::add(PropertyDef def, DefUse use)
             .c_str());
   }
   PropValue v = unsetValue(def);
-  entries_.append(Entry{std::move(def), std::move(v), false, false, {}});
+  entries_.append(Entry{std::move(def), std::move(v), false, false, false, {}});
   return Status();
 }
 
@@ -203,7 +209,20 @@ Status PropertyBag::store(int i, const PropValue &value, const Runtime *rt)
   e.value = std::move(v).value();
   e.wasSet = true;
   e.givenUnset = false;
+  e.captured = false;
   e.missingField = lsString(missing);
+  return Status();
+}
+
+Status PropertyBag::captureAt(const Runtime &rt, int i, const PropValue &value)
+{
+  CDCC_CHECK(i >= 0 && i < size(), "PropertyBag::captureAt index out of range");
+  if (value.isUndefined() && entries_[i].def.hasAccess(PropAccess::Optional)) {
+    clear(entries_[i]);
+  } else {
+    CDCC_TRY(store(i, value, &rt));
+  }
+  entries_[i].captured = true;
   return Status();
 }
 
@@ -218,12 +237,14 @@ Status PropertyBag::copyEntry(const Runtime &rt,
   }
   if (!from.wasSet(fromIndex)) {
     clear(entries_[index]);
+    entries_[index].captured = from.captured(fromIndex);
     return Status();
   }
   CDCC_TRY(store(index, from.value(fromIndex), &rt));
   if (from.missingField(fromIndex).size() > 0) {
     entries_[index].missingField = from.missingField(fromIndex);
   }
+  entries_[index].captured = from.captured(fromIndex);
   return Status();
 }
 

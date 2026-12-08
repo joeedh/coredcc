@@ -28,7 +28,14 @@ struct ToolDoc : CommandDoc {
   View view;
   ViewMath vm;
 
-  ToolDoc()
+  /** With `toolSettings` on the root, unless `settings` is false: the stroke tool's
+   * inputs capture its settings from there. */
+  explicit ToolDoc(bool settings = true)
+      : CommandDoc(
+            settings ? [](Runtime &r,
+                          ApiStruct
+                              &root) { r.ext<ToolSettingsStore>().addCollectionTo(root); }
+                     : std::function<void(Runtime &, ApiStruct &)>())
   {
     must(registerToolBuiltins(rt));
     must(registerToolBuiltins(rt)); /* idempotent */

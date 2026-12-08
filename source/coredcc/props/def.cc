@@ -269,6 +269,29 @@ PropertyDef &PropertyDef::dynamic(PropDynamicFn fn)
   return *this;
 }
 
+PropertyDef &PropertyDef::fromContext(std::string_view path)
+{
+  contextPath_ = lsString(path);
+  return *this;
+}
+
+PropertyDef PropertyDef::derivedInput(std::string_view name, bool dynamic) const
+{
+  PropertyDef out = *this;
+  out.apiName_ = lsString(name);
+  out.access_ = PropAccess::None;
+  out.defaultSet_ = false;
+  out.contextPath_ = litestl::util::string();
+  out.dynamic_ = nullptr;
+  if (dynamic || dynamic_) {
+    if (NumericMeta *m = std::get_if<NumericMeta>(&out.meta_)) {
+      m->hardMin = -std::numeric_limits<double>::infinity();
+      m->hardMax = std::numeric_limits<double>::infinity();
+    }
+  }
+  return out;
+}
+
 PropertyDef &PropertyDef::range(double hardMin, double hardMax)
 {
   NumericMeta &m = numericMut();
@@ -415,10 +438,11 @@ bool PropertyDef::sameAs(const PropertyDef &b) const
 {
   return kind_ == b.kind_ && apiName_ == b.apiName_ && uiName_ == b.uiName_ &&
          description_ == b.description_ && icon_ == b.icon_ && subtype_ == b.subtype_ &&
-         access_ == b.access_ && ui_.iconsOnly == b.ui_.iconsOnly &&
-         ui_.expand == b.ui_.expand && ui_.slider == b.ui_.slider &&
-         ui_.multiline == b.ui_.multiline && default_ == b.default_ &&
-         sameOrNone(numeric(), b.numeric()) && sameOrNone(enumMeta(), b.enumMeta()) &&
+         access_ == b.access_ && contextPath_ == b.contextPath_ &&
+         ui_.iconsOnly == b.ui_.iconsOnly && ui_.expand == b.ui_.expand &&
+         ui_.slider == b.ui_.slider && ui_.multiline == b.ui_.multiline &&
+         default_ == b.default_ && sameOrNone(numeric(), b.numeric()) &&
+         sameOrNone(enumMeta(), b.enumMeta()) &&
          sameOrNone(stringMeta(), b.stringMeta()) && sameOrNone(target(), b.target()) &&
          sameOrNone(listMeta(), b.listMeta()) &&
          sameOrNone(structMeta(), b.structMeta()) &&
@@ -502,6 +526,18 @@ Status PropertyDef::validate(DefUse use) const
       }
     }
   }
+  if (isFromContext()) {
+    if (use != DefUse::CommandInput) {
+      return fail("only a command input takes fromContext");
+    }
+    if (kind_ == PropKind::Collection) {
+      return fail("a Collection can't be fromContext");
+    }
+    if (defaultSet_) {
+      /* It would stand in whenever nothing can be captured. */
+      return fail("a fromContext input has no default value");
+    }
+  }
   if (kind_ == PropKind::Collection) {
     if (isOptional()) {
       return fail("a Collection can't be Optional");
@@ -524,7 +560,7 @@ Status PropertyDef::validate(DefUse use) const
   }
   /* A command input or output without an explicit default must be given or set, so its
    * implicit default is never used: a count range may refuse it (script-inputs O5). */
-  if (use == DefUse::CommandIo && !defaultSet_) {
+  if ((use == DefUse::CommandIo || use == DefUse::CommandInput) && !defaultSet_) {
     return Status();
   }
   if (default_.type() != valueTypeFor(kind_)) {
@@ -875,8 +911,7 @@ bool retypes(const StructHierarchy &h, const PropertyDef &def, const PropValue &
     if (item.kind() == PropKind::Pointer && !item.target()->target) {
       return false; /* it takes any */
     }
-    return !v.listEach(
-        [&](size_t, const PropValue &x) { return !retypes(h, item, x); });
+    return !v.listEach([&](size_t, const PropValue &x) { return !retypes(h, item, x); });
   }
   if (const StructMeta *m = def.structMeta(); m && v.type() == PropValue::Type::Struct) {
     for (size_t i = 0; i < v.structSize(); i++) {

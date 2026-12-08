@@ -516,6 +516,19 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the message names the command and the property. A required input is refused
   before the command's `canRun` runs, so a breakpoint there is never hit.
 
+### "fromContext('p') found nothing" or "the context root 'R' has no such path"
+- **Symptom:** a command with a `fromContext` input (the stroke tool's `core.stroke.apply`, a script's
+  `fromContext(...)`) fails to run or begin, though it worked with another document or host.
+- **Cause:** "found nothing" is a required input whose path is empty now: no active object, an empty
+  pointer, or a member the active object's struct doesn't have. "has no such path" is the static check:
+  the Context's root type lacks a step of the path. For the stroke tool, that is usually a root without
+  `toolSettings`.
+- **Fix:** give the input in the run, make the context hold something there, or add the missing member to
+  the root (`ToolSettingsStore::addCollectionTo(root)` for `toolSettings`). A typo in the path is fixed in
+  the def.
+- **How to spot it next time:** both messages name the command, the input and the path; the second also
+  names the root's struct. `lastCommand().captured` lists what a run captured.
+
 ### Undo fails with "undo: a group is open"
 - **Symptom:** every undo and redo fails with "a group is open" (or "a group is open until
   the interactive command ends"), and nothing changes.

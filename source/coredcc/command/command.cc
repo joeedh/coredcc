@@ -3,6 +3,7 @@
 #include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 #include "coredcc/parse/invocation.h"
+#include "coredcc/parse/path.h"
 
 #include <string>
 
@@ -77,7 +78,7 @@ PropertyBag CommandDef::newInputs() const
 {
   PropertyBag bag;
   for (const PropertyDef &d : inputs_) {
-    bag.add(d, DefUse::CommandIo).ignore(); /* checked at registration */
+    bag.add(d, DefUse::CommandInput).ignore(); /* checked at registration */
   }
   return bag;
 }
@@ -108,7 +109,19 @@ checkBag(const std::string &cmd, const char *what, const CommandDef &def, bool i
   PropertyBag bag;
   const int n = inputs ? def.inputCount() : def.outputCount();
   for (int i = 0; i < n; i++) {
-    Status s = bag.add(inputs ? def.inputDef(i) : def.outputDef(i), DefUse::CommandIo);
+    const PropertyDef &d = inputs ? def.inputDef(i) : def.outputDef(i);
+    Status s = bag.add(d, inputs ? DefUse::CommandInput : DefUse::CommandIo);
+    if (s.ok() && d.isFromContext()) {
+      /* Only the syntax: what the path names is checked at each capture, against the
+       * Context's root, which isn't known here. */
+      if (Result<Path> p = parsePath(d.contextPath().c_str()); !p.ok()) {
+        s = Status::error(p.status().code(),
+                          (std::string("property '") + d.apiName().c_str() +
+                           "': fromContext('" + d.contextPath().c_str() +
+                           "'): " + p.status().message())
+                              .c_str());
+      }
+    }
     if (!s.ok()) {
       return Status::error(
           s.code(), ("command '" + cmd + "' " + what + ": " + s.message()).c_str());

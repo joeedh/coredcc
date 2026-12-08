@@ -201,7 +201,8 @@ Status StrokeCommand::applyOne(Context &ctx, const StrokeSample &s)
       const mat4d &w = target_.world;
       c.world = litestl::math::transformPoint(
           w, reflect(litestl::math::transformPoint(inverse_, s.world), m));
-      c.normal = normalized(linear(inverse_, reflect(linear(w, s.normal, true), m), true));
+      c.normal =
+          normalized(linear(inverse_, reflect(linear(w, s.normal, true), m), true));
       c.dragWorld = linear(w, reflect(linear(inverse_, s.dragWorld, false), m), false);
       c.mirror = m;
     }
@@ -278,25 +279,31 @@ PropertyDef strokeMethodProp()
 
 } // namespace detail
 
+/* The stroke tool's setting `name`, which the input of that name captures when a run
+ * doesn't give it (script-inputs §4.2): the tool passes none of them. */
+PropertyDef fromTool(PropertyDef def)
+{
+  const std::string path =
+      std::string("toolSettings[\"") + kStrokeTool + "\"]." + def.apiName().c_str();
+  return def.fromContext(path);
+}
+
 Status registerStrokeCommand(Runtime &rt)
 {
   CoreKitScope kitScope(rt);
-  const StrokeSettings d;
   CommandDef def(kApplyStrokeCommand);
   def.uiName("Stroke")
       .flags(CommandFlags::Interactive | CommandFlags::Private)
-      .input(PropertyDef::stringProp("brush"))
+      .input(fromTool(PropertyDef::stringProp("brush")))
       .input(PropertyDef::pointerProp("object", StructId()))
-      .input(detail::strokeSpaceProp())
-      .input(detail::strokeMethodProp())
-      .input(PropertyDef::floatProp("spacing")
-                 .defaultValue(PropValue::ofFloat(d.spacing))
-                 .range(StrokeSettings::kMinSpacing, 100.0))
-      .input(PropertyDef::floatProp("radius")
-                 .defaultValue(PropValue::ofFloat(d.radius))
-                 .range(StrokeSettings::kMinRadius, 1e9))
-      .input(PropertyDef::boolProp("radiusIsWorld"))
-      .input(PropertyDef::boolProp("symmetry"))
+      .input(fromTool(detail::strokeSpaceProp()))
+      .input(fromTool(detail::strokeMethodProp()))
+      .input(fromTool(
+          PropertyDef::floatProp("spacing").range(StrokeSettings::kMinSpacing, 100.0)))
+      .input(fromTool(
+          PropertyDef::floatProp("radius").range(StrokeSettings::kMinRadius, 1e9)))
+      .input(fromTool(PropertyDef::boolProp("radiusIsWorld")))
+      .input(fromTool(PropertyDef::boolProp("symmetry")))
       .output(PropertyDef::intProp("samples").access(PropAccess::Optional));
   return detail::addCommandOnce<StrokeCommand>(rt, std::move(def));
 }

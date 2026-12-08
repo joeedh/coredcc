@@ -69,12 +69,14 @@ input core.scene.select.object Pointer->* optional
 input core.scene.select.objects List optional
 input core.scene.setActive.object Pointer->* optional
 input core.scene.unlink.objects List optional
-input core.stroke.apply.brush String required
-input core.stroke.apply.method Enum required
+input core.stroke.apply.brush String required fromContext
+input core.stroke.apply.method Enum required fromContext
 input core.stroke.apply.object Pointer->* required
-input core.stroke.apply.radiusIsWorld Bool required
-input core.stroke.apply.space Enum required
-input core.stroke.apply.symmetry Bool required
+input core.stroke.apply.radius Float required fromContext
+input core.stroke.apply.radiusIsWorld Bool required fromContext
+input core.stroke.apply.space Enum required fromContext
+input core.stroke.apply.spacing Float required fromContext
+input core.stroke.apply.symmetry Bool required fromContext
 item TestApp.sceneObjects[] Pointer->coredcc.SceneObject optional
 item core.block.delete.blocks[] Pointer->* optional
 item core.block.duplicate.blocks[] Pointer->* optional

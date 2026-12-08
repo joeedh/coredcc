@@ -32,6 +32,10 @@ class LastUsedStore;
  *   ("'core.stroke.apply' needs input 'object'"), before the instance is made and before
  *   its canRun; so canRun answers it too, and canRun and exec may read every required
  *   input with `as*`. Sub-commands, instance runs and rerunHead are checked alike.
+ * - Before that check, `start` captures each fromContext input that wasn't given and
+ *   hasn't captured before (PropertyDef::fromContext; command/executor/capture.cc),
+ *   under a slot scope. The bag marks it captured (PropertyBag::captured), and the
+ *   record keeps the bag. A required one with nothing there is refused, naming its path.
  * - A failed exec, or a sticky error left by it, undoes its sub-commands in reverse and
  *   returns the error. Nothing reaches the history.
  * - After an exec returns ok, its outputs are checked (checkOutputs): a write of
@@ -120,8 +124,16 @@ public:
    *
    * If undoing the old run fails and rolls forward, it stays at the head, applied, and
    * the error is returned; if it fails and can't be rolled forward, it is dropped.
+   *
+   * fromContext inputs (PropertyDef::fromContext) keep what the bag holds: a bag made
+   * from the head's inputs keeps their captures, and a fresh one captures again. Those
+   * named in `recapture` are reset first, so the run captures them from the context as
+   * it is after the undo. A name that isn't a fromContext input, or one the bag gives a
+   * value (or gives as unset), is InvalidArgument.
    */
-  Status rerunHead(Context &ctx, PropertyBag newInputs);
+  Status rerunHead(Context &ctx,
+                   PropertyBag newInputs,
+                   const std::vector<std::string> &recapture = {});
 
   /**
    * Undoes and drops the commands at the history's head that `which` is true for, the

@@ -30,10 +30,34 @@ struct StaticTarget {
   const ApiMember *member = nullptr;
   /** Inside only: the steps from the member, as in ResolvedPath. */
   litestl::util::Vector<ResolvedPath::Step, 2> inside;
+  /** All but Struct: `member` is what a declared struct of its step has (one that a
+   * pointer or collection names, or a struct the walk started from), rather than an
+   * override, or a member only some of its subtypes have. */
+  bool declared = false;
+};
+
+/** How a path that ends at a struct got there, in its last step. */
+struct StaticArrival {
+  /** The Pointer member, or the Collection member whose item or `.active` it is. */
+  const ApiMember *via = nullptr;
+  /** The struct that has `via`. */
+  StructId holder;
+  /** What `via` declares: a Pointer's target (each of its candidates, when it refines),
+   * the collection's item struct, or the struct a collection's `staticItem` gives for
+   * the key. The structs the path ends at are these and those that inherit from them. */
+  StructId declared;
+  /** Through the collection's `.active`. */
+  bool active = false;
+  /** `via` is what a declared struct of its step has, as StaticTarget::declared: not an
+   * override, which may narrow the target to a subtype. */
+  bool fromDeclared = false;
 };
 
 struct StaticResolution {
   litestl::util::Vector<StaticTarget> targets;
+  /** For a path that ends at a struct through a pointer or a collection: each way it
+   * did. Empty for other paths. */
+  litestl::util::Vector<StaticArrival> arrivals;
   /** It may also go through a struct that isn't registered. There may be no targets then.
    */
   bool unknown = false;

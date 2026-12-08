@@ -6,6 +6,9 @@
  *     const doc = typed<Root, Commands>(ctx)
  *     doc.set('objects["Cube"].location[1]', 2)
  *
+ * Under a path prefix, `typedAt<Root, Commands, 'scene'>(ctx)` types relative paths from what the
+ * prefix names, and those that start with `/` from the root.
+ *
  * A path that isn't a literal is not checked: its value is a NamedValue, and a Writable to set.
  */
 import type {Context} from 'coredcc-gen/coredcc/Context'
@@ -79,8 +82,21 @@ export type WritableOf<M> = M extends AnyProp
                   : Writable
   : never
 
-/* The inputs a run must give: `'Required'` ones. */
-type RequiredOf<I> = {[K in keyof I]: I[K] extends AnyProp ? ('Required' extends I[K]['$is'] ? K : never) : never}[keyof I]
+/* The inputs a run must give: `'Required'` ones that aren't captured from the context. */
+type RequiredOf<I> = {
+  [K in keyof I]: I[K] extends AnyProp
+    ? 'Required' extends I[K]['$is']
+      ? 'FromContext' extends I[K]['$is']
+        ? never
+        : K
+      : never
+    : never
+}[keyof I]
+/** The names of a command's inputs that are captured from the context: what `rerunLast`'s
+ * `recapture` takes. */
+export type ContextInputsOf<C> = C extends {inputs: infer I}
+  ? {[K in keyof I]: I[K] extends AnyProp ? ('FromContext' extends I[K]['$is'] ? K : never) : never}[keyof I] & string
+  : never
 type Flat<T> = {[K in keyof T]: T[K]}
 /** The inputs of a command: those it requires (not Optional, no default) have to be given. */
 export type InputsOf<C> = C extends {inputs: infer I}
@@ -102,7 +118,8 @@ interface Made<Kind extends string, Is extends string = never> {
   readonly $target: never
   readonly $is: Is
 }
-type NoPath<Why extends string> = {readonly $no: Why}
+/** A path that names nothing, and why. */
+export type NoPath<Why extends string> = {readonly $no: Why}
 
 /* The first name of a path, and the rest: `''`, or from its `[` or its `.`. */
 type Head<P extends string> = P extends `${infer A}.${infer B}`
@@ -179,35 +196,43 @@ type Sub<T extends AnyProp, K extends string, Form> = T['$kind'] extends 'Enum' 
       : NoPath<'a vector has subscripts of numbers'>
     : NoPath<'it has no subscripts'>
 
-/** What a path names: a Prop, a struct, or a NoPath with the reason. */
-export type At<Root, P extends string> = P extends '/' ? Root : P extends `/${infer R}` ? Name<Root, R> : Name<Root, P>
+/** What a path names: a Prop, a struct, or a NoPath with the reason. A relative path is from
+ * `Base` (a prefix's struct), one that starts with `/` from `Root`. */
+export type At<Root, P extends string, Base = Root> = P extends '/'
+  ? Root
+  : P extends `/${infer R}`
+    ? Name<Root, R>
+    : Name<Base, P>
 
-/* What it may name: of a struct that others inherit from, any of them may have it. */
-type Found<Root, P extends string> = Exclude<At<Root, P>, NoPath<string>>
-/* The parameter that takes the path `P`: itself, or if it is none, a text that says why. */
-type PathArg<Root, P extends string> = string extends P
+/** What it may name: of a struct that others inherit from, any of them may have it. */
+export type Found<Root, P extends string, Base = Root> = Exclude<At<Root, P, Base>, NoPath<string>>
+/** The parameter that takes the path `P`: itself, or if it is none, a text that says why. */
+export type PathArg<Root, P extends string, Base = Root> = string extends P
   ? P
-  : [Found<Root, P>] extends [never]
-    ? Extract<At<Root, P>, NoPath<string>>['$no']
+  : [Found<Root, P, Base>] extends [never]
+    ? Extract<At<Root, P, Base>, NoPath<string>>['$no']
     : P
-type Read<Root, P extends string, Names extends boolean> = string extends P
+type Read<Root, P extends string, Names extends boolean, Base> = string extends P
   ? Names extends true
     ? NamedValue
     : Value
   : Names extends true
-    ? NamedOf<Found<Root, P>>
-    : ValueOf<Found<Root, P>>
-type Write<Root, P extends string> = string extends P ? Writable : WritableOf<Found<Root, P>>
+    ? NamedOf<Found<Root, P, Base>>
+    : ValueOf<Found<Root, P, Base>>
+type Write<Root, P extends string, Base> = string extends P ? Writable : WritableOf<Found<Root, P, Base>>
+/** The struct a prefix names: a struct, or a Pointer member's target. */
+export type PrefixStruct<Root, Prefix extends string> =
+  Found<Root, Prefix> extends infer F ? (F extends AnyProp ? (F['$kind'] extends 'Pointer' ? F['$target'] : never) : F) : never
 
 /* ---- the calls ---- */
 
-export interface Typed<Root, Commands> {
+export interface Typed<Root, Commands, Base = Root> {
   readonly ctx: Context
   get<P extends string, Names extends boolean = false>(
-    path: PathArg<Root, P>,
+    path: PathArg<Root, P, Base>,
     opts?: {names?: Names}
-  ): Read<Root, P, Names>
-  set<P extends string>(path: PathArg<Root, P>, value: Write<Root, P>, gesture?: number): void
+  ): Read<Root, P, Names, Base>
+  set<P extends string>(path: PathArg<Root, P, Base>, value: Write<Root, P, Base>, gesture?: number): void
   run<C extends keyof Commands & string>(id: C, ...args: RunArgs<Commands[C]>): OutputsOf<Commands[C]>
   /** Answers "no, it needs X" too, so the inputs may be left out. */
   canRun<C extends keyof Commands & string>(
@@ -215,8 +240,13 @@ export interface Typed<Root, Commands> {
     inputs?: Partial<InputsOf<Commands[C]>>,
     opts?: RunOptions
   ): string | undefined
-  /** `rerunLast` of the last command, which has to be `id` (else FailedPrecondition). */
-  rerunLast<C extends keyof Commands & string>(id: C, inputs?: Partial<InputsOf<Commands[C]>>): void
+  /** `rerunLast` of the last command, which has to be `id` (else FailedPrecondition). `recapture`
+   * names its fromContext inputs to capture again. */
+  rerunLast<C extends keyof Commands & string>(
+    id: C,
+    inputs?: Partial<InputsOf<Commands[C]>>,
+    opts?: {recapture?: readonly ContextInputsOf<Commands[C]>[]}
+  ): void
 }
 
 /** `ctx`'s calls, with the types of its root and of the commands. */
@@ -228,13 +258,19 @@ export function typed<Root, Commands>(ctx: Context): Typed<Root, Commands> {
     run: (id: string, inputs?: Record<string, Writable | undefined>, opts?: RunOptions) => run(ctx, id, inputs, opts),
     canRun: (id: string, inputs?: Record<string, Writable | undefined>, opts?: RunOptions) =>
       canRun(ctx, id, inputs, opts),
-    rerunLast: (id: string, inputs: Record<string, Writable | undefined> = {}) => {
+    rerunLast: (id: string, inputs: Record<string, Writable | undefined> = {}, opts: {recapture?: readonly string[]} = {}) => {
       const last = lastCommand(ctx)?.id
       if (last !== id) {
         throw new ScriptError(StatusCode.FailedPrecondition, `rerunLast: the last command is ${last ?? 'none'}, not ${id}`)
       }
-      rerunLast(ctx, inputs)
+      rerunLast(ctx, inputs, opts)
     },
   }
   return calls as unknown as Typed<Root, Commands>
+}
+
+/** `typed` for a `ctx` whose path prefix is `Prefix`: relative paths are typed from the struct it
+ * names, and those that start with `/` from the root. The prefix isn't checked at run time. */
+export function typedAt<Root, Commands, Prefix extends string>(ctx: Context): Typed<Root, Commands, PrefixStruct<Root, Prefix>> {
+  return typed<Root, Commands>(ctx) as unknown as Typed<Root, Commands, PrefixStruct<Root, Prefix>>
 }

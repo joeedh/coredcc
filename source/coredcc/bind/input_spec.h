@@ -60,8 +60,10 @@ SpecResult inputSpecPointer(Context &ctx, const string &name, const string &targ
 /** A List of `item`s, which holds `minCount` to `maxCount` items (-1: no bound). A
  * Pointer item is made Optional, since its target can go away; an Optional item of any
  * other kind is InvalidArgument. */
-SpecResult
-inputSpecList(const string &name, const InputSpec &item, int64_t minCount, int64_t maxCount);
+SpecResult inputSpecList(const string &name,
+                         const InputSpec &item,
+                         int64_t minCount,
+                         int64_t maxCount);
 /** A struct value without fields yet: add them with inputSpecAddField. One that has none
  * when it is used is InvalidArgument. */
 SpecResult inputSpecStruct(const string &name);
@@ -70,6 +72,29 @@ SpecResult inputSpecStruct(const string &name);
 Status inputSpecAddField(const InputSpec &spec, const InputSpec &field);
 /** Bytes of at most `maxSize` (-1: the most there may be), of `format` ("" for none). */
 SpecResult inputSpecBytes(const string &name, int64_t maxSize, const string &format);
+/**
+ * An input captured from the context at `path` when a run doesn't give it (TS's
+ * `fromContext`; plans/2026-12-02-script-inputs.md §4.2). Its def is the member's that
+ * the path names from the root of `ctx`, resolved statically, without an instance:
+ * - a Pointer member: a Pointer to its declared target (its one candidate, if it
+ * refines);
+ * - an item of a collection (`.active`, `["key"]`, `[0]`): a Pointer to the collection's
+ *   item struct. Through `.active` it is Optional when the collection's activeMember is,
+ *   or when it has none;
+ * - a value member: the member's kind, subtype, unit, ranges, items, and a List's or
+ *   struct value's item and fields. A dynamic member's hard range is dropped, and a
+ *   dynamic Enum or Flags member is refused, since its items depend on the instance;
+ * - a component (`location[1]`): a Float with the member's numeric metadata; a key of an
+ *   enum or flags (`flags[HIDE]`): a Bool; a collection's `.length`: an Int.
+ * It is Optional when the member is, or with `optional`; `required` makes it required.
+ * The definition is the declared struct's own member, or the one the subtypes that have
+ * it agree on: members of that name that differ in kind, unit, numeric metadata or items
+ * are refused, naming the structs. A path into a value (`stops[2].position`, a list's
+ * `.length`), a collection itself, one that can't be checked (an unregistered struct, a
+ * key a hook adds) and a path the root doesn't have are InvalidArgument or NotFound.
+ */
+SpecResult inputSpecContext(
+    Context &ctx, const string &name, const string &path, bool required, bool optional);
 /** Makes `spec` Optional: absent when not given. Refused with a default. */
 Status inputSpecOptional(const InputSpec &spec);
 /** Gives `spec` an explicit default, converted to it as a set would be. */

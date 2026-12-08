@@ -43,6 +43,22 @@ cdcc.defineCommand(
     undo() {}
   }
 )
+/* Inputs captured from the context (script-inputs O6; inputs.types.ts). */
+cdcc.defineCommand(
+  session.ctx,
+  {
+    id: 'ts.focus',
+    inputs: {
+      target: cdcc.fromContext('scene.objects.active', {required: true}),
+      offset: cdcc.fromContext('offset'),
+      count: cdcc.required('Int'),
+    },
+  },
+  class {
+    exec() {}
+    undo() {}
+  }
+)
 /* Names and texts that could break the output. */
 const int = (name: string) => ({kind: 'Int', name, uiName: name})
 const odd: cdcc.Catalog = {

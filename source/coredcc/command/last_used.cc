@@ -14,9 +14,13 @@ namespace coredcc {
 namespace {
 
 /* A list, struct or bytes input isn't remembered: a later run that passes no set must
- * not get the last one, and an older build can't read their text. */
+ * not get the last one, and an older build can't read their text. Nor is a fromContext
+ * input: a remembered value would be applied as given, and stop every later capture. */
 bool storable(const PropertyDef &def)
 {
+  if (def.isFromContext()) {
+    return false;
+  }
   switch (def.kind()) {
   case PropKind::Pointer:
   case PropKind::Collection:
@@ -97,8 +101,7 @@ void LastUsedStore::adoptAllKept()
   for (int i = 0; i < int(unknown_.size());) {
     if (const CommandDef *def = commands.find(unknown_[i].command)) {
       adoptKept(*def); /* removes this line */
-    }
-    else {
+    } else {
       i++;
     }
   }
@@ -295,8 +298,7 @@ Status LastUsedStore::load(std::string_view text)
       /* A command that's gone, or an addon that's off: kept, once per command. */
       if (kept >= 0) {
         unknown_[kept].line = std::string(ln);
-      }
-      else {
+      } else {
         unknown_.append(Unknown{inv->command.c_str(), std::string(ln)});
       }
       continue;

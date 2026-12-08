@@ -71,6 +71,8 @@ struct Walk {
   ResolvedPath out;
   /** A trailing `.active` names the collection's activeMember. */
   bool forWrite = false;
+  /** Why the walk failed, when the data had nothing there. */
+  ResolveMiss miss = ResolveMiss::None;
 
   /* Moves into `next`, reached through member `m` (and an item key). Canonical paths
    * keep no hops that can be reassigned:
@@ -193,6 +195,7 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
     }
     const ApiMember *m = w.reg.findMember(w.cur.type, seg.text.c_str());
     if (!m) {
+      w.miss = ResolveMiss::NoMember;
       return at(seg, w.reg.unknownMember(w.cur.type, seg.text.c_str()));
     }
     w.touch(m->name());
@@ -257,6 +260,7 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
       }
       PointerRef target = m->pointer().get(w.cur, w.ctx);
       if (target.isNull()) {
+        w.miss = ResolveMiss::NullPointer;
         return at(path[last ? i : i + 1],
                   err(StatusCode::NotFound,
                       std::string("pointer '") + m->name() + "' is null"));
@@ -340,6 +344,14 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
                           "' takes [index], [\"key\"], [#handle], .active or .length"));
       }
       if (item.isNull()) {
+        const bool active =
+            sub.kind == SegmentKind::Member && strcmp(sub.text.c_str(), "active") == 0;
+        if (active) {
+          w.miss = ResolveMiss::NoActive;
+          return at(sub,
+                    err(StatusCode::NotFound,
+                        std::string("'") + m->name() + "' has no active item now"));
+        }
         return at(sub,
                   err(StatusCode::NotFound,
                       std::string("no such item in '") + m->name() + "'"));
@@ -412,7 +424,8 @@ PointerRef blockPointer(Context &ctx, const OwnerKey &owner)
 
 namespace {
 
-Result<ResolvedPath> resolvePath(Context &ctx, const Path &path, bool forWrite)
+Result<ResolvedPath>
+resolvePath(Context &ctx, const Path &path, bool forWrite, ResolveMiss *miss = nullptr)
 {
   Walk w{ctx, ctx.runtime().ext<ApiRegistry>(), {}, {}, {}, {}};
   Result<Walk *> started = startAtRoot(ctx, w, path.fromRoot);
@@ -420,7 +433,11 @@ Result<ResolvedPath> resolvePath(Context &ctx, const Path &path, bool forWrite)
     return started.status();
   }
   w.forWrite = forWrite;
-  return walkPath(w, path);
+  Result<ResolvedPath> out = walkPath(w, path);
+  if (miss) {
+    *miss = out.ok() ? ResolveMiss::None : w.miss;
+  }
+  return out;
 }
 
 Result<ResolvedPath> resolvePath(Context &ctx, std::string_view path, bool forWrite)
@@ -442,6 +459,11 @@ Result<ResolvedPath> resolve(Context &ctx, const Path &path)
 Result<ResolvedPath> resolve(Context &ctx, std::string_view path)
 {
   return resolvePath(ctx, path, false);
+}
+
+Result<ResolvedPath> resolve(Context &ctx, const Path &path, ResolveMiss *miss)
+{
+  return resolvePath(ctx, path, false, miss);
 }
 
 Result<ResolvedPath> resolveForWrite(Context &ctx, const Path &path)

@@ -81,9 +81,25 @@ struct ResolvedPath {
   litestl::util::Vector<PathTouch, 4> touched;
 };
 
+/** Why resolve failed where the path may be right but the data has nothing there:
+ * what resolve(ctx, path, &miss) reports with its error. */
+enum class ResolveMiss : uint8_t {
+  /** Another failure, or none. */
+  None,
+  /** A step through a Pointer member that is empty. */
+  NullPointer,
+  /** `.active` of a collection that has no active item. */
+  NoActive,
+  /** A member that the struct met lacks, though another struct may have it (a subtype
+   * of the one declared there): a static check of the path tells the two apart. */
+  NoMember,
+};
+
 /** Resolves `path` from the context root, or from its prefix unless `path` starts with
  * `/`. Errors name the failing segment's offset and suggest members. */
 Result<ResolvedPath> resolve(Context &ctx, const Path &path);
+/** The same, with `*miss` set to why it failed, when it is one of ResolveMiss's. */
+Result<ResolvedPath> resolve(Context &ctx, const Path &path, ResolveMiss *miss);
 Result<ResolvedPath> resolve(Context &ctx, std::string_view path);
 /** As resolve, for writing: a path that ends in `.active` of a collection with an
  * `activeMember` resolves to that member, also when there is no active item. */

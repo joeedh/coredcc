@@ -5,9 +5,9 @@
  * changes that file in the same commit, and docs/optional-audit.md decides it.
  *
  * ctest gives the golden file's path in COREDCC_INVENTORY_GOLDEN. It isn't compiled in:
- * the build cache is shared between checkouts, and would hand this one an object file with
- * another checkout's path. Run it through ctest with COREDCC_UPDATE_INVENTORY=1 set to
- * write the golden file instead.
+ * the build cache is shared between checkouts, and would hand this one an object file
+ * with another checkout's path. Run it through ctest with COREDCC_UPDATE_INVENTORY=1 set
+ * to write the golden file instead.
  *
  * A line is `<role> <owner>.<name> <kind>[-><target>] <state>[ cell]`:
  * - role: member (of a struct), input, output, param (of a node type), setting (of a
@@ -15,7 +15,9 @@
  * - target: the struct, `*` for any, or the candidates `a|b` of a pointer that refines;
  * - state: `optional`; `default` (an explicit one); and otherwise `required` for an
  *   input or a field of one, `implicit` for the rest (a member, an output, a param);
- * - cell: a member whose pointer is held in a RefCell.
+ * - cell: a member whose pointer is held in a RefCell;
+ * - fromContext: an input that a run which doesn't give it captures from the context
+ *   (script-inputs §4.2), so a run needn't give it even when it is required.
  *
  * It also runs each command's canRun once per required input, with that one left out and
  * the others given: start refuses it, naming the input, before the command's own canRun
@@ -123,6 +125,9 @@ struct Lister {
                                        : " implicit";
       if (member && member->kind() == MemberKind::Pointer && member->pointer().cell) {
         line += " cell";
+      }
+      if (d.isFromContext()) {
+        line += " fromContext";
       }
       lines.push_back(line);
     }
@@ -241,9 +246,9 @@ PropValue someValue(const PropertyDef &d)
   return PropValue::ofPointer(r);
 }
 
-/* For every command and each of its required inputs: canRun with the others given and
- * that one left out is refused, naming it; with all given, no input is named. Returns how
- * many inputs it checked. */
+/* For every command and each of its required inputs but fromContext ones: canRun with the
+ * others given and that one left out is refused, naming it; with all given, no input is
+ * named. Returns how many inputs it checked. */
 int requiredRefused(Context &ctx)
 {
   Runtime &rt = ctx.runtime();
@@ -253,8 +258,8 @@ int requiredRefused(Context &ctx)
     const CommandDef &c = commands.at(i);
     const PropertyBag fresh = c.newInputs();
     for (int skip = -1; skip < fresh.size(); skip++) {
-      if (skip >= 0 && !fresh.isRequired(skip)) {
-        continue;
+      if (skip >= 0 && (!fresh.isRequired(skip) || fresh.def(skip).isFromContext())) {
+        continue; /* a fromContext input is captured when it isn't given */
       }
       PropertyBag in = fresh;
       for (int j = 0; j < in.size(); j++) {

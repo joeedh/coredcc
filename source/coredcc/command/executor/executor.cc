@@ -18,8 +18,8 @@ using detail::SlotScope;
 namespace {
 
 /* def.newInputs() with the caller's entries copied in: the values given, those given as
- * unset, and the record of a struct value's missing fields, which the coerced values
- * can't show again. */
+ * unset, those captured (an Optional one may have captured nothing), and the record of a
+ * struct value's missing fields, which the coerced values can't show again. */
 Result<PropertyBag>
 conformInputs(const Runtime &rt, const CommandDef &def, const PropertyBag &given)
 {
@@ -33,7 +33,7 @@ conformInputs(const Runtime &rt, const CommandDef &def, const PropertyBag &given
           ("'" + std::string(def.name().c_str()) + "' has no input '" + name + "'")
               .c_str());
     }
-    if (!given.wasSet(i) && !given.givenUnset(i)) {
+    if (!given.wasSet(i) && !given.givenUnset(i) && !given.captured(i)) {
       continue;
     }
     if (Status s = bag.copyEntry(rt, at, given, i); !s.ok()) {
@@ -47,10 +47,12 @@ conformInputs(const Runtime &rt, const CommandDef &def, const PropertyBag &given
 }
 
 /* Why `inputs` can't run `def`: a required input that wasn't given, or a required field
- * missing from a struct value given as one (plan 13 §4.3, §4.5). Ok when nothing is. */
-Status missingInput(const CommandDef &def, const PropertyBag &inputs)
+ * missing from a struct value given as one (plan 13 §4.3, §4.5). Ok when nothing is.
+ * `beforeCapture`: fromContext inputs that start will capture aren't missing. */
+Status
+missingInput(const CommandDef &def, const PropertyBag &inputs, bool beforeCapture = false)
 {
-  const std::string missing = inputs.missingRequired();
+  const std::string missing = inputs.missingRequired(beforeCapture);
   if (missing.empty()) {
     return Status();
   }
@@ -192,7 +194,14 @@ Result<RecordPtr> CommandExecutor::start(Context &ctx,
                          "the Context belongs to another executor");
   }
   Result<PropertyBag> bag = conformInputs(rt_, def, inputs);
-  const Status refused = bag.ok() ? missingInput(def, *bag) : bag.status();
+  Status refused = bag.status();
+  if (refused.ok()) {
+    /* Before the required check, so a required one with nothing there is refused
+     * naming its path, and before canRun, which may look at what was captured. */
+    SlotScope slot(slotDepth_);
+    refused = detail::captureInputs(ctx, def, *bag);
+  }
+  refused = refused.ok() ? missingInput(def, *bag) : refused;
   if (!refused.ok()) {
     if (cmd) {
       SlotScope slot(slotDepth_);
@@ -578,7 +587,9 @@ Status CommandExecutor::redo(Context &ctx)
   return collect(s);
 }
 
-Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
+Status CommandExecutor::rerunHead(Context &ctx,
+                                  PropertyBag newInputs,
+                                  const std::vector<std::string> &recapture)
 {
   CDCC_TRY(rt_.busyIfEvaluating("rerunHead"));
   CDCC_TRY(refuseNested("rerunHead"));
@@ -611,8 +622,25 @@ Status CommandExecutor::rerunHead(Context &ctx, PropertyBag newInputs)
   if (!fresh.ok()) {
     return fresh.status();
   }
-  /* Before the undo: refused there, the old run would have to be redone. */
-  if (Status m = missingInput(def, *fresh); !m.ok()) {
+  for (const std::string &name : recapture) {
+    const int i = fresh->indexOf(name);
+    if (i < 0 || !fresh->def(i).isFromContext()) {
+      return Status::error(StatusCode::InvalidArgument,
+                           ("rerunHead: '" + id + "' has no fromContext input '" + name +
+                            "' to capture again")
+                               .c_str());
+    }
+    if (fresh->givenUnset(i) || (fresh->wasSet(i) && !fresh->captured(i))) {
+      return Status::error(StatusCode::InvalidArgument,
+                           ("rerunHead: '" + id + "' input '" + name +
+                            "' is given a value and named to capture again")
+                               .c_str());
+    }
+    fresh->reset(name).ignore();
+  }
+  /* Before the undo: refused there, the old run would have to be redone. The run
+   * captures what wasn't given, after the undo. */
+  if (Status m = missingInput(def, *fresh, true); !m.ok()) {
     return Status::error(m.code(), ("rerunHead: " + std::string(m.message())).c_str());
   }
   Binding bind(ctx, this);

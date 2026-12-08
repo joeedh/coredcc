@@ -32,6 +32,9 @@ RunInputs newRunInputs();
 /** Over what it was. Checked, and converted as `setValue` does, when a command is run
  * with it. */
 Status runInputsSet(const RunInputs &inputs, const string &name, const PropValue &value);
+/** Names a fromContext input that rerunLast captures again, from the context as it is
+ * after the undo (CommandExecutor::rerunHead's `recapture`). Only rerunLast reads it. */
+Status runInputsRecapture(const RunInputs &inputs, const string &name);
 
 /** Runs command `id`, returning its outputs; a sub-command from a script command's exec.
  * Inputs that aren't given have their last-used values, if `lastUsed`, or their defaults.
@@ -96,6 +99,9 @@ Status cancelInteractive(Context &ctx);
 StringResult lastCommandId(Context &ctx);
 /** Its inputs. FailedPrecondition if there is none. */
 BagResult lastCommandInputs(Context &ctx);
+/** The names of the last command's inputs that were captured from the context
+ * (PropertyBag::captured), joined by ','; "" for none. */
+StringResult lastCommandCaptured(Context &ctx);
 /** Undoes it and runs it again, with `inputs` over those it had. */
 Status rerunLast(Context &ctx, const RunInputs &inputs);
 

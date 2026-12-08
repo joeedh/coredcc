@@ -34,10 +34,10 @@ check<Equal<Structs['TestItem'], TestItem>>(true)
 check<Equal<TestItem['$struct'], 'TestItem'>>(true)
 check<Equal<TestApp['count'], Prop<'Int'>>>(true)
 check<Equal<TestApp['mode'], Prop<'Enum', 'OBJECT' | 'EDIT'>>>(true)
-check<Equal<TestApp['focus'], Prop<'Enum', (string & {}) | 'NONE'>>>(true) /* dynamic */
+check<Equal<TestApp['focus'], Prop<'Enum', (string & {}) | 'NONE', never, 'Dynamic'>>>(true)
 check<Equal<TestApp['flags'], Prop<'Flags', 'SELECT' | 'HIDE'>>>(true)
 check<Equal<TestApp['activeItem'], Prop<'Pointer', never, TestItem, 'Optional'>>>(true) /* a cell: Optional */
-check<Equal<TestApp['items'], Prop<'Collection', never, TestItem, 'ReadOnly' | 'Active'>>>(true)
+check<Equal<TestApp['items'], Prop<'Collection', never, TestItem, 'ReadOnly' | 'Active' | 'ActiveOptional'>>>(true)
 check<Equal<keyof Commands['ts.add']['inputs'], 'amount' | 'default'>>(true)
 const id: CommandId = 'ts.add'
 void id
@@ -57,8 +57,8 @@ check<Equal<odd._3d, {readonly $struct: '3d'; c: odd.Prop<'Int'>}>>(true)
 check<Equal<odd.Anystring_2_2, odd.string_2 | odd.a_b | odd.a_b_2>>(true)
 check<Equal<odd.Kinds['e'], odd.Prop<'Enum', 'a"|never\''>>>(true)
 check<Equal<odd.Kinds['none'], odd.Prop<'Enum'>>>(true)
-check<Equal<odd.Kinds['open'], odd.Prop<'Enum', string>>>(true)
-check<Equal<odd.Kinds['openFlags'], odd.Prop<'Flags', (string & {}) | 'A'>>>(true)
+check<Equal<odd.Kinds['open'], odd.Prop<'Enum', string, never, 'Dynamic'>>>(true)
+check<Equal<odd.Kinds['openFlags'], odd.Prop<'Flags', (string & {}) | 'A', never, 'Dynamic'>>>(true)
 check<Equal<odd.Kinds['p'], odd.Prop<'Pointer', never, odd.Anystring_2_2>>>(true)
 check<Equal<odd.Kinds['q'], odd.Prop<'Pointer', never, odd.a_b_2 | odd.Kinds>>>(true)
 check<Equal<odd.Kinds['gone'], odd.Prop<'Pointer', never, unknown>>>(true)

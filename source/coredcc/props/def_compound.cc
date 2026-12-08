@@ -164,7 +164,10 @@ checkPart(const PropertyDef &part, const std::string &what, std::string &why, De
     why = what + " can't be a Collection";
   } else if (part.isDynamic()) {
     why = what + " can't be dynamic";
-  } else if (Status s = part.validate(use); !s.ok()) {
+  } else if (Status s =
+                 part.validate(use == DefUse::CommandInput ? DefUse::CommandIo : use);
+             !s.ok())
+  {
     why = what + ": " + s.message();
   } else {
     return Status();
@@ -174,9 +177,8 @@ checkPart(const PropertyDef &part, const std::string &what, std::string &why, De
 
 } // namespace
 
-Status detail::placedError(const Status &inner,
-                           const std::string &place,
-                           const char *innerName)
+Status
+detail::placedError(const Status &inner, const std::string &place, const char *innerName)
 {
   std::string_view msg = inner.message();
   const std::string_view own = innerName;
@@ -263,7 +265,8 @@ Result<PropValue> coerceList(const PropertyDef &def, const PropValue &given)
   if (int64_t(n) < m.minCount || int64_t(n) > m.maxCount) {
     return Status::error(StatusCode::OutOfRange,
                          (name + ": " + std::to_string(n) + " items, and it takes " +
-                          std::to_string(m.minCount) + " to " + std::to_string(m.maxCount))
+                          std::to_string(m.minCount) + " to " +
+                          std::to_string(m.maxCount))
                              .c_str());
   }
   /* A list that conforms comes back as it is. `out` is made at the first item that

@@ -1,5 +1,6 @@
 #include "coredcc/bind/input_spec.h"
 
+#include "coredcc/api/static_resolve.h"
 #include "coredcc/api/struct.h"
 #include "coredcc/base/text.h"
 #include "coredcc/bind/detail.h"
@@ -112,13 +113,17 @@ Result<PropertyDef> itemOf(const std::string &at, const PropValue &list)
     return PropertyDef::boolProp("item");
   }
   return error(StatusCode::InvalidArgument,
-               at + ": a list default of other items than all numbers, all strings or all "
-                    "booleans: use listOf(item, {default})");
+               at +
+                   ": a list default of other items than all numbers, all strings or all "
+                   "booleans: use listOf(item, {default})");
 }
 
-/* The def `value` makes, with it as the explicit default. `what` and `path` name it in errors. */
-Result<PropertyDef>
-inferDef(const char *what, const std::string &path, std::string_view name, const PropValue &value)
+/* The def `value` makes, with it as the explicit default. `what` and `path` name it in
+ * errors. */
+Result<PropertyDef> inferDef(const char *what,
+                             const std::string &path,
+                             std::string_view name,
+                             const PropValue &value)
 {
   const std::string at = place(what, path);
   std::optional<PropertyDef> def = scalarDef(name, value.type());
@@ -138,7 +143,8 @@ inferDef(const char *what, const std::string &path, std::string_view name, const
     litestl::util::Vector<PropertyDef> fields;
     for (size_t i = 0; i < value.structSize(); i++) {
       const std::string field = value.structName(i).c_str();
-      Result<PropertyDef> f = inferDef(what, path + "." + field, field, value.structValue(i));
+      Result<PropertyDef> f =
+          inferDef(what, path + "." + field, field, value.structValue(i));
       if (!f.ok()) {
         return f.status();
       }
@@ -177,9 +183,9 @@ Result<PropertyDef> finished(const char *what, const InputSpec &spec)
   return *c.def;
 }
 
-Status checked(const char *what, const PropertyDef &def)
+Status checked(const char *what, const PropertyDef &def, DefUse use = DefUse::CommandIo)
 {
-  if (Status s = def.validate(DefUse::CommandIo); !s.ok()) {
+  if (Status s = def.validate(use); !s.ok()) {
     return error(s.code(), place(what, view(def.apiName())) + ": " + s.message());
   }
   return Status();
@@ -214,7 +220,7 @@ Status addTo(CommandDef &def, const char *what, PropertyDef pd, bool output)
     return error(StatusCode::AlreadyExists,
                  place(what, name) + ": the def already has one");
   }
-  CDCC_TRY(checked(what, pd));
+  CDCC_TRY(checked(what, pd, output ? DefUse::CommandIo : DefUse::CommandInput));
   if (output) {
     def.output(std::move(pd));
   } else {
@@ -288,8 +294,10 @@ SpecResult inputSpecPointer(Context &ctx, const string &name, const string &targ
   return specOf(PropertyDef::pointerProp(n, StructId::of(t)));
 }
 
-SpecResult
-inputSpecList(const string &name, const InputSpec &item, int64_t minCount, int64_t maxCount)
+SpecResult inputSpecList(const string &name,
+                         const InputSpec &item,
+                         int64_t minCount,
+                         int64_t maxCount)
 {
   const std::string_view n = view(name);
   if (!isIdentifier(n)) {
@@ -374,6 +382,266 @@ SpecResult inputSpecBytes(const string &name, int64_t maxSize, const string &for
     return failed<SpecResult>(std::move(s));
   }
   return specOf(std::move(def));
+}
+
+/* ---- fromContext ---- */
+
+namespace {
+
+/* Whether `a` and `b` take the same values: kind, numeric metadata and units, items, and
+ * the same of a List's item and a struct value's fields. A Pointer's target isn't
+ * compared: an override may narrow it, and the capture checks the real one. */
+bool sameShape(const PropertyDef &a, const PropertyDef &b)
+{
+  if (a.kind() != b.kind()) {
+    return false;
+  }
+  if (const NumericMeta *x = a.numeric(); x) {
+    const NumericMeta *y = b.numeric();
+    if (x->unit != y->unit || x->hardMin != y->hardMin || x->hardMax != y->hardMax ||
+        x->softMin != y->softMin || x->softMax != y->softMax || x->step != y->step ||
+        x->precision != y->precision)
+    {
+      return false;
+    }
+  }
+  if (const EnumMeta *x = a.enumMeta(); x) {
+    const EnumMeta *y = b.enumMeta();
+    if (x->items.size() != y->items.size()) {
+      return false;
+    }
+    for (int i = 0; i < int(x->items.size()); i++) {
+      if (x->items[i].key != y->items[i].key || x->items[i].value != y->items[i].value) {
+        return false;
+      }
+    }
+  }
+  if (const StringMeta *x = a.stringMeta();
+      x && x->maxLength != b.stringMeta()->maxLength)
+  {
+    return false;
+  }
+  if (const ListMeta *x = a.listMeta(); x) {
+    const ListMeta *y = b.listMeta();
+    if (x->minCount != y->minCount || x->maxCount != y->maxCount ||
+        !sameShape(*x->item, *y->item))
+    {
+      return false;
+    }
+  }
+  if (const StructMeta *x = a.structMeta(); x) {
+    const StructMeta *y = b.structMeta();
+    if (x->count() != y->count()) {
+      return false;
+    }
+    for (int i = 0; i < x->count(); i++) {
+      if (x->at(i).apiName() != y->at(i).apiName() || !sameShape(x->at(i), y->at(i))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+struct ContextSpec {
+  Context &ctx;
+  std::string at; /* "inputSpecContext 'x': fromContext('p')" */
+  std::string_view name;
+
+  Status refuse(StatusCode code, const std::string &why) const
+  {
+    return error(code, at + ": " + why);
+  }
+
+  const char *structName(StructId id) const
+  {
+    const char *n = id ? ctx.runtime().nameOf(id) : nullptr;
+    return n ? n : "?";
+  }
+
+  /* The def a member target makes, and whether it is Optional. */
+  Result<PropertyDef> ofMember(const StaticTarget &t, bool &optional) const
+  {
+    const ApiMember &m = *t.member;
+    const PropertyDef &d = m.def();
+    switch (t.kind) {
+    case ResolvedPath::Kind::Component: {
+      PropertyDef out = PropertyDef::floatProp(name);
+      const NumericMeta &n = *d.numeric();
+      if (!m.isDynamic()) {
+        out.range(n.hardMin, n.hardMax);
+      }
+      out.softRange(n.softMin, n.softMax).step(n.step).precision(n.precision);
+      out.unit(n.unit, n.displayUnit.c_str());
+      optional = d.isOptional();
+      return out;
+    }
+    case ResolvedPath::Kind::EnumKey:
+      optional = d.isOptional();
+      return PropertyDef::boolProp(name);
+    case ResolvedPath::Kind::Length:
+      return PropertyDef::intProp(name);
+    default:
+      break;
+    }
+    if (m.kind() == MemberKind::Collection) {
+      return refuse(StatusCode::InvalidArgument,
+                    "'" + std::string(m.name()) +
+                        "' is a collection, which isn't captured: name an item, .active "
+                        "or .length");
+    }
+    optional = d.isOptional();
+    if (m.kind() == MemberKind::Pointer) {
+      const PointerAccessor &p = m.pointer();
+      if (p.target) {
+        return PropertyDef::pointerProp(name, p.target);
+      }
+      if (p.candidates.size() == 1) {
+        return PropertyDef::pointerProp(name, p.candidates[0]);
+      }
+      return refuse(StatusCode::InvalidArgument,
+                    "'" + std::string(m.name()) +
+                        "' points to one of several structs, so it has no one target");
+    }
+    if (m.isDynamic() && (d.kind() == PropKind::Enum || d.kind() == PropKind::Flags)) {
+      return refuse(StatusCode::InvalidArgument,
+                    "'" + std::string(m.name()) + "' is a dynamic " +
+                        propKindName(d.kind()) +
+                        ": its items depend on the instance, which a command's input "
+                        "can't see");
+    }
+    return d.derivedInput(name, m.isDynamic());
+  }
+
+  /* The def of a path that ends at a struct: a Pointer to what the ways there declare.
+   * The declared structs' members count, where there are any: an override can only
+   * narrow their target (ApiRegistry::add), so it names no other family. */
+  Result<PropertyDef> ofStruct(const StaticResolution &res, bool &optional) const
+  {
+    bool anyDeclared = false;
+    for (const StaticArrival &a : res.arrivals) {
+      anyDeclared = anyDeclared || a.fromDeclared;
+    }
+    StructId declared;
+    for (const StaticArrival &a : res.arrivals) {
+      if (anyDeclared && !a.fromDeclared) {
+        continue;
+      }
+      if (declared && a.declared != declared) {
+        return refuse(StatusCode::InvalidArgument,
+                      std::string("it names structs of more than one family: ") +
+                          structName(declared) + " and " + structName(a.declared));
+      }
+      declared = a.declared;
+      if (a.active) {
+        const CollectionAccessor &c = a.via->collection();
+        const ApiMember *am = c.activeMember.size() > 0
+                                  ? ctx.runtime().ext<ApiRegistry>().findMember(
+                                        a.holder, c.activeMember.c_str())
+                                  : nullptr;
+        optional = optional || !am || am->def().isOptional();
+      }
+    }
+    if (!declared) {
+      return refuse(StatusCode::InvalidArgument, "it names no member and no item");
+    }
+    return PropertyDef::pointerProp(name, declared);
+  }
+
+  Result<PropertyDef> derive(const StaticResolution &res, bool &optional) const
+  {
+    if (res.unknown) {
+      return refuse(
+          StatusCode::InvalidArgument,
+          "it can't be checked: it goes through a struct that isn't registered, "
+          "or a key that a hook adds");
+    }
+    const StaticTarget *chosen = nullptr;
+    bool structs = false;
+    for (const StaticTarget &t : res.targets) {
+      if (t.kind == ResolvedPath::Kind::Inside) {
+        return refuse(StatusCode::InvalidArgument,
+                      "a path into a value isn't captured: an index is a place, not an "
+                      "identity. Bind the whole member");
+      }
+      structs = structs || t.kind == ResolvedPath::Kind::Struct;
+      if (t.kind != ResolvedPath::Kind::Struct &&
+          (!chosen || (t.declared && !chosen->declared)))
+      {
+        chosen = &t;
+      }
+    }
+    if (structs) {
+      if (chosen) {
+        return refuse(StatusCode::InvalidArgument, "it names both structs and a member");
+      }
+      return ofStruct(res, optional);
+    }
+    Result<PropertyDef> def = ofMember(*chosen, optional);
+    if (!def.ok()) {
+      return def;
+    }
+    for (const StaticTarget &t : res.targets) {
+      if (&t == chosen || t.member == chosen->member) {
+        continue;
+      }
+      bool ignored = false;
+      Result<PropertyDef> other = ofMember(t, ignored);
+      if (!other.ok() || !sameShape(*def, *other)) {
+        return refuse(StatusCode::InvalidArgument,
+                      std::string("'") + chosen->member->name() + "' of " +
+                          structName(chosen->type) + " and of " + structName(t.type) +
+                          " differ in kind, unit, range or items, so it has no one def");
+      }
+    }
+    return def;
+  }
+};
+
+} // namespace
+
+SpecResult inputSpecContext(
+    Context &ctx, const string &name, const string &path, bool required, bool optional)
+{
+  const std::string_view n = view(name);
+  if (!isIdentifier(n)) {
+    return failed<SpecResult>(badName("inputSpecContext", n));
+  }
+  ContextSpec cs{
+      ctx, place("inputSpecContext", n) + ": fromContext('" + path.c_str() + "')", n};
+  if (required && optional) {
+    return failed<SpecResult>(cs.refuse(StatusCode::InvalidArgument,
+                                        "{required, optional} together: give one"));
+  }
+  Result<Path> p = parsePath(view(path));
+  if (!p.ok()) {
+    return failed<SpecResult>(cs.refuse(p.status().code(), p.status().message()));
+  }
+  StaticResolver r(ctx.runtime());
+  Result<StaticResolution> res = r.resolve(r.only(ctx.root().type), *p);
+  if (!res.ok()) {
+    Status s =
+        cs.refuse(res.status().code(),
+                  std::string("the context root '") + cs.structName(ctx.root().type) +
+                      "' has no such path: " + res.status().message());
+    for (const string &sg : res.status().suggestions()) {
+      s.suggest(sg.c_str());
+    }
+    return failed<SpecResult>(std::move(s));
+  }
+  bool derivedOptional = false;
+  Result<PropertyDef> def = cs.derive(*res, derivedOptional);
+  if (!def.ok()) {
+    return failed<SpecResult>(def.status());
+  }
+  if (optional || (derivedOptional && !required)) {
+    def->access(PropAccess::Optional);
+  }
+  def->fromContext(view(path));
+  if (Status s = checked("inputSpecContext", *def, DefUse::CommandInput); !s.ok()) {
+    return failed<SpecResult>(std::move(s));
+  }
+  return specOf(std::move(*def));
 }
 
 Status inputSpecOptional(const InputSpec &spec)

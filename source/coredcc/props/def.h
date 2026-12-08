@@ -124,6 +124,8 @@ enum class DefUse {
   Any,
   /** A command's input or output, which holds its implicit default only until given. */
   CommandIo,
+  /** A command's input: CommandIo, and the only use that may be fromContext. */
+  CommandInput,
 };
 
 class PropertyDef {
@@ -172,8 +174,8 @@ public:
   static PropertyDef listProp(std::string_view name, PropertyDef item);
   /** A struct value of `fields`, any kind but Collection. The default is the fields'
    * defaults. */
-  static PropertyDef
-  structProp(std::string_view name, litestl::util::Vector<PropertyDef> fields);
+  static PropertyDef structProp(std::string_view name,
+                                litestl::util::Vector<PropertyDef> fields);
   static PropertyDef bytesProp(std::string_view name)
   {
     return {PropKind::Bytes, name};
@@ -209,6 +211,15 @@ public:
   /* Bytes only. */
   PropertyDef &maxSize(int64_t n);
   PropertyDef &format(std::string_view tag);
+  /**
+   * A command input captured from the context at `path` when a run doesn't give it
+   * (plans/2026-12-02-script-inputs.md §4.2): the executor's `start` resolves the path
+   * from the context root, checks what it finds against this def, and stores it. Not
+   * Optional means the run is refused when nothing is there. Only command inputs take it
+   * (validate), without a default, and not on a Collection. The command registry checks
+   * the path's syntax; what it names is checked at each capture.
+   */
+  PropertyDef &fromContext(std::string_view path);
 
   /* ---- reading ---- */
   PropKind kind() const
@@ -300,6 +311,24 @@ public:
     return std::get_if<BytesMeta>(&meta_);
   }
 
+  /** The path fromContext() set; empty for none. */
+  const litestl::util::string &contextPath() const
+  {
+    return contextPath_;
+  }
+  bool isFromContext() const
+  {
+    return contextPath_.size() > 0;
+  }
+  /**
+   * A command input named `name` of what this member def holds, for a script's
+   * fromContext input: the kind, subtype, metadata (units, ranges, items, the item or
+   * fields of a List or StructValue) and names of this def, without its default, access
+   * flags, dynamic hook or context path. The hard range is dropped when a hook may change
+   * it: this def's own, or another the caller knows of (`dynamic`, a member's).
+   */
+  PropertyDef derivedInput(std::string_view name, bool dynamic = false) const;
+
   /** Whether this is a Pointer, or a list or struct value with one at any depth. */
   bool holdsPointer() const;
   /** The same for Enum and Flags, which are stored as keys. */
@@ -328,7 +357,9 @@ public:
    * Undefined default isn't allowed at all: it would be an Optional under another name.
    * A List's item def and a StructValue's fields are checked the same way; they can't be
    * Collections or dynamic. A Pointer item def or field must be Optional, and an item def
-   * of another kind can't be. What would store a Pointer inside one refuses it (A2's P1a).
+   * of another kind can't be. What would store a Pointer inside one refuses it (A2's
+   * P1a). fromContext is allowed only with DefUse::CommandInput, without an explicit
+   * default, and not on a Collection; an item def or a field never has it.
    */
   Status validate(DefUse use = DefUse::Any) const;
 
@@ -352,6 +383,7 @@ private:
                BytesMeta>
       meta_;
   PropDynamicFn dynamic_;
+  litestl::util::string contextPath_;
   bool defaultSet_ = false;
 
   NumericMeta &numericMut();

@@ -202,7 +202,9 @@ struct Doc {
   const TransformType *fbx;
   const TransformType *matrix;
 
-  Doc()
+  /** `extendRoot` adds members to the root struct before it is registered: the tool
+   * tests' `toolSettings`, which the stroke tool's inputs capture. */
+  explicit Doc(std::function<void(Runtime &, ApiStruct &)> extendRoot = {})
   {
     must(registerSceneTypes(rt));
     must(registerSceneTypes(rt)); /* idempotent */
@@ -228,6 +230,9 @@ struct Doc {
     root.addPointer(PropertyDef::pointerProp("scene", sceneMember.target),
                     std::move(sceneMember));
     addEvaluated(root);
+    if (extendRoot) {
+      extendRoot(rt, root);
+    }
     must(api.add(std::move(root)).status());
     const StructId rootId = StructId::of("test.Root");
     must(api.addRuntimeOwner("root", rootId, [this]() -> void * { return this; })

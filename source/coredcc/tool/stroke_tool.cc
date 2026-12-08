@@ -24,8 +24,6 @@ PropertyDef strokeMethodProp();
 namespace {
 
 constexpr const char *kStrokeModalImpl = "core.tool.stroke.modal#impl";
-constexpr const char *kSettingNames[] = {
-    "brush", "space", "method", "spacing", "radius", "radiusIsWorld", "symmetry"};
 
 /* The cursor: the brush's circle. */
 void drawCursor(const ViewMath &view, double x, double y, double radius, DrawList &out)
@@ -86,8 +84,7 @@ struct StrokeModal {
       return u;
     });
     if (dropped > 0) {
-      tm.setStatus("Stroke: " + std::to_string(dropped) +
-                   " samples dropped: more than " +
+      tm.setStatus("Stroke: " + std::to_string(dropped) + " samples dropped: more than " +
                    std::to_string(StrokeSampler::kMaxSamplesPerPoll) + " in one event");
     }
     if (!s.ok()) {
@@ -112,7 +109,8 @@ struct StrokeModal {
     static lbt::Struct<StrokeModal> *st = nullptr;
     if (!st) {
       litestl::alloc::PermanentGuard guard;
-      st = new lbt::Struct<StrokeModal>("coredcc::tools::StrokeModal", sizeof(StrokeModal));
+      st = new lbt::Struct<StrokeModal>("coredcc::tools::StrokeModal",
+                                        sizeof(StrokeModal));
       BIND_STRUCT_METHOD(st, onEvent, MARGS("ctx", "tm", "view", "e"));
       BIND_STRUCT_METHOD(st, drawOverlay, MARGS("view", "out"));
       BIND_STRUCT_METHOD(st, end, MARGS("ctx", "committed"));
@@ -121,7 +119,8 @@ struct StrokeModal {
   }
 };
 
-/** Strokes on the active object (or the first selected one) with the brush its settings name. */
+/** Strokes on the active object (or the first selected one) with the brush its settings
+ * name. */
 struct StrokeTool {
   const ToolDef *def = nullptr;
   double x = 0.0, y = 0.0, radius = 25.0;
@@ -184,13 +183,9 @@ struct StrokeTool {
       return Status::error(StatusCode::FailedPrecondition,
                            "the stroke tool needs an executor and core.stroke.apply");
     }
+    /* The settings are captured from `toolSettings` (fromContext inputs), so the
+     * Context's root needs ToolSettingsStore::addCollectionTo. */
     PropertyBag inputs = cdef->newInputs();
-    ToolSettingsStore &store = ctx.runtime().ext<ToolSettingsStore>();
-    for (const char *name : kSettingNames) {
-      if (const PropValue *v = store.get(*def, name)) {
-        CDCC_TRY(inputs.set(name, *v));
-      }
-    }
     CDCC_TRY(inputs.set("object", detail::pointerTo(*s->lib, target)));
     CDCC_TRY(ex->beginInteractive(ctx, *cdef, std::move(inputs)));
     CDCC_TRY(ex->updateInteractive(ctx, [&](Context &c, Command &cmd) {

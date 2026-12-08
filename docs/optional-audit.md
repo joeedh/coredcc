@@ -113,8 +113,13 @@ O3's; O2 changes no run.
     `interface.remove`'s and `move`'s `socket`, `move`'s `index`, `setType`'s `socket` and `type`;
   - `core.list.insert`, `remove` and `move`'s `path`;
   - `core.object.setFlags`' `flags`, `core.object.setWorld`'s `objects` and `matrices`;
-  - the stroke's `brush`, `space`, `method`, `radiusIsWorld` and `symmetry`: the stroke tool passes every
-    setting on each stroke (plan §4.3), and O6 makes them `fromContext`;
+  - the stroke's `brush`, `space`, `method`, `radiusIsWorld` and `symmetry`: the stroke tool passed every
+    setting on each stroke (plan §4.3). Since O6 all seven settings are `fromContext` inputs, captured from
+    `toolSettings["core.tool.stroke"]`, and the tool passes only `object`;
+  - the stroke's `spacing` and `radius` (O6): they had explicit defaults, which a `fromContext` input can't
+    have, so they lost them and are required `fromContext` inputs. The tool settings keep their defaults
+    (`tool/stroke_tool.cc`), so a capture always finds a value. The inventory marks each such input
+    ` fromContext`;
   - the fields of `testapp.echo`'s stops, `position` and `mode`. The stop's `tint` is Optional, for the script
     test of an absent field.
 - **Outputs:** each value output without an explicit default is written by every exec that succeeds, and stays

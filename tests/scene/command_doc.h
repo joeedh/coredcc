@@ -23,7 +23,8 @@ struct CommandDoc : Doc {
   std::unique_ptr<LinearHistory> history = std::make_unique<LinearHistory>();
   std::unique_ptr<CommandExecutor> ex;
 
-  CommandDoc()
+  explicit CommandDoc(std::function<void(Runtime &, ApiStruct &)> extendRoot = {})
+      : Doc(std::move(extendRoot))
   {
     must(registerSceneCommands(rt));
     must(registerSceneCommands(rt)); /* idempotent */

@@ -9,7 +9,6 @@
 #include "coredcc/bind/foreign_object.h"
 #include "coredcc/bind/foreign_transform.h"
 #include "coredcc/bind/geometry_facades.h"
-#include "coredcc/bind/value_facades.h"
 #include "coredcc/bind/graph_facades.h"
 #include "coredcc/bind/input_spec.h"
 #include "coredcc/bind/kit_facades.h"
@@ -19,6 +18,7 @@
 #include "coredcc/bind/run_facades.h"
 #include "coredcc/bind/scene_facades.h"
 #include "coredcc/bind/tool_facades.h"
+#include "coredcc/bind/value_facades.h"
 #include "coredcc/bvh/any_source.h"
 #include "coredcc/command/command.h"
 #include "coredcc/layout/validate.h"
@@ -212,8 +212,10 @@ void addFacades(litestl::binding::BindingManager *mgr)
               "coredcc::commandDefValueOutput",
               script::commandDefValueOutput,
               MARGS("def", "name", "defaultValue"));
-  BIND_FACADE(
-      mgr, "coredcc::commandDefSpecInput", script::commandDefSpecInput, MARGS("def", "spec"));
+  BIND_FACADE(mgr,
+              "coredcc::commandDefSpecInput",
+              script::commandDefSpecInput,
+              MARGS("def", "spec"));
   BIND_FACADE(mgr,
               "coredcc::commandDefSpecOutput",
               script::commandDefSpecOutput,
@@ -241,12 +243,14 @@ void addFacades(litestl::binding::BindingManager *mgr)
               "coredcc::inputSpecBytes",
               script::inputSpecBytes,
               MARGS("name", "maxSize", "format"));
+  BIND_FACADE(mgr,
+              "coredcc::inputSpecContext",
+              script::inputSpecContext,
+              MARGS("ctx", "name", "path", "required", "optional"));
   BIND_FACADE(
       mgr, "coredcc::inputSpecOptional", script::inputSpecOptional, MARGS("spec"));
-  BIND_FACADE(mgr,
-              "coredcc::inputSpecDefault",
-              script::inputSpecDefault,
-              MARGS("spec", "value"));
+  BIND_FACADE(
+      mgr, "coredcc::inputSpecDefault", script::inputSpecDefault, MARGS("spec", "value"));
   BIND_OWNING_FACADE(mgr,
                      "coredcc::registerForeignCommand",
                      script::registerForeignCommand,
@@ -298,6 +302,12 @@ void addLayoutFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::cancelInteractive", script::cancelInteractive, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::lastCommandId", script::lastCommandId, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::lastCommandInputs", script::lastCommandInputs, MARGS("ctx"));
+  BIND_FACADE(
+      mgr, "coredcc::lastCommandCaptured", script::lastCommandCaptured, MARGS("ctx"));
+  BIND_FACADE(mgr,
+              "coredcc::runInputsRecapture",
+              script::runInputsRecapture,
+              MARGS("inputs", "name"));
   BIND_FACADE(mgr, "coredcc::rerunLast", script::rerunLast, MARGS("ctx", "inputs"));
   BIND_FACADE(
       mgr, "coredcc::invokeAt", script::invokeAt, MARGS("ctx", "prefix", "invocation"));
@@ -600,8 +610,10 @@ void addSceneFacades(litestl::binding::BindingManager *mgr)
               "coredcc::blockHostDestroyed",
               script::blockHostDestroyed,
               MARGS("ctx", "block"));
-  BIND_FACADE(
-      mgr, "coredcc::blockHostRestored", script::blockHostRestored, MARGS("ctx", "block"));
+  BIND_FACADE(mgr,
+              "coredcc::blockHostRestored",
+              script::blockHostRestored,
+              MARGS("ctx", "block"));
   BIND_FACADE(mgr, "coredcc::evaluateScene", script::evaluateScene, MARGS("ctx"));
   BIND_FACADE(
       mgr, "coredcc::sceneResults", script::sceneResults, MARGS("ctx", "places", "all"));

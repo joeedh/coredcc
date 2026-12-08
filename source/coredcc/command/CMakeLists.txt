@@ -5,6 +5,7 @@ coredcc_library(coredcc_command
     block_edits.cc
     bindings.cc
     command.cc
+    executor/capture.cc
     executor/executor.cc
     executor/groups.cc
     executor/history.cc

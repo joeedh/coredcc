@@ -11,12 +11,14 @@
  *         points: listOf('Float', {min: 1}),
  *         stop: structOf({position: 0.5, mode: required('Int'), label: optional('String')}),
  *         png: bytes({format: 'image/png'}),
+ *         active: fromContext('scene.objects.active', {required: true}), // captured when not given
  *       },
  *     }, Nudge)
  *
  * A spec without a default is required, unless it is `optional(...)`: a run that doesn't give it
  * is refused before the command's `canRun`. `inputsOf(ctx, spec)` reads them in a slot, typed.
- * `inputSpecs<Root, Structs, StructFamilies>()` gives the same helpers with a struct name checked.
+ * `inputSpecs<Root, Structs, StructFamilies>()` gives the same helpers with a struct name and a
+ * `fromContext` path checked.
  */
 import {getBindingBackend} from '@litestl/typescript-runtime'
 import type {CommandDef} from 'coredcc-gen/coredcc/CommandDef'
@@ -37,7 +39,7 @@ import {
 } from './core.ts'
 import {commandInput} from './index.ts'
 import {run, type RunOptions} from './run.ts'
-import type {RefOf} from './typed.ts'
+import type {AnyProp, Found, PathArg, RefOf, ValueOf} from './typed.ts'
 
 type Int = number | bigint
 type Vec<N> = N extends 2
@@ -108,6 +110,22 @@ export class StructInput<V = Value, Req extends boolean = boolean, W = V> extend
   constructor(
     readonly fields: Record<string, Writable | InputSpecBase<unknown, boolean, unknown>>,
     readonly opts: {default?: Writable}
+  ) {
+    super()
+  }
+}
+export interface ContextOptions {
+  /** Required even where the member is Optional: a run with nothing there is refused. */
+  required?: boolean
+  /** Optional even where the member isn't: a run with nothing there reads `undefined`. */
+  optional?: boolean
+}
+/** Captured from the context at `path`, from its root, when a run doesn't give it: so a run
+ * needn't give it, whether it is required or not. */
+export class ContextInput<V = Value, W = V> extends InputSpecBase<V, false, W> {
+  constructor(
+    readonly path: string,
+    readonly opts: ContextOptions
   ) {
     super()
   }
@@ -248,6 +266,21 @@ export function bytes(opts: BytesOptions & {default?: Uint8Array} = {}) {
   return new BytesInput(opts)
 }
 
+/**
+ * An input captured from the context at `path` when a run doesn't give it: `'scene.frame'`,
+ * `'scene.objects.active'`, `'toolSettings["my.tool"].radius'`. The path is from the context's
+ * root, whatever the prefix, and its member, as the root's type declares it, makes the input's
+ * def: a Pointer to its target, or its kind, unit, range and items. It is Optional when the
+ * member is (for `.active`, when there may be no active item), unless `{required: true}`; a
+ * required one with nothing there refuses the run. A given value wins; a re-run keeps what was
+ * captured unless `rerunLast`'s `recapture` names it. Inputs only.
+ */
+export function fromContext(path: string, opts: ContextOptions & {required: true}): ContextInput<Value, Value>
+export function fromContext(path: string, opts?: ContextOptions): ContextInput<Value | undefined, Value | undefined>
+export function fromContext(path: string, opts: ContextOptions = {}) {
+  return new ContextInput(path, opts)
+}
+
 /** What `defineCommand` takes as `inputs` and `outputs`. */
 export type SpecEntries = Record<string, Writable | InputSpecBase<unknown, boolean, unknown>>
 
@@ -274,6 +307,9 @@ function rawSpec(ctx: Context, name: string, x: KindName | InputSpecBase<unknown
   if (typeof x === 'string') return take(cd.inputSpecOfKind(name, x), copySpec)
   if (!(x instanceof InputSpecBase)) return withValue(ctx, x, (v) => take(cd.inputSpecOfValue(name, v), copySpec))
   if (x instanceof PointerInput) return take(cd.inputSpecPointer(ctx, name, x.target), copySpec)
+  if (x instanceof ContextInput) {
+    return take(cd.inputSpecContext(ctx, name, x.path, x.opts.required === true, x.opts.optional === true), copySpec)
+  }
   if (x instanceof RequiredInput) return take(cd.inputSpecOfKind(name, x.kind), copySpec)
   if (x instanceof OptionalInput) {
     const s = rawSpec(ctx, name, x.spec)
@@ -353,10 +389,71 @@ type RunArgs<I> = [RequiredKeys<I>] extends [never]
   ? [inputs?: SpecInputs<I>, opts?: RunOptions]
   : [inputs: SpecInputs<I>, opts?: RunOptions]
 
+/* `.active`'s collection, for a path that ends in it. */
+type ActiveOf<Root, P extends string> = P extends `${infer C}.active` ? Found<Root, C> : never
+/**
+ * What `fromContext(P)` captures from a root of type `Root`: `found`, what the path names (a
+ * Prop, or a struct for an item or `.active`), and `optional`, whether there may be nothing
+ * there: an Optional member, or `.active` of a collection that is `'ActiveOptional'`. `At` can't
+ * say the second, since it drops the collection's flags.
+ */
+export type ContextAt<Root, P extends string> = {
+  found: Found<Root, P>
+  optional: [ActiveOf<Root, P>] extends [never]
+    ? Found<Root, P> extends AnyProp
+      ? 'Optional' extends Found<Root, P>['$is']
+        ? true
+        : false
+      : false
+    : ActiveOf<Root, P> extends AnyProp
+      ? 'ActiveOptional' extends ActiveOf<Root, P>['$is']
+        ? true
+        : false
+      : false
+}
+/* What it reads, when something is there. */
+type Captured<F> = [F] extends [AnyProp] ? (F['$kind'] extends 'Pointer' ? RefOf<F['$target']> : Exclude<ValueOf<F>, undefined>) : RefOf<F>
+/** The type of `fromContext(P, O)`'s value. */
+export type ContextValue<Root, P extends string, O> =
+  | Captured<ContextAt<Root, P>['found']>
+  | (O extends {required: true}
+      ? never
+      : O extends {optional: true}
+        ? undefined
+        : ContextAt<Root, P>['optional'] extends true
+          ? undefined
+          : never)
+/* A member a context input can't be bound to: a collection, or a dynamic Enum or Flags, whose items
+ * depend on the instance. */
+type Unbindable<F> = F extends AnyProp
+  ? F['$kind'] extends 'Collection'
+    ? true
+    : F['$kind'] extends 'Enum' | 'Flags'
+      ? 'Dynamic' extends F['$is']
+        ? true
+        : never
+      : never
+  : never
+/** The parameter that takes `fromContext`'s path: `PathArg`'s, and a reason for a member that isn't
+ * bound. */
+export type ContextPathArg<Root, P extends string> = string extends P
+  ? P
+  : [Found<Root, P>] extends [never]
+    ? PathArg<Root, P>
+    : [Unbindable<Found<Root, P>>] extends [never]
+      ? P
+      : 'a collection, or a dynamic Enum or Flags member, is not captured'
+
 /** The helpers, with the struct names of a document's generated types (gen-paths). */
 export interface InputSpecs<Root, Structs, StructFamilies> {
-  /** The context root's type, which `fromContext` will check paths against: none yet. */
+  /** The context root's type, which `fromContext` checks paths against. */
   readonly $root?: Root
+  /** `fromContext(path, opts)`, whose path is checked against `Root` and whose value is typed by
+   * what it names (`ContextValue`). */
+  fromContext<const P extends string, const O extends ContextOptions = {}>(
+    path: ContextPathArg<Root, P>,
+    opts?: O
+  ): ContextInput<ContextValue<Root, P, O>>
   /** Its value is a ref to any struct of `target`'s family: `RefOf<StructFamilies[T]>`. */
   pointer<const T extends keyof Structs & keyof StructFamilies & string>(target: T): PointerInput<RefOf<StructFamilies[T]>>
   required: typeof required
@@ -379,11 +476,12 @@ export interface InputSpecs<Root, Structs, StructFamilies> {
  *
  *     const {pointer, commandSpec, inputsOf} = inputSpecs<Root, Structs, StructFamilies>()
  *
- * `Root` is the context root's type, which `fromContext` will check paths against.
+ * `Root` is the context root's type, which `fromContext` checks paths against.
  */
 export function inputSpecs<Root, Structs, StructFamilies = Structs>(): InputSpecs<Root, Structs, StructFamilies> {
   return {
     pointer: (target: string) => new PointerInput(target),
+    fromContext: (path: string, opts: ContextOptions = {}) => new ContextInput(path, opts),
     required,
     optional,
     listOf,

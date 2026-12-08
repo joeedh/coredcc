@@ -248,8 +248,8 @@ const char *pathKindName(const ResolvedPath &rp)
      * item or a field by its def's kind. */
     const std::span<const ResolvedPath::Step> steps(rp.inside.data(),
                                                     size_t(rp.inside.size()));
-    const ResolvedPath::Step::Kind last = steps.empty() ? ResolvedPath::Step::Kind::Index
-                                                         : steps.back().kind;
+    const ResolvedPath::Step::Kind last =
+        steps.empty() ? ResolvedPath::Step::Kind::Index : steps.back().kind;
     if (last == ResolvedPath::Step::Kind::Length) {
       return "Length";
     }
@@ -274,6 +274,9 @@ void writeInputMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def)
 {
   if (def.isRequired()) {
     out.key("required").boolean(true);
+  }
+  if (def.isFromContext()) {
+    out.key("fromContext").string(def.contextPath().c_str());
   }
   /* An implicit default isn't one a UI may fill a required input with. */
   writeProperty(
@@ -403,8 +406,9 @@ Result<std::string> pathMeta(Context &ctx, std::string_view path)
         def->icon(item->icon.c_str());
         const PropValue &whole = of.defaultValue();
         fallback = PropValue::ofBool(
-            whole.tryEnum() ? whole.asEnum() == item->value
-                            : (whole.tryFlags() && (whole.asFlags() & uint64_t(item->value)) != 0));
+            whole.tryEnum()
+                ? whole.asEnum() == item->value
+                : (whole.tryFlags() && (whole.asFlags() & uint64_t(item->value)) != 0));
       }
     }
   }

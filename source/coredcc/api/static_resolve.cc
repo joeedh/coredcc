@@ -41,6 +41,11 @@ struct StaticResolver::Walk {
   Vector<StaticStructs> at;
   /** The types whose subtypes `at` has: many members can have one target. */
   Vector<Vector<StructId>> families;
+  /** The declared structs of the last three places (slot()): those of `families`, and
+   * those named alone. Only the path's end reads them (tracked()). */
+  Vector<Vector<StructId>> declaredAt;
+  /** Whether the member being walked is a declared struct's (StaticTarget::declared). */
+  bool curDeclared = false;
   StaticResolution out;
   /** The error that came furthest, and the structs that had no such member there. */
   int errorAt = -1;
@@ -52,7 +57,31 @@ struct StaticResolver::Walk {
   {
     at.resize(path.size() + 1);
     families.resize(path.size() + 1);
+    declaredAt.resize(3);
     at[0] = from;
+    for (StructId s : from.structs) {
+      if (tracked(0)) {
+        declaredAt[slot(0)].append(s);
+      }
+    }
+  }
+
+  /* Whether a place is one whose declared structs the path's end needs. A long path
+   * (a hostile layout's) would otherwise pay for them at each step. */
+  bool tracked(int place) const
+  {
+    return place + 2 >= path.size();
+  }
+  /* declaredAt's index of a tracked place. */
+  int slot(int place) const
+  {
+    return place + 2 - path.size();
+  }
+  void declare(int place, StructId type)
+  {
+    if (tracked(place) && !declaredAt[slot(place)].contains(type)) {
+      declaredAt[slot(place)].append(type);
+    }
   }
 
   void fail(int segment, Status s)
@@ -78,6 +107,15 @@ struct StaticResolver::Walk {
       families[place].append(type);
       addAll(at[place], r.withSubtypes(type));
     }
+    declare(place, type);
+  }
+  /* At the path's end, through `via` of `holder`, to `declared`. */
+  void
+  arrive(int place, const ApiMember &via, StructId holder, StructId declared, bool active)
+  {
+    if (place == path.size()) {
+      out.arrivals.append(StaticArrival{&via, holder, declared, active, curDeclared});
+    }
   }
   void target(ResolvedPath::Kind kind, StructId type, const ApiMember &m)
   {
@@ -85,6 +123,7 @@ struct StaticResolver::Walk {
     t.kind = kind;
     t.type = type;
     t.member = &m;
+    t.declared = curDeclared;
     out.targets.append(t);
   }
 
@@ -120,6 +159,11 @@ struct StaticResolver::Walk {
         noMember(i, type);
       } else if (!seen.contains(m)) {
         seen.append(m);
+        curDeclared = false;
+        const Vector<StructId> *declared = tracked(i) ? &declaredAt[slot(i)] : nullptr;
+        for (int k = 0; declared && k < int(declared->size()) && !curDeclared; k++) {
+          curDeclared = r.reg_.findMember((*declared)[k], seg.text.c_str()) == m;
+        }
         member(i, type, *m);
       }
     }
@@ -140,7 +184,7 @@ struct StaticResolver::Walk {
       if (last && !through) {
         target(ResolvedPath::Kind::Member, type, m);
       } else {
-        pointer(i + 1, m.pointer());
+        pointer(i + 1, type, m);
       }
       break;
     case MemberKind::Collection:
@@ -153,14 +197,17 @@ struct StaticResolver::Walk {
     }
   }
 
-  void pointer(int place, const PointerAccessor &p)
+  void pointer(int place, StructId type, const ApiMember &m)
   {
+    const PointerAccessor &p = m.pointer();
     if (p.target) {
       family(place, p.target);
+      arrive(place, m, type, p.target, false);
       return;
     }
     for (StructId c : p.candidates) {
       family(place, c);
+      arrive(place, m, type, c, false);
     }
   }
 
@@ -174,7 +221,8 @@ struct StaticResolver::Walk {
       /* Into the value: the same check as with an instance, since it reads none. */
       litestl::util::Vector<ResolvedPath::Step, 2> steps;
       int failedAt = i + 1;
-      if (Status s = detail::insideSteps(m.def(), path, i + 1, steps, failedAt); !s.ok()) {
+      if (Status s = detail::insideSteps(m.def(), path, i + 1, steps, failedAt); !s.ok())
+      {
         fail(failedAt, std::move(s));
       } else {
         target(ResolvedPath::Kind::Inside, type, m);
@@ -261,9 +309,16 @@ struct StaticResolver::Walk {
         return;
       }
       addAll(at[i + 2], r.only(*st));
+      declare(i + 2, *st);
+      arrive(i + 2, m, type, *st, false);
       return;
     }
     family(i + 2, c.itemStruct);
+    arrive(i + 2,
+           m,
+           type,
+           c.itemStruct,
+           sub.kind == SegmentKind::Member && strcmp(sub.text.c_str(), "active") == 0);
   }
 
   Status failure()
