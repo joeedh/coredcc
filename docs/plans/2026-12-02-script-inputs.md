@@ -586,3 +586,38 @@ B2 were found by the optional-props plan's review 5 too, and its answers are the
   inventory (§6); registration order (§4.2); `{required, optional}` together (§4.4); sticky errors (§4.2).
 
 v6 hasn't been reviewed.
+
+## 10. What building found
+
+- **O5** (`e0d4ea7`, 2026-12-07), built by a fresh agent from the O5 row; the coordinator reviewed it and sent
+  back one change (the narrowed `validate`, below).
+  - **One C++ spec type, not separate facades:** nested specs (`listOf(pointer)`, `structOf` with required and
+    optional fields) need a def tree, so there is one bound `InputSpec` (`bind/input_spec.h`), built bottom-up by
+    `inputSpec*` facades and added by `commandDefSpecInput`/`commandDefSpecOutput`. `commandDefValueInput` is as
+    planned, with a matching `commandDefValueOutput`. `defineCommand` no longer calls `scriptProp`, so Mat4 and
+    Quat defaults work too; `scriptProp` (transform channels, node params) is unchanged.
+  - **A list default's items** must be all numbers (Floats), all strings or all booleans; anything else, nested
+    arrays included, is refused naming `listOf`.
+  - **Implicit defaults of command inputs:** a required `listOf(x, {min: 1})` was refused at registration for
+    its empty implicit list. `PropertyDef::validate(DefUse)` now skips the implicit-default check only for
+    `DefUse::CommandIo` (command inputs and outputs, and their items and fields), where no explicit default
+    means required. Members, tool settings and node params stay strict. A first version skipped it for every
+    List and StructValue def, which would have let a member hold a list its own count range refuses.
+  - **A struct input missing a required field with a count range** is refused with the count message
+    ("stop.faces: 0 items, and it takes 1 to 8"), not "needs 'stop.faces'": `conformInputs` coerces the
+    filled-in empty default before the missing-field check. Still refused; left as is.
+  - **Left for O6:** `recapture` on `Typed.rerunLast` (which already checks the last command's id), `typedAt`
+    with a prefix, gen-paths' `'ActiveOptional'` and `'Dynamic'`, `ContextAt`, and the use of `inputSpecs`'
+    `Root` parameter. O6's capture goes in `start` between `conformInputs` and O3's `missingInput`, and
+    `rerunHead`'s `missingInput` must skip inputs `start` will capture (optional-props §10, O3).
+  - **Line references:** none cited is gone; most drifted. Notable: `coercePointer` (`command/literal.cc:460`)
+    calls `coerce(rt, …)`, whose narrowing is at `props/def.cc:857-902`; `last_used.cc`'s `storable()` (`:18`)
+    is still a switch on kind; the `RefOf<…> | null` of §3.2 is `bind/ts/typed.ts:72-73`.
+  - **Hosts:** a script array default of other than 2, 3, 4 or 16 items, or an object default, now makes a
+    List or struct input (refused before; empty ones still are). Generated paths gain `StructFamilies` (now a
+    reserved name) and `'Required'`, so `typed().run(id)` without a required input doesn't compile.
+  - **Results:** pre-commit gate 203; `wasm-st-debug` 199 (130 script tests); `native-msvc-debug` 202 with no
+    warnings; the test app's typecheck.
+  - **Twenty-two deliberate faults, all caught,** across list and struct defaults, Optional items, pointer
+    targets, count and size limits, gen-paths' `'Required'`, `WritableOf`, `Widen`, `StructFamilies`,
+    `inputsOf`, `optional()`, the typed `rerunLast`'s id check, and the `CommandIo` check both ways.
