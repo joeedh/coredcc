@@ -45,12 +45,14 @@ import {
   type Value,
   type Writable,
 } from './core.ts'
+import {addSpec, type SpecEntries} from './inputs.ts'
 
 export {CommandFlags, StatusCode}
 export type {Context}
 export {float, FloatValue, fromJs, list, ListValue, load, quat, QuatValue, Ref, ScriptError, Session, toJs, type LoadOptions, type NamedValue, type Value, type Writable} from './core.ts'
 export * from './catalog.ts'
 export * from './graph.ts'
+export * from './inputs.ts'
 export * from './kit.ts'
 export * from './layout.ts'
 export * from './library.ts'
@@ -300,10 +302,12 @@ export interface CommandSpec {
   icon?: string
   /** CommandFlags bits. */
   flags?: CommandFlags | number
-  /** Inputs by name, typed by their defaults (Bool, Int, Float, String, Vec2-4). A
-   * whole number declares an Int: use `float(1)` for a Float. */
-  inputs?: Record<string, Writable>
-  outputs?: Record<string, Writable>
+  /** Inputs by name: a default, whose kind is the input's (a whole number declares an Int: use
+   * `float(1)` for a Float; values.md says what an array or an object is), or a spec of inputs.ts
+   * (`pointer`, `required`, `optional`, `listOf`, `structOf`, `bytes`). */
+  inputs?: SpecEntries
+  /** Outputs, as inputs: one without a default that isn't Optional must be set by `exec`. */
+  outputs?: SpecEntries
 }
 
 /** The optional slots, registered only when the class has them as methods; and what goes wrong
@@ -437,12 +441,8 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sc
     if (spec.description !== undefined) check(cd.commandDefDescription(def, spec.description))
     if (spec.icon !== undefined) check(cd.commandDefIcon(def, spec.icon))
     check(cd.commandDefFlags(def, flags))
-    for (const [name, v] of Object.entries(spec.inputs ?? {})) {
-      withValue(ctx, v, (pv) => check(cd.commandDefInput(def, name, pv)))
-    }
-    for (const [name, v] of Object.entries(spec.outputs ?? {})) {
-      withValue(ctx, v, (pv) => check(cd.commandDefOutput(def, name, pv)))
-    }
+    for (const [name, v] of Object.entries(spec.inputs ?? {})) addSpec(ctx, def, name, v, false)
+    for (const [name, v] of Object.entries(spec.outputs ?? {})) addSpec(ctx, def, name, v, true)
     /* The adapter supplies every required slot; an optional one only when the class has
      * it, so a class without redo keeps redo-by-exec, and so on. */
     const slots = ['canRun', 'exec', 'undo', 'byteSize', 'discard']

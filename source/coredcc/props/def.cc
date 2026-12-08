@@ -435,7 +435,7 @@ PropertyDef PropertyDef::resolved(const void *owner) const
   return copy;
 }
 
-Status PropertyDef::validate() const
+Status PropertyDef::validate(DefUse use) const
 {
   const std::string name = apiName_.c_str();
   auto fail = [&name](const std::string &why) {
@@ -515,11 +515,16 @@ Status PropertyDef::validate() const
     /* Not required, yet holding Undefined: an Optional under another name. */
     return fail("the default value is Undefined: make it Optional instead");
   }
-  if (std::string why; !detail::validateCompound(*this, why).ok()) {
+  if (std::string why; !detail::validateCompound(*this, why, use).ok()) {
     return fail(why);
   }
   /* A Pointer's default is a Pointer, or Undefined: none, with nothing to coerce. */
   if (kind_ == PropKind::Pointer && default_.isUndefined()) {
+    return Status();
+  }
+  /* A command input or output without an explicit default must be given or set, so its
+   * implicit default is never used: a count range may refuse it (script-inputs O5). */
+  if (use == DefUse::CommandIo && !defaultSet_) {
     return Status();
   }
   if (default_.type() != valueTypeFor(kind_)) {

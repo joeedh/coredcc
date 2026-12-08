@@ -25,8 +25,8 @@ namespace coredcc {
  */
 class PropertyBag {
 public:
-  /** Adds a property after validating its def. Names are unique. */
-  Status add(PropertyDef def);
+  /** Adds a property after validating its def for `use`. Names are unique. */
+  Status add(PropertyDef def, DefUse use = DefUse::Any);
 
   int size() const
   {

@@ -73,10 +73,10 @@ export const quat = (x: number, y: number, z: number, w: number) => new QuatValu
 
 /** A list, whatever its length and items: `list([1, 2, 3])` is three Ints, where the bare array
  * is a Vec3. */
-export class ListValue {
-  constructor(readonly items: ArrayLike<Writable | undefined>) {}
+export class ListValue<T extends Writable | undefined = Writable | undefined> {
+  constructor(readonly items: ArrayLike<T>) {}
 }
-export const list = (items: ArrayLike<Writable | undefined>) => new ListValue(items)
+export const list = <T extends Writable | undefined>(items: ArrayLike<T>) => new ListValue<T>(items)
 
 /** A value scripts can write. A whole number is an Int (use `float()` for a Float); null is
  * Undefined, no value, which empties a pointer. Arrays of 2-4 numbers are vectors, and of 16 a

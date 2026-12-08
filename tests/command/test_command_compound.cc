@@ -144,6 +144,53 @@ static void test_run_and_remember()
   g_stop = PropValue();
 }
 
+/* A count range from 1 without a default: a member refuses its empty default, while a
+ * command input or output, which must be given or set, is required (script-inputs O5). */
+static void test_count_range_without_default()
+{
+  Setup s;
+  ApiRegistry &reg = s.w.rt.ext<ApiRegistry>();
+  ApiStruct st("compound.Ranged");
+  st.add(PropertyDef(facesDef()).countRange(1, 8),
+         ValueAccessor{[](const PointerRef &, Context &) { return PropValue::ofList({}); }, {}});
+  Result<const ApiStruct *> added = reg.add(std::move(st));
+  test_assert(!added.ok() && hasText(added.status(), "bad default value"));
+  /* Nor does a struct value whose field has one, as a member. */
+  litestl::util::Vector<PropertyDef> fields;
+  fields.append(PropertyDef(facesDef()).countRange(1, 8));
+  ApiStruct holder("compound.Holder");
+  holder.add(PropertyDef::structProp("holder", fields),
+             ValueAccessor{[](const PointerRef &, Context &) { return PropValue(); }, {}});
+  added = reg.add(std::move(holder));
+  test_assert(!added.ok() && hasText(added.status(), "bad default value"));
+
+  Result<const CommandDef *> made = addNativeCommand<TakeFaces>(
+      s.w.rt,
+      CommandDef("compound.ranged")
+          .input(PropertyDef(facesDef()).countRange(1, 8))
+          .input(PropertyDef::structProp("stop", fields))
+          .output(PropertyDef::listProp("picked", PropertyDef::intProp("face")).countRange(1, 8)));
+  test_assert(made.ok());
+  const CommandDef &def = **made;
+  test_assert(hasText(s.ex.canRun(s.ctx, def, def.newInputs()), "needs input 'faces'"));
+  PropertyBag in = def.newInputs();
+  const int64_t ids[2] = {3, 7};
+  test_assert(in.set("faces", PropValue::ofInts(ids)).ok());
+  test_assert(hasText(s.ex.canRun(s.ctx, def, in), "needs input 'stop'"));
+  litestl::util::Vector<PropValue::Field> f;
+  test_assert(in.set("stop", PropValue::ofStruct(std::move(f))).ok());
+  /* Refused for the field's count, which is met before the missing field is. */
+  test_assert(hasText(s.ex.canRun(s.ctx, def, in), "stop.faces: 0 items"));
+  litestl::util::Vector<PropValue::Field> given;
+  given.append({litestl::util::string("faces"), PropValue::ofInts(ids)});
+  test_assert(in.set("stop", PropValue::ofStruct(std::move(given))).ok());
+  Result<PropertyBag> out = s.ex.run(s.ctx, def, in);
+  test_assert(out.ok() && out->get("picked")->listSize() == 2);
+  test_assert(in.set("faces", PropValue::ofList({})).code() == StatusCode::OutOfRange);
+  g_faces = PropValue();
+  g_stop = PropValue();
+}
+
 static void test_display()
 {
   const UnitSettings units;
@@ -693,6 +740,7 @@ static void test_list_commands()
 int main()
 {
   test_run_and_remember();
+  test_count_range_without_default();
   test_members();
   test_inside();
   test_list_commands();

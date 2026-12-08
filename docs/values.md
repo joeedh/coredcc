@@ -138,8 +138,10 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **Lists of numbers cross in one call each way:** 100,000 take about 13 ms on N-API. A list whose items
   are all Floats, or all Ints that a number holds exactly, is read into a `Float64Array`; an array whose
   numbers are all whole, or none whole, is written from one. Anything else goes item by item.
-- **Not yet:** `{names: true}` for enums inside a value (they read as numbers), typed item and field types
-  in the typed paths, and script-defined inputs of these kinds, which wait for the script-inputs plan.
+- **Script commands take and give them:** `listOf`, `structOf` and `bytes`, or a default of the kind
+  (`script-hosts.md`, "Inputs of script commands").
+- **Not yet:** `{names: true}` for enums inside a value (they read as numbers), and typed item and field
+  types in the typed paths.
 
 ## On the datapath
 - **A struct member may be of the three kinds.** It is read and written whole: `getValue(ctx, "tool.stops")`

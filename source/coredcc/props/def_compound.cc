@@ -157,13 +157,14 @@ int defDepth(const PropertyDef &def, int above)
 }
 
 /* What an item def or a field must be, beyond a valid def. */
-Status checkPart(const PropertyDef &part, const std::string &what, std::string &why)
+Status
+checkPart(const PropertyDef &part, const std::string &what, std::string &why, DefUse use)
 {
   if (part.kind() == PropKind::Collection) {
     why = what + " can't be a Collection";
   } else if (part.isDynamic()) {
     why = what + " can't be dynamic";
-  } else if (Status s = part.validate(); !s.ok()) {
+  } else if (Status s = part.validate(use); !s.ok()) {
     why = what + ": " + s.message();
   } else {
     return Status();
@@ -359,7 +360,7 @@ Result<PropValue> coerceStruct(const PropertyDef &def, const PropValue &v)
 
 namespace detail {
 
-Status validateCompound(const PropertyDef &def, std::string &why)
+Status validateCompound(const PropertyDef &def, std::string &why, DefUse use)
 {
   auto fail = [&why](const std::string &text) {
     why = text;
@@ -369,7 +370,7 @@ Status validateCompound(const PropertyDef &def, std::string &why)
     if (!m->item) {
       return fail("a List needs an item def (listProp)");
     }
-    CDCC_TRY(checkPart(*m->item, "the item def", why));
+    CDCC_TRY(checkPart(*m->item, "the item def", why, use));
     /* An absent item is Undefined in its place, which only a pointer whose target can
      * go away needs; a struct value's absent field is left out instead. */
     if (m->item->kind() == PropKind::Pointer && !m->item->isOptional()) {
@@ -389,7 +390,7 @@ Status validateCompound(const PropertyDef &def, std::string &why)
     }
     for (int i = 0; i < st->count(); i++) {
       const std::string field = st->at(i).apiName().c_str();
-      CDCC_TRY(checkPart(st->at(i), "field '" + field + "'", why));
+      CDCC_TRY(checkPart(st->at(i), "field '" + field + "'", why, use));
       if (st->at(i).kind() == PropKind::Pointer && !st->at(i).isOptional()) {
         return fail("field '" + field + "' is a Pointer, so it must be Optional");
       }

@@ -11,6 +11,7 @@
 #include "coredcc/bind/geometry_facades.h"
 #include "coredcc/bind/value_facades.h"
 #include "coredcc/bind/graph_facades.h"
+#include "coredcc/bind/input_spec.h"
 #include "coredcc/bind/kit_facades.h"
 #include "coredcc/bind/layout_facades.h"
 #include "coredcc/bind/library_facades.h"
@@ -58,6 +59,8 @@ void addTypes(litestl::binding::BindingManager *mgr)
   mgr->add(Bind<CommandDef>());
   mgr->add(Bind<Command>());
   mgr->add(Bind<ForeignFactory>());
+  mgr->add(Bind<InputSpec>());
+  mgr->add(Bind<SpecResult>());
   mgr->add(Bind<NodeTypeDef>());
   mgr->add(Bind<NodeExecContext>());
   mgr->add(Bind<GraphKernel>());
@@ -201,6 +204,49 @@ void addFacades(litestl::binding::BindingManager *mgr)
               "coredcc::commandDefOutput",
               script::commandDefOutput,
               MARGS("def", "name", "defaultValue"));
+  BIND_FACADE(mgr,
+              "coredcc::commandDefValueInput",
+              script::commandDefValueInput,
+              MARGS("def", "name", "defaultValue"));
+  BIND_FACADE(mgr,
+              "coredcc::commandDefValueOutput",
+              script::commandDefValueOutput,
+              MARGS("def", "name", "defaultValue"));
+  BIND_FACADE(
+      mgr, "coredcc::commandDefSpecInput", script::commandDefSpecInput, MARGS("def", "spec"));
+  BIND_FACADE(mgr,
+              "coredcc::commandDefSpecOutput",
+              script::commandDefSpecOutput,
+              MARGS("def", "spec"));
+  BIND_FACADE(mgr,
+              "coredcc::inputSpecOfValue",
+              script::inputSpecOfValue,
+              MARGS("name", "defaultValue"));
+  BIND_FACADE(
+      mgr, "coredcc::inputSpecOfKind", script::inputSpecOfKind, MARGS("name", "kind"));
+  BIND_FACADE(mgr,
+              "coredcc::inputSpecPointer",
+              script::inputSpecPointer,
+              MARGS("ctx", "name", "target"));
+  BIND_FACADE(mgr,
+              "coredcc::inputSpecList",
+              script::inputSpecList,
+              MARGS("name", "item", "minCount", "maxCount"));
+  BIND_FACADE(mgr, "coredcc::inputSpecStruct", script::inputSpecStruct, MARGS("name"));
+  BIND_FACADE(mgr,
+              "coredcc::inputSpecAddField",
+              script::inputSpecAddField,
+              MARGS("spec", "field"));
+  BIND_FACADE(mgr,
+              "coredcc::inputSpecBytes",
+              script::inputSpecBytes,
+              MARGS("name", "maxSize", "format"));
+  BIND_FACADE(
+      mgr, "coredcc::inputSpecOptional", script::inputSpecOptional, MARGS("spec"));
+  BIND_FACADE(mgr,
+              "coredcc::inputSpecDefault",
+              script::inputSpecDefault,
+              MARGS("spec", "value"));
   BIND_OWNING_FACADE(mgr,
                      "coredcc::registerForeignCommand",
                      script::registerForeignCommand,

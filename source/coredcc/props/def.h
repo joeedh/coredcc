@@ -118,6 +118,14 @@ using PropDynamicFn = litestl::util::function<void(PropertyDef &def, const void 
  * target(); a builder call for metadata the kind doesn't have aborts (a programmer
  * error). validate() checks the whole def, and registries call it.
  */
+/** What a def is validated for. */
+enum class DefUse {
+  /** A member, a tool setting, a node param: anything that may hold its default. */
+  Any,
+  /** A command's input or output, which holds its implicit default only until given. */
+  CommandIo,
+};
+
 class PropertyDef {
 public:
   PropertyDef(PropKind kind, std::string_view apiName);
@@ -313,13 +321,16 @@ public:
    * Length), enum items with unique identifier keys and unique values (single bits for
    * Flags, at least one item), and a default value that coerce() accepts unchanged. A
    * Pointer's implicit default is Undefined (none).
+   * With DefUse::CommandIo, an implicit default isn't checked, here or in an item def or
+   * field: a command input or output without an explicit default must be given or set,
+   * and so must a struct value's field, so a count range may refuse the empty list.
    * Optional isn't allowed on a Collection or with an explicit default, and an explicit
    * Undefined default isn't allowed at all: it would be an Optional under another name.
    * A List's item def and a StructValue's fields are checked the same way; they can't be
    * Collections or dynamic. A Pointer item def or field must be Optional, and an item def
-   * of another kind can't be. For now neither can hold a Pointer at all (stage P1).
+   * of another kind can't be. What would store a Pointer inside one refuses it (A2's P1a).
    */
-  Status validate() const;
+  Status validate(DefUse use = DefUse::Any) const;
 
 private:
   PropKind kind_;
@@ -405,7 +416,7 @@ coerce(const Runtime &rt, const PropertyDef &def, const PropValue &value);
 
 namespace detail {
 /** validate() and coerce() for List, StructValue and Bytes (def_compound.cc). */
-Status validateCompound(const PropertyDef &def, std::string &why);
+Status validateCompound(const PropertyDef &def, std::string &why, DefUse use);
 Result<PropValue> coerceCompound(const PropertyDef &def, const PropValue &value);
 /** An error from inside a list or struct, with the place in front of it. The inner def's
  * message starts with its own name ("item: ...", "position: ..."), which the place

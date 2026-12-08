@@ -77,7 +77,7 @@ PropertyBag CommandDef::newInputs() const
 {
   PropertyBag bag;
   for (const PropertyDef &d : inputs_) {
-    bag.add(d).ignore(); /* checked at registration */
+    bag.add(d, DefUse::CommandIo).ignore(); /* checked at registration */
   }
   return bag;
 }
@@ -86,7 +86,7 @@ PropertyBag CommandDef::newOutputs() const
 {
   PropertyBag bag;
   for (const PropertyDef &d : outputs_) {
-    bag.add(d).ignore();
+    bag.add(d, DefUse::CommandIo).ignore();
   }
   return bag;
 }
@@ -108,7 +108,7 @@ checkBag(const std::string &cmd, const char *what, const CommandDef &def, bool i
   PropertyBag bag;
   const int n = inputs ? def.inputCount() : def.outputCount();
   for (int i = 0; i < n; i++) {
-    Status s = bag.add(inputs ? def.inputDef(i) : def.outputDef(i));
+    Status s = bag.add(inputs ? def.inputDef(i) : def.outputDef(i), DefUse::CommandIo);
     if (!s.ok()) {
       return Status::error(
           s.code(), ("command '" + cmd + "' " + what + ": " + s.message()).c_str());

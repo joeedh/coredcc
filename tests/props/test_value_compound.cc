@@ -304,6 +304,16 @@ static void test_defs()
   const PropertyDef ramp = PropertyDef::listProp("stops", stopDef("stop")).countRange(1, 8);
   /* The empty default is under the count range, and validate says so. */
   test_assert(hasMsg(ramp.validate(), "bad default value"));
+  /* Not for a command input or output, which must be given or set: nor for an item or a
+   * field without a default of its own (script-inputs O5). An explicit one is checked. */
+  test_assert(ramp.validate(DefUse::CommandIo).ok());
+  test_assert(hasMsg(PropertyDef(ramp).defaultValue(list({})).validate(DefUse::CommandIo),
+                     "bad default value"));
+  Vector<PropertyDef> holder;
+  holder.append(PropertyDef(ramp));
+  const PropertyDef inStruct = PropertyDef::structProp("holder", std::move(holder));
+  test_assert(hasMsg(inStruct.validate(), "bad default value"));
+  test_assert(inStruct.validate(DefUse::CommandIo).ok());
   const PropertyDef ramp2 = PropertyDef(ramp).defaultValue(list({stop(0, 0)}));
   test_assert(ramp2.validate().ok());
 

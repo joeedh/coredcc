@@ -84,9 +84,9 @@ std::string PropertyBag::missingRequired() const
   return "";
 }
 
-Status PropertyBag::add(PropertyDef def)
+Status PropertyBag::add(PropertyDef def, DefUse use)
 {
-  CDCC_TRY(def.validate());
+  CDCC_TRY(def.validate(use));
   if (indexOf(def.apiName().c_str()) >= 0) {
     return Status::error(
         StatusCode::AlreadyExists,

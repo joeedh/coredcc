@@ -123,6 +123,44 @@ no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, s
   where the original run had none. To repeat such a run exactly, pass `null` for the inputs that read
   `undefined`.
 
+## Inputs of script commands
+`defineCommand`'s `inputs` and `outputs` take a default, whose kind is the input's, or a spec
+(`bind/ts/inputs.ts`; plan `plans/2026-12-02-script-inputs.md`, stage O5).
+- **Specs:**
+  - `pointer('coredcc.SceneObject')`: a Pointer to that struct or one that inherits from it. A struct that
+    isn't registered is NotFound when the command is defined, with suggestions.
+  - `required('Int')`: a value of a kind (Bool, Int, Float, String, Vec2-4, Quat, Mat4) without a default.
+  - `optional(x)`: `x` (a kind or a spec without a default) that reads `undefined` when not given.
+  - `listOf(item, {min, max, default})`, `structOf({field: ..., ...}, {default})` and
+    `bytes({maxSize, format, default})`. A list's item is a kind, `pointer(...)` or a spec; a struct
+    value's field is any of those or a default. A Pointer item or field is made Optional, since its target
+    can go; `listOf(optional('Int'))` is refused, as only a Pointer item can be absent.
+- **Required:** a spec without a default that isn't `optional(...)` must be given; so must a struct value's
+  field without one. `canRun` says which is missing, as for C++ commands. As an output, `exec` must set it.
+- **A default means what the same value means when written** (`values.md`, "From a script"):
+  - an array of 2, 3, 4 or 16 numbers or booleans is a vector or a Mat4;
+  - any other array is a List. Numbers are Floats: `[0, 0, 0, 0, 0]` takes 0.5, and a List of Ints is
+    `listOf('Int', {default: [...]})`. Strings or booleans make a List of those; other items are refused;
+  - a plain object is a struct value whose fields are inferred the same way, each with its value as its
+    default, so a run may leave any of them out;
+  - a `Uint8Array` is Bytes;
+  - the empty array and `{}` say nothing of their items or fields, and are refused, naming `listOf` or
+    `structOf`. `listOf('Int', {default: []})` is an empty default.
+  - Transform channels and node params take the defaults they took: no lists, struct values or bytes.
+- **Reading:** `commandInput(ctx, name)`, or all of them at once with `inputsOf(ctx, spec)`, typed by the
+  spec.
+- **Types:** `inputSpecs<Root, Structs, StructFamilies>()` (gen-paths' types) gives the same helpers with
+  `pointer`'s struct name checked, and a `run(ctx, spec, inputs)` that requires what the spec does.
+  - A Pointer's value is `RefOf<StructFamilies[T]>`: the struct or any that inherits from it, as a typed
+    `get` gives it. `RefOf<Structs[T]>` wouldn't take a subtype's ref.
+  - `commandSpec(spec)` keeps a spec's literal types for `inputsOf`; a default's type widens to what it reads
+    as (`3` to an Int, `[1, 2, 3]` to a 3-tuple, `[0, 0, 0, 0, 0]` to `number[]`).
+  - gen-paths marks an input a run must give `'Required'`: `typed(...).run(id)` doesn't compile without its
+    inputs then, and a required Pointer input doesn't take `null`. `canRun` takes any of them.
+  - `typed(...).rerunLast(id, inputs)` reruns the last command, which must be `id`.
+- **What changed for scripts that worked:** a default of an array other than a vector's, or of an object, was
+  refused and is now a List or a struct value input; a Mat4 or Quat default was refused and is now one.
+
 ## Objects of a script host
 A script host whose objects are its own (faberforge's `SceneObject`s) gives coredcc one object type for them,
 with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`; P6b step 5).

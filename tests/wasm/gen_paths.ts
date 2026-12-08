@@ -25,6 +25,24 @@ cdcc.defineCommand(
     undo() {}
   }
 )
+/* Inputs that a run must give, and those it needn't (inputs.types.ts). */
+cdcc.defineCommand(
+  session.ctx,
+  {
+    id: 'ts.nudge',
+    inputs: {
+      target: cdcc.pointer('coredcc.SceneObject'),
+      count: cdcc.required('Int'),
+      label: cdcc.optional('String'),
+      pivot: cdcc.optional(cdcc.pointer('coredcc.SceneObject')),
+      amount: cdcc.float(0.5),
+    },
+  },
+  class {
+    exec() {}
+    undo() {}
+  }
+)
 /* Names and texts that could break the output. */
 const int = (name: string) => ({kind: 'Int', name, uiName: name})
 const odd: cdcc.Catalog = {
@@ -63,7 +81,7 @@ const odd: cdcc.Catalog = {
       ],
     },
   ],
-  commands: [{id: 'a"\'b', uiName: '', flags: [], inputs: [int('in'), {...int('p'), kind: 'Pointer', target: 'a-b'}], outputs: [{...int('o'), access: ['Optional']}, {...int('r'), kind: 'Pointer', target: 'a-b'}]}],
+  commands: [{id: 'a"\'b', uiName: '', flags: [], inputs: [int('in'), {...int('p'), kind: 'Pointer', target: 'a-b'}, {...int('need'), required: true}, {...int('q'), kind: 'Pointer', target: 'a-b', required: true}], outputs: [{...int('o'), access: ['Optional']}, {...int('r'), kind: 'Pointer', target: 'a-b'}]}],
 }
 writeFileSync(oddOut, generatePaths(odd))
 const text = generatePaths(cdcc.apiCatalog(session.ctx))

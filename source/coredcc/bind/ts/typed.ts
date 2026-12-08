@@ -11,8 +11,8 @@
 import type {Context} from 'coredcc-gen/coredcc/Context'
 
 import type {FloatValue, NamedValue, Ref, Value, Writable} from './core.ts'
-import {get, set} from './index.ts'
-import {canRun, run, type RunOptions} from './run.ts'
+import {ScriptError, StatusCode, get, set} from './index.ts'
+import {canRun, lastCommand, rerunLast, run, type RunOptions} from './run.ts'
 
 /* ---- what gen-paths makes ---- */
 
@@ -28,7 +28,8 @@ export interface AnyProp {
 export type RefTo<Struct extends string = string> = Ref & {readonly $struct?: Struct}
 
 type Int = number | bigint
-type RefOf<T> = RefTo<T extends {readonly $struct: infer S extends string} ? S : string>
+/** A ref to a struct of `T`, a generated struct interface or a union of them. */
+export type RefOf<T> = RefTo<T extends {readonly $struct: infer S extends string} ? S : string>
 type Vectors = {Vec2: [number, number]; Vec3: [number, number, number]; Vec4: [number, number, number, number]}
 type Plain = Vectors & {
   Bool: boolean
@@ -70,7 +71,7 @@ export type WritableOf<M> = M extends AnyProp
           : M['$kind'] extends 'Vec2' | 'Vec3' | 'Vec4' | 'Quat'
             ? Readonly<Plain[M['$kind'] & keyof Plain]> | Float32Array | Float64Array
             : M['$kind'] extends 'Pointer'
-              ? RefOf<M['$target']> | null
+              ? RefOf<M['$target']> | ('Required' extends M['$is'] ? never : null)
               : M['$kind'] extends 'Mat4' | 'Collection'
                 ? never
                 : M['$kind'] extends keyof Plain
@@ -78,8 +79,17 @@ export type WritableOf<M> = M extends AnyProp
                   : Writable
   : never
 
-/** The inputs of a command, none of which have to be given. */
-export type InputsOf<C> = C extends {inputs: infer I} ? {[K in keyof I]?: WritableOf<I[K]>} : never
+/* The inputs a run must give: `'Required'` ones. */
+type RequiredOf<I> = {[K in keyof I]: I[K] extends AnyProp ? ('Required' extends I[K]['$is'] ? K : never) : never}[keyof I]
+type Flat<T> = {[K in keyof T]: T[K]}
+/** The inputs of a command: those it requires (not Optional, no default) have to be given. */
+export type InputsOf<C> = C extends {inputs: infer I}
+  ? Flat<{[K in RequiredOf<I>]: WritableOf<I[K]>} & {[K in Exclude<keyof I, RequiredOf<I>>]?: WritableOf<I[K]>}>
+  : never
+/* `run`'s inputs: a parameter that may be left out only when no input is required. */
+type RunArgs<C> = [RequiredOf<C extends {inputs: infer I} ? I : never>] extends [never]
+  ? [inputs?: InputsOf<C>, opts?: RunOptions]
+  : [inputs: InputsOf<C>, opts?: RunOptions]
 /** Its outputs, as `run` returns them. */
 export type OutputsOf<C> = C extends {outputs: infer O} ? {[K in keyof O]: ValueOf<O[K]>} : never
 
@@ -198,16 +208,15 @@ export interface Typed<Root, Commands> {
     opts?: {names?: Names}
   ): Read<Root, P, Names>
   set<P extends string>(path: PathArg<Root, P>, value: Write<Root, P>, gesture?: number): void
-  run<C extends keyof Commands & string>(
-    id: C,
-    inputs?: InputsOf<Commands[C]>,
-    opts?: RunOptions
-  ): OutputsOf<Commands[C]>
+  run<C extends keyof Commands & string>(id: C, ...args: RunArgs<Commands[C]>): OutputsOf<Commands[C]>
+  /** Answers "no, it needs X" too, so the inputs may be left out. */
   canRun<C extends keyof Commands & string>(
     id: C,
-    inputs?: InputsOf<Commands[C]>,
+    inputs?: Partial<InputsOf<Commands[C]>>,
     opts?: RunOptions
   ): string | undefined
+  /** `rerunLast` of the last command, which has to be `id` (else FailedPrecondition). */
+  rerunLast<C extends keyof Commands & string>(id: C, inputs?: Partial<InputsOf<Commands[C]>>): void
 }
 
 /** `ctx`'s calls, with the types of its root and of the commands. */
@@ -219,6 +228,13 @@ export function typed<Root, Commands>(ctx: Context): Typed<Root, Commands> {
     run: (id: string, inputs?: Record<string, Writable | undefined>, opts?: RunOptions) => run(ctx, id, inputs, opts),
     canRun: (id: string, inputs?: Record<string, Writable | undefined>, opts?: RunOptions) =>
       canRun(ctx, id, inputs, opts),
+    rerunLast: (id: string, inputs: Record<string, Writable | undefined> = {}) => {
+      const last = lastCommand(ctx)?.id
+      if (last !== id) {
+        throw new ScriptError(StatusCode.FailedPrecondition, `rerunLast: the last command is ${last ?? 'none'}, not ${id}`)
+      }
+      rerunLast(ctx, inputs)
+    },
   }
-  return calls as Typed<Root, Commands>
+  return calls as unknown as Typed<Root, Commands>
 }

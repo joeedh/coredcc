@@ -106,7 +106,10 @@ check<Equal<At<TestApp, 'count.x'>['$no'], 'a value has no members'>>(true)
 check<Equal<At<TestApp, 'items.weight'>['$no'] extends `a collection has ${string}` ? 1 : 2, 1>>(true)
 check<Equal<At<TestApp, 'cuont'>['$no'], "no member 'cuont'">>(true)
 type OddCommand = odd.Commands['a"\'b']
-check<Equal<InputsOf<OddCommand>, {in?: Int; p?: RefTo<'a-b'> | null}>>(true)
+check<Equal<InputsOf<OddCommand>, {in?: Int; p?: RefTo<'a-b'> | null; need: Int; q: RefTo<'a-b'>}>>(true)
+check<Equal<OddCommand['inputs']['need'], odd.Prop<'Int', never, never, 'Required'>>>(true)
+check<Equal<odd.StructFamilies['a b'], odd.a_b | odd.a_b_2>>(true)
+check<Equal<odd.StructFamilies['a-b'], odd.a_b_2>>(true)
 check<Equal<OutputsOf<OddCommand>, {o: Int | undefined; r: RefTo<'a-b'>}>>(true)
 
 /* ---- paths ---- */

@@ -11,6 +11,7 @@ coredcc_library(coredcc_bind
     value_facades.cc
     graph_facades.cc
     graph_instance_facades.cc
+    input_spec.cc
     kit_facades.cc
     layout_facades.cc
     library_facades.cc

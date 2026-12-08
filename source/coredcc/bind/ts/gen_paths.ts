@@ -3,8 +3,10 @@
  *
  * - One interface per struct, with all its members, the inherited ones too, as `Prop`s: their
  *   kind, keys and target. There is no union of all paths, which would be infinite.
- * - `Structs`, the interfaces by the structs' names, and `Root`, the context root's.
- * - `Commands`, the inputs and outputs of each command by its id, and `CommandId`.
+ * - `Structs`, the interfaces by the structs' names; `StructFamilies`, each with those that inherit
+ *   from it (what a pointer to it may point to); and `Root`, the context root's.
+ * - `Commands`, the inputs and outputs of each command by its id, and `CommandId`. An input that a
+ *   run must give is `'Required'`.
  *
  * They are not types of values: `ValueOf`, `NamedOf` and `WritableOf` (typed.ts) give those, and
  * `typed<Root, Commands>(ctx)` checks paths, values and inputs with them.
@@ -21,7 +23,7 @@ const TAKEN = [
   'interface', 'is', 'keyof', 'let', 'module', 'namespace', 'never', 'new', 'null', 'number', 'object', 'of',
   'package', 'private', 'protected', 'public', 'readonly', 'require', 'return', 'set', 'static', 'string', 'super',
   'switch', 'symbol', 'this', 'throw', 'true', 'try', 'type', 'typeof', 'undefined', 'unique', 'unknown', 'var',
-  'void', 'while', 'with', 'yield', 'Commands', 'CommandId', 'Prop', 'Root', 'Structs',
+  'void', 'while', 'with', 'yield', 'Commands', 'CommandId', 'Prop', 'Root', 'Structs', 'StructFamilies',
 ]
 
 const quoted = (s: string) => JSON.stringify(s)
@@ -84,6 +86,7 @@ export function generatePaths(catalog: Catalog): string {
     if (m.readOnly || m.access?.includes('ReadOnly')) is.push("'ReadOnly'")
     if (m.access?.includes('Optional')) is.push("'Optional'")
     if (m.active) is.push("'Active'")
+    if (m.required) is.push("'Required'")
     const args = [quoted(m.kind), items, target, union(is)]
     while (args.at(-1) === 'never') args.pop()
     return `Prop<${args.join(', ')}>`
@@ -107,7 +110,7 @@ export function generatePaths(catalog: Catalog): string {
   out += '/** A member, an input or an output: its kind, keys (of an enum or flags), target (of a\n'
   out += ' * pointer or a collection) and what else it is. Not the type of its value. */\n'
   out += 'export interface Prop<Kind extends string, Keys extends string = never, Target = never,\n'
-  out += "  Is extends 'ReadOnly' | 'Optional' | 'Active' = never> {\n"
+  out += "  Is extends 'ReadOnly' | 'Optional' | 'Active' | 'Required' = never> {\n"
   out += '  readonly $kind: Kind\n  readonly $keys: Keys\n  readonly $target: Target\n  readonly $is: Is\n}\n'
   for (const s of catalog.structs) {
     out += '\n' + comment([s.description ?? s.uiName])
@@ -121,6 +124,10 @@ export function generatePaths(catalog: Catalog): string {
   }
   out += '\n/** The structs, by name. */\nexport interface Structs {\n'
   for (const s of catalog.structs) out += `  ${quoted(s.name)}: ${names.get(s.name)}\n`
+  out += '}\n'
+  out += '\n/** Each struct with those that inherit from it, by the name of the first: what a pointer to\n'
+  out += ' * it may point to. */\nexport interface StructFamilies {\n'
+  for (const s of catalog.structs) out += `  ${quoted(s.name)}: ${reference(s.name)}\n`
   out += '}\n'
   out += `\n/** The context root. */\nexport type Root = ${(catalog.root !== undefined && names.get(catalog.root)) || 'unknown'}\n`
   out += '\n/** The commands, by id. */\nexport interface Commands {\n'
