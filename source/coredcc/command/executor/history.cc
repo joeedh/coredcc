@@ -109,14 +109,29 @@ void LinearHistory::enforceBudget()
     return;
   }
   const detail::HistoryDestroysScope together(*entries_.last()->rt_);
-  /* Drop the oldest, never the newest. */
-  while (used_ > budget_ && entries_.size() > 1 && cursor_ > 1) {
-    CommandRecord *oldest = entries_[0];
-    entries_.remove_at(0);
-    drop(oldest);
-    cursor_--;
-    floor_ = floor_ > 0 ? floor_ - 1 : 0;
-    serial_++;
+  /* Drop the oldest, never the newest. Counted first, then taken out with one shift
+   * rather than one each, which made a large eviction quadratic. */
+  const int size = int(entries_.size());
+  uint64_t used = used_;
+  int n = 0;
+  while (used > budget_ && size - n > 1 && cursor_ - n > 1) {
+    used -= entries_[n++]->cachedSize_;
+  }
+  litestl::util::Vector<CommandRecord *> gone;
+  for (int i = 0; i < n; i++) {
+    gone.append(entries_[i]);
+  }
+  for (int i = n; i < size; i++) {
+    entries_[i - n] = entries_[i];
+  }
+  for (int i = 0; i < n; i++) {
+    entries_.pop_back();
+  }
+  cursor_ -= n;
+  floor_ = floor_ > n ? floor_ - n : 0;
+  serial_ += uint64_t(n);
+  for (CommandRecord *r : gone) {
+    drop(r);
   }
 }
 
