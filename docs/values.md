@@ -96,11 +96,12 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   - So a host that removes a field from a struct def hides the saved values until it migrates them.
 - **An item of a tag this build doesn't know,** inside a list or struct, leaves the whole entry as bytes
   with its references, written back the same. Dropping the one item would shift every later index.
-  - A pointer inside a value will be written with a tag of its own, 16, when pointers inside values exist.
-    Today's builds keep such an entry whole.
+  - A pointer inside a value has a tag of its own, 16 ("Pointers a block keeps" below). A build from
+    before it keeps such an entry whole.
 - **A graph definition with such a parameter** becomes a placeholder, as it does for any value of an
   unknown type, and is kept and written back.
-- **A pointer inside a list or struct** can't be written yet: the write fails and says so.
+- **A pointer inside a list or struct** is written under tag 16 with a Pointer's body. An absent item beside
+  it is written under tag 0, as in any list.
 - **A load's budget is charged** for a list's items, a struct's fields and bytes before they are made, so
   a file can't make a load allocate far more than its size.
 - **A build from before these tags** keeps a block entry of them as bytes and writes it back, and can't
@@ -226,8 +227,8 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   `registerListCommands`.
 
 ## Pointers inside a value
-A list or struct may hold pointers when nothing stores it: a command's input or output, an invocation's
-argument, and a member that computes its value at each read.
+A list or struct may hold pointers: as a command's input or output, an invocation's argument, a member that
+computes its value at each read, and a property that a block keeps ("Pointers a block keeps" below).
 
 ```cpp
 PropertyDef::listProp("objects",
@@ -254,12 +255,109 @@ PropertyDef::listProp("objects",
   each read, as a Pointer member's target is.
   - A path may end at an item: `sceneObjects[0]` reads the Ref, or `Undefined` for an absent item. Nothing
     can follow it: read the Ref and use it.
-- **What would keep such a value refuses it,** because nothing holds a reference cell for a pointer inside
-  a value, so the collector wouldn't see it and a duplicate wouldn't remap it:
-  - `ApiRegistry::add`, for a member with a setter (InvalidArgument), `addField` for a kept field included;
-  - `BagRefs::setAt` (Unsupported), and the file writer (Unsupported);
-  - a graph node type's parameter, and a graph's stored extras.
+- **What would keep such a value without a reference cell for each pointer refuses it,** because the
+  collector wouldn't see the pointer and a duplicate wouldn't remap it:
+  - `ApiRegistry::add`, for a member with a setter and no `getStored` (InvalidArgument), `addField` for a
+    kept field included;
+  - a graph node type's parameter, a graph's stored extras, a layout's input, tool settings and remembered
+    inputs;
+  - a def's default value (`validate`): an unset property has no cells.
 - A command's inputs hold their pointers as a Pointer input does: with no cell, pin or remapping.
+
+## Pointers a block keeps
+A block may keep a list or struct with pointers inside: a mesh's materials, the objects a constraint reads.
+The value is a property of a `PropertyBag`, and a `BagRefs` beside the bag holds the references
+(`lib/bag_refs.h`).
+
+```cpp
+struct Palette {
+  PropertyBag bag;   // listProp("materials", pointerProp("material", kMaterial).access(Optional))
+  BagRefs refs;      // the provider's forEachRef calls refs.forEachRef(visitor)
+};
+
+ValueAccessor materials;
+materials.get = [](const PointerRef &self, Context &ctx) {       // the live view
+  const Palette *p = static_cast<const Palette *>(self.data);
+  return p->refs.liveValue(*ctx.library(), p->bag, kMaterials);
+};
+materials.getStored = [](const PointerRef &self, Context &) {    // the stored view
+  const Palette *p = static_cast<const Palette *>(self.data);
+  return p->refs.value(p->bag, kMaterials);
+};
+materials.set = [](const PointerRef &self, Context &ctx, const PropValue &v) {
+  Palette *p = static_cast<Palette *>(self.data);
+  return p->refs.setAt(ctx.runtime(), p->bag, kMaterials, v);
+};
+```
+- **`BagRefs` has a cell for each pointer into a block that the value holds.** Through them the collector
+  keeps the targets, a duplicate and an append point the copy at the copies, and a save writes the links.
+  - **Set such a property only through `BagRefs`** (`setAt`, `set`, `reset`). `PropertyBag::setAt` leaves the
+    cells out of step with the value: the collector doesn't see the new targets, and `BlockWriter::bag`
+    fails with Internal.
+- **The value has two views.**
+  - **The stored view** (`BagRefs::value`, `getStoredValue`) has every link, also one to a block that isn't
+    Live: one that was deleted and that the history keeps. Files are written from it, and undo keeps it.
+  - **The live view** (`BagRefs::liveValue`, `getValue`, a script's read) leaves those out. An item of a
+    list is `Undefined` in its place, so the list keeps its length, and a struct's field is left out. When
+    the delete is undone the link is back where it was.
+  - A watcher of the member isn't told when a target's delete changes the live view, as a watcher of a
+    Pointer member isn't.
+- **A settable member that holds pointers must have a `getStored`** (`ApiRegistry::add` refuses it without),
+  and it can't have a `save` as well.
+- **`setValue` checks each pointer it is given:** it must resolve to a struct of its place's target, as a
+  Pointer member's new target must. The error names the place: `materials[3]: ...`.
+  - A pointer that the stored view already has passes without resolving. So a write of one item, or a list
+    command, works on a list with a deleted target.
+  - A pointer typed as a struct that inherits from the target is taken, and typed as the target.
+  - `setStoredValue` makes no such check. It is for putting back what `getStoredValue` gave.
+- **A write of a part** (`materials[2]`, `link.target`) and the three list commands start from the stored
+  view, so the links that a read doesn't show stay where they are.
+- **Undo** (`setValueUndo`) keeps the stored view of the old and of the new value, and pins every block that
+  either names. One edit of a long list keeps two lists in the history. Writes of one gesture fold into one
+  step, with one pin for each block.
+  - **A host's own undo handler** (`ApiMember::undoHandler`, `BlockTypeInfo::setUndo`) that keeps a value
+    reads it with `getStoredValue` and puts it back with `setStoredValue`.
+- **From a script** a read gives the live view, and `set` takes a whole value or a part.
+  - A script that reads a list and sets a changed copy drops the links it couldn't see, and undo brings
+    them back. Use `core.list.insert`, `core.list.remove` and `core.list.move`, or set one item by its path.
+  - `writeValue` is refused for such a member (Unsupported): a script has no stored read, so what it wrote
+    back in its own undo could have lost links. `writeInteractive` is refused the same way when the open
+    command has no `writeInteractive` slot, for C++ callers too.
+- **In a file,** each pointer into a block has one of the entry's references, in the order the pointers are
+  written.
+  - A link to a block that the save left out (a deleted one) is null in the file, and the item loads
+    absent.
+  - An entry that no def takes is kept whole as bytes, with its references, and written back the same. So
+    is one whose references aren't one for each pointer, in order. `BlockReader::entries` hands out every
+    entry with pointers inside that way: a host reads such a value with `BlockReader::bag`.
+- **A host that keeps typed `RefCell`s of its own,** and not a bag, writes them with `BlockWriter::ref` and
+  makes the two views with `mapPointers` (`props/pointer_walk.h`).
+- **An owner that isn't a block** (a tool, the context) may have such a member. Nothing collects or remaps
+  for it: its links are weak, and its getter leaves out what doesn't resolve.
+
+**What a kept list of 100,000 pointers costs,** measured with `node tools/bench.mjs values` on 2026-12-08: one
+run of a release build, on a machine that other sessions may have been building on, so read the numbers as
+rough upper bounds:
+
+| | |
+|---|---|
+| Held | 26.4 MB for the list, and 4 MB for its cells |
+| `BagRefs::setAt` | 9 ms |
+| The stored view, while the cells name what the value names | 1.5 ms, nothing allocated |
+| The live view, while every target is Live | 11 ms, nothing allocated |
+| The live view with a target deleted, and a read of one item by its path then | 33 ms each: the list is built at each read |
+| `setValue` of a whole list whose pointers are all new to the member | 27 ms: each one is resolved |
+| `setValue` of the list the member has | 13 ms: none is resolved |
+| `setValue` of one item by its path | 46 ms: the list is made again around the item |
+| `core.list.insert` at the front, and its undo | 68 ms, 6 ms |
+| What that one step holds in the history | 58 MB: the list before and the list after |
+| The block's entry in a file | 26 ms to write, 2.9 MB |
+| The first stored view of a duplicated block, and the next | 39 ms, 1.6 ms |
+
+- **A list this long is costly to edit an item at a time:** each edit makes the list again, and each undo
+  step holds two of them. A host that edits such a list often keeps typed cells of its own.
+- **A block whose targets were remapped holds its list twice:** the bag's value, and the stored view that was
+  built from the cells at the first read after a duplicate or an append.
 
 ## Sets of blocks
 A command that works on several blocks takes them as a list of pointers: `objects` of the scene and object
@@ -341,7 +439,8 @@ other builds, so the numbers are upper bounds.
 | The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | works: see "Paths into a value" below |
 | A pointer inside a list or struct, as a command's input or output and as a computed member | works: see "Pointers inside a value" below |
 | A set of blocks as a command's input or output | a list of pointers: see "Sets of blocks" below |
-| A pointer inside a list or struct that a block or a settable member keeps | refused where it would be kept: stage P1b of the plan, not scheduled |
+| A pointer inside a list or struct that a block keeps | works, in a bag with its `BagRefs`: see "Pointers a block keeps" |
+| The same as a graph parameter, a layout's input, a tool setting or a remembered input | refused |
 | Remembered inputs and tool settings | never: a list, struct or bytes input starts each run at its default |
 
 - **An input of these kinds isn't remembered** because the next run without one would get the last set

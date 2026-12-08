@@ -6,7 +6,10 @@
  *
  * One line per case, in ms, for a list of N Ints (100,000 by default), then for a list of
  * N/10 struct values of two fields, one of them an enum, then for a list of N pointers to
- * blocks beside the text of their ids. */
+ * blocks beside the text of their ids, then for such a list kept by a block
+ * (bench_values_kept.cc). */
+#include "bench_values.h"
+
 #include "coredcc/api/ref_text.h"
 #include "coredcc/api/struct.h"
 #include "coredcc/base/block_id.h"
@@ -32,28 +35,6 @@ using namespace coredcc;
 using litestl::util::Vector;
 
 namespace {
-
-void must(const Status &s)
-{
-  if (!s.ok()) {
-    fprintf(stderr, "failed: %s\n", s.message());
-    exit(1);
-  }
-}
-
-template <class Fn> double timeOf(Fn &&fn)
-{
-  const auto from = std::chrono::steady_clock::now();
-  fn();
-  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
-                                                   from)
-      .count();
-}
-
-void line(const char *what, double ms)
-{
-  printf("  %-44s %9.3f ms\n", what, ms);
-}
 
 /* Every case for one def and a value of it. */
 void run(const char *title, const PropertyDef &def, const PropValue &value, size_t count)
@@ -281,5 +262,7 @@ int main(int argc, char **argv)
   }
   printf("A list of pointers to blocks (%zu items)\n", count);
   pointers(count);
+  printf("A list of pointers that a block keeps (%zu items)\n", count);
+  keptPointers(count);
   return 0;
 }

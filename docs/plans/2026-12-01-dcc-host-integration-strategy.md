@@ -766,7 +766,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 
 **Track A, coredcc**
 1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
-2. List, struct and bytes values. **Done and reviewed, but for pointers inside values** (2026-12-04,
+2. List, struct and bytes values. **Done** (reviewed 2026-12-04; pointers inside values since,
    `docs/values.md`, `2026-12-04-a2-list-struct-bytes-values.md`): the three types and their defs, the text
    and file forms, scripts, struct members, paths into a value, and commands that edit a list.
    - **Left, both after the optional-properties plan's O2:** a pointer inside a list or struct (its stage
@@ -777,8 +777,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      UberTopo has nothing to change, and forgedcc has one call in its render kit and three test invocations.
    - **P1 is split after its pressure test** (2026-12-06, the A2 plan's §13). P1a, a list of pointers as a
      command's input or output or a computed member, is what P2 needs and is being built. P1b, a list of
-     pointers that a block keeps (cells, files, undo), is where the test's breaks were. Nothing uses it yet,
-     and it doesn't break hosts, so it waits for a block type that needs it.
+     pointers that a block keeps (cells, files, undo), is where the test's breaks were.
+   - **P1b is built** (2026-12-08, `2026-12-07-a2-p1b-kept-pointers.md`, after a pressure test of its own).
+     It breaks no host. A block type keeps such a list in a bag with a `BagRefs`: `docs/values.md`,
+     "Pointers a block keeps", and `docs/embedding.md`, "Lists of pointers that a block keeps".
 3. The render-geometry capability (§8 lists what the renderer needs of it). **Done and reviewed**
    (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
    and timings (`2026-12-03-a3-render-geometry.md`). Active attributes, which say what a bare `uv` means

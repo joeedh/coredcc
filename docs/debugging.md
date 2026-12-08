@@ -423,6 +423,16 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   `CMakeCache.txt` names, which is where the tool that hit this (the retired `tools/ubertopo-spike.mjs`) took it
   from.
 
+### A build started from Git Bash sits at a `cmd` prompt and builds nothing
+- **Symptom:** `cmd //c "tools\devshell.cmd cmake --build ..."` from Git Bash, with `MSYS_NO_PATHCONV=1`
+  exported, ran for ten minutes in the background with no compiler output. It looked like a slow full
+  rebuild. The log held cmd's banner and a `C:\...>` prompt.
+- **Cause:** most likely the `//c`. Git Bash turns it into `/c` only while path conversion is on. With it
+  off, cmd.exe gets `//c`, takes no command from it, and waits for input.
+- **Fix:** start builds from PowerShell: `cmd /c "tools\devshell.cmd cmake --build --preset ..."`.
+- **How to spot it next time:** a build log with "Microsoft Windows [Version" in it and no `[n/m]` lines.
+  Read a background build's log once, early, before waiting on it.
+
 ### An Unreal automation test fails although every check passed
 - **Symptom:** `Coredcc.History.S12` reported `Fail` with no failed `Test*` call; the log showed only the
   history's own `UE_LOG(..., Error, ...)` lines.

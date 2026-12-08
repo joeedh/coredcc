@@ -37,7 +37,7 @@ if(EMSCRIPTEN)
   target_link_options(bench_geometry PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
 endif()
 
-add_executable(bench_values EXCLUDE_FROM_ALL bench_values.cc)
+add_executable(bench_values EXCLUDE_FROM_ALL bench_values.cc bench_values_kept.cc)
 target_link_libraries(bench_values PRIVATE coredcc_command)
 coredcc_target_flags(bench_values)
 if(EMSCRIPTEN)

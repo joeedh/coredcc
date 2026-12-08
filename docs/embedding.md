@@ -407,6 +407,22 @@ undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
 - **A change made outside the history** (a `NoUndo` command, the host) to a listed block is lost when an earlier
   step is undone, as with `SnapshotUndo`.
 
+## Lists of pointers that a block keeps
+A block type may keep a list or struct with pointers to other blocks inside, as a property of a bag
+(`docs/values.md`, "Pointers a block keeps"). What the host does:
+- **Keep a `BagRefs` beside the bag,** for as long as the bag lives, and report it from `forEachRef`
+  (`refs.forEachRef(visitor)`). A `BagRefs` made for one `serialize` call has no cells to keep the links in.
+- **Set the property only through the `BagRefs`.** A bag that was set behind it fails the block's save.
+- **Give the member three accessors:** `get` is `BagRefs::liveValue`, `getStored` is `BagRefs::value`, and
+  `set` is `BagRefs::setAt` with the Runtime, which takes a pointer typed as a subtype of the target.
+- **Call `Library::noteRefsChanged`** after a write that doesn't go through `setValue`, which calls it.
+- **Read and write the block** with `BlockReader::bag` and `BlockWriter::bag`. `BlockReader::entries` hands
+  out an entry with pointers inside as bytes.
+- **In an undo handler of the host's own,** read the value with `getStoredValue` and put it back with
+  `setStoredValue`: the live view has lost the links to deleted blocks.
+- **A member of an owner that isn't a block** (a tool) has no cells: its links are weak, and its getter
+  leaves out what doesn't resolve.
+
 ## Optional properties (migrating to optional-props O3)
 coredcc has one absent value, `Undefined`, and only a property marked `PropAccess::Optional` may hold it
 (`docs/plans/2026-12-02-optional-props.md`). O3 applies that to Pointers too, and enforces required inputs and

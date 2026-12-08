@@ -1,7 +1,8 @@
 # A2 stage P1b: pointers that a block keeps inside a list or struct
 
-- Status: draft 2 (2026-12-07), revised after its pressure test (§11). Not built. The owner asked for the
-  stage on 2026-12-07.
+- Status: built (2026-12-08): K1 `f5e3fa3`, K2 `ab608ba`, and K3 with the times and the documents. §12 says
+  what building found. Draft 2 (2026-12-07) was revised after its pressure test (§11). The owner asked for
+  the stage on 2026-12-07. What works is in [values.md](../values.md), "Pointers a block keeps".
 - Part of: [A2: list, struct and bytes values](2026-12-04-a2-list-struct-bytes-values.md) (task list row 12e). That
   plan's §3.9 has the first design and §13 has the pressure test that broke it. This file replaces §3.9's
   P1b part. Where the two differ, this one holds; "What changed from §3.9" below lists the differences.
@@ -372,3 +373,55 @@ read; it built and ran nothing.
 **Not verified by the test**
 - Whether a host's own `SnapshotUndo` provider is affected. coredcc has none that reads a member.
 
+## 12. What building found (2026-12-08)
+
+**K1: props, cells and files** (`f5e3fa3`)
+- **Tag 16 was two older tests' stand-in for "a later build's tag".** They use 17 now. A body under tag 16
+  that isn't a Pointer's is a read error, as a bad body under any known tag is.
+- **`BagRefs::cell(name)` checks that the property isn't a list or struct,** which has no one cell.
+- **An existing test asserted each old refusal** (`BagRefs::setAt`, the file writer, a list with a pointer
+  in bytes). Each asserts the new behaviour now.
+- **Faults:** 23 planted, 22 caught. The one left made no difference: a null cell's pointer was mapped to a
+  pointer with a null id, which `PropValue::ofPointer` reads as `Undefined` anyway (claim 3). One fault
+  needed a new test: a bag with cells, but too few of them.
+
+**K2: the API, undo and commands** (`ab608ba`)
+- **"Has the member this pointer already?" compares hashes, not refs** (§4.4 had refs, place by place, and
+  then a set). `targetHash` (`props/ref.h`) hashes what `sameTarget` compares. The check keeps the stored
+  view's hashes in the walk's order, and sorts a copy the first time a pointer isn't where it was. No ref
+  is copied. Two targets with one 64-bit hash would let an unchecked pointer through, which is what
+  `setStoredValue` allows anyway.
+- **`resolve` already refuses a ref whose type isn't its target's struct.** The check of the place's target
+  after it matters for a ref given with no type, which a def takes as it is.
+- **The set of pinned ids isn't kept in the record.** As a member it made every `SetProperty` larger, and
+  two tests of the history's memory budget failed. `exec` and a fold each build it for the call.
+- **Undo and redo use `setStoredValue` for every member,** not only one with `getStored`: for any other
+  member it is `setValue`.
+- **`insideSet` takes the Runtime,** so that a pointer written to one place narrows.
+- **`keepsPointers(rp)`** is the one question that the refusals of `writeValue` and `writeInteractive` ask.
+- **The script cases are tested natively,** through the facades that the TS binding calls
+  (`tests/bind/test_bind_kept_pointers.cc`), and not in `tests/wasm`: the test app has no block type with
+  such a member.
+- **`tests/props/test_value_compound.cc` was past 35 KB** and is split: its file-form tests are
+  `test_value_compound_files.cc`.
+- **Faults:** 26 planted, 25 caught, one of them after a test was added (a link given without a type and
+  again with one). The one left only removed the place-by-place shortcut, which costs time and changes no
+  result.
+
+**K3: times and documents**
+- **The times of §8 are in `docs/values.md`,** "Pointers a block keeps". For 100,000 pointers:
+  - both views cost 1.5 ms and 11 ms while nothing differs, and allocate nothing;
+  - with a target deleted, the live view and a read of one item by its path are 33 ms each;
+  - a write of one item is 46 ms, more than a write of the whole list (27 ms), because the list is made
+    again around the item and a copied pointer allocates;
+  - one `core.list.insert` is 68 ms and holds 58 MB in the history.
+- **`docs/optional-audit.md` needed no change:** it doesn't list these refusals.
+- **A watcher isn't told when a target's delete changes the live view.** A Pointer member with a cell
+  behaves so today. `docs/values.md` says it.
+- **Master had moved by seven commits** (script-inputs O5 and O6) when the stage was done. The branch was
+  rebased, with one conflict in a doc comment of `props/def.h`, and built and tested again.
+
+**Still not verified**
+- A block with such a property under `BlockSnapshot` or `SnapshotUndo`. Both restore a block from its
+  bytes, and a payload keeps a link to a deleted block (K1's tests read one back). No test here runs them.
+- The TS binding end to end, for the reason above.

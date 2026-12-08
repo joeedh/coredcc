@@ -45,10 +45,10 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [A3b: active attributes](plans/2026-12-03-a3b-active-attributes.md): which set of a block a bare role (`uv`)
   means, kept with the block in an attachment. Built and reviewed.
 - [A2: list, struct and bytes values](plans/2026-12-04-a2-list-struct-bytes-values.md): Track A's step 2.
-  Three more types of `PropValue`, so that commands take and return sets and properties can be lists. Built
-  but for its stage P1b.
+  Three more types of `PropValue`, so that commands take and return sets and properties can be lists.
+  Built.
 - [A2 stage P1b: pointers that a block keeps](plans/2026-12-07-a2-p1b-kept-pointers.md): a List or Struct
-  member that holds pointers into blocks, with cells, a file form and undo. Planned.
+  member that holds pointers into blocks, with cells, a file form and undo. Built.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
