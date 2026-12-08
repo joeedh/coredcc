@@ -245,6 +245,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a test with `steady_clock` that fails only in CI. `grep -rln steady_clock tests`
   lists them.
 
+### CI: `test_scene_growth` fails "a budget that drops as many deletions"
+- **Symptom:** "0.0782 ms for 100, 7.1124 ms for 1600" in `native-clang-release` (run 48065496050, 2026-12-08); a
+  re-run passed.
+- **Cause:** two things. `enforceBudget` took records out with `remove_at(0)`, one shift each, so eviction was
+  quadratic (fixed in `1d186c5`). The rest is memory latency: 100 records fit in cache and 1600 don't, so the small
+  run's time is too good and the ratio sits near the limit of 64. Every part of dropping a record (discard, bags,
+  command, free) slows by the same factor, about 2.3x per record from 1600 to 6400, which is the cache's signature
+  rather than an algorithm's.
+- **Fix:** none yet for the margin. Raising the sizes to 400/6400 passes easily, but building 6400 blocks with one
+  delete each takes about a minute: each delete walks the whole library (`DeleteObjects::children`, and
+  `deletePreview`'s `usersOf`, which rebuilds the relations whenever the epoch moved).
+- **How to spot it next time:** make `grows()` print always, and time the phases with `steady_clock` around them. If
+  every phase grows by the same factor, it is the cache; if one grows faster, that one is the algorithm.
+
 ### The test app's screenshot shows only the background
 - **Symptom:** in TA3, `shot()` gave a canvas of the background color, although `frame()` had drawn the
   gizmo without a WebGPU error.
