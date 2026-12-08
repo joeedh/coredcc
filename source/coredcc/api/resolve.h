@@ -140,6 +140,23 @@ Result<PropertyDef> getMemberMeta(Context &ctx, const ResolvedPath &rp);
 Status setValue(Context &ctx, const ResolvedPath &rp, const PropValue &value);
 Status setValue(Context &ctx, std::string_view path, const PropValue &value);
 
+/**
+ * getValue, but a value member with a ValueAccessor::getStored gives its stored view: every
+ * pointer it keeps inside a list or struct, also one to a block that isn't Live. What undo
+ * keeps of such a member, and what an edit of a part of it starts from. For any other
+ * member it is getValue.
+ */
+Result<PropValue> getStoredValue(Context &ctx, const ResolvedPath &rp);
+/**
+ * setValue for putting back what getStoredValue gave (an undo, a redo): the pointers in
+ * the value aren't checked, where setValue refuses one that doesn't resolve to a struct of
+ * its place's target unless the member's stored view already has it.
+ */
+Status setStoredValue(Context &ctx, const ResolvedPath &rp, const PropValue &value);
+/** Whether the path is into a value member with a getStored. A write that no undo record
+ * owns could lose its links, since the writer may have read only what `get` shows. */
+bool keepsPointers(const ResolvedPath &rp);
+
 namespace detail {
 /** `s` with the segment's offset appended, keeping its suggestions. */
 Status atSegment(const PathSegment &seg, const Status &s);

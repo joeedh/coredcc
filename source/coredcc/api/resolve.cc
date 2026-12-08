@@ -1,6 +1,7 @@
 #include "coredcc/api/resolve.h"
 
 #include "coredcc/api/resolve_inside.h"
+#include "coredcc/api/resolve_kept.h"
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/text.h"
@@ -615,10 +616,11 @@ addressOf(Context &ctx, const ResolvedPath &rp, const PointerRef &target)
 /* A value member's whole value, checked against its def: a getter returning another
  * type (or a failed foreign call's default) is an error, not an abort later. An Optional
  * member may be Undefined. */
-Result<PropValue> readMember(Context &ctx, const ResolvedPath &rp)
+Result<PropValue> readMember(Context &ctx, const ResolvedPath &rp, bool stored = false)
 {
   const ApiMember &m = *rp.member;
-  PropValue v = m.value().get(rp.ptr, ctx);
+  const ValueAccessor &va = m.value();
+  PropValue v = stored && va.getStored ? va.getStored(rp.ptr, ctx) : va.get(rp.ptr, ctx);
   const PropValue::Type want = valueTypeFor(m.def().kind());
   if (v.type() != want && !(v.isUndefined() && m.def().isOptional())) {
     return err(StatusCode::Internal,
@@ -628,9 +630,8 @@ Result<PropValue> readMember(Context &ctx, const ResolvedPath &rp)
   return v;
 }
 
-} // namespace
-
-Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
+/* getValue, or with `stored` getStoredValue. */
+Result<PropValue> valueAt(Context &ctx, const ResolvedPath &rp, bool stored)
 {
   switch (rp.kind) {
   case ResolvedPath::Kind::Struct:
@@ -662,7 +663,7 @@ Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
     }
     return PropValue::ofPointer(*addr);
   }
-  Result<PropValue> read = readMember(ctx, rp);
+  Result<PropValue> read = readMember(ctx, rp, stored);
   if (!read.ok()) {
     return read.status();
   }
@@ -683,6 +684,24 @@ Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
     return PropValue::ofBool(v.asEnum() == rp.enumValue);
   }
   return v;
+}
+
+} // namespace
+
+Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
+{
+  return valueAt(ctx, rp, false);
+}
+
+Result<PropValue> getStoredValue(Context &ctx, const ResolvedPath &rp)
+{
+  return valueAt(ctx, rp, true);
+}
+
+bool keepsPointers(const ResolvedPath &rp)
+{
+  return rp.member && rp.member->kind() == MemberKind::Value &&
+         bool(rp.member->value().getStored);
 }
 
 Result<PropValue> getValue(Context &ctx, std::string_view path)
@@ -803,11 +822,12 @@ Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
   return Status();
 }
 
-/* The whole member's new value for a Component, EnumKey or Inside write. */
+/* The whole member's new value for a Component, EnumKey or Inside write. It starts from
+ * the stored view, so the links a getter leaves out are kept. */
 Result<PropValue> widen(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 {
   const ApiMember &m = *rp.member;
-  Result<PropValue> read = readMember(ctx, rp);
+  Result<PropValue> read = readMember(ctx, rp, true);
   if (!read.ok()) {
     return read.status();
   }
@@ -817,7 +837,8 @@ Result<PropValue> widen(Context &ctx, const ResolvedPath &rp, const PropValue &v
                std::string("'") + m.name() + "' has no value to change a part of");
   }
   if (rp.kind == ResolvedPath::Kind::Inside) {
-    return detail::insideSet(effectiveDef(ctx, rp),
+    return detail::insideSet(ctx.runtime(),
+                             effectiveDef(ctx, rp),
                              whole,
                              m.name(),
                              {rp.inside.data(), size_t(rp.inside.size())},
@@ -859,9 +880,9 @@ Result<PropValue> widen(Context &ctx, const ResolvedPath &rp, const PropValue &v
   return PropValue::ofEnum(rp.enumValue);
 }
 
-} // namespace
-
-Status setValue(Context &ctx, const ResolvedPath &rp, const PropValue &value)
+/* setValue, or without `checkKept` setStoredValue. */
+Status
+writeAt(Context &ctx, const ResolvedPath &rp, const PropValue &value, bool checkKept)
 {
   CDCC_TRY(ctx.runtime().busyIfEvaluating("setValue"));
   if (rp.kind == ResolvedPath::Kind::Struct || rp.kind == ResolvedPath::Kind::Length) {
@@ -885,17 +906,42 @@ Status setValue(Context &ctx, const ResolvedPath &rp, const PropValue &value)
       }
       input = std::move(whole).value();
     }
-    Result<PropValue> v = coerce(def, input);
+    /* With pointers inside, one typed as a struct that inherits from its place's target
+     * is taken (a Pointer member takes such a target too). */
+    const bool pointers = def.holdsPointer();
+    Result<PropValue> v = pointers ? coerce(ctx.runtime(), def, input) : coerce(def, input);
     if (!v.ok()) {
       return v.status();
     }
+    if (checkKept && m.value().getStored && v->holdsPointer()) {
+      Result<PropValue> stored = readMember(ctx, rp, true);
+      if (!stored.ok()) {
+        return stored.status();
+      }
+      CDCC_TRY(detail::checkKeptTargets(ctx, def, m.name(), *v, *stored));
+    }
     CDCC_TRY(m.value().set(rp.ptr, ctx, *v));
+    if (pointers && ctx.library()) {
+      ctx.library()->noteRefsChanged();
+    }
   }
   ctx.runtime().ext<ChangeBus>().notify(rp.canonical.owner, m.name());
   if (m.updateFn()) {
     m.updateFn()(rp.ptr, ctx);
   }
   return Status();
+}
+
+} // namespace
+
+Status setValue(Context &ctx, const ResolvedPath &rp, const PropValue &value)
+{
+  return writeAt(ctx, rp, value, true);
+}
+
+Status setStoredValue(Context &ctx, const ResolvedPath &rp, const PropValue &value)
+{
+  return writeAt(ctx, rp, value, false);
 }
 
 Status setValue(Context &ctx, std::string_view path, const PropValue &value)

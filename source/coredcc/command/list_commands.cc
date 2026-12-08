@@ -63,7 +63,8 @@ template <ListOp Op> struct ListEdit {
       return err(StatusCode::InvalidArgument,
                  "'" + path + "' is a " + propKindName(def->kind()) + ", not a list");
     }
-    Result<PropValue> cur = getValue(ctx, *rp);
+    /* The stored view: a link to a block that isn't Live stays in its place. */
+    Result<PropValue> cur = getStoredValue(ctx, *rp);
     if (!cur.ok()) {
       return cur.status();
     }

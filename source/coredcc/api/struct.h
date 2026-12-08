@@ -49,6 +49,17 @@ struct ValueAccessor {
    * the instance.
    */
   litestl::util::function<Stored(const PointerRef &self, Context &ctx)> save = {};
+  /**
+   * The stored view of a value that keeps Pointers inside a List or StructValue: every
+   * pointer the member keeps, also one to a block that isn't Live, which `get` leaves out
+   * (as a Pointer member reads empty). A settable member whose def holds such pointers
+   * must have it. Undo keeps this view and puts it back with setStoredValue, and a write
+   * of one part starts from it, so the links `get` doesn't show aren't lost.
+   *
+   * A block's bag gives it with BagRefs::value, and `get` with BagRefs::liveValue. Not
+   * together with `save`.
+   */
+  litestl::util::function<PropValue(const PointerRef &self, Context &ctx)> getStored = {};
 };
 
 /** A Pointer member: a nested struct, static or resolved per instance. */

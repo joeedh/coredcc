@@ -41,7 +41,8 @@ Result<PropValue> insideGet(const PropValue &whole,
 /** `whole` with the value at the steps replaced by `value`, which the place's def coerces
  * first. The other items and fields are the ones `whole` has. FailedPrecondition for a
  * length. */
-Result<PropValue> insideSet(const PropertyDef &def,
+Result<PropValue> insideSet(const Runtime &rt,
+                            const PropertyDef &def,
                             const PropValue &whole,
                             std::string_view member,
                             std::span<const InsideStep> steps,

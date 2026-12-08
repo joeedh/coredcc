@@ -103,16 +103,15 @@ bool sameTarget(const StableRef &a, const StableRef &b)
   return true;
 }
 
-uint64_t StableRef::computeHash() const
+namespace {
+
+/* `h`, and the key's segments. */
+uint64_t hashKey(const StableRef &ref, uint64_t h)
 {
-  if (isNull()) {
-    return 0;
-  }
-  uint64_t h = owner.computeHash() ^ type.value * 0x9E3779B97F4A7C15ull;
   auto bytes = [&h](const void *p, size_t n) {
     h = detail::fnv1a64(std::string_view(static_cast<const char *>(p), n), h);
   };
-  for (const KeySegment &s : key) {
+  for (const KeySegment &s : ref.key) {
     bytes(&s.kind, 1);
     if (s.kind == KeySegment::Kind::Handle) {
       bytes(&s.handle, sizeof(s.handle));
@@ -124,6 +123,21 @@ uint64_t StableRef::computeHash() const
     }
   }
   return h;
+}
+
+} // namespace
+
+uint64_t StableRef::computeHash() const
+{
+  if (isNull()) {
+    return 0;
+  }
+  return hashKey(*this, owner.computeHash() ^ type.value * 0x9E3779B97F4A7C15ull);
+}
+
+uint64_t targetHash(const StableRef &ref)
+{
+  return ref.isNull() ? 0 : hashKey(ref, ref.owner.computeHash());
 }
 
 std::string StableRef::toString() const

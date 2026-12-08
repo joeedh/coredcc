@@ -492,7 +492,19 @@ Status writeValue(Context &ctx, const string &path, const PropValue &value)
   /* Elsewhere (canRun, discard, make) no record would own the change. writeInteractive
    * writes into the open command, which owns it. */
   CDCC_TRY(slotGate(ctx, "writeValue", {"exec", "undo", "redo", "writeInteractive"}));
-  return coredcc::setValue(ctx, view(path), value);
+  Result<ResolvedPath> rp = resolveForWrite(ctx, view(path));
+  if (!rp.ok()) {
+    return rp.status();
+  }
+  if (keepsPointers(*rp)) {
+    /* A script reads only the live view, so what it writes back could have lost links. */
+    return Status::error(StatusCode::Unsupported,
+                         ("writeValue: '" + std::string(view(path)) +
+                          "' keeps pointers in a list or struct: set it with setValue "
+                          "from exec, which is undone for the command")
+                             .c_str());
+  }
+  return coredcc::setValue(ctx, *rp, value);
 }
 BagResult invoke(Context &ctx, const string &invocation)
 {

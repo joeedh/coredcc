@@ -9,8 +9,10 @@
 #include "coredcc/lib/registry.h"
 #include "coredcc/parse/path.h"
 #include "coredcc/parse/path_cache.h"
+#include "coredcc/props/pointer_walk.h"
 
 #include "litestl/binding/binding.h"
+#include "litestl/util/map.h"
 
 #include <utility>
 
@@ -22,7 +24,8 @@ namespace {
 
 /* The command behind setValueUndo. exec writes through the path as given (so component
  * and enum-key writes work); undo and redo write the whole member by canonical ref.
- * Pointer values pin their target blocks (history pins, §8a) until the discard. */
+ * The values are the stored view (getStoredValue), and the blocks their pointers name,
+ * at any depth, are pinned (history pins, §8a) until the discard. */
 struct SetProperty {
   Path path;
   PropValue input;
@@ -42,23 +45,27 @@ struct SetProperty {
   LibraryRef lib;
   bool inLibrary = false;
   litestl::util::Vector<HistoryBlock> pins;
+  /* The ids that are pinned, while pins are added: a list can name 100,000 blocks. The
+   * record doesn't keep it. */
+  using Pinned = litestl::util::Map<BlockId, bool>;
 
-  void pinTarget(Context &ctx, const PropValue &v)
+  void pinTargets(Context &ctx, const PropValue &v, Pinned &pinned)
   {
-    const StableRef *r = v.tryPointer();
-    if (r && r->owner.kind == OwnerKey::Kind::Block) {
-      pinBlock(ctx, r->owner.block);
-    }
+    visitPointers(v, [&](const StableRef &r) {
+      if (r.owner.kind == OwnerKey::Kind::Block) {
+        pinBlock(ctx, r.owner.block, pinned);
+      }
+      return true;
+    });
   }
-  void pinBlock(Context &ctx, BlockId id)
+  void pinBlock(Context &ctx, BlockId id, Pinned &pinned)
   {
     Library *l = ctx.library();
-    const BlockHandle h = l ? l->find(id) : BlockHandle();
-    bool has = !h;
-    for (const HistoryBlock &p : pins) {
-      has |= p.get() == h;
+    if (!l || id.isNull() || pinned.lookup_ptr(id)) {
+      return;
     }
-    if (!has) {
+    if (const BlockHandle h = l->find(id)) {
+      pinned.add(id, true);
       pins.append(HistoryBlock(*l, h));
     }
   }
@@ -98,12 +105,13 @@ struct SetProperty {
       return now.status();
     }
     newValue = *now;
-    pinTarget(ctx, oldValue);
-    pinTarget(ctx, newValue);
+    Pinned pinned;
+    pinTargets(ctx, oldValue, pinned);
+    pinTargets(ctx, newValue, pinned);
     if (hasCell) {
       const RefCell *cell = cellOf(ctx, *rp);
       newTarget = cell ? cell->target : BlockId();
-      pinBlock(ctx, oldTarget);
+      pinBlock(ctx, oldTarget, pinned);
     }
     return Status();
   }
@@ -212,8 +220,17 @@ struct SetProperty {
     newValue = n->newValue;
     newTarget = n->newTarget;
     newStored = std::move(n->newStored);
-    for (HistoryBlock &p : n->pins) {
-      pins.append(std::move(p));
+    /* Only the pins this record doesn't have: a gesture's writes name the same blocks. */
+    if (n->pins.size() > 0) {
+      Pinned pinned;
+      for (const HistoryBlock &p : pins) {
+        pinned.add(p.id(), true);
+      }
+      for (HistoryBlock &p : n->pins) {
+        if (pinned.add(p.id(), true)) {
+          pins.append(std::move(p));
+        }
+      }
     }
     n->pins.clear();
     return true;
@@ -225,7 +242,7 @@ struct SetProperty {
     if (!rp.ok()) {
       return rp.status();
     }
-    return getValue(ctx, *rp);
+    return getStoredValue(ctx, *rp);
   }
   static RefCell *cellOf(Context &ctx, const ResolvedPath &rp)
   {
@@ -257,7 +274,8 @@ struct SetProperty {
     }
     RefCell *cell = hasCell && !target.isNull() ? cellOf(ctx, *rp) : nullptr;
     if (!cell || isLiveTarget(*ctx.library(), v, target)) {
-      return setValue(ctx, *rp, v);
+      /* What was read is put back: a link to a block that isn't Live too. */
+      return setStoredValue(ctx, *rp, v);
     }
     /* A link to a block that isn't Live, or wasn't when it was read: the cell itself. */
     CDCC_TRY(ctx.library()->writeRef(*cell, target));
@@ -414,7 +432,20 @@ Status writeInteractive(Context &ctx, std::string_view path, const PropValue &va
     if (cmd.hasWriteInteractive()) {
       return cmd.writeInteractive(c, litestl::util::string(std::string(path)), value);
     }
-    return setValue(c, path, value);
+    Result<ResolvedPath> rp = resolveForWrite(c, path);
+    if (!rp.ok()) {
+      return rp.status();
+    }
+    if (keepsPointers(*rp)) {
+      /* No record owns this write, and what it replaces can hold links nobody read. */
+      return Status::error(
+          StatusCode::Unsupported,
+          ("writeInteractive: '" + std::string(path) +
+           "' keeps pointers in a list or struct, and the command has no "
+           "writeInteractive slot to record the write")
+              .c_str());
+    }
+    return setValue(c, *rp, value);
   });
 }
 

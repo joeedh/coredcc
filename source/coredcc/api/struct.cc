@@ -180,10 +180,14 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
       if (!m.value().get) {
         return fail("member '" + mname + "' has no getter");
       }
-      if (m.value().set && m.def().holdsPointer()) {
-        /* Nothing keeps cells for them, so the collector would free their targets. */
+      if (m.value().set && m.def().holdsPointer() && !m.value().getStored) {
+        /* What keeps them has cells, and links that `get` can't show (bag_refs.h). */
         return fail("member '" + mname +
-                    "' holds pointers in a list or struct, which only a read-only member can");
+                    "' holds pointers in a list or struct: a settable one needs a getStored");
+      }
+      if (m.value().getStored && m.value().save) {
+        /* Undo would use `save`, and the checks of a stored write would be skipped. */
+        return fail("member '" + mname + "' has a getStored and a save: it takes one");
       }
       break;
     case MemberKind::Pointer:

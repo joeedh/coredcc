@@ -98,5 +98,7 @@ struct StableRef {
  * "same targets?" (an equal set of pointers, undo's old against new) asks this instead.
  */
 bool sameTarget(const StableRef &a, const StableRef &b);
+/** A hash of what sameTarget compares: the owner and the key, not the type. */
+uint64_t targetHash(const StableRef &ref);
 
 } // namespace coredcc

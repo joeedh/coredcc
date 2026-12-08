@@ -39,7 +39,8 @@ PropertyDef componentDef(const PropertyDef &def)
   return out;
 }
 
-Result<PropValue> setAt(const PropertyDef &def,
+Result<PropValue> setAt(const Runtime &rt,
+                        const PropertyDef &def,
                         const PropValue &cur,
                         std::string_view member,
                         std::span<const InsideStep> steps,
@@ -48,7 +49,8 @@ Result<PropValue> setAt(const PropertyDef &def,
 {
   const std::string place = insidePlace(member, steps.first(k));
   if (k == steps.size()) {
-    Result<PropValue> v = coerce(def, value);
+    /* A pointer is narrowed to its place's target, as the whole value is by setValue. */
+    Result<PropValue> v = def.holdsPointer() ? coerce(rt, def, value) : coerce(def, value);
     return v.ok() ? std::move(v) : placedError(v.status(), place, def.apiName().c_str());
   }
   const InsideStep &s = steps[k];
@@ -70,7 +72,7 @@ Result<PropValue> setAt(const PropertyDef &def,
                      std::to_string(cur.listSize()));
     }
     Result<PropValue> changed =
-        setAt(*item, cur.listItem(size_t(s.index)), member, steps, k + 1, value);
+        setAt(rt, *item, cur.listItem(size_t(s.index)), member, steps, k + 1, value);
     if (!changed.ok()) {
       return changed;
     }
@@ -90,7 +92,8 @@ Result<PropValue> setAt(const PropertyDef &def,
       return err(StatusCode::NotFound,
                  place + ": the value has no field '" + s.name.c_str() + "'");
     }
-    Result<PropValue> changed = setAt(*field,
+    Result<PropValue> changed = setAt(rt,
+                                      *field,
                                       add ? PropValue() : cur.structValue(size_t(at)),
                                       member,
                                       steps,
@@ -354,13 +357,14 @@ Result<PropValue> insideGet(const PropValue &whole,
   return cur;
 }
 
-Result<PropValue> insideSet(const PropertyDef &def,
+Result<PropValue> insideSet(const Runtime &rt,
+                            const PropertyDef &def,
                             const PropValue &whole,
                             std::string_view member,
                             std::span<const InsideStep> steps,
                             const PropValue &value)
 {
-  return setAt(def, whole, member, steps, 0, value);
+  return setAt(rt, def, whole, member, steps, 0, value);
 }
 
 } // namespace coredcc::detail
