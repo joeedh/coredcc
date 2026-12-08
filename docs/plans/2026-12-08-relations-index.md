@@ -1,6 +1,6 @@
 # Relations index: who references a block, kept current as references change (2026-12-08)
 
-- **Status:** draft v1, not pressure-tested yet (§9 is empty).
+- **Status:** draft v2, revised after review 1 (§9). v1 was committed as `26224d3`.
 - **Verified against:** coredcc master `12d674e`. Line numbers are from that commit. Hosts read (read only):
   `C:\dev\UberTopo` and `C:\dev\forgedcc` as of 2026-12-08.
 
@@ -100,6 +100,11 @@ The index must agree with exactly this enumeration, because the audit compares i
   (`lib/io/load.cc:289`), the save's walks (`lib/io/save.cc:220-265`), the test app's (`testapp/host.cc:154, 166`,
   `testapp/items.cc:101`), and `validate`.
 - `Ancestry` (`scene/state_cache.h:47-76`) walks up from given objects and is not a whole-library walk.
+- `DuplicateObjects` with `children` walks every member of the scene (`scene/duplicate_commands.cc:139-150`):
+  O(scene), not a library walk. Out of scope; noted as a follow-up.
+- `children()` and `KeptWorlds::remember` also answer a question the relations can't always answer: today they
+  ask every Live block whether it is Transformable and who its parent is, through the interface, so they find
+  children whose parent isn't a reference at all (§4.7, C7).
 
 ### 3.4 Every way a block's outgoing references change
 
@@ -142,7 +147,8 @@ Who reports each change today, and how the owner (the block whose `forEachRef` r
 |---|---|---|
 | `LibraryFiller::addRecord` (new placeholder, or refill of a MissingBlock) | `fill.cc:78-100` | the handle |
 | `addSlot`, `addOpaque` (no epoch bump of their own) | `fill.cc:102-124` | the handle |
-| `addAttachment`, `readAttachment` | `fill.cc:126-130, 286-324` | the handle |
+| `addAttachment`, `readAttachment` | `fill.cc:126-130, 286-324` | the handle; `readAttachment` takes only `Datablock &`, so its caller marks |
+| `fillAttachments` rewrites `opaque_` (read ones leave it, failed ones stay) | `fill.cc:326-349` | the handle it is given |
 | `setData` / `read` / `fill` (payload read into the record) | `fill.cc:196-284` | the handle |
 | `makeMissing` (MissingBlock placeholders) | `fill.cc:366-387` | `addPlaceholder` |
 | `placeRefs` (remaps a parsed file's rows) | `io/plan_ids.cc:285-310` | none: the rows aren't in a record yet |
@@ -212,6 +218,12 @@ Who reports each change today, and how the owner (the block whose `forEachRef` r
 | `BagRefs::store`, `reset` | `bag_refs.cc:128-186` | D2, or the host (`docs/embedding.md:418`) |
 | Payload readers (`takeRef`, `takeRefs`, `DriverList::readFrom`, `BlockReader`) | `scene/payload_fields.cc:48`, `scene/scene_io.cc:67`, `driver_list.cc:175`, `lib/block_io.cc:179-283` | C (load, duplicate) or D3 (assign) |
 | Severing before a destroy | `gc.cc:231-236`, `library.cc:718-721`, `fill.cc:18-22, 316` | the destroy itself |
+| `SetProperty`'s undo through a `ValueAccessor::Stored::restore` | `command/set_property.cc:268-273` | nobody: `restore` then `written()`, no ref report. Latent: `ApiRegistry::add` refuses `save` on a member whose def holds pointers (`api/struct.h:52-60`) |
+
+- **Nothing enforces any of this.** Public mutable accessors hand out cells: `Scene::activeCell()`
+  (`scene.h:106-109`), `Library::data()` and `Library::attachment()` (the client's data), and the mutable
+  `RefCell &` that `forEachRef` passes to its visitor. C6 ("a Scene's cells change only through its methods") is a
+  contract, not a guarantee; the audit is what checks it.
 
 **G. Undo that the host drives**
 
@@ -221,7 +233,16 @@ Who reports each change today, and how the owner (the block whose `forEachRef` r
 
 ### 3.5 Places where references may change with no report at all (pre-existing)
 
-None of these is confirmed by a failing test yet; each needs one (stage S1 adds them).
+Status after review 1 (read the code; no failing test written yet; S1 and S2a add the tests):
+
+| Gap | Status |
+|---|---|
+| Client aliases | confirmed; narrow. A debug `collect()` then fails "the relations cache is stale" |
+| Block snapshot and attachment refs | confirmed in code; latent (no such attachment type) |
+| `Object::writeChannels` drops `unread` | confirmed in code (`object.cc:73-81`); whether a ref can be there is unconfirmed |
+| `Object::resolve` | confirmed in code; depends on the host's `upgrade` |
+| `usersOf` during sweep or load | confirmed: no `busy()` check |
+| `keyOf(t->id_)` not canonical | confirmed (`gc.cc:49`) |
 
 - **Client aliases don't invalidate the relations.** `ClientRegistry::add` bumps only `generation_`
   (`lib/registry.cc:42-48`). `renormalizeIds` bumps the epoch only when it re-keys a record (`library.cc:227`).
@@ -238,7 +259,9 @@ None of these is confirmed by a failing test yet; each needs one (stage S1 adds 
   build wrote in the channel section, `object_io.cc:133-143`). `writeTransform` (`object.cc:455-467`) reports no
   ref change. Suspected; whether such an entry can carry refs needs a test.
 - **`Object::resolve`** (`object_io.cc:224-238`), reached from the const `Object::read` (`object.cc:66-68`),
-  rewrites `unread` through the type's `upgrade`. No report. Suspected, same test shape.
+  rewrites `unread` through the type's `upgrade`. No report. Every reader that calls `readObject` can trigger it,
+  including `children()` and `KeptWorlds` today (they read every Live object) and after S4 (they read candidates).
+  §4.7 moves it out of the const read.
 - Not a staleness bug, but a hazard: `usersOf` called during a sweep or load rebuilds through the providers,
   on half-destroyed or half-read data (`gc.cc:43-48`).
 - `usersOf` looks up `keyOf(t->id_)` (`gc.cc:49`), not the canonical id. They differ only for a record that
@@ -260,6 +283,8 @@ replaces `relations_`, `relationsEpoch_`, `Relations` and `sameRelations`.
 - **`full_`:** everything must be rebuilt (no-argument `noteRefsChanged()`, the two-argument `writeRef`, a
   client generation change, the first use).
 - **`generation_`:** the `ClientRegistry` generation the keys were made under (§4.6).
+- **`settling_`** and a queue of reports made while it is set (§4.5).
+- **The Transformable fallback set** (§4.7): blocks whose parent may not be a reported reference.
 - **Stats** for tests: full builds, block rescans, cells enumerated, deltas applied.
 - Kinds are kept because the readers need them: `deletePreview` and `strongUserOf(s)` test `Strong` exactly,
   `collect` treats `Strong` and `OptStrong` as strong, `noticeWeakLost` wants `Weak`.
@@ -288,7 +313,8 @@ Every reference change is reported with its owner, by one of:
 - **`Status writeRef(BlockHandle owner, RefCell &cell, BlockId target)`**: for a cell that `owner` reports now.
   Applies a delta: one fewer of (old target, kind), one more of (new target, kind). O(1).
 - **`Status initRef(RefCell &cell, BlockId target)`**: sets a cell that no block reports yet (a local about to be
-  appended). Canonicalizes and caches like `writeRef`; changes nothing in the index.
+  appended). Canonicalizes and caches like `writeRef`; changes nothing in the index and doesn't move the epoch.
+  The `noteRefAdded` that follows the append moves it.
 - **`void noteRefAdded(BlockHandle owner, const RefCell &cell)`** after a cell joined `owner`'s enumeration, and
   **`void noteRefRemoved(BlockHandle owner, const RefCell &cell)`** with the value it had when it left. O(1).
   For containers that append and remove cells (Scene, DriverList, a graph node's `refs_`).
@@ -297,22 +323,30 @@ Every reference change is reported with its owner, by one of:
   O(1) now, O(refs of the block) later.
 - **`void noteRefsChanged()`** (kept): anything may have changed. Sets `full_`. For hosts, for
   `SnapshotUndo::restore`, and for bulk changes. Its documentation says what it costs.
-- All of these also move the epoch exactly as today (the epoch keeps its other readers, §3.1); the epoch bump of
-  the `noteRefsChanged` forms stays deferred through `runOrDefer`.
+- **Every report form moves the epoch** — `writeRef(owner, ...)`, `noteRefAdded`, `noteRefRemoved` and both
+  `noteRefsChanged` forms — as the writes they replace do today. The epoch has other readers (§3.1):
+  `Scene::objects` rebuilds its member list only when the epoch moved (`scene.cc:90-113`), and
+  `test_scene_mixed.cc:666` adds 20000 members relying on each `add` moving it. The bump of the `noteRefsChanged`
+  forms stays deferred through `runOrDefer`.
 - **The two-argument `writeRef(RefCell &, BlockId)` stays for now, as a slow path**: it writes and sets
   `full_`. Every in-repo caller moves to the owner form (§4.10). forgedcc and UberTopo move in their own sessions.
   Removing it is OQ1.
 - **Delta rules:**
   - A delta for an owner that is dirty, or while `full_` is set, is dropped: the rescan sees the final state.
   - A delta for an owner that isn't indexed (Doomed, gone, a null handle) is dropped.
+  - A delta checks the client generation first. If an alias was registered since the tables were keyed, the delta's
+    canonical key may differ from the one in the forward table, which would look like an underflow. On a mismatch
+    the delta sets `full_` and is dropped.
+  - While `settling_` is set, deltas and marks are queued and applied when the settle ends (§4.5).
   - A delta that would take a count below zero means the forward table was already wrong: the owner becomes
     dirty, and with the audit on the Library remembers "a reference of 'name' changed without a report" for the
-    next audit. This localizes missing reports to the block that had one.
+    next audit. This localizes missing reports to the block that had one. A full rebuild clears remembered
+    underflows: the tables they were measured against are gone.
 - Library-internal changes (§3.4 A, B) use deltas where the Library knows the cell: `setSlot` (old kind and
   target out, new in), `removeSlot`, `relinkRef`. `attach`, `detach`, `attachOpaque`, `detachOpaque`,
   `adoptData` and `addRecord` mark the block dirty (OQ9 asks whether attachments should be deltas).
 - `LibraryFiller` marks every handle it touches dirty (`addRecord`, `addSlot`, `addOpaque`, `addAttachment`,
-  `setData`, `read`, `fill`, `readAttachment`). A load of n blocks then costs one rescan each at the next read,
+  `setData`, `read`, `fill`, and `fillAttachments` for `readAttachment`'s block). A load of n blocks then costs one rescan each at the next read,
   the same as one full build.
 
 ### 4.4 Granularity: deltas and rescans, both
@@ -344,10 +378,17 @@ Every reference change is reported with its owner, by one of:
 - **Not while busy.** A public reader during a sweep, load, save or duplication (`busy()`) reads the index as last
   settled and doesn't call providers. Today it rebuilds through providers on half-made data (§3.5).
 - **Internal settle points:** before `collect()` sets `collecting_` (for the audit), and at the start of
-  `destroyBlocks` and `doom`, before `sweeping_` is set. Then `noticeWeakLost` reads current data, and a garbage
-  block's forward table is current when it is removed (a dirty garbage block removed by a stale forward table
-  would leave stale reverse entries).
-- **Removal at destroy** uses the forward table, not an enumeration: phase 1b has severed the cells by then.
+  `destroyBlocks` and `doom`, before `sweeping_` is set, so that `noticeWeakLost` reads current references.
+- **Removal at destroy** uses the forward table, not an enumeration: phase 1b has severed the cells by then. It
+  needs no settle to be consistent: the reverse table is derived from the forward table, so removing a block by its
+  forward table removes exactly the reverse entries it has, even if that table is stale.
+- **Re-entry during a settle.** A settle calls providers' `forEachRef`, and a provider may call back in: read
+  the relations, write or note a ref, or drop a pin. Dropping the last Host pin runs `unpin` → `releaseDoomed` →
+  `releaseOneDoomed` → `strongUserOf` (`lifetime.cc:33-51, 210-231`), a reader. Tests hook `forEachRef`
+  (`tests/lib/thing_fixture.h:57-60`). So the settle sets `settling_`, and while it is set:
+  - reports (deltas, dirty marks, `full_`) go to a queue, applied in order when the settle ends;
+  - readers answer from the index as last settled, without settling again;
+  - `releaseDoomed` is deferred until the settle ends, as it already is while busy (`lifetime.cc:212`).
 - **A rescan that fails** (a provider raised a sticky error) leaves the block's old forward table and keeps it
   dirty. The sticky error stands, as today. Readers get the old answer for that block; today they get a partly
   built table.
@@ -366,7 +407,8 @@ Every reference change is reported with its owner, by one of:
 - The index stores the generation it built under. `settle()` compares it with `clients_.generation()`; on a
   change it runs `renormalizeIds()` and then a full rebuild. Aliases are registered rarely (at plugin load), so
   this is cheap overall. This also fixes the first gap of §3.5.
-- Deltas compute the canonical key when applied; the generation check guarantees they match the table's keys.
+- Deltas compute the canonical key when applied and check the generation first (§4.3): a delta made after an
+  alias appeared, against tables keyed before it, sets `full_` instead of applying.
 - Readers look up `keyOf(canonical(target id))`, not `keyOf(t->id_)`.
 
 ### 4.7 Readers
@@ -383,14 +425,38 @@ Every reference change is reported with its owner, by one of:
   the existing per-user code runs unchanged (the provider hook, then each attachment's hook), because the hooks
   are called once per hit cell and data hits and attachment hits go to different hooks. Cost: O(weak users that
   have a hook × their refs), not O(library).
-- **`DeleteObjects::children`:** the candidates are the users of each deleted block that are Live, not deleted, and
-  Transformable with `setParentId`, sorted by handle index (today's order before the depth sort). The existing
-  loop then runs over them, so `parentOf`, `Ancestry` and the depth sort decide exactly as before. This depends on
-  C7: a Transformable's parent is reported by its block's `forEachRef`.
+- **A Transformable's parent is not always a reference** (C7 broke in review 1). `test.Host`
+  (`tests/scene/scene_doc.h:61`) keeps its parent as a plain id and reports no refs, and `Library::setOverride`
+  or a provider's `queryInterface` can make any block Transformable with any parent
+  (`test_scene_transforms.cc:582-600`: a `Parented` override on `h` names `mid` as parent, and deleting `mid` must
+  fail with "'h': no"). Today's walks find these because they ask every Live block. forgedcc and UberTopo implement
+  no Transformable.
+- **So the two scene readers use the index plus a fallback set**, which they always scan as well:
+  - **Declared types:** a block type whose Transformable keeps its parent in a reported reference says so when
+    it registers (a flag beside its Transformable registration; Object and ForeignObject set it). Its blocks are
+    found through the index.
+  - **The fallback set:** Live blocks that may be Transformable but aren't covered by a declaration: blocks with a
+    Transformable override, blocks of a type with a Transformable implementation that isn't declared, and blocks of
+    a type whose provider has `queryInterface`.
+  - To keep the fallback cheap the Library keeps two small generic indexes, maintained where records are made,
+    filled, unadopted, doomed and destroyed: blocks by type, and the blocks that have overrides (`setOverride`,
+    `clearOverride`). The scene code forms the fallback from them: O(fallback), which is O(1) for a library of
+    coredcc Objects and O(n) only for undeclared types, as today.
+  - The alternative is to require every Transformable to report its parent, and rewrite `test.Host` and
+    `Parented`; that is OQ11.
+- **`DeleteObjects::children`:** the candidates are the users of each deleted block plus the fallback set, kept
+  if Live, not deleted, and Transformable with `setParentId`, sorted by handle index (today's order before the
+  depth sort). The existing loop then runs over them, so `parentOf`, `Ancestry` and the depth sort decide exactly as
+  before.
 - **`KeptWorlds::remember`:** a breadth-first walk down from `changing` along "user whose `parentOf` is this
-  block", collecting Live Transformables; sorted by handle index; then the existing `Ancestry::place` filter.
-  Every object with an ancestor in the set is reachable this way, and the filter still decides, so the result is
-  the same.
+  block", plus every fallback block; Live Transformables only; sorted by handle index; then the existing
+  `Ancestry::place` filter. Every object with an ancestor in the set is reachable through the index or is in the
+  fallback, and the filter still decides, so the result is the same.
+- **Reading objects must not change refs unreported.** Both readers call `readObject` → `Object::read`, which can
+  run `Object::resolve` and rewrite `unread` (§3.5). `Object::read` is const and doesn't know its block. The
+  resolve moves to `readObject` (which has the Library and the handle): it resolves a pending object and marks the
+  block dirty. A dirty mark is O(1) and safe at any time outside a settle (and queued inside one), so a reader can
+  make it; the parent cell isn't affected, so the reader's candidates stay right.
 - **`listsNaming(graph)`:** the Live DriverList users of the graph, in handle order, then `placesOf` as now.
 - **`collect()`** keeps its mark phase.
 
@@ -402,9 +468,14 @@ Every reference change is reported with its owner, by one of:
   difference is Internal, naming the block and a target: "a reference of 'X' to 'Y' changed without writeRef(owner,
   ...) or noteRefsChanged(owner)". A remembered delta underflow (§4.3) is returned first.
 - **`collect()`** runs it whenever `audit_` is on, not only when the cache happens to be current.
-- **Test fixtures** run it after each command, undo and redo in debug builds (`CommandDoc::ok`, `undo`, `redo`
-  in `tests/scene/command_doc.h`, and the graph edit fixture). A missing report then fails the test of the
-  command that skipped it, not a later `collect()`.
+- **Test fixtures** run it after each command, undo and redo (`CommandDoc::ok`, `undo`, `redo` in
+  `tests/scene/command_doc.h`, and the graph edit fixture). A missing report then fails the test of the command
+  that skipped it, not a later `collect()`.
+  - In every build, not only debug: the pre-commit gate builds `native-clang-release`, with `NDEBUG`, where
+    `audit_` is off by default (`library.cc:62-66`). The fixtures turn it on explicitly, as
+    `tests/graph/edit_fixture.h:108` and `tests/lib/io_fixture.h:247` already do.
+  - They audit only while `auditsRelations()` is true: `test_scene_growth.cc:51`, `test_command_many.cc:249` and
+    the benches turn it off, and must stay unaudited.
 - The fresh build and the incremental rescans share the enumeration; what the audit checks is the reporting
   (deltas, notes, state hooks), which is what can go wrong.
 
@@ -428,19 +499,23 @@ Every reference change is reported with its owner, by one of:
   `initRef` + `noteRefAdded`, and `noteRefRemoved` for each removed cell.
 - D7-D10 and E `def_edit.cc`: GraphDef names its owner as `lib->find(self_)`, checked to be a record whose data is
   this def (`clientData() == this`); otherwise (no block, or the def lives in a Doomed record) no report is needed,
-  because no indexed block reports these cells. Single cells use `writeRef(owner, ...)`; the local at
+  because no indexed block reports these cells. `group_` is reported only for group and foreach nodes
+  (`def.cc:648`), but `restoreRef` with an empty param writes it for any node (`def_edit.cc:957-961`): its report
+  is made only when the node is of one of those types, or the delta would count a cell that is never enumerated.
+  Single cells use `writeRef(owner, ...)`; the local at
   `def_edit.cc:392` uses `initRef` + `noteRefAdded`; node restore and removal and `setExtras` use
   `noteRefsChanged(owner)` (a graph's refs are few).
 - D11 (`duplicate.cc`): `noteRefsChanged(made_)`.
-- D12-D14 (objects): `noteRefsChanged(object)`. Also add it to `writeTransform` for the `unread` suspect of §3.5
-  once the test confirms it.
+- D12-D14 (objects): `noteRefsChanged(object)`. Also in `writeTransform` when `writeChannels` drops a pending
+  `unread` (§3.5), and in `readObject` after a resolve (§4.7).
+- `fillAttachments` (`fill.cc:326-349`): marks its handle dirty.
 - D15-D17 and E `scene.cc`: every Scene method that changes cells takes the scene's handle (`add`, `addMany`,
   `putBack`, `remove`, `removeMany`, `prune`, `pruneRemoved`, `setSelection`). Locals use `initRef` +
   `noteRefAdded`; removed cells `noteRefRemoved`; the active cell `writeRef(scene, ...)`. Callers pass
   `SceneOf::handle` or `p.owner.block`. Many tests call these methods and change with them.
 - E others: `writeRef(owner, ...)` with the owner from the table in §3.4 E.
 - Docs: `docs/embedding.md` (lines 204-206, 418) says to pass the owner, when `noteRefsChanged(owner)` is enough,
-  and that a Transformable's parent must be reported by `forEachRef`.
+  and how a block type declares that its Transformable's parent is a reported reference (§4.7).
 
 ## 5. Edge cases
 
@@ -462,7 +537,12 @@ Every reference change is reported with its owner, by one of:
 - **A note during a sweep** for a block the sweep destroys: dropped at settle (generation). For a survivor: the
   block is rescanned at the next read.
 - **Readers during busy** see the index as last settled (OQ8).
-- **An alias registered mid-session:** full rebuild at the next read.
+- **An alias registered mid-session:** full rebuild at the next read. A delta made between the registration and
+  that read sets `full_` instead of applying (no false underflow).
+- **A provider that calls back in during a settle** (reads, writes, unpins): queued and answered from the last
+  settled index (§4.5).
+- **`group_` written on a node that isn't a group or foreach** (`restoreRef("")`): not reported (§4.10).
+- **A Transformable whose parent is a plain id or an override:** found through the fallback set (§4.7).
 - **A provider whose `forEachRef` fails during a rescan:** old entries kept, block stays dirty, sticky error stands.
 - **`collect()` with dirty blocks:** settled before the audit and the mark.
 - **A load into a large library** (append): only the loaded and refilled blocks are dirty, not the whole library.
@@ -475,13 +555,13 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 
 | Stage | Content | Tests |
 |---|---|---|
-| S0 | Measure. A bench case in `bench_scene_commands.cc`: one `core.object.delete` at 400, 1600, 6400 blocks, with `steady_clock` around `deletePreview`, `children`, `KeptWorlds`, the delete sub-command and the rest. | Numbers recorded in this plan: confirm that the walks of §3.3 and the scene enumeration in `deletePreview` are what grows, and find any other O(n) step (OQ5). |
-| S1 | `RelationsIndex` (§4.1-4.6, 4.8) behind the existing API: `usersOf` from it; library-internal changes as deltas and dirty marks; `noteRefsChanged()` and two-argument `writeRef` set `full_`; generation check; `auditRelations()`; stats. Readers unchanged otherwise. | New `tests/lib/test_relations_index.cc`: after each library op of §3.4 A-C (each slot op, relink, attach kinds, adopt/unadopt/readopt, doom/release, destroy, load, append, duplicate, host destroy/restore), the audit passes and the stats show no full build. An alias registered after a weak ref (§3.5's first gap) is seen by `usersOf`. A delta underflow is reported by the audit. The existing suite passes, with `collect()` now auditing every time. |
-| S2a | Owner API (§4.3): `writeRef(owner, ...)`, `initRef`, `noteRefAdded/Removed`, `noteRefsChanged(owner)` and the span form. Convert lib, graph, drive, objects, `resolve.cc`, `block_snapshot.cc`, `set_property.cc`, testapp (D1-D3, D5-D14, E except scene). | Per site, a test that the operation (and its undo and redo) leaves `fullBuilds` unchanged and the audit passing. `CommandDoc` and the graph edit fixture audit after each command in debug. The two `Object` suspects of §3.5, as tests; fix what fails. |
-| S2b | Scene: handle parameters and deltas for `add`, `addMany`, `putBack`, `remove`, `removeMany`, `prune`, `setSelection`, the active cell (D15-D17, E scene). | Membership, selection, active: undo, redo, prune after a budget drop, each with the audit and no full build. Growth: "as many objects added as there are" still passes. |
+| S0 | Measure. A bench case in `bench_scene_commands.cc`: one `core.object.delete` at 400, 1600, 6400 blocks, with `steady_clock` around `deletePreview`, `children`, `KeptWorlds`, the delete sub-command and the rest. A second case: a delete loop that evaluates the scene after each delete and runs under a history budget, to size the follow-ups of C13. | Numbers recorded in this plan: confirm that the walks of §3.3 and the scene enumeration in `deletePreview` are what grows, and find any other O(n) step (OQ5). |
+| S1 | `RelationsIndex` (§4.1-4.6, 4.8) behind the existing API: `usersOf` from it; library-internal changes as deltas and dirty marks; the settle guard; `noteRefsChanged()` and two-argument `writeRef` set `full_`; generation check; `auditRelations()`; stats. Also converts the lib-internal writers that already know the owner (`setSlot`, `removeSlot`, `relinkRef`, attachments, state hooks, `LibraryFiller`, duplicate's `remapAll`), so deltas and marks are exercised. Readers unchanged otherwise. | New `tests/lib/test_relations_index.cc`, driving the Library directly (slots, relink, attach kinds, adopt/unadopt/readopt, doom/release, destroy, load, append, duplicate, host destroy/restore): after each op the audit passes and the stats show deltas or rescans and no full build. Re-entry: a `forEachRef` hook that reads, writes and unpins during a settle. An alias registered after a weak ref (§3.5's first gap) is seen by `usersOf`; an alias between a delta and a read gives no false underflow. A delta underflow is reported by the audit. **What S1 doesn't prove:** every write outside lib still goes through the two-argument `writeRef` or `noteRefsChanged()` and sets `full_`, so for scenes, graphs and drivers the audit compares a full rebuild with a full rebuild until S2a and S2b. |
+| S2a | Owner API (§4.3): `writeRef(owner, ...)`, `initRef`, `noteRefAdded/Removed`, `noteRefsChanged(owner)` and the span form. Convert graph, drive, objects, `readObject`'s resolve, `resolve.cc`, `block_snapshot.cc`, `set_property.cc`, testapp (D1-D3, D5-D14, E except scene). The graph `group_` guard. | Per site, a test that the operation (and its undo and redo) applies deltas or a rescan and passes the audit, without a full build — measured around the operation alone, for graphs, drivers and Library-level object writes (`writeParent`, `writeTransformType` on a block in no scene). Object commands run under `CommandDoc` also write the scene, which still sets `full_` until S2b, so for them S2a checks only the audit. `CommandDoc` and the graph edit fixture audit after each command, with the audit switched on explicitly. The two `Object` suspects of §3.5, as tests; fix what fails. |
+| S2b | Scene: handle parameters and deltas for `add`, `addMany`, `putBack`, `remove`, `removeMany`, `prune`, `setSelection`, the active cell (D15-D17, E scene). | Membership, selection, active: undo, redo, prune after a budget drop, each with the audit and no full build. Object commands under `CommandDoc` now also show no full build. Growth: "as many objects added as there are" still passes; `test_scene_mixed.cc:666` (the epoch moves with each `add`) still passes. |
 | S3 | Library readers: `usesOf`; `deletePreview`, `strongUserOf`, `strongUsersOf`, `noticeWeakLost` from the index. | A differential test: random edits (`tests/graph/random_edits.h` style) on a mixed library; after each, the old walks (kept in the test as reference functions) and the index give the same users in the same order, and the same `deletePreview`, `destroyFromHistory` error and weak-lost hook calls. |
-| S4 | Scene readers: `DeleteObjects::children`, `KeptWorlds::remember`, `listsNaming`. | The differential test extended to these three (parent chains, cycles, deleted parents, children in no scene). The existing transform, delete and driver tests pass unchanged. |
-| S5 | Growth and docs. | Deterministic: one delete at 400 and at 6400 blocks does no full build and enumerates the same number of cells (stats), whatever the size. Timing (`grows()`): "delete every object, one at a time" at 400/6400; "a budget that drops as many deletions" moved to 400/6400 (the cache problem of `docs/debugging.md`). Bench numbers next to S0's. `docs/embedding.md`, `docs/debugging.md` (how to read an audit failure), `docs/modules.md` if it lists lib's files. |
+| S4 | Scene readers: `DeleteObjects::children`, `KeptWorlds::remember`, `listsNaming`; the per-type and override indexes and the Transformable declaration and fallback (§4.7). | The differential test extended to these three (parent chains, cycles, deleted parents, children in no scene, `test.Host` children, override parents). `test_scene_transforms.cc:582-600` (a `Parented` override names a deleted parent; the delete fails "'h': no") passes. The existing transform, delete and driver tests pass. **Expected differences on error paths:** today the walks read every Live Transformable, so a host read that throws anywhere fails the command; after S4 only candidates are read. The differential test compares error paths only where the throwing block is a candidate, and existing tests that depend on an unrelated block's failure are listed and changed on purpose. |
+| S5 | Growth and docs. | Deterministic: one delete at 400 and at 6400 blocks does no full build and enumerates the same number of cells (stats), whatever the size. Timing (`grows()`): "delete every object, one at a time" at 400/6400; "a budget that drops as many deletions" moved to 400/6400 (the cache problem of `docs/debugging.md`). Bench numbers next to S0's. `docs/embedding.md` (owner forms; the Transformable declaration), `docs/debugging.md` (how to read an audit failure), `docs/modules.md` if it lists lib's files. |
 
 - After S2a, forgedcc's five and UberTopo's two `writeRef` calls should move to the owner form, in those repos'
   own sessions. Nothing breaks if they don't; they pay full rebuilds.
@@ -499,20 +579,30 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 - **C5** `HandlePool::forEach` visits records by ascending handle index, so sorting users by handle index
   reproduces today's order.
 - **C6** A Scene's cells change only through `Scene`'s methods, its active cell's writes, and `readFrom`,
-  `assign` and `duplicate` (covered by load, snapshot and duplicate reports).
-- **C7** A Transformable's parent is a reference its block's `forEachRef` reports (Object `object.h:146`,
-  ForeignObject `foreign_object.cc:177`). A host Transformable that keeps its parent elsewhere would be missed by
-  `children()` and `KeptWorlds` after S4. "Parents are kept alive by their children" (`docs/embedding.md:225`)
-  implies it but doesn't say it.
+  `assign` and `duplicate` (covered by load, snapshot and duplicate reports). A contract, not enforced: public
+  accessors hand out mutable cells (§3.4 F). The audit checks it.
+- **C7 (v2)** For a block type that declares it (§4.7), the Transformable's parent is a reference its block's
+  `forEachRef` reports (Object `object.h:146`, ForeignObject `foreign_object.cc:177`). Every other possible
+  Transformable is in the fallback set. (v1 claimed this for every Transformable; review 1 broke it.)
 - **C8** Doomed records are in no reader's answer today (all use `forEach`, which skips them).
 - **C9** `ClientRegistry::canonical` changes only when `generation()` moves.
 - **C10** `deletePreview`, `strongUserOf(s)` and `collect` need only per (user, target) counts by kind, not which
   cell; `noticeWeakLost` needs the cells only for users that have a hook.
 - **C11** A GraphDef that is a block's data has `self_` equal to that block's id, also after duplicate and load
-  (`def.cc:131`, `def_io.cc:408`). Not checked for duplicate.
-- **C12** No reader needs reports made during a sweep or load before the sweep or load ends.
-- **C13** After S3 and S4, one delete does no other O(n) work. Not checked: `Scene::objects` and `Scene::selected`
-  rebuild on every epoch change (`scene.cc:90-113, 350-365`), and `Scene::prune` runs after a destroy. S0 measures.
+  (`def.cc:131`, `def_io.cc:408`). Holds today, but fragile: a future `GraphProvider::duplicate` that copies a
+  GraphDef would copy `self_`, and the `clientData() == this` check would then silently drop every report for the
+  copy (the audit would catch it in tests). Such a hook must set the copy's `self_`.
+- **C12** No reader needs reports made during a sweep or load before the sweep or load ends (checked in-repo).
+- **C13 (v2)** After S3 and S4, **the delete command itself, without evaluation**, does no other O(n) work.
+  Follow-ups, out of scope here and sized by S0's second case:
+  - `evaluateScene` rebuilds `Scene::objects` (O(n)) on every epoch change (`scene/evaluator.cc:204, 395`), and
+    `DriverList::graphs` likewise;
+  - `SceneDrivers::State::scanLists` walks the library whenever `removedCount()` moved (`drive/sync.cc:104-120`);
+    with a history budget every delete evicts and destroys, so this is O(n) per driver update;
+  - `Scene::pruneRemoved` is O(n) on the next add, link or unlink after any destroy
+    (`membership_commands.cc:349, 379, 421, 746, 803`);
+  - `DuplicateObjects` with children walks the scene (§3.3);
+  - OQ2's rescan of a scene after a Pointer `set` through `setValue`.
 
 ## 8. Open questions
 
@@ -524,8 +614,9 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
   `setValue`.)
 - **OQ3** Should `SnapshotProvider` be able to name the blocks a restore touched, so `SnapshotUndo::restore` needn't
   rebuild everything? No host calls it today as far as the grep shows.
-- **OQ4** Are the two `Object` suspects of §3.5 real? Can an entry in an object's channel section carry refs?
-- **OQ5** What else grows per delete (C13)? S0 answers it.
+- **OQ4** Can an entry in an object's channel section carry refs (§3.5)? The code paths are confirmed; the plan
+  reports them in any case (§4.10), so the answer decides only whether a test can reach them.
+- **OQ5** What else grows per delete (C13)? S0 answers it; the follow-ups listed in C13 are separate work.
 - **OQ6** Should `collect()`'s mark use the forward table instead of calling providers? Not needed for this
   problem; it would also make the audit the only check on providers.
 - **OQ7** Does any caller depend on `usersOf`'s order beyond `deletePreview`'s output and messages? The design
@@ -535,7 +626,56 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 - **OQ9** Attach and detach mark the block dirty, so attaching to a scene rescans the scene (forgedcc's
   `SceneView`). Deltas over the one attachment's refs are possible. Worth it?
 - **OQ10** (settled) `docs/index.md` lists this plan.
+- **OQ11** Transformables whose parent isn't a reported reference: keep the fallback set of §4.7 (recommended:
+  no host or test has to change, and a host that declares nothing behaves as today), or require every
+  Transformable to report its parent through `forEachRef` and rewrite `test.Host` and the `Parented` override
+  test? The second removes the per-type and override indexes, but turns a host's undeclared Transformable into
+  wrong answers rather than slow ones.
 
 ## 9. Pressure test record
 
-(empty)
+### Review 1 (2026-12-08, of v1; fresh-context agent; read the code; the coordinator re-checked C7)
+
+**Claims that survived:** C1, C3, C4, C5, C6 (as a contract, not enforced), C8, C9, C10, C11 (fragile), C12
+(in-repo). §3.3 is complete for library walks. §4.4's costs hold: `Scene::add`'s `ensureIndex` is amortized, and
+`usersOf`'s sort is O(u log u).
+
+**What broke, and how v2 changed:**
+- **C7 broke.** `test.Host` (`scene_doc.h:61`) keeps its parent as a plain id and reports no refs; overrides and
+  `queryInterface` can make any block Transformable with any parent. `test_scene_transforms.cc:582-600` would fail
+  under v1's S4, and `KeptWorlds::remember` (which today reads every Live Transformable, `kept_worlds.cc:39-61`)
+  would miss such children. → §4.7: declared types through the index, everything else through a fallback set
+  built from new per-type and override indexes; C7 restated; OQ11 for the alternative; S4 runs the 582-600 case
+  and no longer claims the tests pass unchanged.
+- **The audit never ran in the gate.** The pre-commit gate is `native-clang-release` (`NDEBUG`), where `audit_`
+  is off (`library.cc:62-66`). → §4.8: fixtures turn the audit on explicitly and honour `auditsRelations()` (the
+  growth test, `test_command_many` and the benches turn it off).
+- **Re-entry during a settle** (a provider reads, writes, notes or unpins; `unpin` → `releaseDoomed` →
+  `strongUserOf`). → `settling_` guard: reports queued, readers answer from the last settled index,
+  `releaseDoomed` deferred (§4.5).
+- **An alias between a delta and the next settle** gave a false underflow. → deltas check the generation and set
+  `full_` on a mismatch; a full rebuild clears remembered underflows (§4.3, §4.6).
+- **Readers that change refs while reading:** `children()` and `KeptWorlds` call `readObject` → `Object::read` →
+  `resolve()`, which rewrites `unread` unreported. → the resolve moves to `readObject`, which marks the block dirty
+  (§4.7).
+- **`GraphDef::restoreRef("")` writes `group_` on any node**, but `group_` is enumerated only for group and
+  foreach nodes. → guard in §4.10.
+- **`initRef` and the epoch:** v1's "changes nothing in the index" could be read as "no epoch bump", but
+  `Scene::objects` and `test_scene_mixed.cc:666` need the epoch to move with each `add`. → §4.3: every report form
+  moves the epoch; `initRef` doesn't, the `noteRefAdded` after the append does.
+- **§4.5's reason for settling before removal was wrong**: the reverse table derives from the forward table, so
+  removal by a stale forward table is still consistent. The settle at the start of `destroyBlocks` and `doom` is
+  only so `noticeWeakLost` reads current refs. → text fixed.
+- **S1's audit proved nothing** outside lib, since every other write still sets `full_`. → S1 converts the
+  lib-internal writers and says what it doesn't prove.
+- **S2a's "no full build" tests couldn't touch the scene**, which still sets `full_` until S2b. → S2a measures
+  graphs, drivers and Library-level object writes; object commands get only the audit until S2b.
+- **Inventory gaps:** `SetProperty`'s restore path (latent), `fillAttachments` rewriting `opaque_`, the public
+  mutable accessors, `DuplicateObjects`' scene walk. → added to §3.3, §3.4 and §4.10.
+- **§3.5 results** recorded in a table at the top of §3.5.
+- **C13 was too broad.** → narrowed to the delete command without evaluation; the evaluation, driver and prune
+  costs listed as follow-ups; S0 also times a delete loop that evaluates under a budget.
+- **C11 is fragile** for a future duplicate hook. → noted in C11.
+- **Differential tests must expect error-path differences** after S4 (only candidates are read). → S4.
+
+**Disagreements:** none.
