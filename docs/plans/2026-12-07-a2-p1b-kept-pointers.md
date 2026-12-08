@@ -420,6 +420,11 @@ read; it built and ran nothing.
   behaves so today. `docs/values.md` says it.
 - **Master had moved by seven commits** (script-inputs O5 and O6) when the stage was done. The branch was
   rebased, with one conflict in a doc comment of `props/def.h`, and built and tested again.
+- **CI's two MSVC presets failed on the first push** (`6e7dd26`): warning C4457 in
+  `BlockReader::readEntry`, where K1 gave a new parameter the name of a local in its loop. clang doesn't
+  warn of it, so the pre-commit gate passed. The parameter is renamed. For a stage that adds parameters
+  to old functions, `node tools/gate.mjs ci --only native-msvc-release` before the push is worth its
+  minutes.
 
 **Still not verified**
 - A block with such a property under `BlockSnapshot` or `SnapshotUndo`. Both restore a block from its

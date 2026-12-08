@@ -174,7 +174,7 @@ private:
     uint8_t tag = 0;
     std::span<const uint8_t> bytes;
   };
-  bool readEntry(BlockEntry &e, Body &body);
+  bool readEntry(BlockEntry &e, Body &out);
   /** Makes `e` an entry kept whole: its value's bytes, and no value. */
   bool keepWhole(BlockEntry &e, const Body &body);
   uint32_t entryCount();

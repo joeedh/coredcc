@@ -265,7 +265,7 @@ static bool hasRows(const BlockEntry &e, uint8_t tag)
   return !e.unknownTag && holdsParts(tag) && e.refs.size() > 0;
 }
 
-bool BlockReader::readEntry(BlockEntry &e, Body &from)
+bool BlockReader::readEntry(BlockEntry &e, Body &out)
 {
   e.name = std::string(bytes_.str()).c_str();
   const uint8_t tag = bytes_.u8();
@@ -286,8 +286,8 @@ bool BlockReader::readEntry(BlockEntry &e, Body &from)
   if (!bytes_.ok()) {
     return false;
   }
-  from.tag = tag;
-  from.bytes = raw;
+  out.tag = tag;
+  out.bytes = raw;
   const auto keepRaw = [&]() {
     e.unknownTag = tag;
     e.value = PropValue();
