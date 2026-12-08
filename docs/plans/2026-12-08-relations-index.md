@@ -1,0 +1,541 @@
+# Relations index: who references a block, kept current as references change (2026-12-08)
+
+- **Status:** draft v1, not pressure-tested yet (§9 is empty).
+- **Verified against:** coredcc master `12d674e`. Line numbers are from that commit. Hosts read (read only):
+  `C:\dev\UberTopo` and `C:\dev\forgedcc` as of 2026-12-08.
+
+## 1. Problem
+
+- `core.object.delete` on one object costs 50 us at 400 blocks, 180 us at 1600 and 1.46 ms at 6400 (clang
+  release, measured 2026-12-08). Deleting objects one at a time is O(n²).
+- Two whole-library walks run on every delete:
+  - `DeleteObjects::children` (`scene/transform_commands.cc:422-466`) looks at every Live block to find the
+    children of the deleted objects.
+  - `deletePreview` (`command/block_commands.cc:31-79`) calls `Library::usersOf`, which rebuilds the whole
+    reverse table (`Library::buildRelations`, `lib/gc.cc:13-35`) whenever `epoch_` moved since the last
+    build. `epoch_` moves on every `writeRef`, every `noteRefsChanged()`, every `setState`, every record made
+    and every sweep, so after any command the next `usersOf` is a full rebuild.
+- A third O(n) cost hides in `deletePreview`: for each user of a deleted block it enumerates all of that
+  user's references once (`block_commands.cc:61-73`), to learn whether the user holds a `Strong` one. The scene
+  is a user of every object, so each delete enumerates every member of the scene. A reverse table without
+  reference kinds would not remove this.
+- Other whole-library walks that answer "who references X": `strongUserOf`, `strongUsersOf`
+  (`lib/lifetime.cc`), `noticeWeakLost` (`lib/gc.cc`), `KeptWorlds::remember` (`scene/kept_worlds.cc`) and
+  `listsNaming` (`drive/commands.cc`). §3.3 lists them all.
+- The budget case of `test_scene_growth` is stuck at 100/1600 because building 6400 blocks with one delete each
+  takes about a minute (`docs/debugging.md`, "CI: `test_scene_growth` fails ...").
+
+## 2. Decisions (owner, 2026-12-08)
+
+- **An index of references maintained incrementally**, not rebuilt on each change. An "epoch split" (a
+  separate epoch for references) was considered and rejected.
+- **Memory is not a concern.** Blocks are coarse, so the index may keep a per-block copy of each block's
+  outgoing references (a forward table) next to the reverse table.
+
+## 3. What exists today
+
+### 3.1 The cache and its audit
+
+- `Relations` is `Map<BlockIdKey, Vector<BlockHandle>>`: canonical target id to its users
+  (`lib/library.h:405`). It lives in `relations_`, valid while `relationsEpoch_ == epoch_`
+  (`library.h:475-476`).
+- `buildRelations` (`gc.cc:13-35`) runs `forEachRef` over every record that isn't Doomed (`Library::forEach`,
+  `library.h:115-123`), skips null cells, keys by `keyOf(clients_.canonical(cell.target))`, and appends each
+  user once. Users come in pool order, which is ascending handle index (`base/handle_pool.h:148-156`).
+  Reference kinds are dropped.
+- So the table holds Live, InHistory, Detached and Placeholder users; readers filter by state themselves.
+- `usersOf` (`gc.cc:37-51`) rebuilds when the epoch moved. A build that fails (a foreign provider threw) is
+  not cached (`relationsEpoch_ = 0`), but `relations_` is left partly built and is still read.
+- The audit (`gc.cc:107-120`): with `audit_` on (the default in debug builds, `library.cc:62-66`), `collect()`
+  builds a fresh table and fails with Internal ("a reference was written without Library::writeRef or
+  noteRefsChanged") if it differs. It only runs when the cache is current (`relationsEpoch_ == epoch_`), so
+  a stale cache that nobody read since the last change is never checked.
+- The epoch is also read outside the relations: `Scene::objects`, `Scene::selected`, `Scene::indexOf`
+  (`scene/scene.cc:55-60, 90-113, 350-365`), `DriverList::graphs` (`drive/driver_list.cc:78-96`), and graphs and
+  `evaluateScene` (`docs/embedding.md:204-206`). The epoch's behavior must not change.
+
+### 3.2 How `forEachRef` enumerates (`lib/library.cc:468-514`)
+
+The index must agree with exactly this enumeration, because the audit compares it with a fresh build.
+
+- **The data's references** (`forEachDataRef`, `library.cc:468-489`):
+  - if `dataState()` is Placeholder (`block.h:247-251`: for InHistory and Doomed records, the state it was
+    deleted in), the rows of `placeholderData_.refs`, null rows and repeats included;
+  - otherwise the provider's `forEachRef`, if the type has a provider; a sticky error raised inside becomes
+    an Internal status (`forEachRefWith`, `library.cc:448-466`).
+  - It doesn't look at `state_` otherwise: InHistory, Detached and Doomed records enumerate their data.
+- **The slots** (`slots_`, `library.cc:496-498`).
+- **The attachments** whose provider has `forEachRef` (`library.cc:499-505`).
+- **The opaque attachments' ref tables** (`library.cc:506-512`).
+- Null cells are visited; the relations skip them. One block may reference one target many times.
+- What the in-repo providers report:
+  - Object: `parent`, `data`, and the refs of `file_->fields`, plus those of `file_->unread` only while the file
+    data is of the current transform type (`scene/object.h:144-154, 189-192`).
+  - Scene: every member cell (`cells_`, OptStrong), the active cell (Weak), the selection (Weak), and the refs of
+    unread fields (`scene/scene.h:191-204`).
+  - DriverList: its cells (`drive/driver_list.h:66`, `driver_list.cc:215-219`).
+  - GraphDef: for each node, `group_` (group and foreach nodes only), `refs_`, and the refs of `extras_`
+    (`graph/def.cc:645-660`).
+  - ForeignObject: its parent cell only (`bind/foreign_object.cc:175-180`).
+  - Hosts: UberTopo's `ComplexProvider` reports none (`ubertopo/dcc/complex_block.h:274`); forgedcc's renderkit
+    reports camera, light and material refs, and the attachments `SceneView` (camera) and `MaterialSlot`
+    (material) (`kits/renderkit/src/camera.cc:97, 168`, `light.cc:84`, `material.cc:127`, `slot.cc:57`).
+
+### 3.3 Readers that walk the whole library to answer "who references X"
+
+| Reader | Where | Callers | What it needs from an index |
+|---|---|---|---|
+| `usersOf` (via `buildRelations`) | `gc.cc:37-51` | `deletePreview` (`block_commands.cc:52`) | users of one target, in handle order |
+| `deletePreview`'s per-user scan | `block_commands.cc:61-73` | `core.block.delete` exec and redo (`block_commands.cc:293, 345`), `DeleteObjects` (`transform_commands.cc:473`) | whether a user holds a `Strong` (exactly) ref to the target |
+| `strongUserOf` | `lifetime.cc:97-113` | `releaseOneDoomed` (`lifetime.cc:231`) | any non-InHistory user with a `Strong` ref |
+| `strongUsersOf` | `lifetime.cc:115-138` | `destroyFromHistory` (`lifetime.cc:154`) | per block, the first non-InHistory `Strong` user in pool order (it names it in the error) |
+| `noticeWeakLost` | `gc.cc:174-219` | `destroyBlocks` (`gc.cc:228`), `doom` (`lifetime.cc:197`) | users with a `Weak` ref to a dying block, then their hooks |
+| `DeleteObjects::children` | `transform_commands.cc:422-466` | `DeleteObjects::exec` (`transform_commands.cc:477`) | Live Transformables whose parent is a deleted block |
+| `KeptWorlds::remember` | `kept_worlds.cc:36-64` | `SetParent` (`transform_commands.cc:193`), `SetTransformType` (`:299`), `DeleteObjects` (`:483`) | Live Transformables below a set of objects |
+| `listsNaming` | `drive/commands.cc:76-89` | driver commands (`drive/commands.cc:169, 256, 269`) | Live DriverLists that reference a graph |
+
+- `collect()`'s mark phase (`gc.cc:122-153`) walks everything by nature and stays as it is.
+- Walks that are type or state queries, not reference queries, are out of scope: `DriverList::allLists`
+  (`driver_list.cc:62-76`), `SceneDrivers::State::scanLists` (`drive/sync.cc:104-120`), `resolvePlaceholders`
+  (`lib/io/load.cc:289`), the save's walks (`lib/io/save.cc:220-265`), the test app's (`testapp/host.cc:154, 166`,
+  `testapp/items.cc:101`), and `validate`.
+- `Ancestry` (`scene/state_cache.h:47-76`) walks up from given objects and is not a whole-library walk.
+
+### 3.4 Every way a block's outgoing references change
+
+Who reports each change today, and how the owner (the block whose `forEachRef` reports the cell) would be named.
+
+**A. Library calls that change a block's reference storage** (owner known: the call takes the handle)
+
+| Call | Where | Today |
+|---|---|---|
+| `writeRef(RefCell &, BlockId)` | `library.cc:368-379` | epoch. **Takes no owner.** |
+| `setSlot` (may also change the kind) | `library.cc:388-415` | epoch |
+| `removeSlot` | `library.cc:431-446` | epoch |
+| `relinkRef` / `unlinkRef` (placeholder or opaque ref table row) | `placeholder.cc:78-105`, `library.h:221-224` | epoch |
+| `attach` | `library.cc:595-619` | epoch |
+| `detach` | `library.cc:621-637` | epoch |
+| `attachOpaque` | `library.cc:670-688` | epoch |
+| `detachOpaque` | `library.cc:649-668` | epoch |
+| `adoptData` (data appears; or is severed and destroyed when `keep` is false) | `library.cc:706-729` | epoch |
+
+**B. Records and states** (owner known)
+
+| Change | Where | Effect on the enumeration |
+|---|---|---|
+| `addRecord` (from `create`, `createWithId`, `reviveAs`) | `library.cc:100-116` | a new user; `clientData` may already hold refs |
+| `addPlaceholder` | `placeholder.cc:22-46` | a new user with `placeholderData_.refs`; sets `state_` directly after `addRecord` |
+| MissingBlock filled in place: `adopt` | `adopt.cc:58-85`, from `library.cc:160` | Placeholder rows → the provider's refs |
+| `unadopt` | `adopt.cc:108-149` | `b` goes back to Placeholder with the old rows, slots and attachments; the data moves to a new Doomed record |
+| `readopt` | `adopt.cc:151-202` | the reverse; the Doomed record is freed |
+| `markDeleted`, `restoreFromHistory` | `library.cc:246-274` | none (the data state stays) |
+| `onHostDestroyed`, `onHostRestored` (`hostChanged`) | `library.cc:286-327` | none in coredcc's providers; a host provider may report differently once its data is gone |
+| `renormalizeIds` (a record's own id re-keyed after an alias appears) | `library.cc:197-230` | none for the record's refs; see §4.6 |
+| `doom` (InHistory → Doomed) | `lifetime.cc:191-208` | leaves the relations (Doomed isn't enumerated) |
+| `releaseOneDoomed` (Doomed → InHistory) | `lifetime.cc:222-250` | comes back |
+| `destroyBlocks` (from `collect`, `destroyFromHistory`, `releaseOneDoomed`, `~Library`, `LibraryFiller::destroy`) | `gc.cc:221-260`; `library.cc:69-75`; `fill.cc:147-150` | leaves; phase 1b severs the garbage's cells directly (`gc.cc:231-236`) |
+| Detached blocks | — | enumerated like Live (`library.cc:475-477`) |
+
+**C. Load, append, duplicate, assign** (all inside a `LibraryFiller::Scope`, `loading_` set, except assign)
+
+| Change | Where | Owner |
+|---|---|---|
+| `LibraryFiller::addRecord` (new placeholder, or refill of a MissingBlock) | `fill.cc:78-100` | the handle |
+| `addSlot`, `addOpaque` (no epoch bump of their own) | `fill.cc:102-124` | the handle |
+| `addAttachment`, `readAttachment` | `fill.cc:126-130, 286-324` | the handle |
+| `setData` / `read` / `fill` (payload read into the record) | `fill.cc:196-284` | the handle |
+| `makeMissing` (MissingBlock placeholders) | `fill.cc:366-387` | `addPlaceholder` |
+| `placeRefs` (remaps a parsed file's rows) | `io/plan_ids.cc:285-310` | none: the rows aren't in a record yet |
+| Duplicate: slots, opaque attachments copied | `duplicate.cc:162-169` | `copy.to` |
+| Duplicate: attachments copied (`finish`) | `duplicate.cc:173-196` | `c.to` |
+| Duplicate: `remapAll` rewrites every copy's cells, then `noteRefsChanged()` | `duplicate.cc:198-214` | `made_` |
+| `assignPayload`, `assignAttachmentPayload` (snapshot restore) | `assign.cc:140-159, 180-209` | `h`; the caller notes (below) |
+
+**D. The 17 `noteRefsChanged()` calls in `source/`**, after data changed in place
+
+| # | Where | What changed | Can it name the owner? |
+|---|---|---|---|
+| 1 | `api/resolve.cc:820` | a Pointer member's `set` (safety net; the setter may write the cell itself) | yes: `rp.canonical.owner` (Block kind; a Runtime owner has no relations) |
+| 2 | `api/resolve.cc:925` | a Value member whose def holds pointers (`BagRefs`) | yes: same |
+| 3 | `command/block_snapshot.cc:369` | blocks restored by `assign` | yes: each restored `h` |
+| 4 | `command/snapshot_undo.cc:169` | a host's opaque snapshot was restored | **no**: the blob doesn't say what it touched |
+| 5 | `drive/driver_list.cc:124` | `insertCell` appended a cell | not today: `DriverList` methods get only `Library &`; callers know the list's handle |
+| 6 | `drive/driver_list.cc:141` | `remove` dropped cells | same |
+| 7 | `graph/def.cc:568` | `typeAdded`: `matchParamRefs` added param cells | yes: `self_` |
+| 8 | `graph/def_edit.cc:200` | a node restored, with its extras' refs | yes: `self_` |
+| 9 | `graph/def_edit.cc:239` | `removeNode` | yes: `self_` |
+| 10 | `graph/def_edit.cc:935` | `setExtras` (restore) | yes: `self_` |
+| 11 | `lib/duplicate.cc:213` | `remapAll` | yes: `made_` |
+| 12 | `scene/object.cc:486` | `writeTransformType`: which `unread` refs are reported | yes: `object` |
+| 13 | `scene/object.cc:539` | `writeParent` → `setParentId` wrote the cell directly | yes: `object` |
+| 14 | `scene/object_struct.cc:137` | the `parent` Pointer member's `set` → `setParentId` | yes: `p.owner.block` |
+| 15 | `scene/scene.cc:205` | `Scene::removeMany` dropped cells | not today: `Scene` methods get only `Library &`; callers (`SceneOf::handle`) know it |
+| 16 | `scene/scene.cc:337` | `Scene::prune` dropped cells | same |
+| 17 | `scene/scene.cc:379` | `Scene::setSelection` replaced the selection | same |
+
+**E. The 18 two-argument `writeRef` calls in `source/`**, and the owner each would pass
+
+| Where | Cell | Owner |
+|---|---|---|
+| `command/set_property.cc:281` | a Pointer member's cell (undo of a link to a non-Live block) | `rp->canonical.owner` |
+| `drive/driver_list.cc:115` | a local cell, then appended | the list's handle (new parameter) |
+| `graph/def_edit.cc:194, 198` | a restored node's ref cells and `group_` | `self_` |
+| `graph/def_edit.cc:384` | an existing param cell | `self_` |
+| `graph/def_edit.cc:392` | a local cell, then appended to `refs_` | `self_` |
+| `graph/def_edit.cc:512, 960` | `group_` (`setGroup`, `restoreRef`) | `self_` |
+| `scene/membership_commands.cc:506` | the scene's active cell (`SetActive`) | `s->handle` |
+| `scene/membership_commands.cc:742` | a new object's `data` cell | `*h` |
+| `scene/membership_commands.cc:774` | the scene's active cell (`NewObject::chosen`) | `s.handle` |
+| `scene/object_struct.cc:37` (`setCell`) | an object's cell, from a Pointer setter | `p.owner.block` (callers have `p`) |
+| `scene/scene.cc:127` (`Scene::add`) | a local cell, then appended | the scene's handle (new parameter) |
+| `scene/scene.cc:235` (`putBack`) | local cells, then spliced in | same |
+| `scene/scene.cc:313` (`addMany`) | local cells, then appended | same |
+| `scene/scene.cc:616, 624` | the active cell (`activeObject` setter) | `p.owner.block` |
+| `testapp/items.cc:92` | an item's pointer cell | `self.owner.block` |
+
+- Tests: 86 `writeRef` calls, 41 `noteRefsChanged` calls, 58 `usersOf` calls under `tests/`.
+- Hosts (source only; build trees excluded):
+  - forgedcc: `writeRef` at `kits/renderkit/src/camera.cc:246, 255` (owner: the scene with the `SceneView`
+    attachment, `ctx.scene()` / `lib.find(scene)`) and `slot.cc:136, 145, 224` (owner: the block with the
+    `MaterialSlot`, `*t` / `lib.find(target)` / `self.owner.block`). It also sets `camera.target` and
+    `material.target` directly on data it then attaches (`camera.cc:239`, `slot.cc:129`), which `attach` covers.
+  - UberTopo: `writeRef` in two tests (`tests/dcc/pick_fixtures.h:95`, `tests/dcc/test_dcc_spatial.cc:652`;
+    owner: the object).
+  - **Neither calls `noteRefsChanged`** (grep of all their sources, 2026-12-08). The brief expected they did.
+
+**F. Cells written directly, reported by the caller**
+
+| Write | Where | Reported by |
+|---|---|---|
+| `Object::setParentId` | `object.cc:84-88` | D12/D13/D14 |
+| `ForeignObject::setParentId` | `foreign_object.cc:88` | same callers |
+| `BagRefs::store`, `reset` | `bag_refs.cc:128-186` | D2, or the host (`docs/embedding.md:418`) |
+| Payload readers (`takeRef`, `takeRefs`, `DriverList::readFrom`, `BlockReader`) | `scene/payload_fields.cc:48`, `scene/scene_io.cc:67`, `driver_list.cc:175`, `lib/block_io.cc:179-283` | C (load, duplicate) or D3 (assign) |
+| Severing before a destroy | `gc.cc:231-236`, `library.cc:718-721`, `fill.cc:18-22, 316` | the destroy itself |
+
+**G. Undo that the host drives**
+
+- `SnapshotUndo::restore` (`command/snapshot_undo.cc:147-172`): D4.
+- `DelegatedUndo` (`command/undo_strategies.h:22-75`): the host's undo and redo callbacks. coredcc reports nothing;
+  a host that changes refs there must report them itself.
+
+### 3.5 Places where references may change with no report at all (pre-existing)
+
+None of these is confirmed by a failing test yet; each needs one (stage S1 adds them).
+
+- **Client aliases don't invalidate the relations.** `ClientRegistry::add` bumps only `generation_`
+  (`lib/registry.cc:42-48`). `renormalizeIds` bumps the epoch only when it re-keys a record (`library.cc:227`).
+  `usersOf` checks the epoch alone (`gc.cc:43`). A cell naming `old:x` (an alias registered later) whose block
+  has a record `new:x` is keyed under `old:x` until something else moves the epoch, and `usersOf(new:x)` misses
+  it. Scene's own index checks the generation (`scene.cc:36-38`), so the pattern is known.
+- **Block snapshot restore compares only the data's refs.** `refsOf` uses `forEachDataRef`
+  (`block_snapshot.cc:56-64`), but `assignAll` also restores attachments (`block_snapshot.cc:254-260`). An
+  attachment whose refs change in a restore is not reported. Latent: no attachment type today has both
+  `forEachRef` and `assign` (ActiveAttributes has `assign` and no refs; forgedcc's `SceneView` and
+  `MaterialSlot` have refs and no `assign`).
+- **`Object::writeChannels` drops `unread`** (`object.cc:74-79`) when the file data is pending (the transform
+  type wasn't known at load). `unread` cells are reported (`object.h:151-153`) and may hold refs (an entry a newer
+  build wrote in the channel section, `object_io.cc:133-143`). `writeTransform` (`object.cc:455-467`) reports no
+  ref change. Suspected; whether such an entry can carry refs needs a test.
+- **`Object::resolve`** (`object_io.cc:224-238`), reached from the const `Object::read` (`object.cc:66-68`),
+  rewrites `unread` through the type's `upgrade`. No report. Suspected, same test shape.
+- Not a staleness bug, but a hazard: `usersOf` called during a sweep or load rebuilds through the providers,
+  on half-destroyed or half-read data (`gc.cc:43-48`).
+- `usersOf` looks up `keyOf(t->id_)` (`gc.cc:49`), not the canonical id. They differ only for a record that
+  `renormalizeIds` couldn't re-key (`library.cc:213-221`, which already sets a sticky error).
+
+## 4. Design
+
+### 4.1 What the index holds
+
+A new class `detail::RelationsIndex` in `lib/relations.h` and `lib/relations.cc`, owned by the Library. It
+replaces `relations_`, `relationsEpoch_`, `Relations` and `sameRelations`.
+
+- **Forward table:** per indexed block (by handle index, with the generation to catch reuse), a map from
+  canonical target key (`BlockIdKey`) to `RefCounts { uint32_t strong, optStrong, weak; }`: how many cells of
+  each kind the block's `forEachRef` reports for that target. Plus a `dirty` flag.
+- **Reverse table:** canonical target key to the set of users (`Map<BlockHandle, char>`). The counts live only in
+  the forward table, so the two can't disagree on them; the reverse table says only who.
+- **Dirty list:** handles whose forward table must be rebuilt by enumerating them (§4.5).
+- **`full_`:** everything must be rebuilt (no-argument `noteRefsChanged()`, the two-argument `writeRef`, a
+  client generation change, the first use).
+- **`generation_`:** the `ClientRegistry` generation the keys were made under (§4.6).
+- **Stats** for tests: full builds, block rescans, cells enumerated, deltas applied.
+- Kinds are kept because the readers need them: `deletePreview` and `strongUserOf(s)` test `Strong` exactly,
+  `collect` treats `Strong` and `OptStrong` as strong, `noticeWeakLost` wants `Weak`.
+
+### 4.2 Which blocks are in it
+
+- **Every record that isn't Doomed**, whatever its state: the same set `buildRelations` covers. Readers keep
+  filtering by state, as they do now. Reasons: the audit compares like with like, InHistory users matter to
+  `noticeWeakLost` and `collect`, and a state change (delete, undo) then costs nothing.
+- State changes touch the index only where the enumeration changes:
+  - into Doomed (`doom`): the block's forward entries leave the reverse table;
+  - out of Doomed (`releaseOneDoomed` → InHistory): dirty;
+  - `dataState()` crossing Placeholder (`adopt`, `unadopt`, `readopt`, `LibraryFiller::fill` and `setData`):
+    dirty;
+  - `onHostDestroyed`, `onHostRestored`: dirty (a host provider may report differently while its data is gone;
+    one block, cheap);
+  - `markDeleted`, `restoreFromHistory`: nothing.
+- `setState` (`library.h:412-417`) does this from the old and new state, so no caller can forget; `hostChanged`
+  marks dirty explicitly. Records made Doomed directly (`unadopt`'s kept record, `adopt.cc:121-127`) are never
+  indexed.
+
+### 4.3 Reporting changes: the API
+
+Every reference change is reported with its owner, by one of:
+
+- **`Status writeRef(BlockHandle owner, RefCell &cell, BlockId target)`**: for a cell that `owner` reports now.
+  Applies a delta: one fewer of (old target, kind), one more of (new target, kind). O(1).
+- **`Status initRef(RefCell &cell, BlockId target)`**: sets a cell that no block reports yet (a local about to be
+  appended). Canonicalizes and caches like `writeRef`; changes nothing in the index.
+- **`void noteRefAdded(BlockHandle owner, const RefCell &cell)`** after a cell joined `owner`'s enumeration, and
+  **`void noteRefRemoved(BlockHandle owner, const RefCell &cell)`** with the value it had when it left. O(1).
+  For containers that append and remove cells (Scene, DriverList, a graph node's `refs_`).
+- **`void noteRefsChanged(BlockHandle owner)`** and **`noteRefsChanged(std::span<const BlockHandle>)`**: the
+  block's refs changed in ways the caller won't itemize. Marks it dirty; the next read enumerates it (§4.5).
+  O(1) now, O(refs of the block) later.
+- **`void noteRefsChanged()`** (kept): anything may have changed. Sets `full_`. For hosts, for
+  `SnapshotUndo::restore`, and for bulk changes. Its documentation says what it costs.
+- All of these also move the epoch exactly as today (the epoch keeps its other readers, §3.1); the epoch bump of
+  the `noteRefsChanged` forms stays deferred through `runOrDefer`.
+- **The two-argument `writeRef(RefCell &, BlockId)` stays for now, as a slow path**: it writes and sets
+  `full_`. Every in-repo caller moves to the owner form (§4.10). forgedcc and UberTopo move in their own sessions.
+  Removing it is OQ1.
+- **Delta rules:**
+  - A delta for an owner that is dirty, or while `full_` is set, is dropped: the rescan sees the final state.
+  - A delta for an owner that isn't indexed (Doomed, gone, a null handle) is dropped.
+  - A delta that would take a count below zero means the forward table was already wrong: the owner becomes
+    dirty, and with the audit on the Library remembers "a reference of 'name' changed without a report" for the
+    next audit. This localizes missing reports to the block that had one.
+- Library-internal changes (§3.4 A, B) use deltas where the Library knows the cell: `setSlot` (old kind and
+  target out, new in), `removeSlot`, `relinkRef`. `attach`, `detach`, `attachOpaque`, `detachOpaque`,
+  `adoptData` and `addRecord` mark the block dirty (OQ9 asks whether attachments should be deltas).
+- `LibraryFiller` marks every handle it touches dirty (`addRecord`, `addSlot`, `addOpaque`, `addAttachment`,
+  `setData`, `read`, `fill`, `readAttachment`). A load of n blocks then costs one rescan each at the next read,
+  the same as one full build.
+
+### 4.4 Granularity: deltas and rescans, both
+
+- **Rescanning a block when it is noted** is simple and always right: it asks the provider, which is the source
+  of truth. But a Scene holds every member in one block: `cells_` (OptStrong), the active cell and the selection
+  (Weak), and unread fields (`scene.h:191-204`). A rescan of the scene is O(n).
+- **How membership is edited today:**
+  - `Scene::add`, `addMany` and `putBack` set local cells with `writeRef`, then append or splice them into
+    `cells_` (`scene.cc:115-137, 209-292, 294-319`). Single-cell writes, but not of cells in the block.
+  - `removeMany` and `prune` remove cells with no write at all, then call `noteRefsChanged()` (`scene.cc:205,
+    337`).
+  - `setSelection` replaces the whole selection, then `noteRefsChanged()` (`scene.cc:367-380`).
+  - The active cell is written in place with `writeRef` (`membership_commands.cc:506, 774`, `scene.cc:616-624`).
+- So per-block rescans alone would make adding n objects, or "select one, delete it" n times, O(n²) again, through
+  the scene. **Recommendation:** deltas for the cells a caller can name (Scene, DriverList, GraphDef's single
+  cells, Library storage), and rescans for everything else. Rescans are the safety net and the default for
+  hosts; deltas are the fast path where a block holds many cells.
+- Costs after the change: `Scene::add` O(1); `removeMany` O(k) deltas (its own loop is still O(n), as today);
+  `prune` deltas for what it drops (O(n) loop, as today); `setSelection` O(old + new selection); active writes
+  O(1); an object rescan O(its few cells).
+
+### 4.5 Flushing: when rescans run
+
+- Rescans are lazy. **`settle()`** runs before a reader reads: if `full_` or the client generation moved, rebuild
+  everything; otherwise, for each dirty handle that still names an indexed record, enumerate it with
+  `forEachRef`, diff the new counts against the forward table, add or remove the user in the reverse table
+  for each target that appeared or vanished, and replace the forward table.
+- **Not while busy.** A public reader during a sweep, load, save or duplication (`busy()`) reads the index as last
+  settled and doesn't call providers. Today it rebuilds through providers on half-made data (§3.5).
+- **Internal settle points:** before `collect()` sets `collecting_` (for the audit), and at the start of
+  `destroyBlocks` and `doom`, before `sweeping_` is set. Then `noticeWeakLost` reads current data, and a garbage
+  block's forward table is current when it is removed (a dirty garbage block removed by a stale forward table
+  would leave stale reverse entries).
+- **Removal at destroy** uses the forward table, not an enumeration: phase 1b has severed the cells by then.
+- **A rescan that fails** (a provider raised a sticky error) leaves the block's old forward table and keeps it
+  dirty. The sticky error stands, as today. Readers get the old answer for that block; today they get a partly
+  built table.
+- **Why `noteRefsChanged` defers, and what that means here.** It has used `runOrDefer` since the lib module's
+  first commit (`7c6fbcf`); `runOrDefer` defers while `sweeping_` or `loading_` (`library.cc:89-96`). No comment
+  gives a specific reason; it follows the rule that void mutations are deferred during a sweep, load, save or
+  duplication (`library.h:35-38`). For the index, a dirty mark calls no provider, so it is safe at any time and is
+  made at once. A mark for a block that the same sweep destroys is dropped by the generation check. Only the
+  epoch bump stays deferred, to keep the epoch's behavior.
+- `~Library` turns the index off before its `destroyBlocks`.
+
+### 4.6 Canonical ids and client aliases
+
+- The canonical mapping can change: `ClientRegistry::add` with aliases (`registry.cc:42-48`), for a plugin
+  registered after a file that used its old name was loaded. Keys made before then are stale.
+- The index stores the generation it built under. `settle()` compares it with `clients_.generation()`; on a
+  change it runs `renormalizeIds()` and then a full rebuild. Aliases are registered rarely (at plugin load), so
+  this is cheap overall. This also fixes the first gap of §3.5.
+- Deltas compute the canonical key when applied; the generation check guarantees they match the table's keys.
+- Readers look up `keyOf(canonical(target id))`, not `keyOf(t->id_)`.
+
+### 4.7 Readers
+
+- **`usersOf(target)`** keeps its signature. Users come sorted by handle index, which is today's pool order
+  (`handle_pool.h:148-156`), so callers see the same order.
+- **New: `Vector<RefUse> usesOf(BlockHandle target) const`**, `RefUse { BlockHandle user; RefCounts counts; }`,
+  in the same order. Public, because `deletePreview` and the scene commands are outside lib.
+- **`deletePreview`:** for each user from `usesOf`, `counts.strong > 0` replaces the per-user enumeration
+  (`block_commands.cc:61-73`). O(users of the deleted blocks).
+- **`strongUserOf(id)`:** the first user of `id` with `strong > 0` that isn't InHistory.
+- **`strongUsersOf(blocks)`:** the same per block, first in handle order, so the error names the same user.
+- **`noticeWeakLost(lost)`:** the users with `weak > 0` of any dying id, minus the dying, in handle order. For each,
+  the existing per-user code runs unchanged (the provider hook, then each attachment's hook), because the hooks
+  are called once per hit cell and data hits and attachment hits go to different hooks. Cost: O(weak users that
+  have a hook × their refs), not O(library).
+- **`DeleteObjects::children`:** the candidates are the users of each deleted block that are Live, not deleted, and
+  Transformable with `setParentId`, sorted by handle index (today's order before the depth sort). The existing
+  loop then runs over them, so `parentOf`, `Ancestry` and the depth sort decide exactly as before. This depends on
+  C7: a Transformable's parent is reported by its block's `forEachRef`.
+- **`KeptWorlds::remember`:** a breadth-first walk down from `changing` along "user whose `parentOf` is this
+  block", collecting Live Transformables; sorted by handle index; then the existing `Ancestry::place` filter.
+  Every object with an ancestor in the set is reachable this way, and the filter still decides, so the result is
+  the same.
+- **`listsNaming(graph)`:** the Live DriverList users of the graph, in handle order, then `placesOf` as now.
+- **`collect()`** keeps its mark phase.
+
+### 4.8 The audit
+
+- **`Status auditRelations() const`** (public): settles, builds a fresh index from scratch with the same
+  enumeration over every non-Doomed record, and compares forward tables (per block, per target, per kind) and
+  reverse sets. It also checks that the incremental index's reverse table matches its own forward tables. A
+  difference is Internal, naming the block and a target: "a reference of 'X' to 'Y' changed without writeRef(owner,
+  ...) or noteRefsChanged(owner)". A remembered delta underflow (§4.3) is returned first.
+- **`collect()`** runs it whenever `audit_` is on, not only when the cache happens to be current.
+- **Test fixtures** run it after each command, undo and redo in debug builds (`CommandDoc::ok`, `undo`, `redo`
+  in `tests/scene/command_doc.h`, and the graph edit fixture). A missing report then fails the test of the
+  command that skipped it, not a later `collect()`.
+- The fresh build and the incremental rescans share the enumeration; what the audit checks is the reporting
+  (deltas, notes, state hooks), which is what can go wrong.
+
+### 4.9 Threading
+
+- Main thread only, as the Library already is ("Not thread-safe", `library.h:31-34`; pins "Main thread only",
+  `library.h:163-165`). `usersOf`'s only caller is `deletePreview` (commands); `strongUserOf(s)` and
+  `noticeWeakLost` are private and run in lifetime code. The BVH's parallel build (`bvh/parallel.h`) and graph
+  payloads don't call the Library's relations. Readers settle a `mutable` index from `const` methods, as
+  `usersOf` does today.
+
+### 4.10 Converting the call sites
+
+- D1, D2 (`resolve.cc`): `noteRefsChanged(find(owner.block))` for a Block owner; nothing for a Runtime owner.
+  D1 stays as a safety net even when the setter used the owner form; for a scene owner it costs a rescan of the
+  scene (OQ2).
+- D3 (`block_snapshot.cc`): `noteRefsChanged(h)` for every block that `assignAll` touched, unconditionally. Drops
+  the `refsOf` comparison, and with it the attachment gap of §3.5.
+- D4 (`snapshot_undo.cc`): stays `noteRefsChanged()` (OQ3).
+- D5, D6 and E `driver_list.cc:115`: `DriverList::insert`, `insertCell` and `remove` take the list's handle;
+  `initRef` + `noteRefAdded`, and `noteRefRemoved` for each removed cell.
+- D7-D10 and E `def_edit.cc`: GraphDef names its owner as `lib->find(self_)`, checked to be a record whose data is
+  this def (`clientData() == this`); otherwise (no block, or the def lives in a Doomed record) no report is needed,
+  because no indexed block reports these cells. Single cells use `writeRef(owner, ...)`; the local at
+  `def_edit.cc:392` uses `initRef` + `noteRefAdded`; node restore and removal and `setExtras` use
+  `noteRefsChanged(owner)` (a graph's refs are few).
+- D11 (`duplicate.cc`): `noteRefsChanged(made_)`.
+- D12-D14 (objects): `noteRefsChanged(object)`. Also add it to `writeTransform` for the `unread` suspect of §3.5
+  once the test confirms it.
+- D15-D17 and E `scene.cc`: every Scene method that changes cells takes the scene's handle (`add`, `addMany`,
+  `putBack`, `remove`, `removeMany`, `prune`, `pruneRemoved`, `setSelection`). Locals use `initRef` +
+  `noteRefAdded`; removed cells `noteRefRemoved`; the active cell `writeRef(scene, ...)`. Callers pass
+  `SceneOf::handle` or `p.owner.block`. Many tests call these methods and change with them.
+- E others: `writeRef(owner, ...)` with the owner from the table in §3.4 E.
+- Docs: `docs/embedding.md` (lines 204-206, 418) says to pass the owner, when `noteRefsChanged(owner)` is enough,
+  and that a Transformable's parent must be reported by `forEachRef`.
+
+## 5. Edge cases
+
+- **A local cell that never gets installed** (an error between `initRef` and the append): no `noteRefAdded` is
+  made, so the index is right. Callers report only after the append.
+- **Repeats:** one block referencing a target through several cells (Scene's doubles, `indexDoubles_`, a
+  placeholder's repeated rows) is counted per cell; the user leaves the reverse set only at zero.
+- **A slot's kind changes** (`setSlot` on an existing slot): out with the old kind, in with the new.
+- **Non-canonical targets in cells** (`Object::setParentId` stores the id as given, `object.cc:86`): keys are
+  always canonicalized.
+- **Targets with no record** (a dangling Weak ref; a Strong one gets a MissingBlock placeholder on load): keyed by
+  id like any other, as today.
+- **A Doomed record's id taken by another record:** Doomed records aren't indexed; `usersOf` on a Doomed handle
+  looks up its id and finds the other record's users, as today.
+- **Writes into a Doomed record's data** (pinned data a host still edits): the owner resolves to nothing indexed,
+  or, for a GraphDef, to the placeholder that now has the id; the `clientData() == this` check drops the report.
+- **Handle reuse** (`setQuarantine(false)`): forward entries carry the generation; a dirty mark or delta for an old
+  generation is dropped.
+- **A note during a sweep** for a block the sweep destroys: dropped at settle (generation). For a survivor: the
+  block is rescanned at the next read.
+- **Readers during busy** see the index as last settled (OQ8).
+- **An alias registered mid-session:** full rebuild at the next read.
+- **A provider whose `forEachRef` fails during a rescan:** old entries kept, block stays dirty, sticky error stands.
+- **`collect()` with dirty blocks:** settled before the audit and the mark.
+- **A load into a large library** (append): only the loaded and refilled blocks are dirty, not the whole library.
+- **A host that never reports with an owner:** the two-argument `writeRef` and `noteRefsChanged()` stay correct,
+  at the cost of full rebuilds; the stats show it.
+
+## 6. Stages
+
+Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alone.
+
+| Stage | Content | Tests |
+|---|---|---|
+| S0 | Measure. A bench case in `bench_scene_commands.cc`: one `core.object.delete` at 400, 1600, 6400 blocks, with `steady_clock` around `deletePreview`, `children`, `KeptWorlds`, the delete sub-command and the rest. | Numbers recorded in this plan: confirm that the walks of §3.3 and the scene enumeration in `deletePreview` are what grows, and find any other O(n) step (OQ5). |
+| S1 | `RelationsIndex` (§4.1-4.6, 4.8) behind the existing API: `usersOf` from it; library-internal changes as deltas and dirty marks; `noteRefsChanged()` and two-argument `writeRef` set `full_`; generation check; `auditRelations()`; stats. Readers unchanged otherwise. | New `tests/lib/test_relations_index.cc`: after each library op of §3.4 A-C (each slot op, relink, attach kinds, adopt/unadopt/readopt, doom/release, destroy, load, append, duplicate, host destroy/restore), the audit passes and the stats show no full build. An alias registered after a weak ref (§3.5's first gap) is seen by `usersOf`. A delta underflow is reported by the audit. The existing suite passes, with `collect()` now auditing every time. |
+| S2a | Owner API (§4.3): `writeRef(owner, ...)`, `initRef`, `noteRefAdded/Removed`, `noteRefsChanged(owner)` and the span form. Convert lib, graph, drive, objects, `resolve.cc`, `block_snapshot.cc`, `set_property.cc`, testapp (D1-D3, D5-D14, E except scene). | Per site, a test that the operation (and its undo and redo) leaves `fullBuilds` unchanged and the audit passing. `CommandDoc` and the graph edit fixture audit after each command in debug. The two `Object` suspects of §3.5, as tests; fix what fails. |
+| S2b | Scene: handle parameters and deltas for `add`, `addMany`, `putBack`, `remove`, `removeMany`, `prune`, `setSelection`, the active cell (D15-D17, E scene). | Membership, selection, active: undo, redo, prune after a budget drop, each with the audit and no full build. Growth: "as many objects added as there are" still passes. |
+| S3 | Library readers: `usesOf`; `deletePreview`, `strongUserOf`, `strongUsersOf`, `noticeWeakLost` from the index. | A differential test: random edits (`tests/graph/random_edits.h` style) on a mixed library; after each, the old walks (kept in the test as reference functions) and the index give the same users in the same order, and the same `deletePreview`, `destroyFromHistory` error and weak-lost hook calls. |
+| S4 | Scene readers: `DeleteObjects::children`, `KeptWorlds::remember`, `listsNaming`. | The differential test extended to these three (parent chains, cycles, deleted parents, children in no scene). The existing transform, delete and driver tests pass unchanged. |
+| S5 | Growth and docs. | Deterministic: one delete at 400 and at 6400 blocks does no full build and enumerates the same number of cells (stats), whatever the size. Timing (`grows()`): "delete every object, one at a time" at 400/6400; "a budget that drops as many deletions" moved to 400/6400 (the cache problem of `docs/debugging.md`). Bench numbers next to S0's. `docs/embedding.md`, `docs/debugging.md` (how to read an audit failure), `docs/modules.md` if it lists lib's files. |
+
+- After S2a, forgedcc's five and UberTopo's two `writeRef` calls should move to the owner form, in those repos'
+  own sessions. Nothing breaks if they don't; they pay full rebuilds.
+
+## 7. Claims this design depends on
+
+- **C1** `forEachRef` is the single source of truth for a block's references (`provider.h:43`), and
+  `buildRelations` covers exactly the non-Doomed records through it (`gc.cc:16-34`).
+- **C2** Every reference change is followed today by some report: `writeRef`, `noteRefsChanged`, or a library
+  operation on that block that moves the epoch. The audit asserts this only when the cache was current; §3.5 lists
+  the suspected exceptions.
+- **C3** Each `noteRefsChanged()` site in `source/` can name the changed blocks, except `SnapshotUndo::restore`
+  (table D).
+- **C4** The Library and its relations are used on the main thread only.
+- **C5** `HandlePool::forEach` visits records by ascending handle index, so sorting users by handle index
+  reproduces today's order.
+- **C6** A Scene's cells change only through `Scene`'s methods, its active cell's writes, and `readFrom`,
+  `assign` and `duplicate` (covered by load, snapshot and duplicate reports).
+- **C7** A Transformable's parent is a reference its block's `forEachRef` reports (Object `object.h:146`,
+  ForeignObject `foreign_object.cc:177`). A host Transformable that keeps its parent elsewhere would be missed by
+  `children()` and `KeptWorlds` after S4. "Parents are kept alive by their children" (`docs/embedding.md:225`)
+  implies it but doesn't say it.
+- **C8** Doomed records are in no reader's answer today (all use `forEach`, which skips them).
+- **C9** `ClientRegistry::canonical` changes only when `generation()` moves.
+- **C10** `deletePreview`, `strongUserOf(s)` and `collect` need only per (user, target) counts by kind, not which
+  cell; `noticeWeakLost` needs the cells only for users that have a hook.
+- **C11** A GraphDef that is a block's data has `self_` equal to that block's id, also after duplicate and load
+  (`def.cc:131`, `def_io.cc:408`). Not checked for duplicate.
+- **C12** No reader needs reports made during a sweep or load before the sweep or load ends.
+- **C13** After S3 and S4, one delete does no other O(n) work. Not checked: `Scene::objects` and `Scene::selected`
+  rebuild on every epoch change (`scene.cc:90-113, 350-365`), and `Scene::prune` runs after a destroy. S0 measures.
+
+## 8. Open questions
+
+- **OQ1** Remove the two-argument `writeRef` once forgedcc and UberTopo have moved, or keep it as the slow path
+  for hosts? Recommendation: keep it through S5, then remove it, so a slow full rebuild can't hide.
+- **OQ2** `resolve.cc:820`'s safety net rescans the owner after every Pointer member `set`; for
+  `scene.activeObject` through `setValue` that is O(n). Accept it, or let a member with a `cell` accessor promise
+  that its setter reports with the owner, and skip the net? (The `SetActive` command doesn't go through
+  `setValue`.)
+- **OQ3** Should `SnapshotProvider` be able to name the blocks a restore touched, so `SnapshotUndo::restore` needn't
+  rebuild everything? No host calls it today as far as the grep shows.
+- **OQ4** Are the two `Object` suspects of §3.5 real? Can an entry in an object's channel section carry refs?
+- **OQ5** What else grows per delete (C13)? S0 answers it.
+- **OQ6** Should `collect()`'s mark use the forward table instead of calling providers? Not needed for this
+  problem; it would also make the audit the only check on providers.
+- **OQ7** Does any caller depend on `usersOf`'s order beyond `deletePreview`'s output and messages? The design
+  keeps the order anyway.
+- **OQ8** Readers during busy get the last settled index. Today they rebuild through providers. Is any reader
+  run from inside a provider during a sweep or load and relying on that?
+- **OQ9** Attach and detach mark the block dirty, so attaching to a scene rescans the scene (forgedcc's
+  `SceneView`). Deltas over the one attachment's refs are possible. Worth it?
+- **OQ10** (settled) `docs/index.md` lists this plan.
+
+## 9. Pressure test record
+
+(empty)

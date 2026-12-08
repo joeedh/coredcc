@@ -67,6 +67,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Script inputs](plans/2026-12-02-script-inputs.md): script commands get Pointer, Optional and required
   inputs; `fromContext` binds an input to a context path, for C++ and scripts; typed in TS. Builds on Optional
   properties.
+- [Relations index](plans/2026-12-08-relations-index.md): the Library keeps who references whom up to date as
+  references change, instead of rebuilding it after every command, so that deleting one object no longer costs a
+  walk of the whole library.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
