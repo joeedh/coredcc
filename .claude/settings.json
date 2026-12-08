@@ -1,5 +1,13 @@
 {
   "enabledPlugins": {
     "frontend-design@anthropic-plugin-directory": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git push origin master)",
+      "Bash(git push origin master:*)",
+      "PowerShell(git push origin master)",
+      "PowerShell(git push origin master:*)"
+    ]
   }
 }
