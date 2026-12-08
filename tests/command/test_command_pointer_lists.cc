@@ -333,16 +333,16 @@ static void test_members()
   test_assert(meta.ok() && meta->kind() == PropKind::Pointer && meta->target() &&
               meta->target()->target == kIdBase);
 
-  /* A block's bag has one cell for a Pointer property, and none for those inside. */
+  /* A block's bag has one cell for a Pointer property, and one for each pointer into a
+   * block inside a list (tests/lib/test_kept_pointers.cc). */
   PropertyBag bag;
   test_assert(bag.add(picksDef()).ok() && bag.add(optPtr("one", kIdBase)).ok());
   BagRefs refs;
-  s = refs.setAt(bag, 0, *whole);
-  test_assert(s.code() == StatusCode::Unsupported && hasMsg(s, "'picks'") &&
-              bag.get("picks")->listSize() == 0);
-  test_assert(refs.set(bag, "picks", PropValue::ofList({})).code() ==
-              StatusCode::Unsupported);
-  test_assert(refs.setAt(bag, 1, whole->listItem(0)).ok());
+  test_assert(refs.setAt(bag, 0, *whole).ok() && refs.cellCount("picks") == 2 &&
+              !refs.find("picks") && bag.get("picks")->listSize() == 3);
+  test_assert(refs.set(bag, "picks", PropValue::ofList({})).ok() &&
+              refs.cellCount("picks") == 0);
+  test_assert(refs.setAt(bag, 1, whole->listItem(0)).ok() && refs.find("one"));
 }
 
 /* A set of blocks as a list of pointers (lib/block_list.h), the walk it is read by, and

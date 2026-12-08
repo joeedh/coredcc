@@ -40,12 +40,16 @@ enum class ValueTag : uint8_t {
   Struct = 14,
   /** A length and the bytes. */
   Bytes = 15,
-  /* 16 is kept for a pointer inside a List or Struct. A build that doesn't know it
-   * keeps the whole entry as bytes (lib/block_io.h), where a 12 would be parsed. */
+  /** A Pointer inside a List or Struct, with a Pointer's body. Never a value's own tag. A
+   * build that doesn't know it keeps the whole entry as bytes (lib/block_io.h), where a 12
+   * would be parsed and every pointer of a list read back as the first. An absent item is
+   * an Undefined (0), as anywhere. */
+  PointerPart = 16,
 };
 
 ValueTag valueTag(PropValue::Type type);
-/** Whether this build knows `tag`. */
+/** Whether this build knows `tag` as a value's own: not PointerPart, which only an item
+ * or a field has. */
 bool isKnownValueTag(uint8_t tag);
 
 /**
@@ -88,8 +92,7 @@ inline constexpr uint32_t kMaxKeySegments = 1024;
 
 /** A tag byte, then the body. Fails the writer for a Pointer that can't be read back:
  * with a negative handle in its key (InvalidArgument), which no path can address, or more
- * than kMaxKeySegments (OutOfRange); and for a Pointer inside a List or Struct
- * (Unsupported), which has no form in a file yet. */
+ * than kMaxKeySegments (OutOfRange). */
 void writeValue(BytesWriter &out, const PropValue &v, ValueCodec &codec);
 /** Undefined after a failure, an unknown tag among them. A List or Struct that holds an
  * item of an unknown tag fails with Unsupported, and with no other code: a reader that

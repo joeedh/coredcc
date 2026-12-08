@@ -703,24 +703,25 @@ static void test_value_bytes()
   test_assert(readValue(lieIn, codec).isUndefined() && !lieIn.ok());
 
   /* An item of an unknown tag, the top-level Pointer's among them, is Unsupported. */
-  for (const uint8_t tag : {uint8_t(16), uint8_t(12), uint8_t(200)}) {
+  for (const uint8_t tag : {uint8_t(17), uint8_t(12), uint8_t(200)}) {
     const uint8_t unknown[] = {13, 1, 0, 0, 0, tag, 0, 0, 0, 0};
     BytesReader u(unknown);
     test_assert(readValue(u, codec).isUndefined() &&
                 u.status().code() == StatusCode::Unsupported);
   }
-  /* A pointer inside has no form to write. */
+  /* A pointer inside is written under tag 16, with a Pointer's body, and an absent item
+   * beside it under tag 0 as ever. */
   StableRef r;
   r.owner = OwnerKey::ofRuntime(0x10);
   r.key.append(KeySegment::member("x"));
-  BytesWriter w;
-  writeValue(w, list({PropValue::ofPointer(r)}), codec);
-  test_assert(w.status().code() == StatusCode::Unsupported);
-  BytesWriter w2;
   Vector<Field> pf;
   pf.append({ls("p"), PropValue::ofPointer(r)});
-  writeValue(w2, PropValue::ofStruct(std::move(pf)), codec);
-  test_assert(w2.status().code() == StatusCode::Unsupported);
+  const PropValue held =
+      list({PropValue(), PropValue::ofPointer(r), PropValue::ofStruct(std::move(pf))});
+  const litestl::util::Vector<uint8_t> heldBytes = bytesOf(held);
+  test_assert(heldBytes.size() > 7 && heldBytes[5] == 0 && heldBytes[6] == 16);
+  BytesReader heldIn({heldBytes.data(), size_t(heldBytes.size())});
+  test_assert(readValue(heldIn, codec) == held && heldIn.ok() && heldIn.atEnd());
 
   /* Enums and flags inside are stored as keys, where they have them. */
   Vector<PropertyDef> fields;
@@ -763,7 +764,7 @@ static void test_bag_newer_item()
   out.u8(13);
   size_t body = out.beginSection();
   out.u32(1);
-  out.u8(16);
+  out.u8(17);
   out.u32(0);
   out.endSection(body);
   out.str("n");

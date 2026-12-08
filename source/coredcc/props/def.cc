@@ -567,6 +567,10 @@ Status PropertyDef::validate(DefUse use) const
     return fail(std::string("the default value is a ") +
                 propValueTypeName(default_.type()) + ", not a " + propKindName(kind_));
   }
+  if (kind_ != PropKind::Pointer && default_.holdsPointer()) {
+    /* What keeps such a value has a cell for each pointer, and an unset one has none. */
+    return fail("the default value holds a pointer, which a List or StructValue can't");
+  }
   /* The static def: a dynamic hook needs a real owner, which validation doesn't have. */
   PropertyDef plain = *this;
   plain.dynamic_ = nullptr;

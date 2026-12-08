@@ -357,9 +357,10 @@ public:
    * Undefined default isn't allowed at all: it would be an Optional under another name.
    * A List's item def and a StructValue's fields are checked the same way; they can't be
    * Collections or dynamic. A Pointer item def or field must be Optional, and an item def
-   * of another kind can't be. What would store a Pointer inside one refuses it (A2's
-   * P1a). fromContext is allowed only with DefUse::CommandInput, without an explicit
-   * default, and not on a Collection; an item def or a field never has it.
+   * of another kind can't be. A List's or StructValue's default can't hold a Pointer:
+   * what keeps such a value keeps a cell for each pointer, and an unset one has none.
+   * fromContext is allowed only with DefUse::CommandInput, without an explicit default,
+   * and not on a Collection; an item def or a field never has it.
    */
   Status validate(DefUse use = DefUse::Any) const;
 

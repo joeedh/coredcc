@@ -214,9 +214,9 @@ static void test_newer_items_kept()
     c.target = w.lib.get(h)->id();
     return c;
   };
-  /* [5, <tag 16: a pointer of a later build, two refs>] */
+  /* [5, <tag 17: an item of a later build, two refs>] */
   BlockEntry faces = rawEntry(
-      "faces", 13, {2, 0, 0, 0, 2, 5, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 1, 0, 0, 0});
+      "faces", 13, {2, 0, 0, 0, 2, 5, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 0, 0, 0});
   faces.refs.append(cell(a));
   faces.refs.append(cell(b));
   Result<BlockPayload> p = payloadWith(w, faces);
@@ -287,12 +287,14 @@ static void test_writer_refuses()
   World w;
   const BlockHandle a = makeThing(w.lib, "a");
   const BlockHandle h = makeDoc(w.lib, w.docs, "h");
-  /* A pointer inside a list has no form in a file yet. */
-  doc(w.lib, h)->entries.append(
-      entryOf("refs", list({pointerTo(w.lib.get(a)->id())}), RefKind::Weak));
+  /* A pointer inside a list needs a ref of its own in the entry (test_kept_pointers.cc). */
+  BlockEntry bare;
+  bare.name = "refs";
+  bare.value = list({pointerTo(w.lib.get(a)->id())});
+  doc(w.lib, h)->entries.append(bare);
   Result<BlockPayload> p = writePayload(w.lib, h);
-  test_assert(p.status().code() == StatusCode::Unsupported &&
-              hasMsg(p.status(), "a pointer inside a list or struct"));
+  test_assert(p.status().code() == StatusCode::Internal &&
+              hasMsg(p.status(), "has no ref for it"));
   /* Raw bytes under the tag of a type this build reads whole are a mistake. */
   doc(w.lib, h)->entries.clear();
   doc(w.lib, h)->entries.append(rawEntry("n", 2, {1, 0, 0, 0, 0, 0, 0, 0}));

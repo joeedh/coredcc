@@ -46,6 +46,7 @@ PropValue::Type valueType(ValueTag tag)
   case ValueTag::Flags:
     return PropValue::Type::Flags;
   case ValueTag::Pointer:
+  case ValueTag::PointerPart:
     return PropValue::Type::Pointer;
   case ValueTag::List:
     return PropValue::Type::List;
@@ -279,18 +280,13 @@ uint64_t ValueCodec::readName(BytesReader &in, IdDomain domain)
 
 namespace {
 
-/* An item of a list or a field's value: its tag and body. A pointer in here has no form
- * yet: with the top-level tag, a build that keeps one cell for an entry would read every
- * pointer of a list back as the first. */
+/* An item of a list or a field's value: its tag and body. A pointer in here has a tag of
+ * its own: with the top-level one, a build that keeps one cell for an entry would read
+ * every pointer of a list back as the first. */
 void writePart(BytesWriter &out, const PropValue &v, ValueCodec &codec)
 {
-  if (v.type() == PropValue::Type::Pointer) {
-    out.fail(Status::error(
-        StatusCode::Unsupported,
-        "a pointer inside a list or struct value can't be written to a file yet"));
-    return;
-  }
-  out.u8(uint8_t(valueTag(v.type())));
+  const bool pointer = v.type() == PropValue::Type::Pointer;
+  out.u8(pointer ? uint8_t(ValueTag::PointerPart) : uint8_t(valueTag(v.type())));
   writeValueBody(out, v, codec);
 }
 
@@ -363,7 +359,11 @@ PropValue readPart(BytesReader &in, ValueCodec &codec, int depth)
   if (!in.ok()) {
     return PropValue();
   }
-  /* A Pointer has another tag in here, which this build doesn't know. */
+  if (tag == uint8_t(ValueTag::PointerPart)) {
+    /* A ref whose block the save left out has a null id, and is absent. */
+    return PropValue::ofPointer(readRef(in, codec));
+  }
+  /* A Pointer has that tag in here, never the top-level one. */
   if (!isKnownValueTag(tag) || tag == uint8_t(ValueTag::Pointer)) {
     in.fail(StatusCode::Unsupported, "a value of an unknown type");
     return PropValue();

@@ -31,16 +31,20 @@ struct BlockEntry {
   /** Undefined for an entry of a type this build doesn't know. */
   PropValue value;
   /** The blocks the entry references. For a Pointer into a block, the first is the truth
-   * for which block; the value's id is a copy. Report these from forEachRef. */
+   * for which block; the value's id is a copy. A List or Struct has one for each pointer
+   * into a block that it holds, in visitPointers' order. Report these from forEachRef. */
   litestl::util::Vector<RefCell, 1> refs;
   /** Not 0: a type tag this build doesn't know, with its bytes in `raw`; or the tag of a
-   * List or Struct that holds an item of a tag this build doesn't know, kept whole. */
+   * List or Struct that is kept whole: one that holds an item of a tag this build doesn't
+   * know, and, from BlockReader::entries, any that has refs (written again from a parsed
+   * value, the pointers after one whose block wasn't saved would take the wrong refs). */
   uint8_t unknownTag = 0;
   litestl::util::Vector<uint8_t> raw;
 };
 
 namespace detail {
-/** Writes a block id as an index into the entry's own refs. */
+/** Writes a block id as an index into the entry's own refs: 0, 1, 2 and so on, one for
+ * each pointer into a block in the order they are written. */
 class EntryCodec : public ValueCodec {
 public:
   using ValueCodec::ValueCodec;
@@ -48,7 +52,18 @@ public:
   void readBlockId(BytesReader &in, BlockId &id) override;
   void chargeKey(BytesReader &in, uint32_t n) override;
   void charge(BytesReader &in, uint64_t bytes) override;
+  /** Sets the entry whose body comes next. */
+  void begin(const BlockEntry *e)
+  {
+    entry = e;
+    count = 0;
+    inOrder = true;
+  }
   const BlockEntry *entry = nullptr;
+  /** How many ids the entry's body has written or read. */
+  uint32_t count = 0;
+  /** Whether the indices read were 0, 1, 2 and so on. */
+  bool inOrder = true;
   /** Null: no bound. */
   uint64_t *budget = nullptr;
 };
@@ -69,8 +84,9 @@ public:
    * reports must be written, also deleted targets (what a save nulls is the save's job).
    * Writing one twice is fine. */
   void ref(const RefCell &cell);
-  /** Writes one entry. A Pointer into a block needs its ref in `e.refs` (Internal
-   * otherwise). Reads back with BlockReader::entries. */
+  /** Writes one entry. A Pointer into a block needs its ref in `e.refs`, and a List or
+   * Struct one for each such pointer it holds, in order (Internal otherwise). Reads back
+   * with BlockReader::entries. */
   void entries(std::span<const BlockEntry> all);
   /** entries() of one. */
   void entry(const BlockEntry &e)
@@ -80,7 +96,8 @@ public:
   /**
    * The bag's set entries, with `unread` (what BlockReader::bag gave) before them. Which
    * block a pointer is into comes from `refs`, which forEachRef reports. A pointer into a
-   * block that has no cell there is Internal.
+   * block that has no cell there is Internal, and so is a List or StructValue entry that
+   * was set without `refs` (BagRefs::inStep).
    */
   void bag(const PropertyBag &bag,
            const BagRefs &refs,
@@ -116,7 +133,9 @@ public:
   }
   /** Sets the cell's target. The cell keeps its own kind. */
   void ref(RefCell &cell);
-  /** Appends the entries one BlockWriter::entries() call wrote. */
+  /** Appends the entries one BlockWriter::entries() call wrote. A List or Struct that has
+   * refs comes whole, as an unknown one does (BlockEntry::unknownTag): keep it, report
+   * its refs, and write it again. A block that keeps such a value reads it with bag(). */
   void entries(litestl::util::Vector<BlockEntry> &out);
   /** The same, one at a time. `fn` says whether it kept the entry: one that it only read
    * doesn't count toward the LoadLimits. */
@@ -150,7 +169,14 @@ private:
   friend struct detail::PayloadAccess;
   /** A row of the table by a stored index; null (and a failure) for a bad index. */
   const RefCell *row();
-  bool readEntry(BlockEntry &e);
+  /** What readEntry read an entry's value from. */
+  struct Body {
+    uint8_t tag = 0;
+    std::span<const uint8_t> bytes;
+  };
+  bool readEntry(BlockEntry &e, Body &body);
+  /** Makes `e` an entry kept whole: its value's bytes, and no value. */
+  bool keepWhole(BlockEntry &e, const Body &body);
   uint32_t entryCount();
 
   Library &lib_;

@@ -3,6 +3,7 @@
 #include "coredcc/lib/io/fill.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_access.h"
+#include "coredcc/props/pointer_walk.h"
 
 #include <cmath>
 #include <cstring>
@@ -44,11 +45,11 @@ NameTable *tableOf(const Library &lib)
 
 void detail::EntryCodec::writeBlockId(BytesWriter &out, const BlockId &)
 {
-  if (!entry || entry->refs.size() == 0) {
+  if (!entry || count >= uint32_t(entry->refs.size())) {
     out.fail(Status::error(StatusCode::Internal,
                            "a payload entry points into a block, but has no ref for it"));
   }
-  out.u32(0); /* the entry's first ref */
+  out.u32(count++); /* the entry's refs, in the order its pointers are written */
 }
 
 void detail::EntryCodec::readBlockId(BytesReader &in, BlockId &id)
@@ -59,6 +60,8 @@ void detail::EntryCodec::readBlockId(BytesReader &in, BlockId &id)
             "a payload entry points at a ref it doesn't have");
     return;
   }
+  inOrder = inOrder && i == count;
+  count++;
   id = entry->refs[int(i)].target;
 }
 
@@ -124,9 +127,9 @@ void BlockWriter::writeEntry(const BlockEntry &e)
     return;
   }
   const size_t body = bytes_.beginSection();
-  codec_.entry = &e;
+  codec_.begin(&e);
   writeValueBody(bytes_, e.value, codec_);
-  codec_.entry = nullptr;
+  codec_.begin(nullptr);
   bytes_.endSection(body);
 }
 
@@ -156,9 +159,32 @@ void BlockWriter::bag(const PropertyBag &bag,
       continue;
     }
     BlockEntry e;
-    e.name = bag.def(i).apiName();
-    e.value = bag.def(i).kind() == PropKind::Pointer ? refs.value(bag, i)
-                                                     : storedBagValue(bag, i);
+    const PropertyDef &def = bag.def(i);
+    e.name = def.apiName();
+    if (def.kind() != PropKind::Pointer && def.holdsPointer()) {
+      if (!refs.inStep(bag, i)) {
+        bytes_.fail(Status::error(
+            StatusCode::Internal,
+            (std::string("a bag's '") + e.name.c_str() +
+             "' holds pointers that its BagRefs has no cells for: it was set without it")
+                .c_str()));
+        return;
+      }
+      /* The stored view, and a ref for each pointer into a block that it holds. */
+      const PropValue stored = refs.value(bag, i);
+      e.value = def.holdsEnum() ? storedValue(def.resolved(&bag), stored) : stored;
+      visitPointers(e.value, [&](const StableRef &ref) {
+        if (ref.owner.kind == OwnerKey::Kind::Block) {
+          RefCell cell(refs.kind());
+          cell.target = ref.owner.block;
+          e.refs.append(cell);
+        }
+        return true;
+      });
+      writeEntry(e);
+      continue;
+    }
+    e.value = def.kind() == PropKind::Pointer ? refs.value(bag, i) : storedBagValue(bag, i);
     const RefCell *cell = refs.find(e.name.c_str());
     if (cell && isBlockPointer(e.value)) {
       e.refs.append(*cell);
@@ -219,7 +245,27 @@ bool BlockReader::charge(uint64_t bytes)
   return chargeBudget(codec_.budget, bytes, bytes_);
 }
 
-bool BlockReader::readEntry(BlockEntry &e)
+bool BlockReader::keepWhole(BlockEntry &e, const Body &body)
+{
+  if (!charge(body.bytes.size())) {
+    return false;
+  }
+  e.unknownTag = body.tag;
+  e.value = PropValue();
+  e.raw.resize<false>(body.bytes.size());
+  if (!body.bytes.empty()) {
+    memcpy(e.raw.data(), body.bytes.data(), body.bytes.size());
+  }
+  return true;
+}
+
+/* A List or Struct with refs: what is kept whole unless a bag takes it. */
+static bool hasRows(const BlockEntry &e, uint8_t tag)
+{
+  return !e.unknownTag && holdsParts(tag) && e.refs.size() > 0;
+}
+
+bool BlockReader::readEntry(BlockEntry &e, Body &from)
 {
   e.name = std::string(bytes_.str()).c_str();
   const uint8_t tag = bytes_.u8();
@@ -240,6 +286,8 @@ bool BlockReader::readEntry(BlockEntry &e)
   if (!bytes_.ok()) {
     return false;
   }
+  from.tag = tag;
+  from.bytes = raw;
   const auto keepRaw = [&]() {
     e.unknownTag = tag;
     e.value = PropValue();
@@ -253,15 +301,20 @@ bool BlockReader::readEntry(BlockEntry &e)
     return keepRaw();
   }
   BytesReader body(raw);
-  codec_.entry = &e;
+  codec_.begin(&e);
   e.value = readValueBody(body, ValueTag(tag), codec_);
-  codec_.entry = nullptr;
+  /* A list or struct reads each of its refs once, in order. */
+  const bool refsFit = codec_.inOrder && codec_.count == uint32_t(e.refs.size());
+  codec_.begin(nullptr);
   if (body.ok() && !body.atEnd()) {
     body.fail(StatusCode::InvalidArgument, "a value with bytes left over");
   }
   /* A list or struct with an item of a newer build's in it is kept whole, as an entry of
-   * an unknown tag is: dropping the item would shift the ones after it for good. */
-  if (holdsParts(tag) && body.status().code() == StatusCode::Unsupported) {
+   * an unknown tag is: dropping the item would shift the ones after it for good. So is
+   * one whose refs aren't what this build writes. */
+  if (holdsParts(tag) &&
+      (body.status().code() == StatusCode::Unsupported || (body.ok() && !refsFit)))
+  {
     return charge(raw.size()) && keepRaw();
   }
   bytes_.fail(body.status());
@@ -273,7 +326,8 @@ void BlockReader::entries(Vector<BlockEntry> &out)
   const uint32_t n = entryCount();
   for (uint32_t i = 0; i < n; i++) {
     BlockEntry e;
-    if (!readEntry(e)) {
+    Body body;
+    if (!readEntry(e, body) || (hasRows(e, body.tag) && !keepWhole(e, body))) {
       return;
     }
     out.append(std::move(e));
@@ -286,7 +340,10 @@ void BlockReader::entries(litestl::util::function<bool(BlockEntry &)> fn)
   for (uint32_t i = 0; i < n; i++) {
     const uint64_t left = codec_.budget ? *codec_.budget : 0;
     BlockEntry e;
-    if (!charge(sizeof(BlockEntry) * 4) || !readEntry(e)) {
+    Body body;
+    if (!charge(sizeof(BlockEntry) * 4) || !readEntry(e, body) ||
+        (hasRows(e, body.tag) && !keepWhole(e, body)))
+    {
       return;
     }
     if (!fn(e) && codec_.budget) {
@@ -327,6 +384,10 @@ static bool keptValue(const PropValue &from, const PropValue &to)
     }
     return true;
   }
+  if (from.type() == PropValue::Type::Pointer && to.type() == PropValue::Type::Pointer) {
+    /* A type narrowed to the def's target is no loss. */
+    return sameTarget(from.asPointer(), to.asPointer());
+  }
   if (from.type() == to.type()) {
     return from == to;
   }
@@ -360,11 +421,15 @@ static bool keptValue(const PropValue &from, const PropValue &to)
 }
 
 /* Sets the entry, unless the value would change. */
-static bool setExactly(PropertyBag &bag, BagRefs &refs, int at, const PropValue &value)
+static bool setExactly(const Runtime &rt,
+                       PropertyBag &bag,
+                       BagRefs &refs,
+                       int at,
+                       const PropValue &value)
 {
   const bool wasSet = refs.isSet(bag, at);
   const PropValue before = refs.value(bag, at);
-  if (!refs.setAt(bag, at, value).ok()) {
+  if (!refs.setAt(rt, bag, at, value).ok()) {
     return false;
   }
   if (keptValue(value, bag.value(at))) {
@@ -380,14 +445,20 @@ void BlockReader::bag(PropertyBag &bag, BagRefs &refs, Vector<BlockEntry> &unrea
   const uint32_t n = entryCount();
   for (uint32_t i = 0; i < n; i++) {
     BlockEntry e;
-    if (!readEntry(e)) {
+    Body body;
+    if (!readEntry(e, body)) {
       return;
     }
-    /* One ref for a pointer into a block, else none: anything more is a newer build's. */
+    /* One ref for a pointer into a block, and those a list or struct read; else none.
+     * Anything more is a newer build's. */
+    const bool rows = hasRows(e, body.tag);
     const bool plain =
-        !e.unknownTag && e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u);
+        !e.unknownTag && (rows || e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u));
     const int at = plain ? bag.indexOf(e.name.c_str()) : -1;
-    if (at < 0 || !setExactly(bag, refs, at, e.value)) {
+    if (at < 0 || !setExactly(lib_.runtime(), bag, refs, at, e.value)) {
+      if (rows && !keepWhole(e, body)) {
+        return;
+      }
       unread.append(std::move(e));
     }
   }

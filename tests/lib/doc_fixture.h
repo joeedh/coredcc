@@ -82,6 +82,22 @@ inline PropertyBag makeDocBag(const DocHost &host)
                             "stops", PropertyDef::structProp("stop", std::move(stop))))
                     .ok());
     test_assert(bag.add(PropertyDef::bytesProp("key")).ok());
+    /* Pointers kept inside a value: a list of them, a struct with one, a list of those. */
+    const PropertyDef link = PropertyDef::pointerProp("link", StructId::of("acme.Mesh"))
+                                 .access(PropAccess::Optional);
+    test_assert(bag.add(PropertyDef::listProp("links", link)).ok());
+    Vector<PropertyDef> pair;
+    pair.append(PropertyDef::pointerProp("a", StructId::of("acme.Mesh"))
+                    .access(PropAccess::Optional));
+    pair.append(PropertyDef::intProp("n"));
+    test_assert(bag.add(PropertyDef::structProp("pair", std::move(pair))).ok());
+    Vector<PropertyDef> row;
+    row.append(PropertyDef::pointerProp("to", StructId::of("acme.Mesh"))
+                   .access(PropAccess::Optional));
+    row.append(PropertyDef::floatProp("w"));
+    test_assert(bag.add(PropertyDef::listProp(
+                            "rows", PropertyDef::structProp("row", std::move(row))))
+                    .ok());
   }
   return bag;
 }

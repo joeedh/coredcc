@@ -5,6 +5,7 @@ coredcc_library(coredcc_props
     def.cc
     def_compound.cc
     kind.cc
+    pointer_walk.cc
     ref.cc
     unit_settings.cc
     units.cc
