@@ -3,7 +3,8 @@
  *
  *   node tools/bench.mjs scene_commands [-- [--count N] [--only PART]]
  *
- * One line per case, in ms. Parts: members, history, delete, transforms, chain, types. */
+ * One line per case, in ms. Parts: members, history, delete, deleteone, transforms, chain,
+ * types. deleteone ignores --count: it runs at 400, 1600 and 6400 objects. */
 #include "coredcc/api/ref_text.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/scene/builtins.h"
@@ -90,11 +91,11 @@ struct Doc {
   {
     must(lib->writeRef(obj(i).parent.cell(), lib->get(objects[size_t(above)])->id()));
   }
-  PropValue ids(int n, int step = 1)
+  PropValue ids(int n, int step = 1, int from = 0)
   {
     Vector<BlockId> out;
     for (int i = 0; i < n; i++) {
-      out.append(lib->get(objects[size_t(i * step)])->id());
+      out.append(lib->get(objects[size_t(from + i * step)])->id());
     }
     return blockList({out.data(), size_t(out.size())});
   }
@@ -191,6 +192,43 @@ void deleting(int count)
     const std::string name = "delete " + std::to_string(n);
     cycle(d, name, kDeleteObjectCommand, {{"objects", d.ids(n)}});
     cycle(d, name + " roots of 4", kDeleteObjectCommand, {{"objects", d.ids(n, 4)}});
+  }
+}
+
+/* One object deleted at a time, at several sizes: what one delete costs as the library
+ * grows (the relations-index plan's S0). Each line is the mean of `kDeletes` deletes. */
+void deletingOne(int)
+{
+  constexpr int kDeletes = 50;
+  for (int n : {400, 1600, 6400}) {
+    for (const bool evaluating : {false, true}) {
+      Doc d(n);
+      for (int i = 0; i < n; i++) {
+        if (i % 4) {
+          d.parent(i, i - 1);
+        }
+      }
+      if (evaluating) {
+        d.evaluate();
+        d.history->setMemoryBudget(1); /* each delete then evicts the one before */
+      }
+      double ms = 0;
+      for (int k = 0; k < kDeletes; k++) {
+        const int i = n - 3 - k * (n / kDeletes); /* i % 4 == 1: it has a child */
+        ms += timeOf([&] {
+          d.run(kDeleteObjectCommand, {{"objects", d.ids(1, 0, i)}});
+          if (evaluating) {
+            d.evaluate();
+          }
+        });
+      }
+      printf("  %-52s %10.4f\n",
+             (std::to_string(n) + " objects, one delete" +
+              (evaluating ? ", evaluated, budget of one" : ""))
+                 .c_str(),
+             ms / kDeletes);
+      fflush(stdout);
+    }
   }
 }
 
@@ -294,6 +332,7 @@ int main(int argc, char **argv)
   part("members", members, count);
   part("history", history, count);
   part("delete", deleting, count);
+  part("deleteone", deletingOne, 6400);
   part("transforms", transforms, count);
   part("chain", chains, std::min(4000, count));
   part("types", types, count);

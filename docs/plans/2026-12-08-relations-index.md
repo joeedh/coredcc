@@ -682,3 +682,41 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 - **Differential tests must expect error-path differences** after S4 (only candidates are read). → S4.
 
 **Disagreements:** none.
+
+## 10. What building found
+
+### S0 (2026-12-08): where one delete's time goes
+
+- **The bench:** `node tools/bench.mjs scene_commands -- --only deleteone`. Objects in chains of four; 50 deletes
+  of one object that has a parent and a child, at each size; the mean per delete, in ms, clang RelWithDebInfo.
+  The second line of each size evaluates the scene after each delete and runs under a history budget of one
+  byte, so each delete evicts the one before and destroys its blocks.
+
+  | Objects | One delete | Evaluated, budget of one |
+  |---|---|---|
+  | 400 | 0.26 | 0.33 |
+  | 1600 | 0.69 | 1.12 |
+  | 6400 | 2.66 | 5.11 |
+
+- **The phases**, measured once with temporary timers in `DeleteObjects::exec` (not committed). Mean ms per
+  delete; "rest" is the executor, the history and the timers' own printing.
+
+  | Objects | `deletePreview` | `children` | `KeptWorlds` | reparent | delete sub-command | rest | evaluate |
+  |---|---|---|---|---|---|---|---|
+  | 400 | 0.031 | 0.043 | 0.049 | 0.003 | 0.036 | 0.09 | 0.076 |
+  | 1600 | 0.127 | 0.164 | 0.180 | 0.003 | 0.120 | 0.10 | 0.303 |
+  | 6400 | 0.530 | 0.691 | 0.752 | 0.005 | 0.505 | 0.17 (0.55 with the budget) | 1.720 |
+
+- **What grows, as §3.3 said:** `deletePreview` (its `usersOf` rebuild), `children` and `KeptWorlds`, each
+  about 0.1 us per object. The delete sub-command grows too: reparenting the child writes a ref, which moves the
+  epoch, so the sub-command's own `deletePreview` rebuilds the relations a second time. With no child to
+  reparent (a first run of the bench), the sub-command stayed at 0.007-0.020 ms, because the cache from the
+  first preview was still current.
+- **Nothing else in the command grows:** the selection read and the reparent are flat; the rest moves from 0.09
+  to 0.17 ms.
+- **Under a budget the rest grows** (0.55 ms at 6400): each eviction destroys blocks, and `strongUsersOf`
+  and `noticeWeakLost` walk the library. S3 covers both.
+- **Evaluation is the largest O(n) cost of the realistic loop** (1.72 ms at 6400, more than any phase of the
+  command). It is C13's follow-up, not this plan's; it should be the next thing measured once S4 is in.
+- **Expected after S4:** the command's four growing phases near flat, so about 0.25 ms per delete at any size
+  without evaluation.
