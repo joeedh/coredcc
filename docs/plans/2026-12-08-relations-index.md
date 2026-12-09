@@ -31,6 +31,9 @@
   separate epoch for references) was considered and rejected.
 - **Memory is not a concern.** Blocks are coarse, so the index may keep a per-block copy of each block's
   outgoing references (a forward table) next to the reverse table.
+- **OQ1 and OQ11 settled as recommended** (2026-12-08): the two-argument `writeRef` stays through S5 and is then
+  removed, once forgedcc and UberTopo have moved; Transformables whose parent isn't a reported reference are found
+  through the fallback set of §4.7.
 
 ## 3. What exists today
 
@@ -606,7 +609,7 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 
 ## 8. Open questions
 
-- **OQ1** Remove the two-argument `writeRef` once forgedcc and UberTopo have moved, or keep it as the slow path
+- **OQ1** (settled 2026-12-08: as recommended) Remove the two-argument `writeRef` once forgedcc and UberTopo have moved, or keep it as the slow path
   for hosts? Recommendation: keep it through S5, then remove it, so a slow full rebuild can't hide.
 - **OQ2** `resolve.cc:820`'s safety net rescans the owner after every Pointer member `set`; for
   `scene.activeObject` through `setValue` that is O(n). Accept it, or let a member with a `cell` accessor promise
@@ -626,7 +629,7 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 - **OQ9** Attach and detach mark the block dirty, so attaching to a scene rescans the scene (forgedcc's
   `SceneView`). Deltas over the one attachment's refs are possible. Worth it?
 - **OQ10** (settled) `docs/index.md` lists this plan.
-- **OQ11** Transformables whose parent isn't a reported reference: keep the fallback set of §4.7 (recommended:
+- **OQ11** (settled 2026-12-08: the fallback set) Transformables whose parent isn't a reported reference: keep the fallback set of §4.7 (recommended:
   no host or test has to change, and a host that declares nothing behaves as today), or require every
   Transformable to report its parent through `forEachRef` and rewrite `test.Host` and the `Parented` override
   test? The second removes the per-type and override indexes, but turns a host's undeclared Transformable into

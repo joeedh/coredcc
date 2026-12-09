@@ -35,6 +35,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 14 | [Script inputs and `fromContext`](plans/2026-12-02-script-inputs.md) | O5–O6 | 13 | O5 done (`e0d4ea7`, 2026-12-07; the plan's §10 has what building found). O6 done (`521e020`, 2026-12-08; §10). The re-run plan's C2 and C3 can start. v6 (2026-12-05) answers review 5 | — |
 | 15 | [Re-run commands: blocks under redo slots, a locked context](plans/2026-12-02-rerun-determinism.md) | C1–C3; Track A, step 4 | C2 on 14 (O6) | C1 done (`3ba5424`, 2026-12-03); C2 and C3 wait on O6 | — |
 | 16 | [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md) | S1–S4 | — | S1 done (`16e1958`, 2026-12-03); S2 to S4 can start, unclaimed | — |
+| 17 | [Relations index](plans/2026-12-08-relations-index.md) | S0–S5 | — | draft 2 after one pressure test; OQ1 and OQ11 settled (2026-12-08). S0 claimed and in progress (2026-12-08) | — |
 
 ## Schedule of plans 13 to 16
 Scheduled 2026-12-02 by the session that owns Track A, at the owner's request through the session that wrote
