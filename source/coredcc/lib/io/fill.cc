@@ -89,7 +89,8 @@ LibraryFiller::addRecord(BlockId id, PlaceholderInfo info, BlockFlags flags, boo
     b.sourceName_ = std::move(info.sourceName);
     b.placeholderData_ = std::move(info.payload);
     b.flags_ = b.flags_ | flags;
-    lib_.setState(b, BlockState::Placeholder);
+    lib_.setState(h, BlockState::Placeholder);
+    lib_.relations_.markDirty(h); /* its rows are the file's now */
     return h;
   }
   Result<BlockHandle> h = lib_.addPlaceholder(id, std::move(info));
@@ -106,11 +107,13 @@ void LibraryFiller::addSlot(BlockHandle h, TypeId ns, int64_t key, const RefCell
     for (Datablock::Slot &s : b.slots_) {
       if (s.ns == ns && s.key == key) {
         s.cell = cell;
+        lib_.relations_.markDirty(h);
         return;
       }
     }
   }
   b.slots_.append(Datablock::Slot{ns, key, cell});
+  lib_.relations_.markDirty(h);
 }
 
 bool LibraryFiller::addOpaque(BlockHandle h, OpaqueAttachment attachment)
@@ -120,13 +123,24 @@ bool LibraryFiller::addOpaque(BlockHandle h, OpaqueAttachment attachment)
     return false;
   }
   b.addOpaque(std::move(attachment));
+  lib_.relations_.markDirty(h);
   return true;
 }
 
 void LibraryFiller::addAttachment(BlockHandle h, TypeId type, void *data)
 {
   lib_.rec(h)->attachments_.append(Datablock::Attachment{type, data});
+  lib_.relations_.markDirty(h);
   lib_.epoch_++;
+}
+
+void LibraryFiller::refsChanged(std::span<const BlockHandle> blocks)
+{
+  for (BlockHandle h : blocks) {
+    lib_.relations_.markDirty(h);
+  }
+  Library *lib = &lib_;
+  lib_.runOrDefer([lib]() { lib->epoch_++; });
 }
 
 Status LibraryFiller::ready(const Library &lib, const char *what)
@@ -196,7 +210,8 @@ void LibraryFiller::setSource(BlockHandle h, const string &source)
 Status LibraryFiller::setData(BlockHandle h, void *data, Status s)
 {
   Datablock &b = *lib_.rec(h);
-  lib_.setState(b, BlockState::Live);
+  lib_.setState(h, BlockState::Live);
+  lib_.relations_.markDirty(h);
   if (data) {
     lib_.adoptData(h, data, s.ok());
   }
@@ -205,7 +220,7 @@ Status LibraryFiller::setData(BlockHandle h, void *data, Status s)
     b.sourceName_ = string();
     b.sourceStored_ = false;
   } else {
-    lib_.setState(b, BlockState::Placeholder);
+    lib_.setState(h, BlockState::Placeholder);
     lib_.rt_.takeStickyError().ignore(); /* `s` says what went wrong first */
   }
   return s;
@@ -231,6 +246,7 @@ Status LibraryFiller::read(Library &lib,
   if (data) {
     lib.adoptData(h, data, s.ok());
   }
+  lib.relations_.markDirty(h);
   return s;
 }
 
@@ -268,7 +284,8 @@ bool LibraryFiller::fill(BlockHandle h)
   Status s = why(b);
   if (s.ok()) {
     BlockPayload payload = std::exchange(b.placeholderData_, BlockPayload());
-    lib_.setState(b, BlockState::Live);
+    lib_.setState(h, BlockState::Live);
+    lib_.relations_.markDirty(h);
     s = read(lib_, h, *lib_.types_.find(b.type_), payload, &budget_);
     if (s.ok()) {
       b.placeholderType_ = string();
@@ -277,7 +294,7 @@ bool LibraryFiller::fill(BlockHandle h)
       return true;
     }
     b.placeholderData_ = std::move(payload);
-    lib_.setState(b, BlockState::Placeholder);
+    lib_.setState(h, BlockState::Placeholder);
   }
   report_.issues.add(b.id_, b.name_.c_str(), std::move(s));
   return false;
@@ -345,6 +362,7 @@ int LibraryFiller::fillAttachments(BlockHandle h)
   } else {
     b.opaque_.reset();
   }
+  lib_.relations_.markDirty(h); /* readAttachment's, and opaque_ rewritten */
   return filled;
 }
 

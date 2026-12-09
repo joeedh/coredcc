@@ -193,14 +193,18 @@ void Library::doom(const Vector<BlockHandle> &blocks)
   if (blocks.size() == 0) {
     return;
   }
+  const bool settle = !busy();
   sweeping_ = true; /* the providers' Busy rules, as in a sweep */
+  if (settle) {
+    relations_.settle(); /* so the notices read current references */
+  }
   noticeWeakLost(blocks);
   sweeping_ = false;
   for (BlockHandle h : blocks) {
     Datablock *b = rec(h);
     byId_.remove(keyOf(b->id_));
     removed_++;
-    setState(*b, BlockState::Doomed);
+    setState(h, BlockState::Doomed);
     doomedCount_++;
   }
   /* destroyBlocks of nothing would return early: run what the notices deferred here. */
@@ -209,6 +213,10 @@ void Library::doom(const Vector<BlockHandle> &blocks)
 
 void Library::releaseDoomed()
 {
+  if (relations_.settling()) {
+    relations_.releaseLater(); /* a provider unpinned during a settle */
+    return;
+  }
   if (releasing_ || busy() || noCollect_ > 0) {
     return;
   }
@@ -232,7 +240,7 @@ void Library::releaseOneDoomed(BlockHandle h)
     b->id_ = id;
     byId_.add(keyOf(id), h);
     doomedCount_--;
-    setState(*b, BlockState::InHistory);
+    setState(h, BlockState::InHistory);
   } else {
     Vector<BlockHandle> one;
     one.append(h);

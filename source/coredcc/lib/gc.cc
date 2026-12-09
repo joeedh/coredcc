@@ -10,63 +10,23 @@ namespace coredcc {
 using litestl::util::Map;
 using litestl::util::Vector;
 
-void Library::buildRelations(Relations &out, Status &status) const
-{
-  out.clear();
-  forEach([&](BlockHandle user, const Datablock &) {
-    if (!status.ok()) {
-      return;
-    }
-    status = forEachRef(user, [&](RefCell &cell) {
-      if (cell.target.isNull()) {
-        return;
-      }
-      const BlockIdKey target = keyOf(clients_.canonical(cell.target));
-      Vector<BlockHandle> *users = out.lookup_ptr(target);
-      if (!users) {
-        out.add(target, Vector<BlockHandle>());
-        users = out.lookup_ptr(target);
-      }
-      if (users->size() == 0 || users->last() != user) {
-        users->append(user);
-      }
-    });
-  });
-}
-
 Vector<BlockHandle> Library::usersOf(BlockHandle target) const
 {
   const Datablock *t = rec(target);
   if (!t) {
     return {};
   }
-  if (relationsEpoch_ != epoch_) {
-    Status status;
-    buildRelations(relations_, status);
-    /* A failed enumeration isn't cached; the sticky error says why. */
-    relationsEpoch_ = status.ok() ? epoch_ : 0;
+  if (!busy()) {
+    relations_.settle(); /* busy: as of the last settle; the data may be half made */
   }
-  const Vector<BlockHandle> *users = relations_.lookup_ptr(keyOf(t->id_));
-  return users ? *users : Vector<BlockHandle>();
+  return relations_.usersOf(keyOf(clients_.canonical(t->id_)));
 }
 
-bool Library::sameRelations(const Relations &a, const Relations &b)
+Status Library::auditRelations() const
 {
-  if (a.size() != b.size()) {
-    return false;
-  }
-  for (auto &pair : a) {
-    const Vector<BlockHandle> *other = b.lookup_ptr(pair.key);
-    if (!other || other->size() != pair.value.size()) {
-      return false;
-    }
-    for (int i = 0; i < int(other->size()); i++) {
-      if ((*other)[i] != pair.value[i]) {
-        return false;
-      }
-    }
-  }
-  return true;
+  CDCC_TRY(busyIfSweeping("auditRelations"));
+  relations_.settle();
+  return relations_.audit();
 }
 
 void Library::endNoCollect()
@@ -88,7 +48,8 @@ Result<int> Library::collect()
                          "collect: a sticky error is pending; take it first");
   }
   renormalizeIds();
-  /* Providers' forEachRef runs during mark: library calls from it are Busy too. */
+  /* Providers' forEachRef runs during the settle and the mark: library calls from it are
+   * Busy too. */
   collecting_ = true;
   struct ClearOnExit {
     bool &flag;
@@ -104,18 +65,14 @@ Result<int> Library::collect()
     return sticky.ok() ? s : sticky;
   };
 
-  if (audit_ && relationsEpoch_ == epoch_) {
-    Relations fresh;
-    Status status;
-    buildRelations(fresh, status);
-    if (!status.ok()) {
-      return providerFailure(status);
+  if (audit_) {
+    relations_.settle();
+    if (rt_.hasStickyError()) {
+      return rt_.takeStickyError(); /* a rescan failed: no enumeration can be trusted */
     }
-    if (!sameRelations(fresh, relations_)) {
-      return Status::error(
-          StatusCode::Internal,
-          "collect: the relations cache is stale: a reference was written "
-          "without Library::writeRef or noteRefsChanged");
+    if (Status s = relations_.audit(); !s.ok()) {
+      return providerFailure(
+          Status::error(s.code(), ("collect: " + std::string(s.message())).c_str()));
     }
   }
 
@@ -223,7 +180,11 @@ void Library::destroyBlocks(const Vector<BlockHandle> &garbage)
   if (garbage.size() == 0) {
     return;
   }
-  sweeping_ = true;
+  const bool settle = !busy();
+  sweeping_ = true; /* providers called by the settle see the sweep's Busy rules */
+  if (settle) {
+    relations_.settle(); /* so the notices read current references */
+  }
   /* Phase 1a: tell survivors that hold weak refs into the garbage. */
   noticeWeakLost(garbage);
   /* Phase 1b: sever every reference out of the garbage, so no destroy reaches another
@@ -246,6 +207,7 @@ void Library::destroyBlocks(const Vector<BlockHandle> &garbage)
       AttachmentProvider p = attachmentTypes_.find(a.type)->provider.get();
       p.destroy(a.data);
     }
+    relations_.remove(h); /* by its forward table: its cells are severed */
     if (b->state_ == BlockState::Doomed) {
       doomedCount_--; /* its id may be another record's */
     } else {

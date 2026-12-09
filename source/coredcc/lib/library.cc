@@ -69,6 +69,7 @@ Library::Library(Runtime *rt)
 Library::~Library()
 {
   token_->lib = nullptr; /* LibraryRefs and LibraryPins are dead from here on */
+  relations_.disable();
   Vector<BlockHandle> all;
   pool_.forEach([&all](BlockHandle h, Datablock &) { all.append(h); });
   destroyBlocks(all);
@@ -108,6 +109,7 @@ Library::addRecord(TypeId type, BlockId id, std::string_view name, void *clientD
   b->name_ = toLs(name);
   b->clientData_ = clientData;
   byId_.add(keyOf(id), h);
+  relations_.markDirty(h);
   epoch_++;
   if (BlockLatch *latch = rt_.blockLatch()) {
     latch->blockMade(*this, id);
@@ -254,7 +256,7 @@ Status Library::markDeleted(BlockHandle h)
     return wrongState(*b, "markDeleted", BlockState::Live);
   }
   b->deletedFrom_ = b->state_;
-  setState(*b, BlockState::InHistory);
+  setState(h, BlockState::InHistory);
   return Status();
 }
 
@@ -268,7 +270,7 @@ Status Library::restoreFromHistory(BlockHandle h)
   if (b->state_ != BlockState::InHistory) {
     return wrongState(*b, "restoreFromHistory", BlockState::InHistory);
   }
-  setState(*b, b->deletedFrom_);
+  setState(h, b->deletedFrom_);
   revived(h);
   return Status();
 }
@@ -283,8 +285,26 @@ void Library::revived(BlockHandle h)
   }
 }
 
-Status Library::hostChanged(Datablock &b, const char *op, BlockState from, BlockState to)
+void Library::setState(BlockHandle h, BlockState state)
 {
+  Datablock &b = *rec(h);
+  const BlockState wasState = b.state_;
+  const bool wasPlaceholder = b.dataState() == BlockState::Placeholder;
+  b.state_ = state;
+  b.stateChanges_++;
+  epoch_++;
+  if (state == BlockState::Doomed) {
+    relations_.remove(h); /* Doomed records aren't enumerated */
+  } else if (wasState == BlockState::Doomed ||
+             wasPlaceholder != (b.dataState() == BlockState::Placeholder))
+  {
+    relations_.markDirty(h); /* back, or now the provider's refs or the rows */
+  }
+}
+
+Status Library::hostChanged(BlockHandle h, const char *op, BlockState from, BlockState to)
+{
+  Datablock &b = *rec(h);
   if (b.state_ == BlockState::Placeholder && b.adoption_) {
     /* Its data was taken out by unadopt, and may come back. */
     if (Datablock *k = rec(b.adoption_->kept); k && k->deletedFrom_ == from) {
@@ -297,31 +317,33 @@ Status Library::hostChanged(Datablock &b, const char *op, BlockState from, Block
   }
   if (b.state_ == BlockState::InHistory) {
     b.deletedFrom_ = to;
-    setState(b, BlockState::InHistory); /* a transition of its data */
+    setState(h, BlockState::InHistory); /* a transition of its data */
   } else {
-    setState(b, to);
+    setState(h, to);
   }
+  /* A host provider may report differently while its data is gone. */
+  relations_.markDirty(h);
   return Status();
 }
 
 Status Library::onHostDestroyed(BlockId id)
 {
   CDCC_TRY(busyIfSweeping("onHostDestroyed"));
-  Datablock *b = rec(find(id));
-  if (!b) {
+  const BlockHandle h = find(id);
+  if (!rec(h)) {
     return noBlock("onHostDestroyed");
   }
-  return hostChanged(*b, "onHostDestroyed", BlockState::Live, BlockState::Detached);
+  return hostChanged(h, "onHostDestroyed", BlockState::Live, BlockState::Detached);
 }
 
 Status Library::onHostRestored(BlockId id)
 {
   CDCC_TRY(busyIfSweeping("onHostRestored"));
-  Datablock *b = rec(find(id));
-  if (!b) {
+  const BlockHandle h = find(id);
+  if (!rec(h)) {
     return noBlock("onHostRestored");
   }
-  CDCC_TRY(hostChanged(*b, "onHostRestored", BlockState::Detached, BlockState::Live));
+  CDCC_TRY(hostChanged(h, "onHostRestored", BlockState::Detached, BlockState::Live));
   revived(find(id));
   return Status();
 }
@@ -374,12 +396,14 @@ Status Library::writeRef(RefCell &cell, BlockId target)
   }
   cell.target = target.isNull() ? target : clients_.canonical(target);
   cell.cache = find(cell.target);
+  relations_.setFull(); /* whose cell it is isn't known */
   epoch_++;
   return Status();
 }
 
 void Library::noteRefsChanged()
 {
+  relations_.setFull();
   runOrDefer([this]() { epoch_++; });
 }
 
@@ -403,13 +427,17 @@ Library::setSlot(BlockHandle owner, TypeId ns, int64_t key, BlockId target, RefK
       slot = &s;
     }
   }
-  if (!slot) {
+  detail::RelationsIndex::Cell before;
+  if (slot) {
+    before = {slot->cell.target, slot->cell.kind};
+  } else {
     b->slots_.append(Datablock::Slot{ns, key, RefCell(kind)});
     slot = &b->slots_.last();
   }
   slot->cell.kind = kind;
   slot->cell.target = target.isNull() ? target : clients_.canonical(target);
   slot->cell.cache = find(slot->cell.target);
+  relations_.change(owner, before, {slot->cell.target, kind});
   epoch_++;
   return Status();
 }
@@ -437,7 +465,9 @@ Status Library::removeSlot(BlockHandle owner, TypeId ns, int64_t key)
   }
   for (int i = 0; i < int(b->slots_.size()); i++) {
     if (b->slots_[i].ns == ns && b->slots_[i].key == key) {
+      const RefCell gone = b->slots_[i].cell;
       b->slots_.remove_at(i);
+      relations_.change(owner, {gone.target, gone.kind}, {});
       epoch_++;
       return Status();
     }
@@ -614,6 +644,7 @@ Status Library::attach(BlockHandle h, TypeId type, void *data)
                          "attach: the block has this attachment");
   }
   b->attachments_.append(Datablock::Attachment{type, data});
+  relations_.markDirty(h);
   epoch_++;
   return Status();
 }
@@ -629,6 +660,7 @@ Result<void *> Library::detach(BlockHandle h, TypeId type)
     if (b->attachments_[i].type == type) {
       void *data = b->attachments_[i].data;
       b->attachments_.remove_at(i);
+      relations_.markDirty(h);
       epoch_++;
       return data;
     }
@@ -660,6 +692,7 @@ Result<OpaqueAttachment> Library::detachOpaque(BlockHandle h, TypeId type)
       if (b->opaque_->size() == 0) {
         b->opaque_.reset();
       }
+      relations_.markDirty(h);
       epoch_++;
       return out;
     }
@@ -683,6 +716,7 @@ Status Library::attachOpaque(BlockHandle h, OpaqueAttachment attachment)
                          "attachOpaque: the block has this attachment");
   }
   b->addOpaque(std::move(attachment));
+  relations_.markDirty(h);
   epoch_++;
   return Status();
 }
@@ -710,6 +744,7 @@ void Library::adoptData(BlockHandle h, void *data, bool keep)
     return;
   }
   b->clientData_ = data;
+  relations_.markDirty(h);
   epoch_++;
   if (keep) {
     return;

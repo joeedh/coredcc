@@ -11,6 +11,7 @@
 #include "coredcc/lib/block.h"
 #include "coredcc/lib/id_key.h"
 #include "coredcc/lib/registry.h"
+#include "coredcc/lib/relations.h"
 
 #include "litestl/util/function.h"
 #include "litestl/util/map.h"
@@ -180,10 +181,13 @@ public:
   {
     return data(resolveRef(cell));
   }
-  /** Sets `cell`'s target and bumps the epoch. A Strong cell can't be set to null. */
+  /** Sets `cell`'s target and bumps the epoch. A Strong cell can't be set to null. It
+   * doesn't say whose cell it is, so the relations index is rebuilt whole at its next
+   * read: O(every reference in the library). */
   Status writeRef(RefCell &cell, BlockId target);
   /** Bumps the epoch after references changed without writeRef (a journal undo, a
-   * snapshot restore, a host transaction). */
+   * snapshot restore, a host transaction). Anything may have changed, so the relations
+   * index is rebuilt whole at its next read: O(every reference in the library). */
   void noteRefsChanged();
   uint64_t epoch() const
   {
@@ -230,8 +234,21 @@ public:
   Status forEachRef(BlockHandle h, litestl::util::function<void(RefCell &)> fn) const;
   /** The references in the block's data alone, as its provider reports them. */
   Status forEachDataRef(BlockHandle h, litestl::util::function<void(RefCell &)> fn) const;
-  /** Blocks with a reference (of any kind) to `target`. Cached by epoch. */
+  /** Blocks with a reference (of any kind) to `target`, by ascending handle index. From
+   * the relations index, which is brought up to date first unless the library is busy
+   * (then it answers as of the last time it was). */
   litestl::util::Vector<BlockHandle> usersOf(BlockHandle target) const;
+  /**
+   * Compares the relations index with a fresh enumeration of every record that isn't
+   * Doomed. Internal when they differ, naming a block whose report was missing. Busy
+   * while the library is. collect() runs it while auditsRelations().
+   */
+  Status auditRelations() const;
+  /** What the relations index did, for tests and benchmarks. */
+  const RelationsStats &relationsStats() const
+  {
+    return relations_.stats();
+  }
 
   /* ---- interfaces ---- */
 
@@ -316,8 +333,9 @@ public:
    *
    * Busy while a no-collect scope is open, or during a sweep. A sticky Runtime error
    * after a provider call (a foreign forEachRef that threw) aborts before anything is
-   * destroyed, and is returned. With the relations audit on, a stale relations cache (a
-   * reference written without the library seeing it) is an Internal error.
+   * destroyed, and is returned. With the relations audit on, a stale relations index (a
+   * reference written without the library seeing it) is an Internal error
+   * (auditRelations).
    *
    * Errors from the deferred destruction of Doomed blocks have no caller to go to. They
    * don't become the Runtime's sticky error: the next collect() returns them, after its
@@ -330,8 +348,8 @@ public:
     noCollect_++;
   }
   void endNoCollect();
-  /** Check the relations cache against a fresh enumeration in collect(). On by default
-   * in debug builds. */
+  /** Check the relations index against a fresh enumeration in collect(), and remember
+   * the first report that contradicts it. On by default in debug builds. */
   void setAuditRelations(bool on)
   {
     audit_ = on;
@@ -373,6 +391,7 @@ public:
 
 private:
   friend class detail::LibraryFiller;
+  friend class detail::RelationsIndex;
 
   Datablock *rec(BlockHandle h)
   {
@@ -402,19 +421,12 @@ private:
   Status busyIfSweeping(const char *what) const;
   /** Runs `fn` now, or after the sweep if one is running. */
   void runOrDefer(litestl::util::function<void()> fn);
-  using Relations = litestl::util::Map<BlockIdKey, litestl::util::Vector<BlockHandle>>;
-  static bool sameRelations(const Relations &a, const Relations &b);
-  void buildRelations(Relations &out, Status &status) const;
   /** Two-phase destruction of `garbage` (see collect). */
   void destroyBlocks(const litestl::util::Vector<BlockHandle> &garbage);
   /** Tells weak users outside `lost` that its blocks go. Doomed ones were told before. */
   void noticeWeakLost(const litestl::util::Vector<BlockHandle> &lost);
-  void setState(Datablock &b, BlockState state)
-  {
-    b.state_ = state;
-    b.stateChanges_++;
-    epoch_++;
-  }
+  /** Also tells the relations index where the block's enumeration changes. */
+  void setState(BlockHandle h, BlockState state);
   /** A Live, Detached or Placeholder block with a Strong ref to `id`, or null. */
   const Datablock *strongUserOf(BlockId id) const;
   /** For each block with a Strong user outside the history, that user. */
@@ -422,7 +434,7 @@ private:
   strongUsersOf(std::span<const BlockHandle> blocks) const;
   void doom(const litestl::util::Vector<BlockHandle> &blocks);
   /** onHostDestroyed and onHostRestored: the data's state goes from `from` to `to`. */
-  Status hostChanged(Datablock &b, const char *op, BlockState from, BlockState to);
+  Status hostChanged(BlockHandle h, const char *op, BlockState from, BlockState to);
   /** Destroys the Doomed blocks that lost their last Host pin, unless the library is busy
    * or in a no-collect scope. */
   void releaseDoomed();
@@ -472,8 +484,8 @@ private:
   litestl::util::Vector<Status> deferredErrors_;
   int deferredErrorCount_ = 0;
 
-  mutable uint64_t relationsEpoch_ = 0;
-  mutable Relations relations_;
+  /** Who references whom (lib/relations.h). Settled from const readers. */
+  mutable detail::RelationsIndex relations_{*this};
 };
 
 template <class T, RefKind K> T *TypedRef<T, K>::get(const Library &lib) const

@@ -77,7 +77,7 @@ Result<BlockHandle> Library::adopt(BlockHandle h,
   b->type_ = type.id;
   b->name_ = std::string(name).c_str();
   b->clientData_ = clientData;
-  setState(*b, BlockState::Live); /* the provider reports the references now */
+  setState(h, BlockState::Live); /* the provider reports the references now */
   if (BlockLatch *latch = rt_.blockLatch()) {
     latch->blockMade(*this, b->id_);
   }
@@ -144,7 +144,8 @@ Result<BlockHandle> Library::unadopt(BlockHandle h)
     k->pins_[int(PinKind::Host)]++; /* whoever pinned the block holds its data */
     b->adoption_->lent.append(kept);
   }
-  setState(*b, BlockState::Placeholder);
+  /* Into Placeholder marks it dirty: its rows, slots and attachments are back. */
+  setState(h, BlockState::Placeholder);
   return kept;
 }
 
@@ -195,9 +196,10 @@ Status Library::readopt(BlockHandle h, BlockHandle kept)
   const BlockState state = k->deletedFrom_;
   b->adoption_->kept = BlockHandle();
   b->adoption_->dropLent(kept);
-  pool_.destroy(kept); /* the record alone: its data is the block's again */
+  pool_.destroy(kept); /* the record alone (never indexed: it was made Doomed) */
   doomedCount_--;
-  setState(*b, state);
+  setState(h, state);
+  relations_.markDirty(h); /* its data, slots and attachments are back */
   return Status();
 }
 

@@ -103,6 +103,7 @@ coredcc_test(test_lib_type_aliases SOURCES lib/test_type_aliases.cc DEPS coredcc
 coredcc_test(test_lib_io_review_save SOURCES lib/test_io_review_save.cc DEPS coredcc_lib)
 coredcc_test(test_lib_adopt SOURCES lib/test_adopt.cc DEPS coredcc_lib)
 coredcc_test(test_lib_library_hostile SOURCES lib/test_library_hostile.cc DEPS coredcc_lib)
+coredcc_test(test_lib_relations_index SOURCES lib/test_relations_index.cc DEPS coredcc_lib)
 coredcc_test(test_api_ref_text SOURCES api/test_ref_text.cc DEPS coredcc_api)
 coredcc_test(test_api_library_io SOURCES api/test_library_io.cc DEPS coredcc_api)
 coredcc_test(test_api_resolve SOURCES api/test_resolve.cc DEPS coredcc_api)

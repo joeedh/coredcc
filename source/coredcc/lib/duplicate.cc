@@ -210,7 +210,7 @@ private:
         return naming(*lib_.get(h), s);
       }
     }
-    lib_.noteRefsChanged();
+    filler_.refsChanged(std::span<const BlockHandle>(made_.data(), size_t(made_.size())));
     return Status();
   }
 

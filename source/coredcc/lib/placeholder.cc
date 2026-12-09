@@ -98,8 +98,10 @@ Status Library::relinkRef(BlockHandle h, int index, BlockId target, TypeId attac
                          "relinkRef: no such row in the ref table");
   }
   RefCell &row = (*rows)[index];
+  const BlockId before = row.target;
   row.target = target.isNull() ? target : clients_.canonical(target);
   row.cache = BlockHandle();
+  relations_.change(h, {before, row.kind}, {row.target, row.kind});
   epoch_++;
   return Status();
 }

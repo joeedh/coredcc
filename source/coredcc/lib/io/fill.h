@@ -52,6 +52,9 @@ public:
   /** False if the block has one of its type. */
   bool addOpaque(BlockHandle h, OpaqueAttachment attachment);
   void addAttachment(BlockHandle h, TypeId type, void *data);
+  /** The references of these records changed in place (a duplicate's remap): they are
+   * enumerated again at the relations index's next read. */
+  void refsChanged(std::span<const BlockHandle> blocks);
   /** Copies the extension of the block's file record. */
   void setExtension(BlockHandle h, std::span<const uint8_t> bytes);
   /** Where a placeholder came from, for messages. A source that was stored stays. */
