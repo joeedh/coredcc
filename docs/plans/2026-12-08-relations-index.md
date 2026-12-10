@@ -720,3 +720,37 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
   command). It is C13's follow-up, not this plan's; it should be the next thing measured once S4 is in.
 - **Expected after S4:** the command's four growing phases near flat, so about 0.25 ms per delete at any size
   without evaluation.
+
+### S1 (2026-12-09, `3e7890f`): the index behind the existing API
+
+- **Built:** `detail::RelationsIndex` (`lib/relations.h`, `relations.cc`): forward counts by kind, reverse sets,
+  dirty list, `full_`, client generation, settle guard and queue, remembered underflows, stats. `usersOf` reads it;
+  `auditRelations()` and `relationsStats()` are public; `collect()` audits whenever `audit_` is on. Library-internal
+  writers report: `setSlot`, `removeSlot` and `relinkRef` by delta; attach kinds, `adoptData`, `addRecord`,
+  `hostChanged`, `readopt`, `LibraryFiller` and duplicate's remap by dirty mark; `setState` handles Doomed and
+  Placeholder crossings. Outside lib, every write still sets `full_` until S2a and S2b.
+- **Tests:** `tests/lib/test_relations_index.cc` drives the Library directly; after each op the audit passes, no full
+  build ran, and the delta and rescan counts are as expected. 17 deliberate faults in the index were each caught.
+- **Gates:** pre-commit 209; wasm-st-debug 205; clang debug 211. native-msvc-debug 207 of 208: only
+  `test_layout_validate`'s 20 s limit failed (43-49 s), in 4 of 5 runs; master's build failed it 3 times in 5 under
+  the same load, and the layout code doesn't touch references.
+- **Where building corrected the design:**
+  - **§4.5, reports during a settle:** queued as dirty marks, not deltas. A queued delta double-counts when the settle
+    enumerates the owner after the change; the re-entry test hit it.
+  - **§4.5, internal settle points:** `collect()`, `destroyBlocks` and `doom` settle after `collecting_` or
+    `sweeping_` is set, not before: `test_lib_library` B11 and `test_graph_lifetime` require providers to see Busy
+    during `collect()`. These settles are skipped while loading; public `usersOf` doesn't settle while busy.
+  - **`collect()`** returns a sticky error raised by its settle before auditing; otherwise a set sticky error hides
+    later provider failures and the mark phase sweeps what it shouldn't (two existing tests caught it).
+  - **A full rebuild** builds new tables and swaps them in at the end, so a reader called back during it gets the
+    last settled index. A settle runs at most four rounds to apply what was queued during it. A failed rescan is not
+    retried within the same settle.
+  - **The index starts empty with `full_` false:** every record goes through `addRecord`, which marks it dirty.
+  - **§4.3, the generation check** is defence in depth: a false underflow is always followed by the full rebuild the
+    generation change forces, which clears it. A test asserts that no delta is applied after an alias appears.
+  - **§4.3, `adopt` and `unadopt`** need no explicit mark: they always cross Placeholder in `setState`. Only `readopt`
+    does. Duplicate's remap mark is redundant in practice (the made blocks are still dirty) but kept, per D11.
+  - **`auditRelations()`** returns a remembered underflow once; the block is already dirty, so the index repairs
+    itself. Its message keeps the word "stale" (`test_relations_audit` checks it).
+- **New cost:** `destroyBlocks` and `doom` settle at their start, so a pending full rebuild is paid there rather than
+  at the next `usersOf`.
