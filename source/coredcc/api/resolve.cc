@@ -777,6 +777,14 @@ Result<PropertyDef> getMeta(Context &ctx, std::string_view path)
 
 namespace {
 
+/* The owner's references may have changed: a runtime owner has none in the Library. */
+void noteOwnerRefs(Context &ctx, const OwnerKey &owner)
+{
+  if (Library *lib = ctx.library(); lib && owner.kind == OwnerKey::Kind::Block) {
+    lib->noteRefsChanged(lib->find(owner.block));
+  }
+}
+
 Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 {
   const ApiMember &m = *rp.member;
@@ -816,9 +824,8 @@ Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
     }
   }
   CDCC_TRY(m.pointer().set(rp.ptr, ctx, target));
-  if (ctx.library()) {
-    ctx.library()->noteRefsChanged();
-  }
+  /* A safety net: the setter may have written the cell without reporting it. */
+  noteOwnerRefs(ctx, rp.canonical.owner);
   return Status();
 }
 
@@ -921,8 +928,8 @@ writeAt(Context &ctx, const ResolvedPath &rp, const PropValue &value, bool check
       CDCC_TRY(detail::checkKeptTargets(ctx, def, m.name(), *v, *stored));
     }
     CDCC_TRY(m.value().set(rp.ptr, ctx, *v));
-    if (pointers && ctx.library()) {
-      ctx.library()->noteRefsChanged();
+    if (pointers) {
+      noteOwnerRefs(ctx, rp.canonical.owner);
     }
   }
   ctx.runtime().ext<ChangeBus>().notify(rp.canonical.owner, m.name());

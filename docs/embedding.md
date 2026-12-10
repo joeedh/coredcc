@@ -202,7 +202,8 @@ coredcc adds one global of its own, in N-API addons only:
     the block that has the Spatial). Its kinds are the change's aspects, so a kernel that asked for the
     positions doesn't run for a selection: name all that changed;
   - a move of the Library's epoch: creating, deleting and restoring blocks, `onHostDestroyed` and
-    `onHostRestored`, `writeRef` and `noteRefsChanged`, overrides. A block's data pointer may change only
+    `onHostRestored`, reports of references (`writeRef`, `noteRefAdded`, `noteRefRemoved`,
+    `noteRefsChanged`; see "References between blocks"), overrides. A block's data pointer may change only
     between the two host calls.
   If a graph's result is old, `GraphInstance::setIncremental(false)` says whether a notification is missing.
   If a scene's is, `SceneSettings::incremental = false` does the same: evaluateScene then evaluates every
@@ -415,13 +416,41 @@ A block type may keep a list or struct with pointers to other blocks inside, as 
 - **Set the property only through the `BagRefs`.** A bag that was set behind it fails the block's save.
 - **Give the member three accessors:** `get` is `BagRefs::liveValue`, `getStored` is `BagRefs::value`, and
   `set` is `BagRefs::setAt` with the Runtime, which takes a pointer typed as a subtype of the target.
-- **Call `Library::noteRefsChanged`** after a write that doesn't go through `setValue`, which calls it.
+- **Call `Library::noteRefsChanged(block)`** after a write that doesn't go through `setValue`, which calls it.
 - **Read and write the block** with `BlockReader::bag` and `BlockWriter::bag`. `BlockReader::entries` hands
   out an entry with pointers inside as bytes.
 - **In an undo handler of the host's own,** read the value with `getStoredValue` and put it back with
   `setStoredValue`: the live view has lost the links to deleted blocks.
 - **A member of an owner that isn't a block** (a tool) has no cells: its links are weak, and its getter
   leaves out what doesn't resolve.
+
+## References between blocks
+The Library keeps an index of who references whom, which deleting, the garbage collector and the history
+read. It is kept current from reports, not rebuilt, so every change of a cell that a block's `forEachRef`
+reports is reported, naming that block (its owner):
+- **`writeRef(owner, cell, target)`** for a cell the owner reports now. O(1).
+- **A cell that joins a list:** set it with `initRef(cell, target)`, which reports nothing, and once it is in the
+  list, `noteRefAdded(owner, cell)`. When one leaves, `noteRefRemoved(owner, cell)` with the target and kind it
+  had. O(1) each.
+- **`noteRefsChanged(owner)`** (or a span of owners) when the owner's cells changed in ways you don't itemize:
+  written directly, or restored by your own undo. The owner's references are enumerated again at the next read,
+  which costs as many as it has.
+- **A null owner** says that no block reports the cell (a struct of a runtime owner, a graph that isn't a
+  block's data): the cell is written and the index is left alone.
+- Every report but `initRef` moves the epoch.
+- **Without an owner,** `writeRef(cell, target)` and `noteRefsChanged()` still work, but the whole index is
+  rebuilt at its next read: O(every reference in the library). Move to the owner forms: the two-argument
+  `writeRef` will be removed once hosts have moved. `SnapshotUndo` still calls `noteRefsChanged()` after a
+  restore, since a snapshot doesn't say what it touched. A `DelegatedUndo` that changes references reports them.
+- **What the Library does itself is reported already:** slots, ref tables, attachments, creating, loading,
+  appending and duplicating blocks, and the commands and datapaths of coredcc's own types.
+- **A Transformable's parent** should be a reference that `forEachRef` reports, as coredcc's Object's is.
+  Today the commands that look for an object's children ask every Live block; once they read the index,
+  blocks of a type whose parent isn't a reported reference will be found through a slower fallback that
+  scans every block of such types (docs/plans/2026-12-08-relations-index.md, §4.7).
+- **To find a missing report,** call `Library::auditRelations()`: it compares the index with a fresh
+  enumeration, and names a block whose report was missing. `collect()` runs it while `auditsRelations()`,
+  which is on by default in debug builds; tests turn it on with `setAuditRelations(true)`.
 
 ## Optional properties (migrating to optional-props O3)
 coredcc has one absent value, `Undefined`, and only a property marked `PropAccess::Optional` may hold it

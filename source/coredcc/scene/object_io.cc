@@ -221,20 +221,64 @@ bool Object::upgrade(const TransformType &type, Vector<BlockEntry> &entries)
   return s.ok();
 }
 
-void Object::resolve()
+namespace {
+
+/* Whether the two have the same references, in order. */
+bool sameRefs(const Vector<BlockEntry> &a, const Vector<BlockEntry> &b)
 {
+  Vector<const RefCell *> x, y;
+  for (const BlockEntry &e : a) {
+    for (const RefCell &c : e.refs) {
+      x.append(&c);
+    }
+  }
+  for (const BlockEntry &e : b) {
+    for (const RefCell &c : e.refs) {
+      y.append(&c);
+    }
+  }
+  if (x.size() != y.size()) {
+    return false;
+  }
+  for (int i = 0; i < int(x.size()); i++) {
+    if (!(x[i]->target == y[i]->target) || x[i]->kind != y[i]->kind) {
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+bool Object::resolve()
+{
+  return resolveFile(false);
+}
+
+bool Object::resolveFile(bool keepRefs)
+{
+  if (!fileOfType() || !file_->pending || file_->upgradeFailed) {
+    return false;
+  }
   const TransformType *type = rt_->ext<TransformRegistry>().find(type_);
-  if (!fileOfType() || !file_->pending || file_->upgradeFailed || !type) {
-    return;
+  if (!type) {
+    return false;
   }
   Vector<BlockEntry> entries = file_->unread;
-  if (upgrade(*type, entries)) {
-    channels = detail::takeChannels(*type, entries);
-    file_->unread = std::move(entries);
-    file_->pending = false;
-    takeLocks(type);
-    dropFileData(true);
+  if (!upgrade(*type, entries)) {
+    return false;
   }
+  ChannelBlock read = detail::takeChannels(*type, entries);
+  const bool changed = !sameRefs(file_->unread, entries);
+  if (changed && keepRefs) {
+    return false;
+  }
+  channels = std::move(read);
+  file_->unread = std::move(entries);
+  file_->pending = false;
+  takeLocks(type);
+  dropFileData(true);
+  return changed;
 }
 
 /* Those that are in the file's locks and that this build knows. */

@@ -29,20 +29,22 @@ Object &self(const PointerRef &p)
   return *static_cast<Object *>(p.data);
 }
 
-Status setCell(Context &ctx, RefCell &cell, const PointerRef &target)
-{
-  if (!target.isNull() && target.owner.kind != OwnerKey::Kind::Block) {
-    return Status::error(StatusCode::TypeMismatch, "the target isn't a block");
-  }
-  return ctx.library()->writeRef(cell, target.isNull() ? BlockId() : target.owner.block);
-}
-
 /* The block of an instance, of any struct. */
 BlockHandle blockOf(const PointerRef &p, Context &ctx)
 {
   return ctx.library() && p.owner.kind == OwnerKey::Kind::Block
              ? ctx.library()->find(p.owner.block)
              : BlockHandle();
+}
+
+/* Writes a cell of `p`'s block. */
+Status setCell(Context &ctx, const PointerRef &p, RefCell &cell, const PointerRef &target)
+{
+  if (!target.isNull() && target.owner.kind != OwnerKey::Kind::Block) {
+    return Status::error(StatusCode::TypeMismatch, "the target isn't a block");
+  }
+  return ctx.library()->writeRef(
+      blockOf(p, ctx), cell, target.isNull() ? BlockId() : target.owner.block);
 }
 
 /* What the block's Transformable says. An exception stays sticky: whoever reads gets it.
@@ -134,7 +136,7 @@ ApiStruct sceneObjectStruct()
     }
     CDCC_TRY(checkParent(p, ctx, target));
     CDCC_TRY(r.iface.setParentId(target.isNull() ? BlockId() : target.owner.block));
-    ctx.library()->noteRefsChanged();
+    ctx.library()->noteRefsChanged(blockOf(p, ctx));
     return Status();
   };
   st.addPointer(
@@ -215,7 +217,7 @@ ApiStruct objectStruct()
   };
   parent.set = [](const PointerRef &p, Context &ctx, const PointerRef &target) {
     CDCC_TRY(checkParent(p, ctx, target));
-    return setCell(ctx, self(p).parent.cell(), target);
+    return setCell(ctx, p, self(p).parent.cell(), target);
   };
   parent.cell = [](const PointerRef &p, Context &) { return &self(p).parent.cell(); };
   st.addPointer(
@@ -229,7 +231,7 @@ ApiStruct objectStruct()
                          : PointerRef();
   };
   data.set = [](const PointerRef &p, Context &ctx, const PointerRef &target) {
-    return setCell(ctx, self(p).data.cell(), target);
+    return setCell(ctx, p, self(p).data.cell(), target);
   };
   data.cell = [](const PointerRef &p, Context &) { return &self(p).data.cell(); };
   st.addPointer(
@@ -240,7 +242,9 @@ ApiStruct objectStruct()
   transform.get = [](const PointerRef &p, Context &ctx) {
     const TransformType *t =
         ctx.runtime().ext<TransformRegistry>().find(self(p).transformTypeId());
-    self(p).resolve();
+    if (self(p).resolve() && ctx.library()) {
+      ctx.library()->noteRefsChanged(blockOf(p, ctx)); /* an upgrade rewrote some */
+    }
     return t ? PointerRef{&self(p).channels, t->structId(), OwnerKey()} : PointerRef();
   };
   transform.target = StructId::of(TransformRegistry::kChannelsStruct);

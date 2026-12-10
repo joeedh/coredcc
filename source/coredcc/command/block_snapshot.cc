@@ -43,39 +43,6 @@ std::string quoted(const Library &lib, BlockHandle h)
   return b ? "'" + std::string(b->name().c_str()) + "'" : std::string("a block");
 }
 
-struct RefRow {
-  BlockId target;
-  RefKind kind;
-  bool operator==(const RefRow &b) const
-  {
-    return target == b.target && kind == b.kind;
-  }
-};
-
-/* Every reference out of the block, in order, canonical. */
-Vector<RefRow> refsOf(const Library &lib, BlockHandle h)
-{
-  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
-  Vector<RefRow> out;
-  lib.forEachDataRef(
-         h, [&](RefCell &c) { out.append(RefRow{clients.canonical(c.target), c.kind}); })
-      .ignore();
-  return out;
-}
-
-bool sameRows(const Vector<RefRow> &a, const Vector<RefRow> &b)
-{
-  if (a.size() != b.size()) {
-    return false;
-  }
-  for (int i = 0; i < int(a.size()); i++) {
-    if (!(a[i] == b[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /* Whether the two lists have the same types, in any order. */
 bool sameTypes(const Vector<TypeId> &a, const Vector<TypeId> &b)
 {
@@ -291,7 +258,8 @@ Status BlockSnapshot::restore(Context &ctx, bool after, bool bestEffort)
   };
   Vector<Done> done;
   Vector<BlockId> touched;
-  bool refsMoved = false;
+  /* Restored data may hold other references: each block touched is enumerated again. */
+  Vector<BlockHandle> restored;
   Status failure;
   bool partial = false;
   for (int i : order) {
@@ -328,11 +296,10 @@ Status BlockSnapshot::restore(Context &ctx, bool after, bool bestEffort)
     }
     int assigned = 0;
     if (s.ok()) {
-      const Vector<RefRow> before = refsOf(lib, h);
       s = assignAll(lib, h, parts, assigned);
       if (assigned > 0 || s.ok()) {
         touched.append(e.block.id());
-        refsMoved = refsMoved || !sameRows(before, refsOf(lib, h));
+        restored.append(h);
       }
     }
     if (s.ok()) {
@@ -365,8 +332,9 @@ Status BlockSnapshot::restore(Context &ctx, bool after, bool bestEffort)
     }
     break;
   }
-  if (refsMoved) {
-    lib.noteRefsChanged();
+  if (restored.size() > 0) {
+    lib.noteRefsChanged(
+        std::span<const BlockHandle>(restored.data(), size_t(restored.size())));
   }
   ChangeBus &bus = ctx.runtime().ext<ChangeBus>();
   for (const BlockId &id : touched) {

@@ -5,12 +5,15 @@
 #include "coredcc/api/ref_text.h"
 #include "coredcc/lib/duplicate.h"
 
+#include "relations_watch.h"
+
 #include <functional>
 #include <limits>
 
 test_init;
 
 using namespace scene_test;
+using coredcc_test::RelationsWatch;
 
 namespace {
 
@@ -584,6 +587,65 @@ void testFailedUpgrade()
   }
 }
 
+/* ---- references in what waits for its transform type (plan §3.5, the Object suspects)
+ * ---- */
+
+/* An object of a file whose type isn't there, with a reference among its channels. */
+BlockHandle waitingObject(IoDoc &d, BlockHandle target, const char *type)
+{
+  Fields f(d);
+  BlockEntry &linked = f.entry("linked", PropValue::ofFloat(1));
+  linked.refs.append(RefCell(RefKind::OptStrong));
+  linked.refs[0].target = d.idOf(target);
+  BlockHandle h;
+  must(readInto(d, kObjectType, f.payload(type), &h));
+  test_assert(d.objRaw(h).unread().size() == 1 && d.lib->usersOf(target).size() == 1);
+  return h;
+}
+
+/* Channels written to such an object replace what waited, its reference too. */
+void testWriteDropsWaitingRefs()
+{
+  IoDoc d;
+  const BlockHandle target = d.loose("target");
+  const BlockHandle h = waitingObject(d, target, "no.such.type");
+  RelationsWatch watch(*d.lib);
+  ChannelBlock two(2);
+  two.set(0, 4.0);
+  must(writeTransform(*d.ctx, h, two));
+  test_assert(d.objRaw(h).unread().empty() && d.lib->usersOf(target).size() == 0);
+  watch.check("writeTransform", 0, 1);
+}
+
+/* The type comes, and its upgrade drops the entry with the reference. A read through the
+ * Transformable, which is const, doesn't keep that; readObject does, and reports it. */
+void testResolveRewritesRefs()
+{
+  VersionDoc d;
+  const BlockHandle target = d.loose("target");
+  const BlockHandle h = waitingObject(d, target, "io.versioned");
+  must(d.addType(2, "scale", true));
+  d.upgrader->fn = [](uint32_t, ChannelEntries &c) {
+    c.remove("linked");
+    return Status();
+  };
+  RelationsWatch watch(*d.lib);
+  ObjectInfo info;
+  ChannelBlock channels;
+  d.objRaw(h).read(info, channels);
+  test_assert(d.objRaw(h).unread().size() == 1 && d.upgrader->calls == 1);
+  watch.check("a read", 0, 0);
+  must(computeState(*d.lib, h, 0.0).status());
+  test_assert(d.objRaw(h).unread().empty() && d.lib->usersOf(target).size() == 0);
+  watch.check("readObject", 0, 1);
+  /* One that leaves the references is kept by any read. */
+  const BlockHandle other = waitingObject(d, target, "io.versioned");
+  d.upgrader->fn = [](uint32_t, ChannelEntries &) { return Status(); };
+  d.objRaw(other).read(info, channels);
+  test_assert(d.objRaw(other).unread().size() == 1 && channels.size() == 2);
+  watch.check("a read that resolves", 0, 0);
+}
+
 void testEntries()
 {
   Vector<BlockEntry> e;
@@ -665,6 +727,8 @@ int main()
   testSceneFields();
   testVersions();
   testFailedUpgrade();
+  testWriteDropsWaitingRefs();
+  testResolveRewritesRefs();
   testEntries();
   testLoadCost();
   return test_end();

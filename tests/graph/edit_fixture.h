@@ -121,7 +121,7 @@ struct Doc {
   /* Through SetProperty, so it can be undone. */
   Status set(const std::string &path, const PropValue &v)
   {
-    return setValueUndo(ctx, path, v);
+    return audited(setValueUndo(ctx, path, v));
   }
   bool is(const std::string &path, const PropValue &v)
   {
@@ -133,11 +133,24 @@ struct Doc {
   }
   Status undo()
   {
-    return executor.undo(ctx);
+    return audited(executor.undo(ctx));
   }
   Status redo()
   {
-    return executor.redo(ctx);
+    return audited(executor.redo(ctx));
+  }
+  /* After a command, an undo or a redo that worked: the relations index agrees with a
+   * fresh enumeration (the audit is on, unless a test turned it off). */
+  Status audited(Status s)
+  {
+    if (s.ok() && lib.auditsRelations()) {
+      const Status a = lib.auditRelations();
+      if (!a.ok()) {
+        printf("audit: %s\n", a.message());
+      }
+      test_assert(a.ok());
+    }
+    return s;
   }
 
   struct Arg {
@@ -152,7 +165,9 @@ struct Doc {
     for (const Arg &a : args) {
       test_assert(in.set(a.name, a.value).ok());
     }
-    return executor.run(ctx, *def, std::move(in));
+    Result<PropertyBag> out = executor.run(ctx, *def, std::move(in));
+    audited(out.status()).ignore();
+    return out;
   }
   /* The Int output `name` of a command; 0 when it fails. */
   int64_t runFor(const char *output, const char *command, std::initializer_list<Arg> args)

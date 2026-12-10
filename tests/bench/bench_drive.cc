@@ -237,7 +237,7 @@ int main(int argc, char **argv)
         }
       }
     }
-    must(list.insert(lib, lib.get(*gb)->id()));
+    must(list.insert(lib, *listBlock, lib.get(*gb)->id()));
   }
   evaluate();
   printf("G has %d objects; %d driven\n", (*drivers)->transformCount(), 1000);

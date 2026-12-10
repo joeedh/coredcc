@@ -565,7 +565,7 @@ void GraphDef::typeAdded(const NodeType &type)
       matchParamRefs(n);
       refsVersion_ = rt_.nextVersion();
       if (Library *lib = lib_.get()) {
-        lib->noteRefsChanged();
+        lib->noteRefsChanged(refOwner(*lib));
       }
     }
   }
@@ -640,6 +640,13 @@ void GraphDef::detachLink(GraphLink *link)
   links_.remove(link->id.value);
   linkIndex_.clear();
   litestl::alloc::Delete(link);
+}
+
+BlockHandle GraphDef::refOwner(const Library &lib) const
+{
+  const BlockHandle h = self_.isNull() ? BlockHandle() : lib.find(self_);
+  const Datablock *b = lib.get(h);
+  return b && b->clientData() == this ? h : BlockHandle();
 }
 
 void GraphDef::forEachRef(RefVisitor &visitor)

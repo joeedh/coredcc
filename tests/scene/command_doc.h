@@ -31,6 +31,7 @@ struct CommandDoc : Doc {
     must(rt.ext<CommandRegistry>().validate());
     ex = std::make_unique<CommandExecutor>(&rt, history.get());
     ctx->setExecutor(ex.get());
+    lib->setAuditRelations(true); /* also in release builds; audited() reads it */
   }
   ~CommandDoc()
   {
@@ -60,8 +61,22 @@ struct CommandDoc : Doc {
       fprintf(stderr, "%s: %s\n", command, r.status().message());
     }
     test_assert(r.ok());
+    audited(command);
     return r.ok() ? std::move(r).value()
                   : rt.ext<CommandRegistry>().find(command)->newOutputs();
+  }
+  /** The relations index agrees with a fresh enumeration, unless the test turned the
+   * audit off (growth tests). */
+  void audited(const char *after)
+  {
+    if (!lib->auditsRelations()) {
+      return;
+    }
+    const Status s = lib->auditRelations();
+    if (!s.ok()) {
+      fprintf(stderr, "after %s: %s\n", after, s.message());
+    }
+    test_assert(s.ok());
   }
   Status fails(const char *command, Inputs inputs = {})
   {
@@ -172,10 +187,12 @@ struct CommandDoc : Doc {
   void undo()
   {
     must(ex->undo(*ctx));
+    audited("undo");
   }
   void redo()
   {
     must(ex->redo(*ctx));
+    audited("redo");
   }
   /** Runs a command, undoes it, redoes it, undoes and redoes it again, comparing all of
    * it. */

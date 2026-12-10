@@ -387,18 +387,64 @@ BlockHandle Library::resolveRef(const RefCell &cell) const
   return cached && cached->state_ == BlockState::Live ? cell.cache : BlockHandle();
 }
 
-Status Library::writeRef(RefCell &cell, BlockId target)
+Status Library::setRefCell(RefCell &cell, BlockId target, const char *what)
 {
-  CDCC_TRY(busyIfSweeping("writeRef"));
+  CDCC_TRY(busyIfSweeping(what));
   if (cell.kind == RefKind::Strong && target.isNull()) {
     return Status::error(StatusCode::InvalidArgument,
-                         "writeRef: a Strong ref can't be null");
+                         (std::string(what) + ": a Strong ref can't be null").c_str());
   }
   cell.target = target.isNull() ? target : clients_.canonical(target);
   cell.cache = find(cell.target);
+  return Status();
+}
+
+Status Library::writeRef(BlockHandle owner, RefCell &cell, BlockId target)
+{
+  const detail::RelationsIndex::Cell out{cell.target, cell.kind};
+  CDCC_TRY(setRefCell(cell, target, "writeRef"));
+  relations_.change(owner, out, {cell.target, cell.kind});
+  epoch_++;
+  return Status();
+}
+
+Status Library::writeRef(RefCell &cell, BlockId target)
+{
+  CDCC_TRY(setRefCell(cell, target, "writeRef"));
   relations_.setFull(); /* whose cell it is isn't known */
   epoch_++;
   return Status();
+}
+
+Status Library::initRef(RefCell &cell, BlockId target)
+{
+  return setRefCell(cell, target, "initRef");
+}
+
+void Library::noteRefAdded(BlockHandle owner, const RefCell &cell)
+{
+  relations_.change(owner, {}, {cell.target, cell.kind});
+  runOrDefer([this]() { epoch_++; });
+}
+
+void Library::noteRefRemoved(BlockHandle owner, const RefCell &cell)
+{
+  relations_.change(owner, {cell.target, cell.kind}, {});
+  runOrDefer([this]() { epoch_++; });
+}
+
+void Library::noteRefsChanged(BlockHandle owner)
+{
+  relations_.markDirty(owner);
+  runOrDefer([this]() { epoch_++; });
+}
+
+void Library::noteRefsChanged(std::span<const BlockHandle> owners)
+{
+  for (BlockHandle h : owners) {
+    relations_.markDirty(h);
+  }
+  runOrDefer([this]() { epoch_++; });
 }
 
 void Library::noteRefsChanged()

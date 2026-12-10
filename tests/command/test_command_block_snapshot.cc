@@ -9,6 +9,8 @@
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/block_io.h"
 
+#include "relations_watch.h"
+
 #include <cstring>
 #include <string>
 
@@ -173,7 +175,7 @@ struct Edit {
     for (BlockHandle h : g_edit.blocks) {
       noteOf(lib, h).value += g_edit.add;
       if (g_edit.linkTo) {
-        CDCC_TRY(lib.writeRef(noteOf(lib, h).link, lib.get(g_edit.linkTo)->id()));
+        CDCC_TRY(lib.writeRef(h, noteOf(lib, h).link, lib.get(g_edit.linkTo)->id()));
       }
       ctx.runtime().ext<ChangeBus>().notify(OwnerKey::ofBlock(lib.get(h)->id()));
     }
@@ -263,7 +265,7 @@ struct Relink {
   Status exec(Context &ctx)
   {
     Library &lib = *ctx.library();
-    return lib.writeRef(noteOf(lib, g_bump).link, lib.get(g_relink)->id());
+    return lib.writeRef(g_bump, noteOf(lib, g_bump).link, lib.get(g_relink)->id());
   }
   void undo(Context &)
   {
@@ -637,6 +639,34 @@ static void test_notices_on_failure()
   snap.discard();
 }
 
+/* The relations index hears of each restored block: a rescan of each, no full build. */
+static void test_relations()
+{
+  Snap s;
+  s.w.lib.setAuditRelations(true);
+  g_edit.blocks.append(s.a);
+  g_edit.blocks.append(s.b);
+  g_edit.linkTo = s.c;
+  coredcc_test::RelationsWatch watch(s.w.lib);
+  test_assert(s.run(s.edit).ok());
+  watch.check("the edit", 2, 0);
+  test_assert(s.w.lib.usersOf(s.c).size() == 2);
+  test_assert(s.ex.undo(s.ctx).ok());
+  watch.check("undo", 0, 2);
+  test_assert(s.w.lib.usersOf(s.c).size() == 0);
+  test_assert(s.ex.redo(s.ctx).ok());
+  watch.check("redo", 0, 2);
+  test_assert(s.w.lib.usersOf(s.c).size() == 2);
+  /* Changed outside the history, then undone. */
+  g_bump = s.a;
+  g_relink = s.b;
+  test_assert(s.run(s.relink).ok());
+  watch.check("a relink", 1, 0);
+  test_assert(s.ex.undo(s.ctx).ok());
+  watch.check("undo after it", 0, 2);
+  test_assert(s.w.lib.usersOf(s.b).size() == 0 && s.w.lib.usersOf(s.c).size() == 0);
+}
+
 /* A NoUndo command changed a listed block's reference between steps: the undo compares
  * with the live block, not with the other image, so the epoch moves. */
 static void test_refs_changed_outside()
@@ -698,6 +728,7 @@ int main()
   test_sip_hash();
   test_store();
   test_undo_redo();
+  test_relations();
   test_unchanged();
   test_shared();
   test_all_or_nothing();

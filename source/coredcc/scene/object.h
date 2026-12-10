@@ -122,8 +122,10 @@ public:
    */
   Status assign(BlockReader &in);
   /** Reads the file's channels, if the transform type is there and can
-   * (TransformModel::upgrade). An error is sticky. */
-  void resolve();
+   * (TransformModel::upgrade). An error is sticky. True if the references of unread()
+   * changed (an upgrade rewrote them): the caller reports that to the Library
+   * (noteRefsChanged(block)). readObject does all of this. */
+  bool resolve();
   /** What a file has for the object, besides its channels, that this build doesn't know.
    */
   std::span<const BlockEntry> unreadFields() const
@@ -191,6 +193,9 @@ private:
     return file_ && file_->type == typeName_ ? file_.get() : nullptr;
   }
   bool upgrade(const TransformType &type, litestl::util::Vector<BlockEntry> &entries);
+  /* resolve(); with `keepRefs`, an upgrade that would change unread()'s references isn't
+   * kept, since read(), which is const, can't report it. */
+  bool resolveFile(bool keepRefs);
   void takeLocks(const TransformType *type);
   void dropFileData(bool versionKnown);
 

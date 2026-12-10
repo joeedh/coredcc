@@ -278,7 +278,11 @@ struct SetProperty {
       return setStoredValue(ctx, *rp, v);
     }
     /* A link to a block that isn't Live, or wasn't when it was read: the cell itself. */
-    CDCC_TRY(ctx.library()->writeRef(*cell, target));
+    Library &in = *ctx.library();
+    const OwnerKey &owner = rp->canonical.owner;
+    const BlockHandle h =
+        owner.kind == OwnerKey::Kind::Block ? in.find(owner.block) : BlockHandle();
+    CDCC_TRY(in.writeRef(h, *cell, target));
     written(ctx, *rp);
     return Status();
   }

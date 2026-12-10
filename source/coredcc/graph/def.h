@@ -634,6 +634,10 @@ private:
                        InterfaceSocket socket,
                        int index);
   Status writeParamRef(GraphNode *n, std::string_view name, bool weak, BlockId target);
+  /** The block whose forEachRef reports this def's cells, for reporting a change of
+   * them: the record of self_, if this def is its data. Null for a standalone def, or one
+   * whose block is gone (a Doomed record's data): no indexed block reports its cells. */
+  BlockHandle refOwner(const Library &lib) const;
   /** The type of an input that has literals. */
   Result<const SocketType *>
   literalType(const GraphNode &n, std::string_view input, int &index) const;

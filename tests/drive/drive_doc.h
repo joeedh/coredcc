@@ -58,8 +58,8 @@ struct DriveDoc : IoDoc {
     drivers.reset();
   }
 
-  /** The document's list of drivers, made when there is none. */
-  DriverList &list()
+  /** The block of the document's list of drivers, made when there is none. */
+  BlockHandle listBlock()
   {
     BlockHandle h = DriverList::find(*lib);
     if (h.isNull()) {
@@ -67,7 +67,11 @@ struct DriveDoc : IoDoc {
       must(made.status());
       h = *made;
     }
-    return *DriverList::of(*lib, h);
+    return h;
+  }
+  DriverList &list()
+  {
+    return *DriverList::of(*lib, listBlock());
   }
   /** A graph block, in the document's list unless `listed` is false. */
   BlockHandle graph(const char *name, bool listed = true)
@@ -75,7 +79,7 @@ struct DriveDoc : IoDoc {
     Result<BlockHandle> g = newGraph(*lib, name);
     must(g.status());
     if (listed) {
-      must(list().insert(*lib, idOf(*g)));
+      must(list().insert(*lib, listBlock(), idOf(*g)));
     }
     return *g;
   }

@@ -23,20 +23,21 @@ void testList()
   const BlockHandle g1 = d.graph("g1", false), g2 = d.graph("g2", false),
                     g3 = d.graph("g3", false);
   DriverList &l = d.list();
+  const BlockHandle lh = d.listBlock();
   test_assert(l.graphs(*d.lib).size() == 0);
-  must(l.insert(*d.lib, d.idOf(g1)));
-  must(l.insert(*d.lib, d.idOf(g2)));
-  must(l.insert(*d.lib, d.idOf(g3), 0));
-  test_assert(hasCode(l.insert(*d.lib, d.idOf(g2)), StatusCode::AlreadyExists));
-  test_assert(hasCode(l.insert(*d.lib, BlockId()), StatusCode::NotFound));
+  must(l.insert(*d.lib, lh, d.idOf(g1)));
+  must(l.insert(*d.lib, lh, d.idOf(g2)));
+  must(l.insert(*d.lib, lh, d.idOf(g3), 0));
+  test_assert(hasCode(l.insert(*d.lib, lh, d.idOf(g2)), StatusCode::AlreadyExists));
+  test_assert(hasCode(l.insert(*d.lib, lh, BlockId()), StatusCode::NotFound));
   const Vector<BlockHandle> &live = l.graphs(*d.lib);
   test_assert(live.size() == 3 && live[0] == g3 && live[1] == g1 && live[2] == g2);
   must(d.lib->markDeleted(g1));
   test_assert(l.graphs(*d.lib).size() == 2 && l.cells().size() == 3);
   must(d.lib->restoreFromHistory(g1));
-  Result<int> at = l.remove(*d.lib, d.idOf(g1));
+  Result<int> at = l.remove(*d.lib, lh, d.idOf(g1));
   test_assert(at.ok() && *at == 1 && l.graphs(*d.lib).size() == 2);
-  test_assert(hasCode(l.remove(*d.lib, d.idOf(g1)).status(), StatusCode::NotFound));
+  test_assert(hasCode(l.remove(*d.lib, lh, d.idOf(g1)).status(), StatusCode::NotFound));
 
   /* The list is a root, and its cells keep the graphs alive. */
   must(d.lib->collect().status());
@@ -74,8 +75,8 @@ void testCommands()
   must(second.status());
   d.lib->setFlag(*second, BlockFlags::Root, false);
   DriverList &other = *DriverList::of(*d.lib, *second);
-  must(other.insert(*d.lib, d.idOf(h)));
-  must(other.insert(*d.lib, d.idOf(g)));
+  must(other.insert(*d.lib, *second, d.idOf(h)));
+  must(other.insert(*d.lib, *second, d.idOf(g)));
   test_assert(DriverList::find(*d.lib) == made); /* the Root one */
   d.evaluate();
   test_assert(d.evaluatedAt(a, 5) && !d.hasDiagnostic("driven twice"));
@@ -83,8 +84,8 @@ void testCommands()
               StatusCode::AlreadyExists);
 
   DriverList &first = *DriverList::of(*d.lib, made);
-  must(first.insertCell(*d.lib, d.idOf(h), 0));
-  must(first.insertCell(*d.lib, d.idOf(g), 0)); /* g twice: [g, h, g] */
+  must(first.insertCell(*d.lib, made, d.idOf(h), 0));
+  must(first.insertCell(*d.lib, made, d.idOf(g), 0)); /* g twice: [g, h, g] */
   d.ok(kRemoveDriverCommand, {{"graph", d.ptr(g)}});
   test_assert(first.cells().size() == 1 && other.cells().size() == 1);
   d.evaluate();
@@ -106,8 +107,8 @@ void testFiles()
 {
   DriveDoc d;
   const BlockHandle g1 = d.graph("g1", false), g2 = d.graph("g2", false);
-  must(d.list().insert(*d.lib, d.idOf(g2)));
-  must(d.list().insert(*d.lib, d.idOf(g1)));
+  must(d.list().insert(*d.lib, d.listBlock(), d.idOf(g2)));
+  must(d.list().insert(*d.lib, d.listBlock(), d.idOf(g1)));
   {
     Loaded l(d, save(*d.lib));
     const DriverList *list = DriverList::of(l.lib, DriverList::find(l.lib));

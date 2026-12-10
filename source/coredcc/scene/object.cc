@@ -64,7 +64,9 @@ void Object::read(ObjectInfo &info, ChannelBlock &out) const
   info.data = data.target();
   info.flags = uint32_t(flags);
   if (file_ && file_->pending) {
-    const_cast<Object *>(this)->resolve(); /* the type came after the object */
+    /* The type came after the object. An upgrade that rewrites references waits for
+     * readObject, which can report it. */
+    const_cast<Object *>(this)->resolveFile(true);
   }
   out = channels;
   info.locks = locks_;
@@ -254,6 +256,41 @@ BlockHandle detail::liveBlock(const Library &lib, const BlockId &id)
   return b && b->state() == BlockState::Live ? h : BlockHandle();
 }
 
+namespace {
+
+/* `h` as a coredcc Object, or null. */
+Object *ownObject(const Library &lib, BlockHandle h)
+{
+  static const TypeId type = TypeId::of(kObjectType);
+  const Datablock *b = lib.get(h);
+  return b && b->type() == type && b->state() == BlockState::Live
+             ? static_cast<Object *>(b->clientData())
+             : nullptr;
+}
+
+/* The references in Object::unread, which writeChannels may drop. */
+int unreadRefs(const Library &lib, BlockHandle h)
+{
+  const Object *o = ownObject(lib, h);
+  int n = 0;
+  for (const BlockEntry &e : o ? o->unread() : std::span<const BlockEntry>()) {
+    n += int(e.refs.size());
+  }
+  return n;
+}
+
+/* An object of a file whose transform type came after it: its channels are read now.
+ * The Library is told when an upgrade rewrote references; reading moves no others. */
+void resolvePending(const Library &lib, BlockHandle h)
+{
+  Object *o = ownObject(lib, h);
+  if (o && o->resolve()) {
+    const_cast<Library &>(lib).noteRefsChanged(h); /* a Library is never const itself */
+  }
+}
+
+} // namespace
+
 Result<ObjectRead> readObject(const Library &lib, BlockHandle object)
 {
   if (lib.runtime().hasStickyError()) {
@@ -270,6 +307,7 @@ Result<ObjectRead> readObject(const Library &lib, BlockHandle object)
                           (b->state() == BlockState::Live ? "Transformable" : "Live")
                     : "there is no such block");
   }
+  resolvePending(lib, object);
   r.iface.read(r.info, r.channels);
   if (Status s = thrown(lib.runtime()); !s.ok()) {
     return s;
@@ -459,7 +497,11 @@ Status writeTransform(Context &ctx, BlockHandle object, const ChannelBlock &chan
   if (!r.ok()) {
     return r.status();
   }
+  const int unread = unreadRefs(*ctx.library(), object);
   const Status s = r->iface.writeChannels(channels);
+  if (unreadRefs(*ctx.library(), object) != unread) {
+    ctx.library()->noteRefsChanged(object); /* the file's channels gave way */
+  }
   CDCC_TRY(thrown(ctx.runtime()));
   CDCC_TRY(s);
   ctx.runtime().ext<ChangeBus>().notify(r->owner, "transform");
@@ -483,7 +525,7 @@ Status writeTransformType(Context &ctx,
   const Status s = r->iface.setTransformTypeId(type);
   CDCC_TRY(thrown(ctx.runtime()));
   CDCC_TRY(s);
-  ctx.library()->noteRefsChanged(); /* those of Object::unread */
+  ctx.library()->noteRefsChanged(object); /* those of Object::unread */
   return writeTransform(ctx, object, channels);
 }
 
@@ -536,7 +578,7 @@ Status writeParent(Context &ctx, BlockHandle object, const BlockId &parent)
   const Status s = r->iface.setParentId(parent);
   CDCC_TRY(thrown(ctx.runtime()));
   CDCC_TRY(s);
-  ctx.library()->noteRefsChanged();
+  ctx.library()->noteRefsChanged(object);
   ctx.runtime().ext<ChangeBus>().notify(r->owner, "parent");
   return Status();
 }

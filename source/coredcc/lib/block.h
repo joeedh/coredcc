@@ -91,7 +91,8 @@ constexpr bool isStrong(RefKind k)
  * One reference: the target's BlockId and a cached handle. Clients keep these inside
  * their data (foreign clients as bound RefCells in WASM memory, never JS copies), and
  * report them through BlockProvider::forEachRef. Write the target through
- * Library::writeRef so the library's relations stay current.
+ * Library::writeRef(owner, ...), or report the change (noteRefAdded, noteRefRemoved,
+ * noteRefsChanged(owner)), so the library's relations stay current.
  */
 struct RefCell {
   BlockId target;

@@ -52,8 +52,9 @@ namespace coredcc {
  * Context::setLeftPartial, and the error names both;
  * - is best effort when the undo mode is BestEffort (a cancel, the executor's
  * destructor): each block on its own, and the errors gathered;
- * - notifies each block it restored on the ChangeBus, also after a failure, and moves the
- * Library's epoch when a block's references now differ from before.
+ * - notifies each block it restored on the ChangeBus, also after a failure, and reports
+ * each to the Library (noteRefsChanged(block)): its references are enumerated again,
+ * and the epoch moves.
  *
  * Each image keeps the blocks its ref table names (History pins), and each listed block
  * is kept too, so a purge can't collect it while the step needs it.

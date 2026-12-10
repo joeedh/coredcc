@@ -181,12 +181,40 @@ public:
   {
     return data(resolveRef(cell));
   }
-  /** Sets `cell`'s target and bumps the epoch. A Strong cell can't be set to null. It
-   * doesn't say whose cell it is, so the relations index is rebuilt whole at its next
-   * read: O(every reference in the library). */
+  /**
+   * Sets `cell`'s target and bumps the epoch. A Strong cell can't be set to null.
+   *
+   * `owner` is the block whose forEachRef reports the cell now; the relations index
+   * applies the change as one delta, O(1). A null `owner` says that no block reports the
+   * cell (a standalone graph's, a runtime owner's struct): only the epoch moves. Naming
+   * the wrong owner leaves the index stale, which auditRelations() reports.
+   */
+  Status writeRef(BlockHandle owner, RefCell &cell, BlockId target);
+  /** The same without an owner, for hosts that haven't moved to the owner form. Whose
+   * cell it is isn't known, so the relations index is rebuilt whole at its next read:
+   * O(every reference in the library). */
   Status writeRef(RefCell &cell, BlockId target);
-  /** Bumps the epoch after references changed without writeRef (a journal undo, a
-   * snapshot restore, a host transaction). Anything may have changed, so the relations
+  /** Sets a cell that no block reports yet (a local about to be appended to a list),
+   * canonical and cached as writeRef sets it. The relations index and the epoch are left
+   * alone: report the cell with noteRefAdded once it is in its owner. Busy during a
+   * sweep.
+   */
+  Status initRef(RefCell &cell, BlockId target);
+  /** `cell` joined `owner`'s references (it was appended to a list that `owner`
+   * reports). One delta; bumps the epoch. */
+  void noteRefAdded(BlockHandle owner, const RefCell &cell);
+  /** `cell`, with the target and kind it had, left `owner`'s references. One delta; bumps
+   * the epoch. */
+  void noteRefRemoved(BlockHandle owner, const RefCell &cell);
+  /** `owner`'s references changed in ways the caller doesn't itemize (cells written
+   * directly, an undo that restored the data). The relations index enumerates `owner`
+   * again at its next read: O(its references). Bumps the epoch; with a null `owner`, that
+   * is all it does. */
+  void noteRefsChanged(BlockHandle owner);
+  /** The same for each block. */
+  void noteRefsChanged(std::span<const BlockHandle> owners);
+  /** Bumps the epoch after references changed without a report naming their owner (a
+   * host's snapshot restore or transaction). Anything may have changed, so the relations
    * index is rebuilt whole at its next read: O(every reference in the library). */
   void noteRefsChanged();
   uint64_t epoch() const
@@ -418,6 +446,8 @@ private:
   }
   Result<BlockHandle>
   addRecord(TypeId type, BlockId id, std::string_view name, void *clientData);
+  /** writeRef and initRef: sets the cell, canonical and cached. */
+  Status setRefCell(RefCell &cell, BlockId target, const char *what);
   Status busyIfSweeping(const char *what) const;
   /** Runs `fn` now, or after the sweep if one is running. */
   void runOrDefer(litestl::util::function<void()> fn);

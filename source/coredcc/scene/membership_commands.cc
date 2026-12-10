@@ -739,7 +739,7 @@ struct AddObject {
     object = l->get(*h)->id();
     if (const BlockHandle data = *detail::blockOf(ctx, "data")) {
       RefCell &cell = static_cast<Object *>(l->get(*h)->clientData())->data.cell();
-      l->writeRef(cell, l->get(data)->id()).ignore();
+      l->writeRef(*h, cell, l->get(data)->id()).ignore();
     }
     Status e = place(ctx, *h, *memberOf(ctx, "parent"), s->scene->time());
     if (e.ok()) {

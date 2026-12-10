@@ -94,7 +94,7 @@ const Vector<BlockHandle> &DriverList::graphs(const Library &lib) const
   return live_;
 }
 
-Status DriverList::insert(Library &lib, const BlockId &id, int index)
+Status DriverList::insert(Library &lib, BlockHandle self, const BlockId &id, int index)
 {
   const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
   for (const RefCell &c : cells_) {
@@ -103,16 +103,17 @@ Status DriverList::insert(Library &lib, const BlockId &id, int index)
                            "the graph is in the list of drivers");
     }
   }
-  return insertCell(lib, id, index);
+  return insertCell(lib, self, id, index);
 }
 
-Status DriverList::insertCell(Library &lib, const BlockId &id, int index)
+Status
+DriverList::insertCell(Library &lib, BlockHandle self, const BlockId &id, int index)
 {
   if (lib.find(id).isNull()) {
     return Status::error(StatusCode::NotFound, "DriverList::insert: no such block");
   }
   RefCell cell(RefKind::OptStrong);
-  CDCC_TRY(lib.writeRef(cell, id));
+  CDCC_TRY(lib.initRef(cell, id));
   const int n = int(cells_.size());
   cells_.append(cell);
   if (index >= 0 && index < n) {
@@ -121,16 +122,17 @@ Status DriverList::insertCell(Library &lib, const BlockId &id, int index)
     }
     cells_[index] = cell;
   }
-  lib.noteRefsChanged();
+  lib.noteRefAdded(self, cell);
   return Status();
 }
 
-Result<int> DriverList::remove(Library &lib, const BlockId &id)
+Result<int> DriverList::remove(Library &lib, BlockHandle self, const BlockId &id)
 {
   const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
   int first = -1;
   for (int i = int(cells_.size()) - 1; i >= 0; i--) {
     if (clients.canonical(cells_[i].target) == clients.canonical(id)) {
+      lib.noteRefRemoved(self, cells_[i]);
       cells_.remove_at(i);
       first = i;
     }
@@ -138,7 +140,6 @@ Result<int> DriverList::remove(Library &lib, const BlockId &id)
   if (first < 0) {
     return Status::error(StatusCode::NotFound, "the graph isn't in the list of drivers");
   }
-  lib.noteRefsChanged();
   return first;
 }
 

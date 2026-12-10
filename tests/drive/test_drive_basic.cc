@@ -138,7 +138,7 @@ void testErrors()
   test_assert(!evaluateScene(*t.ctx).ok());
   test_assert(t.statusOf(x) == EvalStatus::ModelFailed &&
               t.hasDiagnostic("driven twice"));
-  must(t.list().remove(*t.lib, t.idOf(g2)).status());
+  must(t.list().remove(*t.lib, t.listBlock(), t.idOf(g2)).status());
   t.evaluate();
   test_assert(t.evaluatedAt(x, 1));
 

@@ -190,14 +190,17 @@ Status GraphDef::restoreNode(const NodeState &state)
                     : n->type_        ? n->type_->version
                                       : 1;
   if (refs) {
+    const BlockHandle owner = refOwner(*lib);
     for (int i = 0; i < int(state.refs.size()); i++) {
-      lib->writeRef(n->refs_[i].cell, state.refs[i].target)
+      lib->writeRef(owner, n->refs_[i].cell, state.refs[i].target)
           .ignore(); /* can't fail: checked */
     }
     if (isGroup) {
-      lib->writeRef(n->group_, state.group).ignore();
+      lib->writeRef(owner, n->group_, state.group).ignore();
     }
-    lib->noteRefsChanged(); /* the extras' */
+    if (hasRefs(n->extras_)) {
+      lib->noteRefsChanged(owner);
+    }
   }
   const uint64_t version = stamp(true, !is(n->typeName_, kGraphOutputType));
   if (isGroup || n->refs_.size() > 0) {
@@ -235,8 +238,8 @@ Status GraphDef::removeNode(NodeId id)
   }
   detachNode(n);
   litestl::alloc::Delete(n);
-  if (refs && lib_.get()) {
-    lib_.get()->noteRefsChanged();
+  if (Library *lib = lib_.get(); refs && lib) {
+    lib->noteRefsChanged(refOwner(*lib));
   }
   const uint64_t version = stamp(true);
   if (hadRefs) {
@@ -381,7 +384,7 @@ GraphDef::writeParamRef(GraphNode *n, std::string_view name, bool weak, BlockId 
   Library *lib = lib_.get();
   for (NodeBlockRef &r : n->refs_) {
     if (name == r.name.c_str()) {
-      return lib ? lib->writeRef(r.cell, target) : Status();
+      return lib ? lib->writeRef(refOwner(*lib), r.cell, target) : Status();
     }
   }
   /* The type was registered after the node was made. */
@@ -389,9 +392,12 @@ GraphDef::writeParamRef(GraphNode *n, std::string_view name, bool weak, BlockId 
   r.name = lsString(name);
   r.cell.kind = weak ? RefKind::Weak : RefKind::OptStrong;
   if (lib) {
-    CDCC_TRY(lib->writeRef(r.cell, target));
+    CDCC_TRY(lib->initRef(r.cell, target));
   }
   n->refs_.append(r);
+  if (lib) {
+    lib->noteRefAdded(refOwner(*lib), n->refs_.last().cell);
+  }
   return Status();
 }
 
@@ -509,7 +515,7 @@ Status GraphDef::setGroup(NodeId id, BlockId def)
     CDCC_TRY(checkRecursion(def));
   }
   if (lib) {
-    CDCC_TRY(lib->writeRef(n->group_, def));
+    CDCC_TRY(lib->writeRef(refOwner(*lib), n->group_, def));
   }
   n->paramVersion_ = refsVersion_ = stamp(true);
   announce(true);
@@ -931,8 +937,8 @@ Status GraphDef::restoreExtra(NodeId id, std::string_view name, const NodeExtras
   for (const BlockEntry &e : values) {
     list.append(e);
   }
-  if (refs && lib_.get()) {
-    lib_.get()->noteRefsChanged();
+  if (Library *lib = lib_.get(); refs && lib) {
+    lib->noteRefsChanged(refOwner(*lib));
   }
   announce(false);
   return Status();
@@ -957,7 +963,9 @@ Status GraphDef::restoreRef(NodeId id, std::string_view param, BlockId target)
     const int i = type ? type->paramIndex(param) : -1;
     CDCC_TRY(writeParamRef(n, param, i >= 0 && type->params[i].weak, target));
   } else if (lib) {
-    CDCC_TRY(lib->writeRef(n->group_, target));
+    /* forEachRef reports group_ only for group and foreach nodes (def.cc). */
+    const BlockHandle owner = isGroupType(n->typeName_) ? refOwner(*lib) : BlockHandle();
+    CDCC_TRY(lib->writeRef(owner, n->group_, target));
   }
   n->paramVersion_ = refsVersion_ = group ? stamp(true) : stampNode(id);
   announce(group);

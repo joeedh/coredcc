@@ -89,7 +89,9 @@ pointerIn(litestl::util::function<RefCell *(const PointerRef &, Context &)> cell
     return itemRef(*ctx.library(), ctx.library()->resolveRef(*cellOf(self, ctx)));
   };
   p.set = [cellOf](const PointerRef &self, Context &ctx, const PointerRef &target) {
-    return ctx.library()->writeRef(*cellOf(self, ctx), target.owner.block);
+    Library &lib = *ctx.library();
+    return lib.writeRef(
+        lib.find(self.owner.block), *cellOf(self, ctx), target.owner.block);
   };
   p.cell = cellOf;
   return p;

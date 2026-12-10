@@ -49,12 +49,13 @@ public:
     return cells_;
   }
   /** Puts a cell to `id` at `index` (-1 or past the end: last). NotFound for no record,
-   * AlreadyExists if a cell names it. */
-  Status insert(Library &lib, const BlockId &id, int index = -1);
+   * AlreadyExists if a cell names it. `self` is the list's block, which the change is
+   * reported for (Library::noteRefAdded). */
+  Status insert(Library &lib, BlockHandle self, const BlockId &id, int index = -1);
   /** The same without the AlreadyExists check: for undo, which brings back what was. */
-  Status insertCell(Library &lib, const BlockId &id, int index);
+  Status insertCell(Library &lib, BlockHandle self, const BlockId &id, int index);
   /** Removes the cells that name `id`. Returns the first one's place, or NotFound. */
-  Result<int> remove(Library &lib, const BlockId &id);
+  Result<int> remove(Library &lib, BlockHandle self, const BlockId &id);
 
   void write(BlockWriter &out) const;
   void readFrom(BlockReader &in);

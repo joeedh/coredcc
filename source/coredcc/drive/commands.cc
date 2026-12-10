@@ -116,7 +116,7 @@ struct GraphCells {
       Result<DriverList *> d = listOf(l, **in);
       CDCC_TRY(d.status());
       for (int place : l.places) {
-        CDCC_TRY((*d)->insertCell(**in, graph.id(), place));
+        CDCC_TRY((*d)->insertCell(**in, l.list.get(), graph.id(), place));
       }
       changed(ctx, l);
     }
@@ -129,7 +129,7 @@ struct GraphCells {
     for (const ListCells &l : lists) {
       Result<DriverList *> d = listOf(l, **in);
       CDCC_TRY(d.status());
-      CDCC_TRY((*d)->remove(**in, graph.id()).status());
+      CDCC_TRY((*d)->remove(**in, l.list.get(), graph.id()).status());
       changed(ctx, l);
     }
     return Status();
@@ -185,7 +185,7 @@ struct AddGraph {
       created.add(lib, h);
     }
     DriverList &list = *DriverList::of(lib, h);
-    CDCC_TRY(list.insert(lib, lib.get(g)->id()));
+    CDCC_TRY(list.insert(lib, h, lib.get(g)->id()));
     ListCells l;
     l.list = HistoryBlock(lib, h);
     l.places.append(int(list.cells().size()) - 1);
@@ -271,7 +271,7 @@ struct RemoveGraph {
       ListCells l;
       l.list = HistoryBlock(lib, h);
       l.places = placesOf(lib, list, id);
-      CDCC_TRY(list.remove(lib, id).status());
+      CDCC_TRY(list.remove(lib, h, id).status());
       GraphCells::changed(ctx, l);
       cells.lists.append(std::move(l));
     }
