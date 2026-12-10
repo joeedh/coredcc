@@ -754,3 +754,44 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
     itself. Its message keeps the word "stale" (`test_relations_audit` checks it).
 - **New cost:** `destroyBlocks` and `doom` settle at their start, so a pending full rebuild is paid there rather than
   at the next `usersOf`.
+
+### S2a (2026-12-09, `8f311aa`): the owner API, everything but the scene
+
+- **Built:** `writeRef(owner, cell, target)` (a delta), `initRef` (writes, reports nothing), `noteRefAdded` and
+  `noteRefRemoved` (deltas; their epoch bump goes through `runOrDefer`), `noteRefsChanged(owner)` and a span form
+  (dirty marks). The two-argument `writeRef` and `noteRefsChanged()` stay and set `full_`. Converted: `resolve.cc`
+  (D1, D2), block snapshot restore (D3, every restored block, unconditionally), `set_property.cc`, DriverList
+  (`insert`, `insertCell` and `remove` take the list's handle), GraphDef (new `refOwner(lib)`: the record of `self_`
+  when its `clientData()` is this def; all of D7-D10 and E's graph rows), objects (D12-D14, `setCell`), testapp.
+  The `group_` guard in `restoreRef("")`. `docs/embedding.md` has a section "References between blocks".
+- **Tests:** `tests/support/relations_watch.h` (settle, audit, no full build, minimum deltas and rescans);
+  `test_graph_relations.cc`; `test_drive_relations.cc` (driver commands, and object writes on a block in no scene);
+  `test_command_block_snapshot`'s `test_relations`; the two Object suspects in `test_scene_formats.cc`.
+  `CommandDoc` and the graph edit fixture audit after each command, undo and redo while `auditsRelations()`.
+  16 deliberate faults were each caught.
+- **Gates:** pre-commit 211; wasm-st-debug 207; native-msvc-debug 209 of 210, the one failure
+  `test_layout_validate`'s time limit, which passed alone; testapp typecheck passes. Hosts unaffected (they use
+  only the two-argument `writeRef`).
+- **§3.5's Object suspects were both real, and are fixed:**
+  - `writeChannels` dropped references kept in `unread` without a report; `writeTransform` now compares the count
+    of `unread` references before and after and reports. `test_scene_io.cc:402` already puts a Strong reference in
+    `unread`, which answers OQ4: yes.
+  - `resolve` could rewrite `unread`'s references, through a host's `upgrade` only (`takeChannel` refuses entries
+    with references). `resolve()` now says whether they changed.
+- **Where building corrected the design:**
+  - **§4.7 and review finding 5:** `Object::read` can't stop resolving: the evaluator (`evaluator.cc:169, 621`,
+    `evaluator_batch.cc:119`), sync, render geometry, pick filter, state cache and tool code read Transformables
+    directly and would see empty channels for a late-typed object. It now resolves unless that would change
+    `unread`'s references; `readObject` always resolves and reports (`noteRefsChanged(h)` through a `const_cast`, as
+    the Library does elsewhere), and so does the datapath `transform` getter.
+  - **§4.3, a null owner** writes the cell and moves the epoch but leaves the index alone: standalone graph defs,
+    runtime owners, and the `group_` guard's non-group nodes.
+  - **D7:** `matchParamRefs` also changes the kind of existing param cells (`def.cc:583`), not only adds cells.
+  - **Node restore** applies deltas for its ref and `group_` cells, and rescans only when the extras hold references.
+  - **Epoch:** it now moves on every block snapshot restore (before, only when references differed); Pointer writes
+    on a runtime owner no longer move it.
+  - **E** missed the test and bench callers of DriverList (`drive_doc.h:78`, `test_drive_list.cc`,
+    `test_drive_basic.cc:141`, `bench_drive.cc:240`).
+- **Bench** (`deleteone`, ms per delete; against S0's numbers, not a fresh master run): 0.117, 0.381 and 1.642 at
+  400, 1600 and 6400 objects; 0.189, 0.763 and 3.691 evaluated under a budget. Still growing: the scene sets
+  `full_` until S2b.
