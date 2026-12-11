@@ -8,7 +8,11 @@
 
 #include "fields_fixture.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <string>
+#include <vector>
 
 test_init;
 
@@ -370,6 +374,33 @@ static void test_large_layout_index()
     Result<FieldLayout> twice = FieldLayout::make(w.rt, "test.Large", std::move(defs));
     test_assert(twice.status().code() == StatusCode::InvalidArgument && hasMsg(twice.status(), "two defs"));
   }
+  /* A lookup doesn't grow with the layout: every name of 4,000 and of 32,000 defs looked up,
+   * best of three. A scan made it about 64 times; an index about 8. */
+  const auto lookups = [&](int n) {
+    Vector<PropertyDef> defs;
+    std::vector<std::string> names;
+    for (int i = 0; i < n; i++) {
+      names.push_back("f" + std::to_string(i));
+      defs.append(PropertyDef::intProp(names.back()));
+    }
+    Result<FieldLayout> l = FieldLayout::make(w.rt, "test.Large", std::move(defs));
+    test_assert(l.ok());
+    double best = 1e30;
+    for (int round = 0; round < 3; round++) {
+      const auto from = std::chrono::steady_clock::now();
+      int64_t sum = 0;
+      for (const std::string &name : names) {
+        sum += l->takerOf(name);
+      }
+      best = std::min(best, std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - from).count());
+      test_assert(sum == int64_t(n) * (n - 1) / 2);
+    }
+    return best;
+  };
+  const double small = lookups(4000), large = lookups(32000);
+  fprintf(stderr, "takerOf of every name: 4,000 defs %.2f ms, 32,000 %.2f ms\n", small, large);
+  test_assert(large < 24 * small + 5);
 }
 
 int main()

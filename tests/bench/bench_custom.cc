@@ -318,8 +318,8 @@ void edits(int count)
   }
   printf("  sets alive: %d with the history, %d after clearing it; %d in use\n", setsBefore,
          CustomProperties::liveDefinitionSets(rt), int(inUse.size()));
-  printf("  payload schemas alive after clearing it: %d (of %d payloads written); each set's "
-         "layout also holds its pointer type's schema\n", int(alive.size()), int(seen.size()));
+  printf("  payload schemas alive after clearing it: %d (of %d payloads written); the pointer-type "
+         "schema is one per Runtime\n", int(alive.size()), int(seen.size()));
   ctx.setExecutor(nullptr);
 }
 
