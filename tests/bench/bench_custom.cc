@@ -219,14 +219,22 @@ void files(int n, bool ownDefault)
   options.limits.maxBytes = std::max<uint64_t>(options.limits.maxBytes, report.loadBytes * 4);
   for (int round = 0; round < 3; round++) {
     FileDoc fresh(0, false, false, nullptr); /* a Runtime that hasn't seen the sets */
-    const custom::DefSets::Stats before = fresh.rt.ext<custom::DefSets>().stats();
     Library loaded(&fresh.rt), bare(&fresh.rt);
     size_t heap = litestl::alloc::getMemorySize();
     from = std::chrono::steady_clock::now();
     must(detail::loadLibrary(loaded, {file->data(), size_t(file->size())}, options).status());
     const double loadMs = msSince(from);
     heap = litestl::alloc::getMemorySize() - heap;
-    const custom::DefSets::Stats after = fresh.rt.ext<custom::DefSets>().stats();
+    /* The time to find the sets, timed in another Runtime's load: the plain one pays no
+     * clock per payload. */
+    custom::DefSets::Stats stats;
+    {
+      FileDoc counted(0, false, false, nullptr);
+      counted.rt.ext<custom::DefSets>().countInto(&stats);
+      Library again(&counted.rt);
+      must(detail::loadLibrary(again, {file->data(), size_t(file->size())}, options).status());
+      counted.rt.ext<custom::DefSets>().countInto(nullptr);
+    }
     size_t bareHeap = litestl::alloc::getMemorySize();
     from = std::chrono::steady_clock::now();
     must(detail::loadLibrary(bare, {plain->data(), size_t(plain->size())}, options).status());
@@ -234,9 +242,8 @@ void files(int n, bool ownDefault)
     bareHeap = litestl::alloc::getMemorySize() - bareHeap;
     printf("  load %d: %.0f ms (%.0f without custom properties); finding the sets %.1f ms over "
            "%llu lookups, %llu read from a schema; heap %.1f bytes a object more\n",
-           round + 1, loadMs, bareMs, double(after.nanos - before.nanos) / 1e6,
-           (unsigned long long)(after.lookups - before.lookups),
-           (unsigned long long)(after.misses - before.misses),
+           round + 1, loadMs, bareMs, double(stats.nanos) / 1e6,
+           (unsigned long long)stats.lookups, (unsigned long long)stats.misses,
            (double(heap) - double(bareHeap)) / n);
   }
 }
