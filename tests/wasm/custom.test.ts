@@ -1,0 +1,119 @@
+/**
+ * Custom properties from a script (source/coredcc/scene/custom_properties.h, A5 plan stage U1): the three
+ * commands, `custom["x"].value` read and written, undo and redo, and a script-defined object type's
+ * `custom`. run.mjs builds and runs it, on both backends.
+ */
+import assert from 'node:assert/strict'
+import {afterEach, beforeEach, test} from 'node:test'
+
+import * as cdcc from 'coredcc-script'
+import {list, Ref, ScriptError, Session, StatusCode, type Context, type Value, type Writable} from 'coredcc-script'
+import type {Host} from 'coredcc-gen/testapp/Host'
+import * as app from 'coredcc-gen/testapp/functions'
+
+import './fixture.ts' /* loads the module or the addon */
+
+let session: Session
+let ctx: Context
+let cube: Ref
+
+beforeEach(() => {
+  const host = app.create() as Host
+  session = new Session(host, app.context(host) as Context)
+  ctx = session.ctx
+  cdcc.setScene(ctx, cdcc.newScene(ctx, 'Scene'))
+  cube = cdcc.invoke(ctx, 'core.object.new(name="o")').object as Ref
+})
+afterEach(() => {
+  if (!session.disposed) session[Symbol.dispose]()
+})
+
+const at = (name: string) => `scene.objects["o"].custom["${name}"].value`
+const add = (name: string, kind: string, more: Record<string, Writable> = {}) =>
+  cdcc.run(ctx, 'core.customProperty.add', {block: cube, name, kind, ...more})
+const fails = (code: StatusCode, re: RegExp) => (e: unknown) =>
+  e instanceof ScriptError && e.code === code && re.test(e.message)
+
+/** A kind, what it reads unset, and a value written and read back. */
+const kinds: [string, Record<string, Writable>, Value, Writable, Value][] = [
+  ['BOOL', {}, false, true, true],
+  ['INT', {}, 0, -3, -3],
+  ['FLOAT', {}, 0, 0.5, 0.5],
+  ['STRING', {}, '', 'hi', 'hi'],
+  ['VEC3', {}, [0, 0, 0], [1, 2, 3], [1, 2, 3]],
+  ['ENUM', {items: ['LOW', 'HIGH']}, 0, 'HIGH', 1],
+  ['LIST', {itemKind: 'FLOAT'}, [], list([0.5, 1.5]), [0.5, 1.5]],
+  ['LIST', {itemKind: 'STRING'}, [], ['a', 'b'], ['a', 'b']],
+]
+
+test('each kind: added, written, undone and redone', () => {
+  for (const [i, [kind, more, unset, written, back]] of kinds.entries()) {
+    const name = `p${i}`
+    add(name, kind, more)
+    assert.deepEqual(cdcc.get(ctx, at(name)), unset, kind)
+    cdcc.set(ctx, at(name), written)
+    assert.deepEqual(cdcc.get(ctx, at(name)), back, kind)
+    cdcc.undo(ctx)
+    assert.deepEqual(cdcc.get(ctx, at(name)), unset, kind)
+    cdcc.undo(ctx)
+    assert.throws(() => cdcc.get(ctx, at(name)), fails(StatusCode.NotFound, /no such item in 'custom'/), kind)
+    cdcc.redo(ctx)
+    cdcc.redo(ctx)
+    assert.deepEqual(cdcc.get(ctx, at(name)), back, kind)
+  }
+  assert.equal(cdcc.get(ctx, 'scene.objects["o"].custom.length'), kinds.length)
+})
+
+test('the definition: its metadata, and the inputs canRun checks', () => {
+  add('radius', 'FLOAT', {min: 0, max: 2, default: '1.5', uiName: 'Size', unit: 'LENGTH'})
+  assert.equal(cdcc.get(ctx, at('radius')), 1.5)
+  const meta = cdcc.meta(ctx, at('radius'))
+  assert.equal(meta.hardMax, 2)
+  assert.equal(meta.uiName, 'Size')
+  assert.equal(cdcc.get(ctx, 'scene.objects["o"].custom["radius"].kind', {names: true}), 'FLOAT')
+  cdcc.set(ctx, at('radius'), 9)
+  assert.equal(cdcc.get(ctx, at('radius')), 2)
+  /* writeValue, outside the history. */
+  cdcc.write(ctx, at('radius'), 1)
+  assert.equal(cdcc.get(ctx, at('radius')), 1)
+  assert.throws(() => add('s', 'STRING', {min: 0}), fails(StatusCode.InvalidArgument, /min: only for a numeric kind/))
+  assert.throws(() => add('not one', 'INT'), fails(StatusCode.InvalidArgument, /identifier/))
+  assert.throws(() => add('radius', 'INT'), fails(StatusCode.AlreadyExists, /radius/))
+  assert.throws(() => cdcc.set(ctx, at('radius'), 'abc'), ScriptError)
+})
+
+test('rename and remove, undone, keep the values', () => {
+  add('x', 'INT')
+  cdcc.set(ctx, at('x'), 4)
+  cdcc.run(ctx, 'core.customProperty.rename', {block: cube, name: 'x', to: 'y'})
+  assert.equal(cdcc.get(ctx, at('y')), 4)
+  cdcc.run(ctx, 'core.customProperty.remove', {block: cube, name: 'y'})
+  assert.equal(cdcc.get(ctx, 'scene.objects["o"].custom.length'), 0)
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, at('y')), 4)
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, at('x')), 4)
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, at('x')), 0)
+  /* By invocation, too. */
+  cdcc.invoke(ctx, `core.customProperty.rename(block='scene.objects["o"]' name="x" to="z")`)
+  assert.equal(cdcc.get(ctx, at('z')), 0)
+})
+
+test("a script-defined object type's objects have `custom`", () => {
+  cdcc.defineTransformType(ctx, {
+    id: 'script.still',
+    channels: {x: cdcc.float(0)},
+    evaluate: (_object, parent) => ({world: parent.world, rotation: parent.rotation}),
+    setWorld: ({channels}) => [channels[0]],
+  })
+  cdcc.defineObjectType(ctx, {id: 'script.thing', transformType: 'script.still', read: () => [0], writeChannels: () => {}})
+  const thing = cdcc.newForeignObject(ctx, 'script.thing', 1, 'thing')
+  cdcc.invoke(ctx, `core.scene.link(object="${thing.text}")`)
+  cdcc.run(ctx, 'core.customProperty.add', {block: thing, name: 'note', kind: 'STRING'})
+  const path = 'scene.objects["thing"].custom["note"].value'
+  cdcc.set(ctx, path, 'kept')
+  assert.equal(cdcc.get(ctx, path), 'kept')
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, path), '')
+})
