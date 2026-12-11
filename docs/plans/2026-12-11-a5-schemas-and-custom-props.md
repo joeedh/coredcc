@@ -1072,3 +1072,38 @@ version counts as newer.
 
 **Not run locally:** `wasm-st-debug` and `wasm-mt-debug` (disk space). By reading, the new tests use no
 file system, no threads, and only small in-memory files.
+
+**After the review of F1:**
+- **A bug, fixed:** a `PayloadSchema` of an invalid record type could be made with `make_shared`. A save wrote
+  it as 0 bytes with `minReader` 2, and a load then refused the whole file.
+  - Now `of` and `read` are the only ways to make one: the constructor takes a private key. The
+    `payload_schema_unchecked` compile-fail test checks this.
+  - `SchemaTable::index` now reads each new schema back before the save uses it. A schema that doesn't
+    read back fails the save with InvalidArgument, naming the block or attachment.
+  - The read also gives the load cost, which `loadCost()` used to compute in a second pass.
+- **Tests added:**
+  - an append of a file with schemas: schemas kept, rows remapped, and a MissingBlock filled with its
+    schema; a save after it writes each schema once;
+  - `SCHM` after `BLCK` and after `DATA`;
+  - a `SCHM` of no schemas.
+  - A `SCHM` with schemas that no payload names was already tested (`test_unused_schema`).
+- **`SCHM` in any position is intended.** The reader has always found chunks by their tags, `NAME`,
+  `BLCK` and `DATA` included. `format.h` now says so, and that a reader also takes an empty `SCHM`, or
+  one with unused schemas, and a save writes neither.
+- **Every file this build writes is version 2.** So a build from before F1 reads all of them through its
+  "newer than me" path. There it is lenient: trailing bytes are allowed, and unknown codes are Unsupported
+  where it would say InvalidArgument. It still checks the checksum. Files without a schema have
+  `minReader` 1, so it reads them; files with one it refuses.
+- **The extension field is exactly one u32 per payload.** A reader refuses any other size, so to add
+  anything per payload later, a new field is needed.
+- **`BlockSnapshot::same` compares schemas by their bytes** (`sameSchema`), not by pointer. A change that
+  makes a new schema object with equal bytes is not a change.
+- **`BlockSnapshot::byteSize` doesn't count schemas,** and that is right:
+  - a Part holds a share of the schema the block's data already holds, so it is counted in
+    `sizeof(Part)` as a pointer;
+  - counting the bytes in each Part would count one schema once per snapshot of each block that uses it;
+  - a schema outlives its block's data only while a snapshot holds it, and it is small beside the payload
+    chunks that the snapshot does count.
+- **MSVC and both WASM presets were not built locally for this stage.** Their build trees are 5 to 10 GB
+  each, and C: was close to full while other worktrees built. A `native-msvc-release` run was stopped at
+  1 GB free and its tree deleted. CI builds all of them on the merge.
