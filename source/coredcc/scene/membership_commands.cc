@@ -8,6 +8,7 @@
 #include "coredcc/command/block_edits.h"
 #include "coredcc/lib/block_list.h"
 #include "coredcc/scene/builtins.h"
+#include "coredcc/scene/custom_properties.h"
 #include "coredcc/scene/solve.h"
 
 #include "litestl/binding/binding.h"
@@ -929,6 +930,7 @@ Status registerSceneCommands(Runtime &rt)
   CDCC_TRY(registerBlockCommands(rt));
   CDCC_TRY(detail::registerMembershipCommands(rt));
   CDCC_TRY(registerActiveAttributeCommands(rt));
+  CDCC_TRY(registerCustomPropertyCommands(rt));
   return detail::registerTransformCommands(rt);
 }
 

@@ -4,6 +4,10 @@ coredcc_library(coredcc_scene
     apply_delta.cc
     bindings.cc
     builtins.cc
+    custom/api.cc
+    custom/commands.cc
+    custom/data.cc
+    custom/defs.cc
     channel_io.cc
     duplicate_commands.cc
     evaluated.cc

@@ -1,0 +1,108 @@
+#pragma once
+
+/** \file
+ * Custom properties: properties a user defines on a block at run time, reached through
+ * the datapath as `objects["Cube"].custom["radius"].value` (docs/custom-properties.md;
+ * docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.8 and §4.9).
+ *
+ * - They live in an attachment of coredcc's, `coredcc.CustomProperties`, which a block has
+ * exactly while it has a definition. Until stage U2 the type is Transient: a save doesn't
+ * keep custom properties. A duplicate does.
+ * - The definitions are PropertyDefs, kept in shared sets that never change: blocks with
+ * the same definitions hold one set. An edit of the definitions makes another set.
+ * - Each property's value is written with `core.property.set`, as any member's.
+ * - The definitions change through `core.customProperty.add`, `.remove` and `.rename`,
+ * with undo; or through CustomProperties::add and the like, without.
+ */
+
+#include "coredcc/base/status.h"
+#include "coredcc/lib/library.h"
+#include "coredcc/props/def.h"
+
+#include <string_view>
+
+namespace coredcc {
+
+class ApiStruct;
+
+/** The attachment type. */
+inline constexpr const char *kCustomPropertiesType = "coredcc.CustomProperties";
+/** The collection member addCustomProperties adds, keyed by a property's name. */
+inline constexpr const char *kCustomMember = "custom";
+/** The items' base struct: `name`, `kind`, `uiName` and `description`, read-only. A
+ * struct per kind inherits from it and adds `value`: `coredcc.CustomFloat`,
+ * `coredcc.CustomVec3List` and the others (customPropertyStruct). */
+inline constexpr const char *kCustomPropertyStruct = "coredcc.CustomProperty";
+
+/**
+ * `block`, `name`, `kind`, and for a list `itemKind`; optional: `uiName`, `description`,
+ * `subtype`, `optional`, `min`, `max`, `softMin`, `softMax`, `step`, `unit`, `items` (the
+ * keys of an Enum or Flags, valued by their order: 0, 1, 2 or 1, 2, 4) and `default` (a
+ * literal of the definition, as text: `0.5`, `(1, 0, 0)`, `A`, `"A|B"`). None is
+ * remembered between runs. Attaches the attachment for the block's first definition.
+ */
+inline constexpr const char *kAddCustomPropertyCommand = "core.customProperty.add";
+/** `block`, `name`. Removes the definition and its value, and the attachment with the
+ * last definition. */
+inline constexpr const char *kRemoveCustomPropertyCommand = "core.customProperty.remove";
+/** `block`, `name`, `to`. The value stays. */
+inline constexpr const char *kRenameCustomPropertyCommand = "core.customProperty.rename";
+
+/**
+ * Adds the collection `custom` to a block's struct (its root: the struct the block type's
+ * `dataStruct` names, or a parent of it). coredcc calls it for `coredcc.SceneObject`,
+ * `coredcc.Scene` and `coredcc.ObjectData`; a host calls it for its own block structs that
+ * inherit none of them. Needs registerCustomProperties's structs at the first read only.
+ */
+void addCustomProperties(ApiStruct &st);
+
+/**
+ * The C++ calls, for a host that sets blocks up. They aren't undoable: like any edit
+ * outside the history they are for a block the history holds no step of, as when a host
+ * makes or restores one. An earlier step's undo would otherwise meet definitions it
+ * wasn't made for, and fail.
+ *
+ * Each refuses a block whose struct has no `custom` member (FailedPrecondition), a block
+ * that isn't Live, and one whose `coredcc.CustomProperties` this build couldn't read. Each
+ * tells listeners of the block's `custom`, and of `attachments` when it attaches or
+ * detaches.
+ */
+struct CustomProperties {
+  /**
+   * Adds a definition at the end, with its value unset. `def` must validate, have an
+   * identifier as its name that no other property of the block has, and be of a kind
+   * custom properties take: Bool, Int, Float, String, Vec2, Vec3, Vec4, Quat, Mat4, Enum,
+   * Flags, Bytes, or a List of Bool, Int, Float, String, Vec2, Vec3 or Vec4. No dynamic
+   * hook, no fromContext, no NoUndo or ReadOnly.
+   */
+  static Status add(Library &lib, BlockHandle block, const PropertyDef &def);
+  /** Removes a definition and its value. NotFound for no such property. */
+  static Status remove(Library &lib, BlockHandle block, std::string_view name);
+  /** Renames a property, keeping its value. Its UI name follows when it was the one the
+   * name gave. */
+  static Status rename(Library &lib, BlockHandle block, std::string_view name, std::string_view to);
+
+  /** How many properties the block has. */
+  static int count(const Library &lib, BlockHandle block);
+  /** The definition of the `i`-th, or of the one named `name`; null for none. Valid until
+   * the block's definitions change. */
+  static const PropertyDef *def(const Library &lib, BlockHandle block, int i);
+  static const PropertyDef *find(const Library &lib, BlockHandle block, std::string_view name);
+  /** The value the property holds: Undefined while it is unset (it then reads as its
+   * default, or as Undefined when it is Optional). Undefined for no such property. */
+  static PropValue stored(const Library &lib, BlockHandle block, std::string_view name);
+  /** About what the block's attachment takes in memory, in bytes, without its shared set
+   * of definitions. 0 for none. */
+  static uint64_t byteSize(const Library &lib, BlockHandle block);
+  /** Whether two blocks share one set of definitions. */
+  static bool shareDefinitions(const Library &lib, BlockHandle a, BlockHandle b);
+  /** Sets of definitions alive in `rt`: those some attachment or undo step holds. */
+  static int liveDefinitionSets(Runtime &rt);
+};
+
+/** Registers the attachment type and the structs. registerSceneTypes calls it. */
+Status registerCustomProperties(Runtime &rt);
+/** Registers the three commands. registerSceneCommands calls it. */
+Status registerCustomPropertyCommands(Runtime &rt);
+
+} // namespace coredcc

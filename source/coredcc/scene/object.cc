@@ -5,6 +5,7 @@
 #include "coredcc/lib/provider.h"
 #include "coredcc/scene/active_attributes.h"
 #include "coredcc/scene/builtins.h"
+#include "coredcc/scene/custom_properties.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"
@@ -634,9 +635,11 @@ Status registerObjectType(Runtime &rt)
   CDCC_TRY(registerInterface<ElementAccess>(rt));
   ApiRegistry &api = rt.ext<ApiRegistry>();
   CDCC_TRY(registerActiveAttributes(rt));
+  CDCC_TRY(registerCustomProperties(rt));
   ApiStruct dataStruct(kObjectDataStruct);
   dataStruct.uiName("Object Data");
   addActiveAttributesMember(dataStruct);
+  addCustomProperties(dataStruct);
   CDCC_TRY(api.add(std::move(dataStruct)).status());
   CDCC_TRY(api.add(sceneObjectStruct()).status());
   CDCC_TRY(api.add(objectStruct()).status());

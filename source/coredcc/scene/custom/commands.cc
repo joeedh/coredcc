@@ -1,0 +1,449 @@
+/* core.customProperty.add, .remove and .rename (plan §4.9). Their undo keeps the sets of
+ * definitions before and after, by pointer, and the one slot a removal took out; undo and
+ * redo put those back in place (install), so the other properties' values stay as they
+ * are, a write made outside the history included. */
+#include "coredcc/scene/custom/internal.h"
+
+#include "coredcc/base/kit.h"
+#include "coredcc/command/block_edits.h"
+#include "coredcc/command/history_block.h"
+#include "coredcc/command/literal.h"
+
+#include "litestl/binding/binding.h"
+#include "litestl/util/alloc.h"
+
+#include <cmath>
+#include <iterator>
+#include <limits>
+#include <string>
+
+namespace coredcc::custom {
+
+namespace lbt = litestl::binding::types;
+
+namespace {
+
+enum class Op : uint8_t { Add, Remove, Rename };
+
+const char *commandOf(Op op)
+{
+  return op == Op::Add      ? kAddCustomPropertyCommand
+         : op == Op::Remove ? kRemoveCustomPropertyCommand
+                            : kRenameCustomPropertyCommand;
+}
+
+Status inputError(const char *input, const std::string &why)
+{
+  return Status::error(StatusCode::InvalidArgument, (std::string(input) + ": " + why).c_str());
+}
+
+std::string_view stringInput(Context &ctx, const char *name)
+{
+  const litestl::util::string *s = ctx.inputs()->get(name)->tryString();
+  return s ? std::string_view(s->c_str(), size_t(s->size())) : std::string_view();
+}
+
+bool given(Context &ctx, const char *name)
+{
+  return !ctx.inputs()->get(name)->isUndefined();
+}
+
+/* The `block` input, which may have custom properties edited now. */
+Result<BlockHandle> targetBlock(Context &ctx, Op op)
+{
+  Result<BlockHandle> h = detail::blockInput(ctx);
+  if (!h.ok()) {
+    return h;
+  }
+  CDCC_TRY(checkBlock(*ctx.library(), *h, commandOf(op)));
+  return h;
+}
+
+/* The `name` input, as a property the block has. */
+Status checkHas(const DefSet *set, std::string_view name)
+{
+  if (set && set->indexOf(name) >= 0) {
+    return Status();
+  }
+  return Status::error(
+      StatusCode::NotFound,
+      ("name: the block has no custom property '" + std::string(name) + "'").c_str());
+}
+
+constexpr const char *kNumericInputs[] = {"min", "max", "softMin", "softMax", "step", "unit"};
+
+double floatInput(Context &ctx, const char *name, double absent)
+{
+  const PropValue *v = ctx.inputs()->get(name);
+  return v->isUndefined() ? absent : v->asFloat();
+}
+
+/* The definition add's inputs describe. The rules between inputs are here, as canRun
+ * checks them: the bag conforms each input alone. */
+Result<PropertyDef> definitionOf(Context &ctx)
+{
+  const int64_t kindKey = ctx.inputs()->get("kind")->asEnum();
+  const bool list = kindKey == kListKindKey;
+  if (list != given(ctx, "itemKind")) {
+    return inputError("itemKind", list ? "a LIST needs its item kind"
+                                       : "only a LIST has an item kind");
+  }
+  const Kind kind =
+      list ? Kind(int(Kind::BoolList) + int(ctx.inputs()->get("itemKind")->asEnum()))
+           : Kind(kindKey);
+  const KindInfo &info = kindInfo(kind);
+  const std::string name(stringInput(ctx, "name"));
+  CDCC_TRY(checkName(name, "name"));
+  /* What the numeric inputs, the subtype and the items describe: a list's item. */
+  PropertyDef inner = list ? PropertyDef(info.item, "item") : PropertyDef(info.prop, name);
+  for (const char *input : kNumericInputs) {
+    if (given(ctx, input) && !inner.numeric()) {
+      return inputError(input, "only for a numeric kind (INT, FLOAT, a vector, QUAT, MAT4, "
+                               "or a list of them)");
+    }
+  }
+  if (inner.numeric()) {
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    if (given(ctx, "min") || given(ctx, "max")) {
+      inner.range(floatInput(ctx, "min", -kInf), floatInput(ctx, "max", kInf));
+    }
+    if (given(ctx, "softMin") || given(ctx, "softMax")) {
+      inner.softRange(floatInput(ctx, "softMin", -kInf), floatInput(ctx, "softMax", kInf));
+    }
+    if (given(ctx, "step")) {
+      inner.step(ctx.inputs()->get("step")->asFloat());
+    }
+    if (given(ctx, "unit")) {
+      inner.unit(UnitFamily(ctx.inputs()->get("unit")->asEnum()));
+    }
+  }
+  if (given(ctx, "subtype")) {
+    inner.subtype(PropSubtype(ctx.inputs()->get("subtype")->asEnum()));
+  }
+  const bool items = info.prop == PropKind::Enum || info.prop == PropKind::Flags;
+  if (given(ctx, "items") != items) {
+    return inputError("items", items ? "an ENUM or FLAGS needs its items"
+                                     : "only an ENUM or FLAGS has items");
+  }
+  if (items) {
+    const PropValue &keys = *ctx.inputs()->get("items");
+    if (info.prop == PropKind::Flags && keys.listSize() > 63) {
+      return inputError("items", "FLAGS have at most 63 items");
+    }
+    for (int i = 0; i < int(keys.listSize()); i++) {
+      const PropValue key = keys.listItem(size_t(i));
+      inner.item(key.asString().c_str(), info.prop == PropKind::Flags ? int64_t(uint64_t(1) << i) : i);
+    }
+  }
+  PropertyDef def = list ? PropertyDef::listProp(name, inner) : inner;
+  if (given(ctx, "uiName")) {
+    def.uiName(stringInput(ctx, "uiName"));
+  }
+  def.description(stringInput(ctx, "description"));
+  const bool optional = given(ctx, "optional") && ctx.inputs()->get("optional")->asBool();
+  if (optional) {
+    if (given(ctx, "default")) {
+      return inputError("default", "an Optional property has no default");
+    }
+    def.access(PropAccess::Optional);
+  }
+  if (given(ctx, "default")) {
+    Result<PropValue> v = parseLiteralText(ctx.runtime(), def, stringInput(ctx, "default"));
+    if (!v.ok()) {
+      return Status::error(v.status().code(),
+                           (std::string("default: ") + v.status().message()).c_str());
+    }
+    def.defaultValue(std::move(v).value());
+  }
+  return def;
+}
+
+/* What a run found, for canRun and exec. */
+struct Plan {
+  BlockHandle block;
+  DefSetPtr before;
+  PropertyDef def = PropertyDef::boolProp("x"); /* add's */
+};
+
+Result<Plan> plan(Context &ctx, Op op)
+{
+  Result<BlockHandle> h = targetBlock(ctx, op);
+  if (!h.ok()) {
+    return h.status();
+  }
+  Plan p;
+  p.block = *h;
+  p.before = setOf(*ctx.library(), *h);
+  const std::string_view name = stringInput(ctx, "name");
+  switch (op) {
+  case Op::Add: {
+    Result<PropertyDef> def = definitionOf(ctx);
+    if (!def.ok()) {
+      return def.status();
+    }
+    CDCC_TRY(checkNewDef(p.before.get(), *def, kAddCustomPropertyCommand));
+    p.def = std::move(def).value();
+    break;
+  }
+  case Op::Remove:
+    CDCC_TRY(checkHas(p.before.get(), name));
+    break;
+  case Op::Rename: {
+    CDCC_TRY(checkHas(p.before.get(), name));
+    const std::string_view to = stringInput(ctx, "to");
+    CDCC_TRY(checkName(to, "to"));
+    if (to != name && p.before->indexOf(to) >= 0) {
+      return Status::error(StatusCode::AlreadyExists,
+                           ("to: the block has a custom property '" + std::string(to) + "'")
+                               .c_str());
+    }
+    break;
+  }
+  }
+  return p;
+}
+
+/* One command of the three. */
+template <Op op> struct DefsCommand {
+  HistoryBlock block;
+  DefSetPtr before, after;
+  /* Remove's property, or rename's old name; and rename's new one. */
+  litestl::util::string name, to;
+  /* Remove's slot, while the property isn't on the block. */
+  std::optional<KeptSlot> kept;
+
+  Moves moves(bool forward)
+  {
+    Moves m;
+    if (op == Op::Rename) {
+      m.renamedFrom = forward ? name.c_str() : to.c_str();
+      m.renamedTo = forward ? to.c_str() : name.c_str();
+    }
+    if (op == Op::Remove) {
+      m.keptName = name.c_str();
+      m.kept = &kept;
+    }
+    return m;
+  }
+  Status canRun(Context &ctx) const
+  {
+    return plan(ctx, op).status();
+  }
+  Status exec(Context &ctx)
+  {
+    Result<Plan> p = plan(ctx, op);
+    if (!p.ok()) {
+      return p.status();
+    }
+    Library &lib = *ctx.library();
+    block = HistoryBlock(lib, p->block);
+    before = p->before;
+    name = litestl::util::string(std::string(stringInput(ctx, "name")).c_str());
+    litestl::util::Vector<PropertyDef> defs;
+    if (before) {
+      defs = before->defs;
+    }
+    const int at = before ? before->indexOf(name.c_str()) : -1;
+    if (op == Op::Add) {
+      defs.append(p->def);
+    } else if (op == Op::Remove) {
+      defs.remove_at(at);
+    } else {
+      to = litestl::util::string(std::string(stringInput(ctx, "to")).c_str());
+      defs[at] = renamedDef(defs[at], to.c_str());
+    }
+    after = internSet(lib, std::move(defs));
+    return install(lib, p->block, before, after, moves(true));
+  }
+  Status apply(Context &ctx, bool forward)
+  {
+    Result<Library *> lib = detail::libraryOf(ctx, block.library());
+    if (!lib.ok()) {
+      return lib.status();
+    }
+    return install(**lib, block.get(), forward ? before : after, forward ? after : before,
+                   moves(forward));
+  }
+  void undo(Context &ctx)
+  {
+    if (Status s = apply(ctx, false); !s.ok()) {
+      ctx.runtime().setStickyError(std::move(s));
+    }
+  }
+  Status redo(Context &ctx)
+  {
+    return apply(ctx, true);
+  }
+  /* Only whether the document is there. What the block has now isn't asked: an earlier
+   * step of the same undo or redo may change it (bring the block or the attachment back,
+   * or the definitions this step expects). The act fails if they aren't there by then. */
+  Status check(Context &ctx) const
+  {
+    Result<Library *> lib = detail::libraryOf(ctx, block.library());
+    if (lib.ok()) {
+      return Status();
+    }
+    return !block.library() ? Status::error(StatusCode::HistoryLost, lib.status().message())
+                            : lib.status();
+  }
+  Status checkUndo(Context &ctx) const
+  {
+    return check(ctx);
+  }
+  Status checkRedo(Context &ctx) const
+  {
+    return check(ctx);
+  }
+  /* The sets are shared, and counted where they were made: not here. */
+  uint64_t byteSize() const
+  {
+    uint64_t n = sizeof(*this) + uint64_t(name.size() + to.size());
+    if (kept) {
+      n += sizeof(KeptSlot) + uint64_t(kept->value.deepBytes());
+    }
+    return n;
+  }
+  /* Destroys no attachment data: the sets are shared, and a kept slot is the record's. */
+  void discard()
+  {
+    block.release();
+    before.reset();
+    after.reset();
+    kept.reset();
+  }
+  static lbt::Struct<DefsCommand> *defineBindings()
+  {
+    static lbt::Struct<DefsCommand> *st = nullptr;
+    if (!st) {
+      litestl::alloc::PermanentGuard guard;
+      const char *names[] = {"coredcc::AddCustomPropertyCommand",
+                             "coredcc::RemoveCustomPropertyCommand",
+                             "coredcc::RenameCustomPropertyCommand"};
+      st = new lbt::Struct<DefsCommand>(names[int(op)], sizeof(DefsCommand));
+      BIND_STRUCT_METHOD(st, canRun, MARGS("ctx"));
+      BIND_STRUCT_METHOD(st, exec, MARGS("ctx"));
+      BIND_STRUCT_METHOD(st, undo, MARGS("ctx"));
+      BIND_STRUCT_METHOD(st, redo, MARGS("ctx"));
+      BIND_STRUCT_METHOD(st, checkUndo, MARGS("ctx"));
+      BIND_STRUCT_METHOD(st, checkRedo, MARGS("ctx"));
+      BIND_STRUCT_METHOD(st, byteSize, MARGS());
+      BIND_STRUCT_METHOD(st, discard, MARGS());
+    }
+    return st;
+  }
+};
+
+constexpr PropAccess kFlat = PropAccess::Optional | PropAccess::NotRemembered;
+
+PropertyDef nameInput(const char *name, const char *text)
+{
+  return PropertyDef::stringProp(name).description(text).access(PropAccess::NotRemembered);
+}
+
+PropertyDef kindInput()
+{
+  PropertyDef d = PropertyDef::enumProp("kind");
+  for (int i = 0; i < int(kListKindKey); i++) {
+    d.item(kindInfo(Kind(i)).key, i);
+  }
+  return d.item("LIST", kListKindKey)
+      .description("What the property holds")
+      .access(PropAccess::NotRemembered);
+}
+
+PropertyDef itemKindInput()
+{
+  PropertyDef d = PropertyDef::enumProp("itemKind");
+  for (int i = int(Kind::BoolList); i < kKindCount; i++) {
+    d.item(kindInfo(Kind(i - int(Kind::BoolList))).key, i - int(Kind::BoolList));
+  }
+  return d.description("What a LIST's items are").access(kFlat);
+}
+
+PropertyDef subtypeInput()
+{
+  static constexpr const char *kKeys[] = {"NONE", "COLOR", "COLOR_GAMMA", "ANGLE",
+                                         "DISTANCE", "FACTOR", "PERCENTAGE", "TIME",
+                                         "DIRECTION", "EULER", "XYZ", "FILE_PATH",
+                                         "PASSWORD"};
+  PropertyDef d = PropertyDef::enumProp("subtype");
+  for (int i = 0; i < int(std::size(kKeys)); i++) {
+    d.item(kKeys[i], i);
+  }
+  return d.description("What the value means, for a UI (of a list: its items)").access(kFlat);
+}
+
+PropertyDef unitInput()
+{
+  static constexpr const char *kKeys[] = {"NONE", "LENGTH", "ANGLE", "TIME", "MASS", "FACTOR"};
+  PropertyDef d = PropertyDef::enumProp("unit");
+  for (int i = 0; i < int(std::size(kKeys)); i++) {
+    d.item(kKeys[i], i);
+  }
+  return d.description("The unit family of a numeric kind").access(kFlat);
+}
+
+PropertyDef blockInput()
+{
+  return PropertyDef::pointerProp("block", StructId())
+      .description("The block whose custom properties change");
+}
+
+} // namespace
+
+} // namespace coredcc::custom
+
+namespace coredcc {
+
+using namespace custom;
+
+Status registerCustomPropertyCommands(Runtime &rt)
+{
+  CoreKitScope kitScope(rt);
+  CommandDef add(kAddCustomPropertyCommand);
+  add.uiName("Add Custom Property")
+      .description("Defines a property on a block, unset")
+      .flags(CommandFlags::RerunSafe)
+      .input(blockInput())
+      .input(nameInput("name", "An identifier"))
+      .input(kindInput())
+      .input(itemKindInput())
+      .input(PropertyDef::stringProp("uiName").uiName("UI Name").access(kFlat))
+      .input(PropertyDef::stringProp("description").access(kFlat))
+      .input(subtypeInput())
+      .input(PropertyDef::boolProp("optional")
+                 .description("Whether it may have no value; then it has no default")
+                 .access(kFlat))
+      .input(PropertyDef::floatProp("min").description("The hard range").access(kFlat))
+      .input(PropertyDef::floatProp("max").access(kFlat))
+      .input(PropertyDef::floatProp("softMin").description("A UI's range").access(kFlat))
+      .input(PropertyDef::floatProp("softMax").access(kFlat))
+      .input(PropertyDef::floatProp("step").access(kFlat))
+      .input(unitInput())
+      .input(PropertyDef::listProp("items", PropertyDef::stringProp("item"))
+                 .description("The keys of an ENUM or FLAGS, in order")
+                 .access(kFlat))
+      .input(PropertyDef::stringProp("default")
+                 .description("A literal of the property: 0.5, (1, 0, 0), A, \"A|B\"")
+                 .access(kFlat));
+  CDCC_TRY(detail::addCommandOnce<DefsCommand<Op::Add>>(rt, std::move(add)));
+
+  CommandDef remove(kRemoveCustomPropertyCommand);
+  remove.uiName("Remove Custom Property")
+      .description("Removes a property a user defined on a block, and its value")
+      .flags(CommandFlags::RerunSafe)
+      .input(blockInput())
+      .input(nameInput("name", "The property's name"));
+  CDCC_TRY(detail::addCommandOnce<DefsCommand<Op::Remove>>(rt, std::move(remove)));
+
+  CommandDef rename(kRenameCustomPropertyCommand);
+  rename.uiName("Rename Custom Property")
+      .description("Renames a property a user defined on a block; its value stays")
+      .flags(CommandFlags::RerunSafe)
+      .input(blockInput())
+      .input(nameInput("name", "The property's name"))
+      .input(nameInput("to", "The new name, an identifier"));
+  return detail::addCommandOnce<DefsCommand<Op::Rename>>(rt, std::move(rename));
+}
+
+} // namespace coredcc

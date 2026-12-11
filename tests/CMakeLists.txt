@@ -32,6 +32,8 @@ coredcc_test(test_scene_outline SOURCES scene/test_scene_outline.cc DEPS coredcc
 coredcc_test(test_scene_documents SOURCES scene/test_scene_documents.cc DEPS coredcc_scene)
 coredcc_test(test_scene_objects SOURCES scene/test_scene_objects.cc DEPS coredcc_scene)
 coredcc_test(test_scene_rerun SOURCES scene/test_scene_rerun.cc DEPS coredcc_bind coredcc_scene)
+coredcc_test(test_scene_custom SOURCES scene/test_scene_custom.cc DEPS coredcc_scene)
+coredcc_test(test_scene_custom_undo SOURCES scene/test_scene_custom_undo.cc DEPS coredcc_scene)
 coredcc_test(test_scene_optional SOURCES scene/test_scene_optional.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_pick SOURCES scene/test_scene_pick.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_geometry

@@ -3,6 +3,7 @@
 #include "coredcc/api/format.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/lib/provider.h"
+#include "coredcc/scene/custom_properties.h"
 #include "coredcc/scene/evaluator.h"
 
 #include "litestl/binding/binding.h"
@@ -663,6 +664,7 @@ ApiStruct sceneStruct()
   st.add(PropertyDef::floatProp("frame"), std::move(frame));
 
   addUnitSettings(st, [](const PointerRef &p) { return &self(p).units; });
+  addCustomProperties(st);
   return st;
 }
 

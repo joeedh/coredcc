@@ -1,6 +1,7 @@
 /* Objects by path. */
 #include "coredcc/api/context.h"
 #include "coredcc/scene/channel_io.h"
+#include "coredcc/scene/custom_properties.h"
 #include "coredcc/scene/host_channels.h"
 #include "coredcc/scene/object.h"
 
@@ -198,6 +199,7 @@ ApiStruct sceneObjectStruct()
   st.add(PropertyDef::stringProp("locks").description(
              "Names of locked channels; one component is like location.0."),
          std::move(locks));
+  addCustomProperties(st);
   return st;
 }
 

@@ -63,6 +63,9 @@ const Decision kDecisions[] = {
     {"core.graph.interface.setType", false, "a candidate, untested"},
     {"core.graph.edit", false, "its edits are the caller's, and may make ids"},
     {"core.attribute.setActive", true, ""},
+    {"core.customProperty.add", true, ""},
+    {"core.customProperty.remove", true, ""},
+    {"core.customProperty.rename", true, ""},
     {"core.scene.new", false, "makes a block"},
     {"core.scene.link", true, ""},
     {"core.scene.unlink", true, ""},
@@ -330,6 +333,30 @@ std::vector<Case> cases()
       {"core.attribute.setActive",
        [](AllDoc &d, BlockHandle, BlockHandle, BlockHandle, BlockHandle) {
          return In{{"block", d.ptr(d.geo)}, {"set", text("lightmap")}};
+       }},
+      /* On a block without the attachment: the redo attaches a new one. */
+      {"core.customProperty.add",
+       [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle, BlockHandle) {
+         return In{{"block", d.ptr(a)},
+                   {"name", text("radius")},
+                   {"kind", text("FLOAT")},
+                   {"default", text("2")}};
+       }},
+      /* Of the last property: the undo attaches a new one. */
+      {"core.customProperty.remove",
+       [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle, BlockHandle) {
+         must(CustomProperties::add(*d.lib, a, PropertyDef::intProp("count")));
+         must(setValue(*d.ctx, "scene.objects[\"a\"].custom[\"count\"].value",
+                       PropValue::ofInt(3)));
+         return In{{"block", d.ptr(a)}, {"name", text("count")}};
+       }},
+      {"core.customProperty.rename",
+       [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle, BlockHandle) {
+         must(CustomProperties::add(*d.lib, a, PropertyDef::intProp("count")));
+         must(CustomProperties::add(*d.lib, a, PropertyDef::stringProp("label")));
+         must(setValue(*d.ctx, "scene.objects[\"a\"].custom[\"count\"].value",
+                       PropValue::ofInt(3)));
+         return In{{"block", d.ptr(a)}, {"name", text("count")}, {"to", text("total")}};
        }},
       {"core.scene.link",
        [](AllDoc &d, BlockHandle, BlockHandle, BlockHandle, BlockHandle l) {
