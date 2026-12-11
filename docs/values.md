@@ -107,8 +107,28 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **A build from before these tags** keeps a block entry of them as bytes and writes it back, and can't
   open a graph definition that has a parameter of these kinds: the graph is a placeholder there.
 - **Payload schemas:** since file format version 2, a payload may carry a schema, the record type of its
-  bytes (`embedding.md`, "Files"). The entries above don't use one: they are still named entries. Stage
-  F2 of `plans/2026-12-11-a5-schemas-and-custom-props.md` writes fields under a schema.
+  bytes (`embedding.md`, "Files"). The entries above don't use one.
+- **Fields of a schema** (`lib/field_layout.h`, A5 stage F2): a provider that writes with
+  `BlockWriter::fields` writes its bag as one litestl record, with the names and types once per file in
+  the schema rather than once per block. How each def kind maps onto a field type is in
+  `lib/field_map.h`.
+  - Enums and flags of static items are written by item, so a renumbered item still loads; their
+    values without an item are written beside the items and kept. A dynamic def's are written as keys.
+  - A pointer is a struct of its parts. Its block is a litestl `Ref`, an index into the record's
+    rows; its type is left out when it is the def's target.
+  - A pointer that was set and whose cell is null is written with no parts, and read as Undefined.
+- **What a read of fields forgives** is what it forgives for entries: a field the program has gained is
+  at its default; one it no longer has, or whose value its def wouldn't take as it is, goes to unread,
+  and is written back as it was; an enum key is matched by name.
+  - **An unread field is kept as bytes:** its one-field type, its value's bytes and its rows, under
+    `kKeptFieldTag` (`lib/block_io.h`). A provider keeps it as it keeps any unread entry.
+  - **A name can appear twice** in a payload: the newer value a build kept unread, and the one the user
+    then set. Each reader takes the last field its def takes, and keeps the others unread.
+  - An unread entry from a payload of entries is written as a field whose type is made from its value,
+    or, when no type fits (an item of a later tag, a list whose items differ in type), as a field of
+    litestl's later-type tag 0xFE that holds the entry.
+- `in.fields` reads a payload of named entries too. `in.bag` and `in.entries` refuse a payload with a
+  schema (Unsupported).
 
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`

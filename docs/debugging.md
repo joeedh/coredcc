@@ -684,6 +684,26 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** search the tests for a literal version beside `RawFile::version` or
   `minReader`.
 
+### "coredcc assertion failed: ... (a NUL in a name, key or string)" while reading fields
+- **Symptom:** a hostile or damaged payload of fields aborts in `base/text.cc` instead of failing its read.
+- **Cause:** litestl allows a NUL in a record's names, strings and enum items; coredcc's strings don't.
+  Any text from a record that becomes a `PropValue`, a `KeySegment` or a name has to be checked first.
+  Found in A5 stage F2 by `test_fields_hostile`: a pointer's key segment was built after the damage was
+  noted.
+- **Fix:** check with `memchr` before building the string, and skip the build once the read is failed.
+  Names in a schema are checked once per schema (`detail::cleanNames`), not per block.
+- **How to spot it next time:** `test_lib_fields_hostile` flips every bit of a payload. Run it after
+  any change to `lib/field_map/read.cc`.
+
+### A field of a payload of fields is read into the wrong def, or a pointer into the wrong block
+- **Symptom:** values load into the neighbouring field, or every pointer of a list names its first target.
+- **Cause:** the two places an index is kept: a file schema's field index against the layout's def index
+  (`FieldPlan::def`, from `matchFields`, kept per pair of schemas for a load), and a `Ref`'s ordinal into
+  the block's rows, which counts the `Ref`s in the record's order across all fields.
+- **Fix:** a plan is keyed by both schemas (the file's and the layout's), never by the layout alone; a
+  writer appends a row each time it writes a `Ref`, in the order it writes them.
+- **How to spot it next time:** `test_fields_unread`'s `test_two_schemas` and `test_thousand_pointers`.
+
 ## Techniques
 
 ### Checking that a regression test can fail

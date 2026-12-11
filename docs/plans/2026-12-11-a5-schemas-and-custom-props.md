@@ -1152,3 +1152,100 @@ litestl PR #49, merged 2026-12-11 as `1e467a4`; coredcc pins it.
   swapped. They compile against litestl master without the change as well, so sculptcore's older pin
   (`ffbdeb7`) can move to today's litestl as far as these three files go. Not linked, not run.
 - **Not verified:** litestl's `wasm` preset with a WASI sysroot.
+
+## F2 results
+
+Branch `a5-f2`. Code: `lib/field_layout.h`, `lib/field_map.h`, `lib/field_map/` (`types.cc`, `write.cc`,
+`read.cc`; split because one file passed 35 KB), `lib/block_fields.cc`; small changes to `lib/block_io.*`,
+`lib/library.h` and `lib/io/fill.cc`.
+
+**Numbers** (`node tools/bench.mjs files`: 100,000 blocks, 7 runs, clang RelWithDebInfo, 64-bit). Bytes are the
+same in every run. Times are three runs, median / best in ms; the machine was not idle (14 to 25% CPU from
+other programs), and two medians are outliers (marked *).
+
+| | Named entries | Fields, a bag | Fields, a FieldView |
+|---|---|---|---|
+| File as stored | 48,141,575 | 20,939,583 (-56.5%) | 20,939,583 |
+| File with nothing compressed | 52,678,521 | 26,563,422 (-49.6%) | 26,563,422 |
+| `SCHM` chunk | 0 | 233 | 233 |
+| `BLCK` chunk, raw | 9,188,894 | 10,388,894 (+12 per record) | 10,388,894 |
+| `DATA` payloads, raw | 41,789,482 | 14,474,126 (-65.4%) | 14,474,126 |
+| One payload, mean | 418 | 145 | 145 |
+| Save, run 1 / 2 / 3 | 994 / 917 / 904; best 972 / 897 / 897 | 837 / 848 / 1,368*; best 770 / 823 / 849 | 1,302 / 587 / 589; best 1,245 / 582 / 581 |
+| Load, run 1 / 2 / 3 | 2,008 / 1,839 / 1,844; best 1,956 / 1,762 / 1,742 | 1,691 / 1,846 / 4,283*; best 1,584 / 1,778 / 1,749 | 889 / 409 / 404; best 829 / 403 / 395 |
+| Load by defs with `label` renamed (`matchFields`) | — | 1,898 / 5,406* / 1,809; best 1,647 / 1,902 / 1,743 | 437 / 421 / 420; best 423 / 413 / 417 |
+| litestl heap per loaded block | 24,293 | 24,293 | 3,369 |
+| `BlockSnapshot::byteSize`, one block | 6,311 | 6,035 | 6,035 |
+| Snapshot chunk, mean | 480 | 207 | 207 |
+
+**Against §8's bar:**
+- **Bytes: below named entries, both raw and compressed.** The payloads lose the names (117 bytes a block)
+  and most framing (116). The record in `BLCK` gains 12 bytes, F1's field that names the schema.
+- **Save: no slower.** Faster in every run's best, by 5 to 21%.
+- **Load: no slower, but not faster either.** Run 1's best was 19% faster; runs 2 and 3 were level, within
+  1% of named entries. Decoding the payload is a small part of a load with a bag: the same bytes load in
+  about 400 ms when the provider keeps C++ members (the FieldView column). The rest is making a
+  `PropertyBag` and its `BagRefs` per block (an empty bag of the 12 defs is 16,792 bytes).
+- **The `matchFields` path** costs at most about 7% over the fast path with a bag (bests), and 4% with a view.
+  The renamed field goes to unread, so each block also keeps its bytes.
+- **Snapshot: no larger.**
+
+**Where F2 filled in or departed from §4.5:**
+- **Unread uses the `Vector<BlockEntry>` providers already keep,** so a provider changes only its two calls.
+  An unread field read from a schema is an entry of tag `kKeptFieldTag` (0xFF): its `raw` is the field's
+  one-field type (a u32 length and its bytes) and then the value's bytes, and its `refs` are its rows.
+- **An unread entry from a payload of entries** (a provider's first save after its move) is written as a
+  field typed from its value. When no type fits (an item of a later tag, a list whose items differ in
+  type), it is written as a field of litestl's later-type tag 0xFE, whose body is the entry's tag and whose
+  bytes are the entry's. A reader offers such a field to the defs as an entry.
+- **Aliases are stored, not applied:** `formerly()` keeps them and `matchFields` gets none. Applying them
+  needs the entries shape too and the rule for a name and its alias, which are F3's.
+- **A pointer set and then nulled** is written as a pointer with no parts, as §4.5 says, but reads back as
+  Undefined and not set: `BagRefs` can't hold "set to null", and a payload of entries reads the same.
+- **A dynamic def's Enum or Flags value with no item** is written as its number in decimal text, and read
+  back as a number.
+- **Rows must equal the record's `Ref`s exactly;** more or fewer is InvalidArgument.
+- **`in.entries` refuses a schema payload too** (Unsupported), as `in.bag` does.
+- **The bag must hold the layout's defs in order,** and the layout must be of the library's Runtime;
+  otherwise Internal.
+- **Refused at `FieldLayout::make`:** a Collection; two defs of one name; a list of struct values without
+  fields (litestl refuses an array whose item takes no bytes); Flags of more than 64 items.
+- **A schema with a NUL in a name** (litestl allows one; coredcc strings don't) fails the read,
+  InvalidArgument. It is checked once per schema, with the mapping.
+- **The mapping** is kept in `Library::fieldMatches_`, keyed by the two schemas it holds, made only while a
+  `LibraryFiller::Scope` is open and dropped by the outermost one. Outside a load, a read that needs one
+  makes it for itself.
+- **`FieldView::set`** gets the value coerced by the def; the view derives its own cells from the
+  pointers, as `BagRefs` does. Row kinds are not given to it, as they aren't to a bag.
+- **The writer and reader of a record are on the heap** (1.5 and 1.6 KB), since a command's undo can save
+  and read payloads.
+- **Not done:** `meta` is empty (F4). So a def's UI name or range doesn't change the schema yet, and §8's
+  third row was measured with a renamed field instead.
+
+**Tests:** `test_lib_fields` (every kind through both forms and both readers; entries read through fields;
+each line of what a read forgives; coercion on both paths; the `matchFields` path in a load; what the writer
+and `FieldLayout` refuse), `test_lib_fields_unread` (unread fields with references through two saves, a
+duplicate and an append; the newer build's Float-to-struct field; a row a save nulled; 1,000 pointers; two
+schemas of one type), `test_lib_fields_hostile` (a cut at every byte and every bit flipped, a budget, flips in
+a saved file leaving placeholders with issues, NUL names). No existing test changed.
+
+**Planted faults:** 14, one at a time; all caught. Four were caught only after a test was added for them:
+- the Int mapping written as F64;
+- a static enum written by number, not item;
+- flags losing their bits without an item (added: a view writes such bits, a newer def reads them);
+- every pointer of a field taking its first cell (the `Ref` ordinal);
+- key segments' member and string key swapped;
+- an unread field's rows taken from the table's start;
+- the only-content check removed;
+- the fast path reading field i into def i+1;
+- coercion skipped on the fast path;
+- the mapping cache keyed by the layout alone (added: two schemas of one type with set fields at other
+  indices);
+- a dynamic enum written as its number (added: a def whose run-time item is renumbered);
+- a pointer's type left out when it isn't the target (added: a def with no target reads it);
+- absent list items written as present;
+- fewer rows than `Ref`s accepted.
+
+**Found by the hostile test:** a pointer's key segment with a NUL was built after the read had noted the
+damage, which tripped coredcc's string assertion. Fixed, and schemas with NUL names are refused
+(`docs/debugging.md`).

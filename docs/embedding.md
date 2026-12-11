@@ -86,7 +86,18 @@ coredcc adds one global of its own, in N-API addons only:
   schema once, in its `SCHM` chunk.
   - A file without a schema can still be read by a build that knows only version 1. A file with one
     can't: such a build refuses it as Unsupported.
-  - No provider writes a schema yet (A5 stage F2 adds the first).
+  - **A provider writes one with `BlockWriter::fields`** (`lib/field_layout.h`). It keeps a
+    `FieldLayout`, made once from its Runtime and its defs, changes `out.bag` and `in.bag` to
+    `out.fields` and `in.fields`, and raises its `payloadVersion`. `in.fields` still reads the
+    payloads of named entries it wrote before. Fields are then the payload's only content.
+  - **A provider without a bag per block** (a table of C++ fields) gives a `FieldView` in place of the
+    bag and its `BagRefs`.
+  - A load reads a payload whose schema is the layout's own by index. Any other (a file of a build
+    whose defs differ) takes litestl's `matchFields`, whose answer the Library keeps for the rest of
+    that load or append.
+  - Files of fields are about half the size of named entries, save faster and load as fast. A provider
+    with C++ members and a view loads several times faster than one with a bag per block. A5's
+    "F2 results" has the numbers.
 - A load isn't undoable and needs a library without records: clear the history first.
   `resolvePlaceholders` isn't undoable either: clear the history before it too.
 - `appendLibrary` adds a file's blocks to a library that has some, with new ids. `appendUndo` is the
