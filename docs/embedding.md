@@ -89,7 +89,8 @@ coredcc adds one global of its own, in N-API addons only:
   - **A provider writes one with `BlockWriter::fields`** (`lib/field_layout.h`). It keeps a
     `FieldLayout`, made once from its Runtime and its defs, changes `out.bag` and `in.bag` to
     `out.fields` and `in.fields`, and raises its `payloadVersion`. `in.fields` still reads the
-    payloads of named entries it wrote before. Fields are then the payload's only content.
+    payloads of named entries it wrote before. Fields are then the payload's only content, and
+    `in.fields` its only read.
   - **A provider without a bag per block** (a table of C++ fields) gives a `FieldView` in place of the
     bag and its `BagRefs`.
   - A load reads a payload whose schema is the layout's own by index. Any other (a file of a build

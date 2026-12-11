@@ -116,12 +116,21 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
     values without an item are written beside the items and kept. A dynamic def's are written as keys.
   - A pointer is a struct of its parts. Its block is a litestl `Ref`, an index into the record's
     rows; its type is left out when it is the def's target.
-  - A pointer that was set and whose cell is null is written with no parts, and read as Undefined.
+  - **The schema names the writer's target,** in the meta of the pointer struct's `type` field. A
+    reader fills a left-out type from it, never from its own def, so a def retargeted between builds
+    doesn't retype a pointer: a Mesh pointer read under a Light def goes to unread, as it does from
+    named entries. A target the reading Runtime doesn't know keeps its id.
+  - A pointer that was set and whose cell is null is written with no parts. Any pointer def reads it
+    as not set, Optional or not, and it never goes to unread. So does a payload of named entries,
+    for a pointer whose row a save nulled.
 - **What a read of fields forgives** is what it forgives for entries: a field the program has gained is
   at its default; one it no longer has, or whose value its def wouldn't take as it is, goes to unread,
   and is written back as it was; an enum key is matched by name.
   - **An unread field is kept as bytes:** its one-field type, its value's bytes and its rows, under
-    `kKeptFieldTag` (`lib/block_io.h`). A provider keeps it as it keeps any unread entry.
+    `kKeptFieldTag` (`lib/block_io.h`), with the value Bool true to mark it. A provider keeps it as it
+    keeps any unread entry. An entry of named entries with that tag (or 0xFE) has no value, and is
+    kept as one of an unknown tag: no file can make an entry the writer takes for a kept field. A kept
+    field whose bytes were damaged in memory fails the save with InvalidArgument, naming it.
   - **A name can appear twice** in a payload: the newer value a build kept unread, and the one the user
     then set. Each reader takes the last field its def takes, and keeps the others unread.
   - An unread entry from a payload of entries is written as a field whose type is made from its value,
@@ -129,6 +138,11 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
     litestl's later-type tag 0xFE that holds the entry.
 - `in.fields` reads a payload of named entries too. `in.bag` and `in.entries` refuse a payload with a
   schema (Unsupported).
+- `in.fields` reads the whole payload, and must be its only read: called after another read or a
+  second time, it fails the reader with Internal, and so does any read after it.
+- A name of a Runtime owner or a struct that a pointer gives, and that neither the Runtime nor the
+  Library's table of file names has, is charged to the load's budget as it is added to the table, in
+  both forms.
 
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`

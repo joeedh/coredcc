@@ -1165,9 +1165,9 @@ other programs), and two medians are outliers (marked *).
 
 | | Named entries | Fields, a bag | Fields, a FieldView |
 |---|---|---|---|
-| File as stored | 48,141,575 | 20,939,583 (-56.5%) | 20,939,583 |
-| File with nothing compressed | 52,678,521 | 26,563,422 (-49.6%) | 26,563,422 |
-| `SCHM` chunk | 0 | 233 | 233 |
+| File as stored | 48,141,575 | 20,939,596 (-56.5%) | 20,939,596 |
+| File with nothing compressed | 52,678,521 | 26,563,435 (-49.6%) | 26,563,435 |
+| `SCHM` chunk | 0 | 246 | 246 |
 | `BLCK` chunk, raw | 9,188,894 | 10,388,894 (+12 per record) | 10,388,894 |
 | `DATA` payloads, raw | 41,789,482 | 14,474,126 (-65.4%) | 14,474,126 |
 | One payload, mean | 418 | 145 | 145 |
@@ -1186,22 +1186,27 @@ other programs), and two medians are outliers (marked *).
   1% of named entries. Decoding the payload is a small part of a load with a bag: the same bytes load in
   about 400 ms when the provider keeps C++ members (the FieldView column). The rest is making a
   `PropertyBag` and its `BagRefs` per block (an empty bag of the 12 defs is 16,792 bytes).
-- **The `matchFields` path** costs at most about 7% over the fast path with a bag (bests), and 4% with a view.
+- **The `matchFields` path** costs at most about 7% over the fast path with a bag (bests), and 5.6% with a view
+  (run 3's bests, 417 against 395 ms).
   The renamed field goes to unread, so each block also keeps its bytes.
 - **Snapshot: no larger.**
 
 **Where F2 filled in or departed from §4.5:**
 - **Unread uses the `Vector<BlockEntry>` providers already keep,** so a provider changes only its two calls.
   An unread field read from a schema is an entry of tag `kKeptFieldTag` (0xFF): its `raw` is the field's
-  one-field type (a u32 length and its bytes) and then the value's bytes, and its `refs` are its rows.
+  one-field type (a u32 length and its bytes) and then the value's bytes, and its `refs` are its rows. Its
+  value is Bool true, which no entry read from named entries has (see "Review" below).
 - **An unread entry from a payload of entries** (a provider's first save after its move) is written as a
   field typed from its value. When no type fits (an item of a later tag, a list whose items differ in
   type), it is written as a field of litestl's later-type tag 0xFE, whose body is the entry's tag and whose
   bytes are the entry's. A reader offers such a field to the defs as an entry.
 - **Aliases are stored, not applied:** `formerly()` keeps them and `matchFields` gets none. Applying them
   needs the entries shape too and the rule for a name and its alias, which are F3's.
-- **A pointer set and then nulled** is written as a pointer with no parts, as §4.5 says, but reads back as
-  Undefined and not set: `BagRefs` can't hold "set to null", and a payload of entries reads the same.
+- **A pointer set and then nulled** is written as a pointer with no parts, as §4.5 says. Any pointer def,
+  Optional or not, reads it as not set, and it never goes to unread. `BagRefs` can't hold "set to null",
+  so a bag reads an Optional one as it reads a null entry: Undefined, given unset. A required one stays
+  unset. A payload of named entries now reads a pointer whose row a save nulled the same way; it went to
+  unread before, for any def.
 - **A dynamic def's Enum or Flags value with no item** is written as its number in decimal text, and read
   back as a number.
 - **Rows must equal the record's `Ref`s exactly;** more or fewer is InvalidArgument.
@@ -1219,15 +1224,19 @@ other programs), and two medians are outliers (marked *).
   pointers, as `BagRefs` does. Row kinds are not given to it, as they aren't to a bag.
 - **The writer and reader of a record are on the heap** (1.5 and 1.6 KB), since a command's undo can save
   and read payloads.
-- **Not done:** `meta` is empty (F4). So a def's UI name or range doesn't change the schema yet, and §8's
-  third row was measured with a renamed field instead.
+- **A pointer's target is in the schema:** the meta of the pointer struct's `type` field holds the
+  writer's target (tag 1 and the name, when the Runtime knows it; tag 2 and the id in 8 bytes; empty for no
+  target). Two defs of different targets give two field types.
+- **Not done:** a field's own `meta` is empty (F4). So a def's UI name or range doesn't change the schema
+  yet, and §8's third row was measured with a renamed field instead.
 
 **Tests:** `test_lib_fields` (every kind through both forms and both readers; entries read through fields;
 each line of what a read forgives; coercion on both paths; the `matchFields` path in a load; what the writer
 and `FieldLayout` refuse), `test_lib_fields_unread` (unread fields with references through two saves, a
 duplicate and an append; the newer build's Float-to-struct field; a row a save nulled; 1,000 pointers; two
 schemas of one type), `test_lib_fields_hostile` (a cut at every byte and every bit flipped, a budget, flips in
-a saved file leaving placeholders with issues, NUL names). No existing test changed.
+a saved file leaving placeholders with issues, NUL names). No existing test changed. The review's tests
+are listed under "Review".
 
 **Planted faults:** 14, one at a time; all caught. Four were caught only after a test was added for them:
 - the Int mapping written as F64;
@@ -1245,6 +1254,37 @@ a saved file leaving placeholders with issues, NUL names). No existing test chan
 - a pointer's type left out when it isn't the target (added: a def with no target reads it);
 - absent list items written as present;
 - fewer rows than `Ref`s accepted.
+
+**Review.** An independent review found four bugs, and the fixes are in their own commits:
+- **A retargeted pointer def read a pointer as the wrong type.** The writer left the type out when it was the
+  def's target, and the reader filled in its own def's target. The schema bytes were equal, so the fast path
+  took it. Now the meta of the pointer struct's `type` field names the writer's target, so two targets give
+  two field types. The reader fills a left-out type from that meta, and a bare `Ref` gets no type.
+  `isPointer` compares the struct's shape and ignores the meta. Per value, nothing changed; `SCHM` grew by
+  13 bytes (the bench's numbers above are the new ones; payloads are byte for byte the same).
+- **A second `in.fields` succeeded and duplicated `unread`.** Now `fields` fails with Internal if anything
+  was read first, if it is called twice, or if anything is read after it (`bytes`, `ref`, `entries`, `bag`).
+- **A file could make a block unsaveable.** An entry of named entries with tag 0xFF loaded as a kept field,
+  and every save after the provider's move failed. A kept field is now marked by its value (Bool true), so
+  such an entry is one of an unknown tag. A kept field damaged in memory fails the save with
+  InvalidArgument, naming it.
+- **A nulled required pointer became a permanent unread field.** Any pointer def now reads a pointer with no
+  parts, or one whose row a save nulled, as not set. Named entries had the same flaw, for Optional pointers
+  too: a nulled row made the entry "not plain". The same small fix applies there, and no existing test
+  changed. Required pointers can't be list items or struct fields, so only a top-level one can be required.
+
+The review also asked for checks. What they found:
+- **A dynamic def's List or StructValue of an Enum or Flags** is written by key. A hook can't change a
+  nested item def, so the static items apply.
+- **Names a pointer added to the Library's name table** weren't charged to the load, in either form.
+  They are now.
+
+Tests added: a retargeted def in every shape, plus a def of no target and a Runtime that doesn't know the
+target; the order of reads; reserved tags; nested enums; nulled pointers in every pair of shapes; a damaged
+kept field; damaged schema bytes against a fixed payload; a file's ref table with fewer or more rows; new
+names charged. The nulled-row test grew to six rows and every pair of shapes, and the fixture gained a
+required pointer `need`. Thirteen more planted faults were all caught; two (`isPointer` with the meta, and
+a second `fields` call) were caught only after a test was added for them.
 
 **Found by the hostile test:** a pointer's key segment with a NUL was built after the read had noted the
 damage, which tripped coredcc's string assertion. Fixed, and schemas with NUL names are refused
