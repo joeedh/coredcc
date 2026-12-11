@@ -484,6 +484,37 @@ own known cases are in `docs/optional-audit.md`, "Hosts: known cases".
 - **Finding them.** Run the host's tests: each rule fails loudly. `tests/bind/test_optional_inventory.cc`
   lists a Runtime's Pointer defs and inputs without a default, and can be copied for a host's registries.
 
+## Re-run commands and the context
+A command without a `redo` slot is redone by running its `exec` again
+(`docs/plans/2026-12-02-rerun-determinism.md` §4.2–4.4).
+- **It runs in the scene it first ran in.** Each record keeps the Context's scene when it started.
+  - The re-run sets that scene, and puts the outer one back after, unless the exec chose another with
+    `setScene`.
+  - Both switches bump the ChangeBus's epoch.
+  - The redo is refused when the scene can't be put back:
+    - the Context is another document's, or has no Library (FailedPrecondition);
+    - the scene is in another state than when the command first ran, such as deleted now and live then
+      (FailedPrecondition);
+    - the scene is gone from its library, which is HistoryLost: the redo side is dropped.
+  - `rerunHead` runs the new run in the head's scene too.
+- **A redo that read another context warns, and proceeds.** Each record hashes what its exec read of the context
+  that undo doesn't put back:
+  - the item an `.active` step reached;
+  - each read of a runtime owner's member, and each step out of one;
+  - each def a dynamic hook gave;
+  - each `fromContext` capture;
+  - each sub-command it ran, with the inputs it gave it.
+  
+  A re-run whose hash differs from its first run's warns "redo of 'X' ran in a changed context: …". The warning
+  goes to the history's `lastNotice()` and to `Runtime::warn`.
+  - **Debug builds** name the first read that differs.
+  - **The ChangeBus's listeners and `flush`** don't count: what they read depends on which panels are open.
+- **`Runtime::warn`** reports a warning that doesn't fail a call. By default it writes to stderr; a host routes
+  warnings to its own log with `setWarningHandler`.
+- **What the hash can't see** is a command's own state: a C++ exec that reads host state directly or reads
+  `ctx.tools()`, or a script's JS state. Such a command should have a `redo` slot, or take what it acts on as a
+  `fromContext` input.
+
 ## Kits
 A kit is a unit of code that registers things with a Runtime under one id, and coredcc records which kit
 registered each thing. A host loads its kits with `rt.kits().add(def)`, registers its own things as a kit, and

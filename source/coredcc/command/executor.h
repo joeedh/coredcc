@@ -130,6 +130,11 @@ public:
    * named in `recapture` are reset first, so the run captures them from the context as
    * it is after the undo. A name that isn't a fromContext input, or one the bag gives a
    * value (or gives as unset), is InvalidArgument.
+   *
+   * The new run goes in the scene the old run started in, as a redo would, and the
+   * Context's scene is put back after (rerun-determinism plan §4.2). It is refused,
+   * before the undo, when that scene can't be put back. With names in `recapture` it
+   * runs in the Context's scene instead: the caller asked for the context as it is now.
    */
   Status rerunHead(Context &ctx,
                    PropertyBag newInputs,

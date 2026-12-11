@@ -32,6 +32,51 @@ protected:
   ~BlockLatch() = default;
 };
 
+/** What a ContextReads entry was (rerun-determinism plan §4.3). */
+enum class ReadKind : uint32_t {
+  /** A collection's `.active` step: the item's canonical ref, or the miss. */
+  Active = 1,
+  /** A value read of a runtime owner's member: its canonical ref and the value. */
+  RuntimeMember,
+  /** A hop out of a runtime owner, through a pointer or an item: the target's ref. */
+  RuntimeHop,
+  /** A def a dynamic hook gave. */
+  DynamicDef,
+  /** A fromContext input captured in `start`: its name and the value. */
+  Capture,
+  /** A sub-command starting: its position, def and the inputs it was given. */
+  SubStart,
+  /** A sub-command ending: its own hash, or the code it failed with. */
+  SubEnd,
+};
+
+/** A readable name of a ReadKind, for warnings. */
+const char *readKindName(ReadKind kind);
+
+/** Folds `value` into the running hash `h`, in order. */
+inline uint64_t foldHash(uint64_t h, uint64_t value)
+{
+  h ^= value + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+  h *= 0xBF58476D1CE4E5B9ull;
+  return h ^ (h >> 31);
+}
+
+/**
+ * Told about each read of the context that a command's exec makes and that undo doesn't
+ * put back: an `.active` step, a read of a runtime owner's member, a dynamic def, a
+ * fromContext capture, a sub-command run. The command executor points the Runtime at the
+ * drift hash of the record whose exec runs, so a re-run can tell that it read something
+ * else than its first run did (docs/plans/2026-12-02-rerun-determinism.md §4.3).
+ */
+class ContextReads {
+public:
+  /** One read: its kind and a hash of what it gave. */
+  virtual void read(ReadKind kind, uint64_t hash) = 0;
+
+protected:
+  ~ContextReads() = default;
+};
+
 /**
  * The root of one coredcc instance. Every registry belongs to a Runtime; there is no
  * process-global one. Several Runtimes may coexist in a process (e.g. two hosts).
@@ -193,6 +238,47 @@ public:
     blockLatch_ = latch;
   }
 
+  /** Where reads of the context are hashed; null when no exec runs. Set by the command
+   * executor. */
+  ContextReads *contextReads() const
+  {
+    return contextReads_;
+  }
+  void setContextReads(ContextReads *reads)
+  {
+    contextReads_ = reads;
+  }
+  /** Tells contextReads() about one read, unless there is none or reads are suspended. */
+  void noteRead(ReadKind kind, uint64_t hash)
+  {
+    if (contextReads_ && readsSuspended_ == 0) {
+      contextReads_->read(kind, hash);
+    }
+  }
+  /** Whether noteRead would tell anyone: a caller can skip computing the hash. */
+  bool readsNoted() const
+  {
+    return contextReads_ && readsSuspended_ == 0;
+  }
+  /** Reads made between these aren't noted (the ChangeBus's listeners and flush, whose
+   * reads depend on which panels are open). They nest. */
+  void suspendReads()
+  {
+    readsSuspended_++;
+  }
+  void resumeReads()
+  {
+    readsSuspended_--;
+  }
+
+  /** Handles warnings: what went wrong without failing the call, such as a redo that ran
+   * in a changed context. */
+  using WarnFn = litestl::util::function<void(std::string_view message)>;
+  /** Reports a warning to the handler, or to stderr when none is set. */
+  void warn(std::string_view message);
+  /** Replaces the warning handler; an empty one restores stderr. */
+  void setWarningHandler(WarnFn fn);
+
   /**
    * Register `name` in `domain`, returning its id. Registering the same name twice is
    * fine and returns the same id; a different name that hashes to the same id is an
@@ -252,6 +338,9 @@ private:
   KitRegistry *kits_;
   Status stickyError_;
   BlockLatch *blockLatch_ = nullptr;
+  ContextReads *contextReads_ = nullptr;
+  int readsSuspended_ = 0;
+  WarnFn warn_;
   GuidSource guidSource_;
   LocalId secretKey_;
   uint64_t version_ = 0;

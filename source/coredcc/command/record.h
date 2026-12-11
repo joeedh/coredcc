@@ -86,6 +86,62 @@ public:
   bool armed = false;
   litestl::util::Vector<Made> made;
 };
+
+/* The reads of a record's exec, hashed in order (rerun-determinism plan §4.3). BagScope
+ * points the Runtime's ContextReads here for exec only. */
+class DriftHash final : public ContextReads {
+public:
+  static constexpr uint64_t kSeed = 0x6A09E667F3BCC909ull;
+  /** Steps a debug build keeps, to name the first that differs. */
+  static constexpr int kTraceSteps = 256;
+  struct Step {
+    ReadKind kind;
+    uint64_t hash;
+  };
+  void read(ReadKind kind, uint64_t hash) override
+  {
+    h = foldHash(foldHash(h, uint64_t(kind)), hash);
+#ifndef NDEBUG
+    if (trace.size() < kTraceSteps) {
+      trace.append({kind, hash});
+    }
+#endif
+  }
+  void reset()
+  {
+    h = kSeed;
+    subs = 0;
+#ifndef NDEBUG
+    trace.clear();
+#endif
+  }
+  uint64_t h = kSeed;
+  /** runSub calls of this exec, failed ones included: a sub-command's position. */
+  uint32_t subs = 0;
+#ifndef NDEBUG
+  litestl::util::Vector<Step> trace;
+#endif
+};
+
+/* The scene a record started in (rerun-determinism plan §4.2). */
+struct SceneLock {
+  enum class Kind : uint8_t {
+    /** The Context's scene didn't resolve in its library: nothing is locked. */
+    Off,
+    /** There was no scene. */
+    None,
+    Block,
+  };
+  Kind kind = Kind::Off;
+  LibraryRef lib;
+  BlockId id;
+  BlockState state = BlockState::Live;
+
+  bool operator==(const SceneLock &b) const
+  {
+    return kind == b.kind && lib.get() == b.lib.get() && id == b.id;
+  }
+};
 } // namespace detail
 
 /**
@@ -196,8 +252,12 @@ public:
   {
     return prefix_ ? &*prefix_ : nullptr;
   }
-  /** After a fold: the head shows the folded run's inputs and outputs. */
+  /** After a fold: the head shows the folded run's inputs and outputs. Its next re-run
+   * sets the reads that later ones compare with. */
   void adoptBags(CommandRecord &from);
+  /** The warnings of this record's re-runs and its sub-commands', oldest first, joined
+   * with "; ", and clears them; empty for none (rerun-determinism plan §4.3). */
+  std::string takeWarnings();
   /**
    * Folds `next` into this record if they agree: neither has sub-commands, both have the
    * fold slots, their fold keys are equal and not 0, they ran with the same path prefix,
@@ -222,6 +282,13 @@ private:
   friend class detail::BagScope;
   Status checkUndoPass(Context &ctx);
   Status checkRedoPass(Context &ctx);
+  /** Whether the locked scene can be put back in `ctx` now; HistoryLost if it never can.
+   */
+  Status checkScene(Context &ctx) const;
+  /** The re-run branch of redo: the sub-commands dropped and exec run again, in the
+   * locked scene. */
+  Status rerun(Context &ctx);
+  void gatherWarnings(std::string &out);
   /** undo, over the sub-commands from `from` on, and the command's own undo when `self`
    * is set (CommandExecutor::rewindGroup undoes part of a group without it). */
   UndoReport undoFrom(Context &ctx, int from, RollForward rf, bool self);
@@ -241,6 +308,16 @@ private:
   /** byteSize() when the history took it, for the budget's running total. */
   uint64_t cachedSize_ = 0;
   detail::RecordLatch latch_;
+  detail::SceneLock scene_;
+  /** The reads of the exec running now, and of the first run once it returned. */
+  detail::DriftHash reads_;
+  uint64_t firstReads_ = 0;
+  bool ranOnce_ = false;
+#ifndef NDEBUG
+  litestl::util::Vector<detail::DriftHash::Step> firstTrace_;
+#endif
+  /** Warnings of re-runs not yet collected. */
+  std::string warnings_;
 };
 
 /** The command of an undo group's record (CommandExecutor::beginGroup). */

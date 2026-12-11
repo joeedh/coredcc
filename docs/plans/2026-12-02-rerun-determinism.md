@@ -1,7 +1,7 @@
 # Re-run commands: blocks stay under redo slots, and a locked context (2026-12-02)
 
 - **Status:** v7, revised after review 5 (2026-12-10, of v6 against master `b63fb92`, before building C2).
-  C1 is built (`3ba5424`). v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
+  C1 is built (`3ba5424`), and C2 (§10). v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
   stream per record. Three reviews broke each version of that (§9), and the owner chose to drop it (option b,
   2026-12-02). What is left: block-making stays under `redo` slots at every level, and a re-run's reads of
   the context are locked or checked. Open questions in §8.
@@ -442,6 +442,65 @@ The author checked the findings against the code, accepted all of them, and fold
   - Some others would have passed without the feature: the watcher test, the listener test, and an `.active`
     change on a block that undo restores.
   - Tests were missing for roll-forward, the fallback, `rerunHead`'s scene, and folding.
-  
+
   §6's C2 row is rewritten.
 - **Stale references:** §4.2–§4.4 now cite `b63fb92`.
+
+## 10. What building found
+
+- **C2** (2026-12-10; the commit that adds this section), built from v7 by the session that ran review 5.
+  - **Where it lives:**
+    - The Runtime has `ContextReads`, `noteRead`, the read suspension and `warn` (`base/runtime.h`).
+    - The record has `DriftHash` and `SceneLock` (`command/record.h`).
+    - `SceneScope` is in `command/executor/internal.h`; the scene lock and the sub-command entries are in
+      `command/executor/drift.cc`.
+    - The re-run branch of `CommandRecord::redo` is `CommandRecord::rerun` (`command/executor/record.cc`).
+    - The read hooks are in `api/resolve.cc` and `command/executor/capture.cc`.
+    - `executor.cc` is 32 KB.
+  - **Folding departs from §4.4:**
+    - `adoptBags` doesn't carry the folded run's hash. It clears the baseline, and the head's next re-run sets
+      the reads that later redos compare with.
+    - The reason: a folded head re-runs the last run's inputs from the state before the first run, so neither
+      run's reads are what its redo reads. A command whose input picks what it reads warned on every redo, with
+      either run's hash.
+    - The cost: a drift between the fold and the first redo isn't caught.
+  - **A scene handle that doesn't resolve** in the Context's library when a record starts locks nothing (the
+    `Off` kind), rather than locking "none".
+  - **`rerunHead` with names in `recapture` runs in the Context's scene,** not the head's, and doesn't check
+    the head's scene. The gate's `spike_napi` found it: O6's script test switches scenes and then recaptures
+    `scene.objects.active`, expecting the new scene's object. A recapture asks for the context as it is now,
+    and the scene is part of that. Without `recapture`, `rerunHead` locks the head's scene as §4.2 says.
+  - **`rerunHead` refuses a head whose scene is gone with FailedPrecondition,** not HistoryLost. It has
+    dropped nothing, and the head stays applied.
+  - **The ChangeBus now keeps its Runtime,** to suspend reads around listener dispatch and `flush`. It clears
+    it when the bus goes, since a callback may outlive the bus.
+  - **Only status codes are hashed,** never messages, which can hold addresses or ids that change.
+  - **The watcher test of §6 is a listener test:** a listener called during the re-run's exec sees the locked
+    scene, and the epoch moves at both switches. In the test fixture no path goes through `ctx.scene()`, so a
+    watcher test wouldn't show the switch.
+  - **Tests:** `tests/command/test_command_rerun_context.cc`:
+    - the scene switch, with and without an executor, and with no scene;
+    - an exec's own `setScene`, also A→B→A;
+    - the three scene refusals and HistoryLost;
+    - ten kinds of drift, each also without a change;
+    - the second redo;
+    - a sub under a no-op `redo` parent;
+    - D5's roll-forward, its warning and its scene check;
+    - `rerunHead`'s scene, its fallback warning and its refusal;
+    - listener reads;
+    - folding.
+  - **Thirteen deliberate faults, all caught,** each against a clean run that passed. They removed or broke:
+    - the listener suspension;
+    - the count of scene changes (made a value compare instead);
+    - the restore;
+    - the history's collecting;
+    - the fold baseline;
+    - the `SubEnd`, capture, `.active`, dynamic-def and runtime-member entries;
+    - `rerunHead`'s scene;
+    - the fallback's warnings;
+    - the preflight's scene check.
+
+    A first run missed three of them (fold baseline, `SubEnd`, capture): the tests had no case that only they
+    could see. Cases were added for each.
+  - **Results:** the pre-commit gate passed: 212 tests on `native-clang-release`. `native-msvc-release`
+    passed with 211 tests and no warnings. `native-clang-debug` passed with 214.

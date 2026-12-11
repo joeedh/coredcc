@@ -153,6 +153,34 @@ void store(Watcher &w, Reading r)
 
 } // namespace
 
+namespace {
+
+/* The reads of listeners and watchers depend on which panels are open, so a command's
+ * drift hash doesn't count them (rerun-determinism plan §4.3). Holds the bus's state,
+ * which a callback may outlive the bus with. */
+template <class State> class ReadsSuspended {
+public:
+  explicit ReadsSuspended(std::shared_ptr<State> st) : st_(std::move(st))
+  {
+    if (st_->rt) {
+      st_->rt->suspendReads();
+    }
+  }
+  ~ReadsSuspended()
+  {
+    if (st_->rt) {
+      st_->rt->resumeReads();
+    }
+  }
+  ReadsSuspended(const ReadsSuspended &) = delete;
+  ReadsSuspended &operator=(const ReadsSuspended &) = delete;
+
+private:
+  std::shared_ptr<State> st_;
+};
+
+} // namespace
+
 struct ChangeBus::State final : detail::SignalStateBase {
   Vector<Watcher> watchers;
   Changes pending;
@@ -161,6 +189,8 @@ struct ChangeBus::State final : detail::SignalStateBase {
   uint64_t epoch = 0;
   uint64_t flushedEpoch = 0;
   int flushDepth = 0;
+  /** Null once the bus is gone: a callback may destroy it during a flush. */
+  Runtime *rt = nullptr;
   /** Dead watchers, which go when they are half of the list: many go at a time. */
   int dead = 0;
 
@@ -213,11 +243,15 @@ struct ChangeBus::State final : detail::SignalStateBase {
   }
 };
 
-ChangeBus::ChangeBus(Runtime *) : state_(std::make_shared<State>())
+ChangeBus::ChangeBus(Runtime *rt) : state_(std::make_shared<State>())
 {
+  state_->rt = rt;
 }
 
-ChangeBus::~ChangeBus() = default;
+ChangeBus::~ChangeBus()
+{
+  state_->rt = nullptr;
+}
 
 void ChangeBus::notify(const OwnerKey &owner,
                        std::string_view member,
@@ -228,12 +262,14 @@ void ChangeBus::notify(const OwnerKey &owner,
   }
   /* Queued first, so a listener that flushes sees it. */
   state_->queue(owner, member);
+  const ReadsSuspended<State> suspended(state_);
   state_->listeners.emit(BusChange{&owner, member, aspects});
 }
 
 void ChangeBus::notifyAll()
 {
   state_->epoch++;
+  const ReadsSuspended<State> suspended(state_);
   state_->listeners.emit(BusChange());
 }
 
@@ -310,6 +346,7 @@ int ChangeBus::flush()
 {
   /* Keep the state alive even if a callback destroys the bus's owner. */
   std::shared_ptr<State> st = state_;
+  const ReadsSuspended<State> suspended(st);
   const Changes changes = std::exchange(st->pending, {});
   const bool epochMoved = st->epoch != st->flushedEpoch;
   st->flushedEpoch = st->epoch;

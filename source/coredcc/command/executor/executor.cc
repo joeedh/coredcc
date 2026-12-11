@@ -13,6 +13,7 @@ namespace coredcc {
 using detail::BagScope;
 using detail::Binding;
 using detail::combine;
+using detail::SceneScope;
 using detail::SlotScope;
 
 namespace {
@@ -61,6 +62,17 @@ missingInput(const CommandDef &def, const PropertyBag &inputs, bool beforeCaptur
                        ("'" + std::string(def.name().c_str()) + "' needs " +
                         (input ? "input " : "") + "'" + missing + "'")
                            .c_str());
+}
+
+/* `s`, an error, with the warnings of the re-runs that `rec`'s undo or redo made: a
+ * roll-forward or a fallback (rerun-determinism plan §4.3). Clears them either way. */
+Status withWarnings(Status s, CommandRecord &rec)
+{
+  const std::string w = rec.takeWarnings();
+  if (w.empty() || s.ok()) {
+    return s;
+  }
+  return Status::error(s.code(), (std::string(s.message()) + "; " + w).c_str());
 }
 
 /* Deletes and destroys the blocks a refused exec made, newest first, as CreatedBlocks
@@ -239,6 +251,7 @@ Result<RecordPtr> CommandExecutor::start(Context &ctx,
   rec->sub_ = stack_.size() > 0;
   rec->gesture_ = gesture;
   rec->prefix_ = std::move(prefix);
+  rec->scene_ = detail::lockScene(ctx);
   if (Status r = checkRerun(def, rec->command()); !r.ok()) {
     discardRecord(*rec);
     return collect(r);
@@ -518,12 +531,20 @@ Result<PropertyBag> CommandExecutor::subRun(Context &ctx,
                           "): commands nested deeper than " + std::to_string(kMaxNesting))
                              .c_str());
   }
+  /* The parent's drift hash: which sub-command, given what, and how it went (§4.3). */
+  CommandRecord *parent = stack_.last();
+  const uint32_t position = parent->reads_.subs++;
+  if (rt_.readsNoted()) {
+    rt_.noteRead(ReadKind::SubStart, detail::subStartHash(position, def, inputs));
+  }
   Result<RecordPtr> rec = start(ctx, def, std::move(cmd), std::move(inputs), gesture);
   if (!rec.ok()) {
+    rt_.noteRead(ReadKind::SubEnd, detail::statusHash(rec.status()));
     return rec.status();
   }
-  CommandRecord *parent = stack_.last();
-  CDCC_TRY(execRecord(ctx, **rec));
+  const Status ran = execRecord(ctx, **rec);
+  rt_.noteRead(ReadKind::SubEnd, ran.ok() ? (*rec)->reads_.h : detail::statusHash(ran));
+  CDCC_TRY(ran);
   PropertyBag outputs = (*rec)->outputs();
   parent->subs_.append(rec->release());
   return outputs;
@@ -643,6 +664,14 @@ Status CommandExecutor::rerunHead(Context &ctx,
   if (Status m = missingInput(def, *fresh, true); !m.ok()) {
     return Status::error(m.code(), ("rerunHead: " + std::string(m.message())).c_str());
   }
+  /* The new run goes in the head's scene, which must be there to put back; a recapture
+   * reads the context as it is now, scene and all. */
+  const bool lockScene = recapture.empty();
+  if (Status sc = lockScene ? head->checkScene(ctx) : Status(); !sc.ok()) {
+    return Status::error(
+        sc.code() == StatusCode::HistoryLost ? StatusCode::FailedPrecondition : sc.code(),
+        ("rerunHead: '" + id + "': " + sc.message()).c_str());
+  }
   Binding bind(ctx, this);
   CDCC_TRY(bind.status());
   Status pre;
@@ -660,7 +689,7 @@ Status CommandExecutor::rerunHead(Context &ctx,
     SlotScope slot(slotDepth_);
     undone = head->undo(ctx); /* in place: a roll-forward leaves it in the history */
   }
-  if (Status u = collect(Status()); !u.ok()) {
+  if (Status u = withWarnings(collect(Status()), *head); !u.ok()) {
     if (undone.outcome == UndoOutcome::RolledForward) {
       return Status::error(u.code(),
                            ("rerunHead: undoing the previous run failed, so it was "
@@ -679,6 +708,7 @@ Status CommandExecutor::rerunHead(Context &ctx,
 
   Result<PropertyBag> out = [&] {
     PrefixScope prefix(ctx, old->prefix());
+    SceneScope scene(ctx, lockScene ? old->scene_ : detail::SceneLock());
     keepId_ = old->historyId_; /* the new record stands for the old one */
     Result<PropertyBag> ran = run(ctx, def, std::move(fresh).value());
     keepId_ = 0;
@@ -695,14 +725,16 @@ Status CommandExecutor::rerunHead(Context &ctx,
   }
   r = collect(r);
   if (!r.ok()) {
+    old->takeWarnings();
     discardRecord(*old);
     return combine(out.status(), "; restoring the previous run also failed: ", r);
   }
+  const Status failed = withWarnings(out.status(), *old);
   {
     SlotScope slot(slotDepth_);
     history_->push(std::move(old));
   }
-  return collect(out.status());
+  return collect(failed);
 }
 
 Status
@@ -734,7 +766,7 @@ CommandExecutor::revertHead(Context &ctx,
       SlotScope slot(slotDepth_);
       undone = head->undo(ctx); /* in place: a roll-forward leaves it where it is */
     }
-    Status u = collect(Status());
+    Status u = withWarnings(collect(Status()), *head);
     if (undone.outcome == UndoOutcome::RolledForward) {
       return Status::error(u.code(),
                            ("revertHead: undoing '" +

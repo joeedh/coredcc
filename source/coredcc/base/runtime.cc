@@ -87,6 +87,41 @@ Status Runtime::takeStickyError()
   return std::exchange(stickyError_, Status());
 }
 
+const char *readKindName(ReadKind kind)
+{
+  switch (kind) {
+  case ReadKind::Active:
+    return "an .active step";
+  case ReadKind::RuntimeMember:
+    return "a read of a runtime owner's member";
+  case ReadKind::RuntimeHop:
+    return "a step out of a runtime owner";
+  case ReadKind::DynamicDef:
+    return "a dynamic def";
+  case ReadKind::Capture:
+    return "a fromContext capture";
+  case ReadKind::SubStart:
+    return "a sub-command's start";
+  case ReadKind::SubEnd:
+    return "a sub-command's result";
+  }
+  return "a read";
+}
+
+void Runtime::warn(std::string_view message)
+{
+  if (warn_) {
+    warn_(message);
+    return;
+  }
+  fprintf(stderr, "coredcc: warning: %.*s\n", int(message.size()), message.data());
+}
+
+void Runtime::setWarningHandler(WarnFn fn)
+{
+  warn_ = std::move(fn);
+}
+
 namespace {
 LocalId osRandomLocalId()
 {

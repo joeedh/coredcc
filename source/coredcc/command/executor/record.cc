@@ -1,5 +1,7 @@
 #include "coredcc/command/executor/internal.h"
 
+#include "coredcc/lib/library.h"
+
 #include <cstring>
 #include <utility>
 
@@ -7,6 +9,7 @@ namespace coredcc {
 
 using detail::BagScope;
 using detail::combine;
+using detail::SceneScope;
 using detail::withSticky;
 
 CommandRecord::CommandRecord(const CommandDef *def,
@@ -130,6 +133,52 @@ Status CommandRecord::checkUndoPass(Context &ctx)
   return s.ok() ? s : named(*this, s, "undone");
 }
 
+namespace {
+
+const char *stateName(BlockState s)
+{
+  switch (s) {
+  case BlockState::Live:
+    return "live";
+  case BlockState::InHistory:
+    return "deleted";
+  case BlockState::Detached:
+    return "detached";
+  case BlockState::Placeholder:
+    return "a placeholder";
+  case BlockState::Doomed:
+    return "dropped";
+  }
+  return "?";
+}
+
+} // namespace
+
+Status CommandRecord::checkScene(Context &ctx) const
+{
+  if (scene_.kind != detail::SceneLock::Kind::Block) {
+    return Status();
+  }
+  Library *lib = scene_.lib.get();
+  if (!lib || lib != ctx.library()) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         "the scene it ran in is in another document than the context's");
+  }
+  const BlockHandle h = lib->find(scene_.id);
+  const Datablock *b = h ? lib->get(h) : nullptr;
+  if (!b || b->state() == BlockState::Doomed) {
+    return Status::error(StatusCode::HistoryLost, "the scene it ran in is gone");
+  }
+  if (b->state() != scene_.state) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         (std::string("the scene it ran in was ") +
+                          stateName(scene_.state) + " then, and is " +
+                          stateName(b->state()) + " now")
+                             .c_str());
+  }
+  return Status();
+}
+
 Status CommandRecord::checkRedoPass(Context &ctx)
 {
   Command &cmd = cmd_.get();
@@ -137,6 +186,8 @@ Status CommandRecord::checkRedoPass(Context &ctx)
     for (CommandRecord *s : subs_) {
       CDCC_TRY(s->checkRedoPass(ctx));
     }
+  } else if (Status sc = checkScene(ctx); !sc.ok()) {
+    return named(*this, sc, "redone");
   }
   if (!cmd.hasCheckRedo()) {
     return Status();
@@ -151,8 +202,21 @@ Status CommandRecord::checkRedoPass(Context &ctx)
 
 Status CommandRecord::exec(Context &ctx)
 {
-  BagScope scope(ctx, *this, true);
-  return cmd_.get().exec(ctx);
+  reads_.reset();
+  Status s;
+  {
+    BagScope scope(ctx, *this, true);
+    s = cmd_.get().exec(ctx);
+  }
+  if (!ranOnce_ && s.ok() && !ctx.runtime().hasStickyError()) {
+    /* The first run's reads, which every re-run compares with. */
+    ranOnce_ = true;
+    firstReads_ = reads_.h;
+#ifndef NDEBUG
+    firstTrace_ = reads_.trace;
+#endif
+  }
+  return s;
 }
 
 namespace {
@@ -264,6 +328,74 @@ Status detail::withSticky(Context &ctx, Status s)
   return s.ok() ? sticky : combine(s, "; also: ", sticky);
 }
 
+Status CommandRecord::rerun(Context &ctx)
+{
+  /* Also checked by the preflight; D5's roll-forward and rerunHead's fallback skip it. */
+  if (Status sc = checkScene(ctx); !sc.ok()) {
+    return named(*this, sc, "redone");
+  }
+  for (CommandRecord *sub : subs_) {
+    sub->discard();
+    litestl::alloc::Delete(sub);
+  }
+  subs_.clear();
+  SceneScope scene(ctx, scene_);
+  const bool compare = ranOnce_; /* else this exec sets the reads to compare with */
+  /* exec runs its sub-commands again; ctx's executor must collect them. */
+  CommandExecutor *ex = ctx.executor();
+  Status s = withSticky(ctx, ex ? ex->execFrame(ctx, *this) : exec(ctx));
+  latch_.made.clear(); /* without an executor nothing checks them */
+  if (!s.ok()) {
+    rollBackSubs(ctx); /* in the scene they ran in */
+    return s;
+  }
+  if (!compare || reads_.h == firstReads_) {
+    return s;
+  }
+  std::string w = "redo of '" + std::string(def_->name().c_str()) +
+                  "' ran in a changed context: what it read from the context differs "
+                  "from its first run";
+#ifndef NDEBUG
+  const int n = int(firstTrace_.size() < reads_.trace.size() ? firstTrace_.size()
+                                                             : reads_.trace.size());
+  int at = 0;
+  while (at < n && firstTrace_[at].kind == reads_.trace[at].kind &&
+         firstTrace_[at].hash == reads_.trace[at].hash)
+  {
+    at++;
+  }
+  if (at < n) {
+    w += " (first at step " + std::to_string(at + 1) + ", " +
+         readKindName(reads_.trace[at].kind) + ")";
+  } else if (firstTrace_.size() != reads_.trace.size()) {
+    w += " (it made " + std::to_string(reads_.trace.size()) + " reads, and " +
+         std::to_string(firstTrace_.size()) + " the first time)";
+  }
+#endif
+  ctx.runtime().warn(w);
+  warnings_ = warnings_.empty() ? std::move(w) : warnings_ + "; " + w;
+  return s;
+}
+
+void CommandRecord::gatherWarnings(std::string &out)
+{
+  for (CommandRecord *sub : subs_) {
+    sub->gatherWarnings(out);
+  }
+  if (!warnings_.empty()) {
+    out += out.empty() ? "" : "; ";
+    out += warnings_;
+    warnings_.clear();
+  }
+}
+
+std::string CommandRecord::takeWarnings()
+{
+  std::string out;
+  gatherWarnings(out);
+  return out;
+}
+
 Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
 {
   UndoOutcome ignored;
@@ -271,19 +403,10 @@ Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
   how = UndoOutcome::Done;
   Status s;
   if (!cmd_.get().hasRedo()) {
-    for (CommandRecord *sub : subs_) {
-      sub->discard();
-      litestl::alloc::Delete(sub);
-    }
-    subs_.clear();
-    /* exec runs its sub-commands again; ctx's executor must collect them. */
-    CommandExecutor *ex = ctx.executor();
-    s = withSticky(ctx, ex ? ex->execFrame(ctx, *this) : exec(ctx));
-    latch_.made.clear(); /* without an executor nothing checks them */
+    s = rerun(ctx);
     if (s.ok()) {
       return s;
     }
-    rollBackSubs(ctx);
   } else {
     int done = 0;
     UndoOutcome subHow = UndoOutcome::Done;
@@ -344,6 +467,10 @@ void CommandRecord::adoptBags(CommandRecord &from)
 {
   std::swap(inputs_, from.inputs_);
   std::swap(outputs_, from.outputs_);
+  /* A re-run of the head runs these inputs from the state before its first run, so
+   * neither run's reads are a redo's: the next exec sets those later ones compare with.
+   * The scenes are equal (tryFold). */
+  ranOnce_ = false;
 }
 
 bool CommandRecord::tryFold(CommandRecord &next)
@@ -355,7 +482,7 @@ bool CommandRecord::tryFold(CommandRecord &next)
   }
   const uint64_t key = theirs.foldKey();
   if (key == 0 || mine.foldKey() != key || prefix_ != next.prefix_ ||
-      !mine.foldFrom(theirs))
+      !(scene_ == next.scene_) || !mine.foldFrom(theirs))
   {
     return false;
   }

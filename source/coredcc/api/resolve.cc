@@ -131,6 +131,24 @@ struct Walk {
     out.touched.append(PathTouch{owner, lsString(member)});
   }
 
+  /* Tells a running exec's drift hash where a step led: the owner and key it is at now
+   * (rerun-determinism plan §4.3). */
+  void noteStep(ReadKind kind)
+  {
+    Runtime &rt = ctx.runtime();
+    if (!rt.readsNoted()) {
+      return;
+    }
+    uint64_t h = owner.computeHash();
+    for (const KeySegment &k : key) {
+      h = foldHash(h, uint64_t(k.kind));
+      h = foldHash(h,
+                   k.kind == KeySegment::Kind::Handle ? k.handle
+                                                      : detail::fnv1a64(k.text.c_str()));
+    }
+    rt.noteRead(kind, h);
+  }
+
   ResolvedPath finish(ResolvedPath::Kind kind, const ApiMember *m)
   {
     out.kind = kind;
@@ -160,12 +178,41 @@ StructId pointerTargetType(const ApiMember &m, const PointerRef &target)
   return m.pointer().refine ? m.pointer().refine(target) : StructId();
 }
 
+/* What of a def a dynamic hook gave can change what an exec does: not its UI text.
+ * Enum items are summed, since a hook may list them in Library order. */
+uint64_t defDriftHash(const PropertyDef &def)
+{
+  uint64_t h = foldHash(uint64_t(def.kind()), uint64_t(def.access()));
+  h = foldHash(h, def.defaultValue().computeHash());
+  if (const NumericMeta *n = def.numeric()) {
+    for (double d : {n->hardMin, n->hardMax, n->step}) {
+      uint64_t bits = 0;
+      memcpy(&bits, &d, sizeof(bits));
+      h = foldHash(h, bits);
+    }
+  }
+  if (const EnumMeta *e = def.enumMeta()) {
+    uint64_t items = 0;
+    for (const EnumItem &item : e->items) {
+      items += foldHash(detail::fnv1a64(item.key.c_str()), uint64_t(item.value));
+    }
+    h = foldHash(foldHash(h, uint64_t(e->items.size())), items);
+  }
+  if (const TargetMeta *t = def.target()) {
+    h = foldHash(h, t->target.value);
+  }
+  return h;
+}
+
 /* The member's def with both dynamic hooks applied, for the instance `self`. */
 PropertyDef effectiveDef(Context &ctx, const ApiMember &m, const PointerRef &self)
 {
   PropertyDef def = m.def().isDynamic() ? m.def().resolved(self.data) : m.def();
   if (m.dynamicFn()) {
     m.dynamicFn()(def, self, ctx);
+  }
+  if ((m.def().isDynamic() || m.dynamicFn()) && ctx.runtime().readsNoted()) {
+    ctx.runtime().noteRead(ReadKind::DynamicDef, defDriftHash(def));
   }
   return def;
 }
@@ -259,8 +306,12 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
       if (last && !through) {
         return w.finish(ResolvedPath::Kind::Member, m);
       }
+      const bool fromRuntime = w.owner.kind == OwnerKey::Kind::Runtime;
       PointerRef target = m->pointer().get(w.cur, w.ctx);
       if (target.isNull()) {
+        if (fromRuntime) {
+          w.ctx.runtime().noteRead(ReadKind::RuntimeHop, 0);
+        }
         w.miss = ResolveMiss::NullPointer;
         return at(path[last ? i : i + 1],
                   err(StatusCode::NotFound,
@@ -268,6 +319,9 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
       }
       if (Status s = w.enter(target, *m, nullptr); !s.ok()) {
         return at(seg, s);
+      }
+      if (fromRuntime) {
+        w.noteStep(ReadKind::RuntimeHop);
       }
       if (!w.cur.type) {
         w.cur.type = pointerTargetType(*m, w.cur);
@@ -281,6 +335,7 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
       }
       const CollectionAccessor &c = m->collection();
       const PathSegment &sub = path[i + 1];
+      const bool fromRuntime = w.owner.kind == OwnerKey::Kind::Runtime;
       PointerRef item;
       if (sub.kind == SegmentKind::Member && strcmp(sub.text.c_str(), "length") == 0) {
         if (i + 2 != n) {
@@ -344,9 +399,12 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
                       std::string("'") + m->name() +
                           "' takes [index], [\"key\"], [#handle], .active or .length"));
       }
+      const bool active =
+          sub.kind == SegmentKind::Member && strcmp(sub.text.c_str(), "active") == 0;
       if (item.isNull()) {
-        const bool active =
-            sub.kind == SegmentKind::Member && strcmp(sub.text.c_str(), "active") == 0;
+        if (active || fromRuntime) {
+          w.ctx.runtime().noteRead(active ? ReadKind::Active : ReadKind::RuntimeHop, 0);
+        }
         if (active) {
           w.miss = ResolveMiss::NoActive;
           return at(sub,
@@ -366,6 +424,9 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
       }
       if (Status s = w.enter(item, *m, &k); !s.ok()) {
         return at(sub, s);
+      }
+      if (active || fromRuntime) {
+        w.noteStep(active ? ReadKind::Active : ReadKind::RuntimeHop);
       }
       if (!w.cur.type) {
         w.cur.type = c.itemStruct;
@@ -688,14 +749,35 @@ Result<PropValue> valueAt(Context &ctx, const ResolvedPath &rp, bool stored)
 
 } // namespace
 
+namespace {
+
+/* A runtime owner's member holds host or UI state that undo doesn't put back, so a
+ * running exec's drift hash takes what it read (rerun-determinism plan §4.3). */
+Result<PropValue> noted(Context &ctx, const ResolvedPath &rp, Result<PropValue> v)
+{
+  Runtime &rt = ctx.runtime();
+  if (!rt.readsNoted() || rp.canonical.owner.kind != OwnerKey::Kind::Runtime) {
+    return v;
+  }
+  uint64_t h = foldHash(targetHash(rp.canonical), uint64_t(rp.kind));
+  h = foldHash(h, rp.member ? detail::fnv1a64(rp.member->name()) : 0);
+  h = foldHash(h, uint64_t(int64_t(rp.component)));
+  h = foldHash(h, uint64_t(rp.enumValue));
+  h = foldHash(h, v.ok() ? v->computeHash() : uint64_t(v.status().code()) + 1);
+  rt.noteRead(ReadKind::RuntimeMember, h);
+  return v;
+}
+
+} // namespace
+
 Result<PropValue> getValue(Context &ctx, const ResolvedPath &rp)
 {
-  return valueAt(ctx, rp, false);
+  return noted(ctx, rp, valueAt(ctx, rp, false));
 }
 
 Result<PropValue> getStoredValue(Context &ctx, const ResolvedPath &rp)
 {
-  return valueAt(ctx, rp, true);
+  return noted(ctx, rp, valueAt(ctx, rp, true));
 }
 
 bool keepsPointers(const ResolvedPath &rp)

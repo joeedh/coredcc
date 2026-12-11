@@ -75,7 +75,9 @@ public:
     return nullptr;
   }
   /** Why the last undo or redo did less than asked (LinearHistory: a lost history, or a
-   * failed undo that rolled forward, became a barrier); empty when it didn't. */
+   * failed undo that rolled forward, became a barrier), and the warnings of the commands
+   * it re-ran in a changed context (rerun-determinism plan §4.3), joined with "; ";
+   * empty when there are none. */
   virtual std::string_view lastNotice() const
   {
     return {};
@@ -180,6 +182,8 @@ private:
   /* From 1, so that 0 means "can't follow". */
   uint64_t serial_ = 1;
   uint64_t lastId_ = 0;
+  /** Joins `note` to the notice, with "; ". */
+  void addNotice(const std::string &note);
   std::string notice_;
   /** The historyId of the record the last undo rolled forward, until anything else
    * changes the history; 0 for none. */

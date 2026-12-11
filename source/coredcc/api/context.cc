@@ -13,6 +13,7 @@ void Context::setScene(BlockHandle scene)
     return;
   }
   scene_ = scene;
+  sceneChanges_++;
   rt_.ext<ChangeBus>().bumpEpoch();
 }
 

@@ -6,6 +6,7 @@ coredcc_library(coredcc_command
     bindings.cc
     command.cc
     executor/capture.cc
+    executor/drift.cc
     executor/executor.cc
     executor/groups.cc
     executor/history.cc

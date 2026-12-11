@@ -30,6 +30,13 @@ private:
 
 } // namespace
 
+void LinearHistory::addNotice(const std::string &note)
+{
+  if (!note.empty()) {
+    notice_ = notice_.empty() ? note : notice_ + "; " + note;
+  }
+}
+
 LinearHistory::~LinearHistory()
 {
   clear();
@@ -182,6 +189,8 @@ Status LinearHistory::undo(Context &ctx)
     rt.setStickyError(stray);
   }
   measure(*rec);
+  /* A roll-forward's re-runs; taken now, since afterFailedUndo may free the record. */
+  const std::string warnings = rec->takeWarnings();
   if (report.outcome == UndoOutcome::Done) {
     rolledForward_ = 0;
     return Status();
@@ -190,7 +199,9 @@ Status LinearHistory::undo(Context &ctx)
     cursor_++; /* applied again: the cursor and the redo side stay */
     headValid_ = wasValid;
   }
-  return afterFailedUndo(*rec, report, std::move(failure));
+  Status s = afterFailedUndo(*rec, report, std::move(failure));
+  addNotice(warnings);
+  return s;
 }
 
 Status LinearHistory::afterFailedUndo(CommandRecord &rec,
@@ -250,6 +261,7 @@ Status LinearHistory::redo(Context &ctx)
   UndoOutcome outcome = UndoOutcome::Done;
   Status s = entries_[cursor_]->redo(ctx, &outcome);
   measure(*entries_[cursor_]);
+  addNotice(entries_[cursor_]->takeWarnings());
   if (!s.ok()) {
     if (outcome == UndoOutcome::Partial) {
       truncateRedo(); /* what it left is unknown, and what depends on it */

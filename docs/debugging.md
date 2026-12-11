@@ -703,3 +703,18 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
 - **Tests of the tools:** `node --test tools/cache.test.mjs`.
+
+### A redo warns "ran in a changed context"
+- **Symptom:** `lastNotice()` (or `historyNotice` in a script, or stderr) says
+  "redo of 'X' ran in a changed context: what it read from the context differs from its first run".
+- **Cause:** X has no `redo` slot, so its redo ran its `exec` again, and the exec read something else than its
+  first run did: another `.active` item, a host root's member, a dynamic def, a `fromContext` capture, or the
+  sub-commands it ran and what they read (`docs/plans/2026-12-02-rerun-determinism.md` §4.3). The redo kept
+  what it did.
+- **Fix:** if the command must act on what it first acted on, take that as a `fromContext` input, or give it a
+  `redo` slot. If the read is UI state that doesn't matter, such as `evaluated` results or the command's own
+  `commandDefaults`, the warning is noise: don't read it in `exec`.
+- **How to spot it next time:**
+  - A debug build adds the first step that differs, such as "(first at step 3, an .active step)".
+  - To see what is read, break on `DriftHash::read` (`command/record.h`) while the exec runs.
+  - In a test, `rt.setWarningHandler` collects the warnings.

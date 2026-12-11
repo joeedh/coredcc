@@ -364,7 +364,16 @@ Status captureInputs(Context &ctx, const CommandDef &def, PropertyBag &bag)
     {
       continue;
     }
-    CDCC_TRY(captureOne(ctx, def, bag, i));
+    const Status s = captureOne(ctx, def, bag, i);
+    /* A sub-command's capture is charged to the exec that runs it: its parent's, whose
+     * re-run captures again (rerun-determinism plan §4.3). */
+    Runtime &rt = ctx.runtime();
+    if (rt.readsNoted()) {
+      const uint64_t name = detail::fnv1a64(bag.def(i).apiName().c_str());
+      rt.noteRead(ReadKind::Capture,
+                  foldHash(name, s.ok() ? bag.value(i).computeHash() : statusHash(s)));
+    }
+    CDCC_TRY(s);
   }
   return Status();
 }

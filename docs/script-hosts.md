@@ -300,6 +300,19 @@ class Copy implements ScriptCommand {
 ```
 `tests/bind/test_bind_made_blocks.cc` runs both cases.
 
+## Re-running a script command
+A script command without a `redo` slot is redone by running its `exec` again. It runs in the scene it first ran in
+(`docs/embedding.md`, "Re-run commands and the context"). If what it reads of the context differs from its first
+run, the redo proceeds and warns "redo of 'X' ran in a changed context"; `historyNotice` returns the warning.
+Several kinds of read count:
+- `.active` items;
+- the host root's own members;
+- `fromContext` captures;
+- the sub-commands it runs.
+
+The JS state it keeps doesn't count. A command that must act on what its first run acted on takes that as a
+`fromContext` input, or has a `redo` slot.
+
 ## Following coredcc's history
 A host with an undo stack of its own (faberforge's tool stack) keeps one entry per coredcc record by reading
 `historyState(ctx)`, `{serial, undoId, redoId, oldestId}`, after each call that can change the history (P6b step 4).

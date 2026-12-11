@@ -240,7 +240,11 @@ Status CommandExecutor::rewindGroup(Context &ctx)
     SlotScope slot(slotDepth_);
     undone = group.undoFrom(ctx, from, RollForward::On, false);
   }
-  const Status u = collect(Status());
+  Status u = collect(Status());
+  if (const std::string w = group.takeWarnings(); !w.empty() && !u.ok()) {
+    /* A roll-forward that re-ran a command in a changed context (§4.3). */
+    u = Status::error(u.code(), (std::string(u.message()) + "; " + w).c_str());
+  }
   if (undone.outcome == UndoOutcome::RolledForward) {
     return rewindError("an undo failed, so what it had undone was redone: ", u);
   }

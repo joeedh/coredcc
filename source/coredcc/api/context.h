@@ -119,6 +119,12 @@ public:
     return scene_;
   }
   void setScene(BlockHandle scene);
+  /** How many times setScene changed the scene: a re-run's scene lock restores the outer
+   * scene only if its exec didn't change it (rerun-determinism plan §4.2). */
+  uint64_t sceneChanges() const
+  {
+    return sceneChanges_;
+  }
 
   /** The active scene's unit settings (api/format.h), or the defaults for one without
    * them. */
@@ -224,6 +230,7 @@ private:
   CommandExecutor *executor_ = nullptr;
   ToolManager *tools_ = nullptr;
   BlockHandle scene_;
+  uint64_t sceneChanges_ = 0;
   Prefix prefix_;
   const PropertyBag *inputs_ = nullptr;
   PropertyBag *outputs_ = nullptr;
