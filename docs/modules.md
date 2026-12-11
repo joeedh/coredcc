@@ -59,8 +59,10 @@ A module uses those above it, and no others.
   loads from files that have its old name.
 - `field_layout.h`: payloads written as fields of a schema, and a field's former names.
   `payload_migrators.h`: `PayloadMigrators`, which rewrite an older payload's fields before a provider
-  reads them ("In files" in [values.md](values.md#in-files)).
-- Saving and loading: `api/library_io.h`, and "Files" in [embedding.md](embedding.md#files).
+  reads them. `read_fields.h`: a payload's fields read without its provider. All of it is explained in
+  [schemas.md](schemas.md).
+- Saving and loading: `api/library_io.h`, and "Files" in [embedding.md](embedding.md#files). The file
+  format is `io/format.h`; schemas and the `KITS` chunk in files are [schemas.md](schemas.md).
 
 ### `api/`
 - `context.h`: `Context`. `struct.h`: `ApiStruct`, the members that paths go through.

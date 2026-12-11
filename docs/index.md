@@ -10,8 +10,10 @@
   renderer keeps them up to date.
 - [List, struct and bytes values](values.md): the three compound value types and their defs, what `coerce`
   takes, and which parts of coredcc handle them so far.
+- [Schemas in files](schemas.md): payloads written as fields of a schema, the `SCHM` and `KITS` chunks, renames
+  and migrators, defs as data, reading a block without its kit, and which builds read which files.
 - [Custom properties](custom-properties.md): properties defined per block at run time, `custom["x"].value`,
-  their commands, undo and files, and (stage U3) pointers to blocks and lists of them.
+  their commands, undo and files, and pointers to blocks and lists of them.
 - [Script hosts](script-hosts.md): the rules for a TS host: Node and NW.js, `openDocument`, watching paths, a
   script's object types, following coredcc's history.
 - [Debugging](debugging.md): problems that took effort to find, techniques, the build cache.
@@ -53,7 +55,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   member that holds pointers into blocks, with cells, a file form and undo. Built.
 - [A5: schemas in files and custom properties](plans/2026-12-11-a5-schemas-and-custom-props.md): Track A's
   step 5. A serializer in litestl, payloads with a schema that a file holds once, migrators, reading a block
-  without its kit, and properties the user defines. Planned; the owner's answers are open.
+  without its kit, and properties the user defines. Built; "F5 results" at its end has the measurements and
+  the report on `coredcc.Object` for the owner.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run

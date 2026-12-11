@@ -1,0 +1,387 @@
+# Schemas in library files
+
+How a block's or an attachment's payload is written as fields of a schema, and everything around it: the
+file, the provider's side, what a read forgives, renames and migrators, defs as data, reading a block
+without its kit, and what older and newer builds make of each other's files. This is the one place for the
+file side. [values.md](values.md) has the values themselves, [custom-properties.md](custom-properties.md)
+the user's own properties, and [kits.md](kits.md) the kits.
+
+The plan is [A5](plans/2026-12-11-a5-schemas-and-custom-props.md). Its §4 is the design. Where the build
+differs, its section "What was built differs from §4 here" lists it, and this document follows the code.
+
+## Words
+- **A payload** is what a block's or an attachment's provider writes in `serialize` (`BlockPayload`):
+  bytes, a table of references (rows), a version, and since file format 2 a schema.
+- **A schema** is the list of fields a payload has: a litestl record type (`litestl/io/record.h`), held as
+  a `PayloadSchema` (`lib/payload_schema.h`). "Record" means a block's entry elsewhere in coredcc, so
+  coredcc says schema; litestl's own documentation calls the same thing a record type.
+- **A payload with a schema,** or **a payload of fields**, is one written as one litestl record against
+  its schema. It holds no names: they are in the schema, once per file.
+- **A layout** (`FieldLayout`, `lib/field_layout.h`) is what a provider keeps to write and read fields:
+  its defs, and the schema they map onto.
+
+## Where to start in the code
+| File | What it is |
+|---|---|
+| `extern/litestl/io/record.h` | litestl's record types, records, and their bytes (`documentation/serialization.md` in litestl) |
+| `extern/litestl/io/record_value.h` | litestl's generic tree (`io::Value`) and `matchFields` |
+| `lib/payload_schema.h` | `PayloadSchema`: an immutable, shared record type and its bytes |
+| `lib/field_layout.h` | `FieldLayout`, `formerly()`, `FieldView` |
+| `lib/block_io.h` | `BlockWriter::fields`, `BlockReader::fields`, `BlockReader::fieldDefs` |
+| `lib/field_map.h`, `lib/field_map/` | how a def maps onto a field type; the only code that names litestl field types |
+| `lib/block_fields.cc`, `lib/field_alias.cc` | `fields()` itself; former names |
+| `lib/payload_migrators.h`, `lib/payload_migrate.cc` | `PayloadMigrators` and the chain a read runs |
+| `props/def_data.h` | `defToValue`, `defFromValue`: a def as data, which a field's meta holds |
+| `lib/read_fields.h` | `fieldDefs`, `readFields`: a payload read without its provider |
+| `lib/file_kits.h`, `lib/io/kits.h` | the `KITS` chunk |
+| `lib/io/format.h` | the file's layout, `SCHM` and the record field `kFieldSchemas` |
+| `scene/custom/io.cc` | custom properties' payload: the largest user of all of the above |
+
+## In a file
+- **`SCHM`** is a chunk that holds the file's schemas: a count, then each schema's bytes with their length.
+  - Each distinct schema is written once, by its bytes, in the order payloads first use it (a block's
+    payload, then its attachments'). So 100,000 blocks of one type with the same defs write their field
+    names and types once, and equal libraries give equal bytes.
+  - It is critical, and only in a file that has a payload with a schema. A save writes no empty `SCHM`
+    and no schema that no payload names; a load takes both, and any chunk order.
+- **`kFieldSchemas`** is a field of a block's record's extension (critical): one u32 for the block's
+  payload, then one for each attachment in the record's order. 0 is no schema; any other value is an
+  index into `SCHM` plus 1. It is exactly one u32 per payload: anything more per payload later needs a new
+  field.
+  - A load strips it from the record's extension, so a duplicate or an adopt never carries a stale one; a
+    save writes it again from the payloads.
+- **In memory** the schema rides with the payload (`BlockPayload::schema`, a shared pointer). Every copy of
+  a payload keeps it: placeholders, opaque attachments, snapshots, a duplicate. Payloads loaded from one
+  file share the file's `PayloadSchema` objects; nothing collects them, and one lives as long as a payload
+  or a layout holds it.
+  - `BlockSnapshot::same` compares schemas by their bytes, so a change of defs that leaves the payload's
+    bytes equal is still a change.
+  - `Library::byteSize` and `BlockSnapshot::byteSize` count a schema as a pointer, not its bytes: it is
+    shared, and counting it per block would count it once per user.
+- **`KITS`** is a chunk that names, for each block and attachment type the file writes whose owner isn't
+  `core`, that kit's id and version (`lib/io/kits.h`).
+  - It isn't critical: a build that doesn't know it loads the file with the issue "a chunk 'KITS' this
+    build doesn't know". A damaged one is an issue too, and the load goes on without it. Only passing the
+    load's limit while reading it fails the load.
+  - A file of `core` types alone (or of types no kit registered) has no `KITS`, so it is byte for byte what
+    a build before it wrote.
+  - A load keeps it in `Library::fileKits()`, and a save writes the entries of placeholders again, so a
+    file passed through a build without the kit still names it. An entry is used only for a type this
+    Runtime doesn't register, or one whose registering kit is the kit the file names (for a message about
+    its version): a file can't relabel a registered type.
+  - A placeholder's message names the kit: "(from the kit 'acme', version 3, which isn't loaded)", or
+    "..., of which version 1 is loaded". A load doesn't compare kit versions otherwise: the type's
+    `payloadVersion` already says what it can read.
+- **Versions** (`lib/io/format.h`): a file without a schema is version 2 with `minReader` 1, and is a
+  version 1 file's bytes but for the version and the checksum. A file with a schema has `minReader` 2. A
+  file whose `minReader` is 1 but has `SCHM` or `kFieldSchemas` is damaged.
+
+## Three payload shapes, and which to use
+| Shape | Written with | Read with | Names | Use it for |
+|---|---|---|---|---|
+| Free bytes | `bytes()`, `ref()` | `bytes()`, `ref()` | none | data with its own format: a mesh, UberTopo's complex. The provider versions it by hand. |
+| Named entries | `entries()`, `bag()` | `entries()`, `bag()` | in every block | small or one-off blocks; a payload that is entries and something else |
+| Fields of a schema | `fields()` | `fields()` | once per file | a type with many blocks, or one that wants migrators or to be readable without its kit |
+
+- **Fields are the payload's only content.** A provider that writes `fields()` and also `bytes()`,
+  `ref()`, `entries()`, `bag()` or `setSchema()` gets Internal from the write. `in.fields` must be the
+  payload's only read: after another read, a second time, or followed by any read, it fails with
+  Internal.
+- **`in.fields` reads both named entries and fields,** so a provider that moves from `bag()` to
+  `fields()` still reads its older files with no branch. `in.bag` and `in.entries` refuse a payload with
+  a schema (Unsupported).
+- **coredcc's own types:** `coredcc.CustomProperties` writes fields. `coredcc.Object`, `coredcc.Scene`,
+  `coredcc.GraphDef` and `coredcc.DriverList` keep their payloads; the plan's "F5 results" has what
+  moving `coredcc.Object` would cost, for the owner's decision.
+- **What it buys** (the plan's "F5 results", 100,000 blocks of a 12-field type): the file is 43% of the
+  size of named entries as stored, and a payload 145 bytes against 418. Saves are faster. A load is as fast
+  with a bag per block, and about four times faster from a provider that keeps C++ members and a
+  `FieldView`: making a `PropertyBag` per block is most of a load's time.
+
+## Writing and reading fields
+A provider keeps a `FieldLayout`, made once from its Runtime, a type name and its defs, as a member (not a
+static: the layout belongs to one Runtime, whose names a pointer's parts use).
+
+```cpp
+Result<FieldLayout> made = FieldLayout::make(rt, "acme.Light", lightDefs());
+// serialize
+out.fields(layout, data->bag, data->refs, unread);   // was out.bag(data->bag, data->refs, unread)
+// deserialize and assign
+in.fields(layout, data->bag, data->refs, unread);    // was in.bag(...)
+```
+- **Raise the type's `payloadVersion`** when it moves. A build from before the move then sees a newer
+  payload and keeps the block a placeholder, where its `in.bag` would refuse the payload anyway.
+- **The bag must hold the layout's defs, in order,** and the layout must be of the library's Runtime;
+  otherwise Internal.
+- **A `FieldView`** stands in for a bag and its `BagRefs` when the provider keeps its values another way
+  (C++ members, custom properties' slots): `count`, `isSet`, `stored`, `cells`, `set` and `unset` per
+  field. `set` gets the value already coerced by the def, and returns false to send it to unread. `unset`
+  is called for a required pointer the payload holds as set to null.
+- **`FieldLayout::make` refuses** (InvalidArgument, naming the def): a def that doesn't validate, a
+  Collection, two defs of one name, a list of struct values without fields, Flags of more than 64 items,
+  a type name litestl refuses, a def nested deeper than 12 levels, and a def whose data passes the 64 KiB
+  a meta holds.
+- **How each def kind maps onto a field type** (`lib/field_map.h`):
+
+  | Def | Field type |
+  |---|---|
+  | Bool, Int, Float, String, Bytes | `Bool`, `I64`, `F64`, `String`, `Bytes` |
+  | Vec2, Vec3, Vec4, Quat, Mat4 | a fixed `Array` of `F64` |
+  | Enum, Flags with static items | `Enum`, `Flags`, with the keys as items: a renumbered item still loads, and a value with no item is kept beside them |
+  | Enum, Flags of a dynamic def, or whose items come at run time | `String`: the keys, or the number in decimal for a value with no item |
+  | List | an `Array` of the item's type, whose items can be absent |
+  | StructValue | a `Struct` of the fields' types |
+  | Pointer | a `Struct` of the pointer's parts: the block as a litestl `Ref` (a row of the payload's table), or a Runtime owner; key segments; the struct type |
+  | Collection | refused |
+
+- **A pointer's type is left out when it is the writer's target,** which the meta of the pointer struct's
+  `type` field names. A reader fills a left-out type from that meta, never from its own def, so a def
+  retargeted between builds doesn't retype a pointer: a Mesh pointer read under a Light def goes to unread.
+  Two targets give two field types.
+- **A pointer set and then nulled** is written with no parts. Any pointer def reads it as not set, and it
+  never goes to unread. A payload of named entries reads a pointer whose row a save nulled the same way.
+- **A record's `Ref`s and the payload's rows must be equal in number;** more or fewer is InvalidArgument.
+- **Reading fast:** a payload whose schema is the layout's own, or has the same bytes, is read by index.
+  Any other schema (an older build's, a newer build's, one whose defs differ in a UI name) goes through
+  litestl's `matchFields`. During a load or an append the answer, either one, is worked out once per pair
+  of schemas and kept in `Library::fieldMatches_`, keyed by the two schemas (which it holds) and the
+  layout's former names. Outside a load, a read with another schema makes its own. Values are coerced by
+  the def on both paths.
+  - The `matchFields` path cost 0 to 9% more than the fast path in F5's runs.
+
+## What a read forgives
+The same as for named entries ([values.md](values.md), "In files"):
+- **A field the program has gained** is at its default.
+- **A field the program no longer has, or whose value its def wouldn't take as it is** (out of its hard
+  range, of another type, a pointer to another target), goes to `unread`. The provider keeps it, reports
+  its references from `forEachRef`, and gives it back to `fields()`, which writes it as it was.
+- **An enum or flags item** is matched by its key.
+- **An unread field** is a `BlockEntry` of tag `kKeptFieldTag` (0xFF, `lib/block_io.h`): its `raw` is
+  the field's one-field type (a u32 length and its bytes) and then the value's bytes; its `refs` are its
+  rows; its value is Bool true, which marks it. A provider needs no other storage than the
+  `Vector<BlockEntry>` it keeps for named entries.
+  - An entry of named entries with tag 0xFF or 0xFE has no value, so it is kept as an entry of an unknown
+    tag: no file can make an entry that a save takes for a kept field. A kept field damaged in memory fails
+    the save with InvalidArgument, naming it.
+  - **The schema that is written** is the unread fields, then the layout's. So a block with unread fields
+    has a schema of its own (shared with blocks whose unread fields have the same types).
+  - **An unread entry read from named entries** (a provider's first save after its move) is written as a
+    field typed from its value. When no type fits (an item of a later tag, a list whose items differ in
+    type) it is written under litestl's later-type tag 0xFE, holding the entry's tag and bytes; a reader
+    offers it to the defs as an entry.
+- **A name that appears twice** in a payload: a newer build changed a field's type, this build kept the
+  newer value unread, and the user then set the field here. Both are written. A reader offers each field
+  of the name to the def in the payload's order:
+  - one the def takes sets it, and the last such stands; an earlier one the def took is then dropped;
+  - one the def can't take stays unread, so the newer build gets its value back.
+  - A payload of named entries that holds a name twice reads the same way.
+
+## Renames and migrators
+Four levels, cheapest first:
+1. **By name, with no code:** what a read forgives, above.
+2. **A former name,** for a type without migrators: `layout.formerly("roughness", "rough")`, after
+   `make`. A top-level field or named entry stored as `rough` then goes to `roughness`, from either
+   payload shape, and a save writes `roughness`. A field renamed twice gets both former names.
+   - A name and its former name are two fields of one def, under the rule for a name twice.
+   - `formerly` refuses a field that isn't a def, an empty name or one with a NUL, a name that is already
+     a former name, and another def's name. The first refusal is kept in `layout.status()`, and `fields()`
+     with that layout then fails with Internal: check `status()` once after the calls.
+   - A field inside a struct value can't be renamed this way: use a migrator.
+3. **Migrators** (`lib/payload_migrators.h`), per type and payload version, a Runtime extension:
+   `rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1, fn)` (or `Attachment`), in the
+   kit's registration function. A kit owns them as `block:acme.Light:1`.
+   - **When they run:** in `in.fields`, when the library reads a payload older than the type's registered
+     `payloadVersion`: a load, an append, `resolvePlaceholders`, `readPayload`, and a snapshot's `assign`.
+     Each version's migrator runs once, in order. A reader made by hand runs none.
+   - **What `fn` gets:** the payload's fields as a struct value: the last field of each name that this
+     build reads as a value, under the name it was stored under. It may add, remove, rename and change
+     fields with `setField`, `removeField` and `renameField`, and makes no blocks. Not shown: a field of a
+     type this build can't read, an entry kept whole, a pointer set to null, a value nested 32 deep, and
+     the earlier fields of a name stored twice.
+   - **Its input is untrusted:** a file states its own payload version, so a migrator can meet fields it
+     wasn't written for. It checks what it reads and returns an error, never assumes a shape.
+   - **A field the chain didn't change reads exactly as without migration:** the same value, and, kept
+     unread, the same bytes, field type and rows. A field the chain changed or added that no def takes is
+     kept unread as its value; a save writes it with a type made from the value, and its references keep
+     the kinds of its field's rows by position. So a migrator can move a pointer between fields.
+   - **A gap fails the read.** Once a type has any migrator, every version from a payload's own to the
+     registered one needs one, even one that returns ok and changes nothing; version 0 always is a gap.
+     The whole chain is checked before any migrator runs. A failed read (a gap, an error, a result that
+     isn't a struct value) leaves the block a placeholder, or the attachment opaque, with its payload as it
+     was and the error as its issue.
+   - **`in.version()`** answers the registered version after a chain ran and the read succeeded, and the
+     stored version otherwise, so a provider that fixes old values by hand can still tell old from new.
+   - Migrators reach only payloads read with `in.fields`, of either shape. A provider that reads anything
+     else branches on `in.version()`.
+4. **A type that isn't registered** at all: its blocks stay placeholders that keep their payload and
+   schema, and can be read without the kit (below).
+
+**A type that has migrators renames in a migrator,** at the version that renamed the field
+(`renameField`), never with `formerly()`. Former names apply after the whole chain, and a former name has
+no version, so a later migrator wouldn't see the field by its new name: if version 2 renamed `a` to `b` with
+`formerly("b", "a")` and version 3's migrator doubles `b`, a version 1 payload would end with `b`
+undoubled. `test_former_name_and_chain` pins this.
+
+## Definitions as data, and `meta`
+- **Each top-level field of a schema carries its def** in its `meta`: `defToValue` (`props/def_data.h`)
+  as a struct value, in value_io's binary form (`defToBytes`). A part that holds what a def of its kind
+  holds when nothing was said is left out. A struct value's fields carry no meta: their defs are inside
+  their struct's.
+- **So a schema changes when a def's parts change** (a UI name, a range, a target), not only its type.
+  Such a payload is read through `matchFields`, with `sameMeta` false, and its values read as before.
+- **`defFromValue` treats the data as hostile:** a part of the wrong type or of another kind's, a kind
+  this build doesn't know, nesting past 12 levels, items that repeat a key or a value are
+  InvalidArgument. A def from it is validated, for the use the caller names (`DefUse`).
+- **What isn't data:** a `dynamic` hook. The data says only that the def had one; the def read back has no
+  hook, and its Enum or Flags is marked `itemsAtRunTime`, so it validates without the hook's items.
+- **A newer build's def data:** parts, access bits, subtypes, units and slider names this build doesn't
+  know are ignored, and `ignored` says so. To write them back, keep the data that was read and give it to
+  `FieldLayout::make`'s `data` overload with the read's `names`. Custom properties do; a provider whose
+  defs are code doesn't need to.
+- **A pointer's target** is written by its name when the Runtime knows it, or the names table given to
+  `make` does, and by its raw id otherwise (a struct id never registered, or registered after the layout
+  was made).
+
+## Reading without the kit
+A block whose type isn't registered stays a placeholder that keeps its payload and schema. When the
+payload has a schema, its fields can be read with their names, kinds and defs:
+- **C++** (`lib/read_fields.h`): `fieldDefs(lib, block)` gives each field's name and def, or why there is
+  none; `readFields(lib, block)` gives `FieldValues`: `fields` (a struct value), `typed` (which fields were
+  coerced by their def; the others are as stored), and `names` (target names the Runtime doesn't know).
+  `attachmentFieldDefs` and `readAttachmentFields` do the same for an attachment, and
+  `BlockReader::fieldDefs()` for the payload a provider is reading.
+  - Why a field has no def: NotFound for no meta (a schema from before F4, or a kept unread field);
+    InvalidArgument for meta that isn't a def or whose field type isn't the field's. `laterType` (a later
+    litestl type) and `namedEntry` (an entry kept whole) fields are left out of `readFields`.
+  - A pointer names the block its ref-table row holds. A name twice gives the last.
+  - Unsupported for a payload of named entries; FailedPrecondition for a block with no payload.
+  - None of them changes the block, the Library or the Runtime: a placeholder is written back byte for
+    byte.
+- **TypeScript** (`bind/ts/library.ts`): `listPlaceholders(ctx)` gives the blocks whose type, or an
+  attachment's, isn't registered, with the kit each needs (`{entries, truncated}`, the first 10,000);
+  `readFields(ctx, block, attachment?)` gives `{fields, typed}`; `fieldDefs(ctx, block, attachment?)` the
+  defs. A static Enum arrives as its number, a dynamic one as its key.
+- **Then:** add the kit and call `resolvePlaceholders` to read the blocks for real.
+- The datapath doesn't reach a placeholder, and nothing edits one.
+
+## Custom properties
+`coredcc.CustomProperties` ([custom-properties.md](custom-properties.md)) uses all of the above:
+- Its payload is fields, written through a `FieldView` over its slots. The definitions are the fields'
+  meta, so they are data in the file and not code.
+- Blocks with equal definitions share one set (`DefSets`), which owns a `FieldLayout`. A save writes that
+  set's schema once, so 100,000 objects with the same five properties write the five definitions once.
+- A load reads each schema's definitions once (`BlockReader::fieldDefs`), through a weak table keyed by the
+  schema, and finds the equal set.
+- A newer build's def data is kept in the set and handed back to `FieldLayout::make`. Fields it can't take
+  stay unread; an attachment it can't read at all stays opaque.
+- Its names are the user's, so it registers no migrator and no former names: a rename is saved as it is.
+
+## What older and newer builds see of each other's files
+The readers: a build from before F1 (format version 1), one from F1 to before F4 (version 2, without
+`KITS`), and today's. "With `KITS`" applies to any file with the chunk; the cells assume no schema unless the
+row says so.
+
+| File | A build before F1 | F1 to before F4 | Today |
+|---|---|---|---|
+| Version 1 | loads | loads | loads (`tests/fixtures/library_v1.cdcclib`, `test_library_v1`) |
+| Version 2, no schema (`minReader` 1) | loads, as a file newer than itself: lenient about trailing bytes and unknown codes (Unsupported where its own version would say InvalidArgument), still checks the checksum | loads | loads |
+| Version 2 with schemas (`minReader` 2) | refused: Unsupported, "the library section needs a newer build (format 2)" | loads | loads |
+| Version 2 with `KITS` | loads, with the issue "a chunk 'KITS' this build doesn't know" (refused if it also has schemas) | the same | loads, and keeps the kits in `fileKits()` |
+
+- **A type that moved to fields,** read by a build from before its move: the payload's version is newer
+  than that build's type, so the block stays a placeholder and is written back as it was.
+- **Custom properties** always have a schema, so a build before F1 refuses a file that has any. A build
+  from before U2, which registered the type Transient, loads the file and keeps the attachment opaque
+  ("isn't read from files"), refuses to edit it, and writes it back unchanged. A build before U3 keeps a
+  pointer property's field unread, with its rows, and writes it back.
+- **A build without a kit** keeps that kit's blocks as placeholders, readable as above, and writes them
+  back byte for byte with their `KITS` entries.
+- **Every file today's build writes is version 2.** One without a schema and without `KITS` is a version 1
+  file but for the version number and checksum.
+
+## Limits and budgets
+| Limit | Value | Where |
+|---|---|---|
+| A field's `meta` | 64 KiB, so a custom definition's default too | litestl `kMaxMetaBytes`; `FieldLayout::make` refuses a def past it |
+| A def's nesting | 12 levels of List and StructValue | `kDefMaxNesting`, `props/def_data.h` |
+| A record type's nesting | 32 | litestl `kMaxTypeDepth` |
+| A name in a schema | 1 to 1,024 bytes, no NUL (coredcc refuses a schema with one) | litestl `kMaxNameBytes` |
+| Items of a `Flags` field | 64 | litestl `kMaxFlagsItems` |
+| A Bytes value, so a field of one | 64 MiB; the owner chose to keep it (the plan's OQ7), so UberTopo's complex stays free bytes | `kBytesMaxSize`, `props/value.h` |
+| A load | `LoadLimits`: 2 GiB and 1,048,576 blocks by default, 128 MiB in a 32-bit process | `lib/io/library_io.h` |
+
+- **What a load charges to `LoadLimits`:** every schema of `SCHM` (used or not), the `KITS` chunk, a
+  pointer's owner or struct name added to the Library's names table, each value's items and fields before
+  they are made, and, for custom properties, a schema's definitions the first time it is met and a new
+  set's cost (`DefSets::setCost`). `SaveReport::loadBytes` counts schemas too.
+- **What isn't charged:** a migrated read copies each value it shows the chain, to compare afterwards; that
+  copy isn't charged, so a migrated payload can use about twice its budget (tracked).
+- **Stack:** reading and validating a def nested 12 deep takes about 60 KB in a clang Debug build
+  (`test_props_def_data` prints it and fails past 128 KB).
+
+## Known open points
+Each is in the task list's "Tracked, without a plan yet" ([implementation-tasklist.md](implementation-tasklist.md)):
+- An entry that `fields` didn't take from a payload of named entries is wrapped as a kept field, so a
+  provider that went back to `bag()` would find it nested. No test.
+- A migrated read's copies aren't charged to the load limit; a null pointer under a name no def has can't
+  be renamed by a migrator.
+- A pointer target with no name is written to a schema by its id.
+- Reading a def from a script costs about 60 KB of stack at the nesting limit.
+- `canRun` of the custom-property commands builds a definition set on every call.
+- `coredcc.Object` keeps named entries until the owner decides on F5's report.
+- `lib/io/format.h`'s layout comment doesn't list `KITS` (it is in `lib/io/kits.h`).
+
+## Worked examples
+The snippets below aren't compiled. Each mirrors a provider in the tests, which is:
+`tests/lib/fields_fixture.h` (a provider that writes named entries, fields with a bag, or fields with a
+view, chosen per build), `test_fields.cc` (`test_entries_through_fields`), `test_fields_alias.cc`, and
+`test_fields_migrate.cc`. Compiling them from this file would need a test that parses Markdown, which
+wasn't judged worth it.
+
+**A provider moving from `bag()` to `fields()`.**
+```cpp
+struct Light {
+  PropertyBag bag;
+  BagRefs refs{RefKind::OptStrong};
+  Vector<BlockEntry> unread;   // fields a newer build wrote; kept and written back
+};
+
+struct LightProvider {
+  FieldLayout layout;          // made once, at registration: FieldLayout::make(rt, kLight, lightDefs())
+
+  Status serialize(const Datablock &b, BlockWriter &out) const
+  {
+    const Light *l = static_cast<const Light *>(b.clientData());
+    out.fields(layout, l->bag, l->refs, {l->unread.data(), size_t(l->unread.size())});
+    return Status();           // the writer's failure, if any, is the save's
+  }
+  Status deserialize(const Datablock &, BlockReader &in)
+  {
+    Light *l = litestl::alloc::New<Light>("Light");
+    l->bag = bagOf(layout);    // the layout's defs, in order
+    in.setData(l);
+    in.fields(layout, l->bag, l->refs, l->unread);   // reads named entries too
+    return Status();
+  }
+  // forEachRef reports l->refs and every cell of l->unread; assign reads into a fresh Light the same
+  // way, checks in.finished(), and moves it in.
+};
+// Register the type with payloadVersion raised from 1 to 2.
+```
+
+**A rename, in a type without migrators.** Version 3 calls `rough` `roughness`:
+```cpp
+Result<FieldLayout> made = FieldLayout::make(rt, kLight, lightDefs());   // has "roughness"
+CDCC_TRY(made.status());
+FieldLayout layout = std::move(made).value();
+layout.formerly("roughness", "rough");
+CDCC_TRY(layout.status());     // a refused former name would fail every fields() call
+```
+
+**The same rename, in a type that has migrators.** Register it at the version that renamed the field:
+```cpp
+rt.ext<PayloadMigrators>().add(TypeNameKind::Block, kLight, 2,
+    [](PropValue &fields, const Library &) {
+      return renameField(fields, "rough", "roughness");   // nothing changes when there is no `rough`
+    });
+```
