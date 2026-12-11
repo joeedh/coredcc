@@ -1438,8 +1438,10 @@ and four smaller faults. What changed:
 **Decisions:**
 - Meta at the top level only. litestl gives every field a meta, but a struct value's field defs are
   already in their struct's data; writing them twice would double SCHM for nothing.
-- A pointer's target is written by name when the Runtime or the Library's names know it (and the
-  name hashes to the id), else by its raw id. A name the reader doesn't know goes into `fileNames()`.
+- A pointer's target is written by name when the Runtime knows it, or the names table given to
+  `FieldLayout::make` does (and the name hashes to the id), else by its raw id. (Before the review this
+  said "the Runtime or the Library's names", but `make` was given no names, so only the Runtime's
+  counted.) A name the reader doesn't know goes into the read's own table, not `fileNames()`.
 - `defFromValue` takes a `DefUse`, so a command input's `fromContext` validates (Any refuses it).
 - A newer build's data: unknown parts, access bits, subtypes, units and slider names are ignored and
   reported through `ignored`; an unknown kind fails. Writing the newer data back is the caller's, through
@@ -1514,3 +1516,41 @@ is thin (`docs/debugging.md`); F4 adds no members to defs, bags or the executor'
 `lib/block_fields.cc` (`FieldLayout::make`), `lib/field_layout.h`, `lib/io/load.cc`, `lib/io/fill.cc`,
 `lib/io/save.cc`, `lib/io/parse.{h,cc}`, `lib/library.h`, `lib/CMakeLists.txt`, `tests/CMakeLists.txt`,
 and this plan file.
+
+**What a provider's save writes, for stage U2:** a provider's save writes the program's def data, from
+the defs it made the layout with. A client whose defs are themselves data read from a file (custom
+properties, stage U2) must keep the def data it read (from `fieldDefs`, or `defValueFromBytes`) and hand
+it to `FieldLayout::make`'s `data` overload, with the read's `names`. Otherwise the parts a newer build
+wrote, which this build ignored, are lost on the next save.
+
+**Review.** The review found six problems and several smaller ones; each fix has a test that failed
+before it.
+- KITS could relabel a registered type. A file's entry is now used only for a type this Runtime doesn't
+  register, or for one whose registering kit is the one the file names (for its newer version in a
+  message). `fileKitOf` is the one place that decides; `withKit`, `kitOfType` and `listPlaceholders` go
+  through it. A core or host type listed under another kit saves without KITS, byte for byte.
+- A damaged compressed KITS (a chunk size with a high bit, a truncated or flipped lz4 body) failed the
+  load through `unpack`'s OutOfRange. Only `readKits`'s own budget refusal is fatal now.
+- `fieldDefs` checks that a def's field type is the field's (`detail::defFieldType` and `io::sameType`,
+  by name and then by id for a pointer's `type` meta); `make`'s `data` must be def data of the def's
+  kind and name.
+- `fieldDefs` and `readFields` added names to `fileNames()`. They now read into a table of their own,
+  returned as `FieldDefInfo::names` and `FieldValues::names`. `readFields` returns `FieldValues`
+  (`fields`, `typed`, `names`) instead of a bare struct value, and TS's `{fields, typed}`.
+- `make` takes an optional names table, used for each field's meta and its pointers' `type` meta. A
+  target with no name in either is still written by id: a legitimate program makes one (a
+  `StructId::of` never registered, as the F2 and F4 fixtures and script-made pointer defs do, or a
+  layout made before its target's kit registers it), so refusing it is left to the coordinator.
+- `laterType` was set for named entries too; they have `namedEntry` now.
+- Smaller: `listPlaceholders` gives `{entries, truncated}`; `FileKits` is cleared by `loadLibrary`; a
+  type under two kits in one file is an issue and the first kit is kept; truncated and flipped meta of
+  three fields go through a real load, `fieldDefs` and `readFields`. In the test app, `deserialize`
+  freed its data on a failed `add`; `own` already frees a provider it refuses, so that path didn't leak.
+- `io::sameType` compares a field type's bytes, which hold a struct's sub-field meta, so F2's
+  retargeted-pointer test stays meaningful (`test_lib_field_meta` checks by-name against by-id).
+- Stack: reading and validating a def nested 12 deep (`defValueFromBytes` and `defFromValue`) takes
+  about 60 KB in a clang Debug build (`test_props_def_data` prints it and bounds it at 128 KB). A
+  script's call to `fieldDefs` adds that to its own stack, against V8's ~984 KB.
+- Expectations that changed: `test_lib_read_fields`'s kept entry is `namedEntry`, not `laterType`;
+  its `readFields` calls read `FieldValues`; `fields.test.ts` reads `{fields, typed}` and
+  `{entries, truncated}`. `kit_fields_fixture.h` took `split` and `chunkOf` from `test_lib_kits_chunk`.

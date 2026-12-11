@@ -240,21 +240,26 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
     place of the def's, so a def rebuilt from it writes back what it was given.
 - **What isn't data:** a `dynamic` hook. The data says only that the def had one. The def read back has
   no hook, and an Enum or Flags of one is marked `itemsAtRunTime`.
-- **A pointer's target** is written by its name when the Runtime or the Library's names know it, and
-  by its raw id otherwise. A name the reading Runtime doesn't know goes into the Library's names.
+- **A pointer's target** is written by its name when the Runtime knows it, or the table of names given
+  to `FieldLayout::make` does (a Library's `fileNames()`, or the `names` a read of defs gave), and by its
+  raw id otherwise: in the def's data and in its pointers' `type` meta alike. A target named only by
+  `StructId::of` and never registered, or registered after the layout was made, has no name to write.
 - **A schema's bytes now differ when a def's parts differ** (a UI name, a range), not only its type:
   such a payload is read through `matchFields`, whose `sameMeta` is then false, and its values are
   read as before. `FieldLayout::make` refuses a def nested deeper than 12 levels, or one whose data
   passes the 64 KiB a meta holds, naming it.
 - **Reading fields without the provider** (`lib/read_fields.h`): `fieldDefs(lib, block)` gives each
   field's name and def, or why there is none: NotFound for no meta (a schema from before F4),
-  InvalidArgument for meta that isn't a def. `readFields(lib, block)` gives the fields as a struct
-  value, each coerced by its def when that keeps it, and as stored otherwise. A pointer names the
-  block its ref-table row holds. Fields of a later type are left out. A payload of named entries is
-  Unsupported.
+  InvalidArgument for meta that isn't a def, or for a def whose field type isn't the field's.
+  `readFields(lib, block)` gives the fields as a struct value, each coerced by its def when that keeps
+  it, and as stored otherwise; `typed` marks which. A pointer names the block its ref-table row holds.
+  Fields of a later type (`laterType`) and named entries kept whole (`namedEntry`) are left out. A
+  payload of named entries is Unsupported.
   - `readAttachmentFields` and `attachmentFieldDefs` do the same for an attachment, and
     `BlockReader::fieldDefs()` for the payload a provider is reading.
-  - None of them changes the block: a placeholder is written back byte for byte.
+  - None of them changes the block, the Library or the Runtime: a placeholder is written back byte for
+    byte, and names the Runtime doesn't know come back in the result's own `names` table.
+  - `FieldLayout::make`'s `data` must be def data of each def's kind and name; else InvalidArgument.
 
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`

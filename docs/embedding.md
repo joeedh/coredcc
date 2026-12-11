@@ -142,8 +142,11 @@ coredcc adds one global of its own, in N-API addons only:
 - **From TypeScript:** `saveLibrary`, `loadLibrary` and `appendLibrary` (`bind/ts/library.ts`). Block and
   attachment providers can't be written in TS.
   - `listPlaceholders(ctx)` lists the blocks whose type, or an attachment's, isn't registered, with the
-    kit each needs. `readFields(ctx, block)` and `fieldDefs(ctx, block)` read a payload's fields and
-    defs without its provider.
+    kit each needs: the first 10,000, with `truncated` true when there were more.
+  - `readFields(ctx, block)` and `fieldDefs(ctx, block)` read a payload's fields and defs without its
+    provider. `readFields` gives `{fields, typed}`: `typed[name]` is false for a value as stored (an
+    Int, Float, String, array or object), not as its def takes it. A static Enum arrives as its number,
+    a dynamic one (items a hook adds) as its key.
 - **Several libraries** can share an executor and a history. A command is undone through a Context of
   the library it was done in; through another one, or when its library is gone, the undo fails.
 

@@ -711,8 +711,11 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   - NotFound: the field has no meta. Its schema was written before stage F4, or it is a field kept
     unread, which carries its one-field type and no def.
   - InvalidArgument: the meta isn't a def this build can read: damaged, of a kind this build doesn't
-    know, or nested past 12 levels. The message says which part.
+    know, or nested past 12 levels. The message says which part. "isn't of the field's type": the def
+    maps to another field type than the field has (a damaged or hand-made schema, or a pointer whose
+    def names another target than its `type` meta).
   - `laterType`: the field's type is a later build's; its value is skipped, never guessed.
+  - `namedEntry`: the field holds a named entry kept whole (tag 0xFE); its value is skipped too.
 - **How to check:** `defValueFromBytes` on the field's `meta()` gives the data as a value; print it
   with `toString()` and compare with the table in `props/def_data.h`.
 
