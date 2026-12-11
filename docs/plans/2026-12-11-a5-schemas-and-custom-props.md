@@ -992,3 +992,33 @@ that lost its name and index, a copy that could abort), all fixed with tests bef
 no test: the block size against a 32-bit `size_t`, which a 64-bit build can't reach.
 
 **Not verified:** litestl's `wasm` preset with the WASI sysroot, and sanitizer runs.
+
+## U1 results
+
+Branch `a5-u1`. Code in `scene/custom_properties.h` and `scene/custom/`; the guide is
+[custom-properties.md](../custom-properties.md).
+
+**Where U1 filled in or departed from §4.8 and §4.9:**
+- **The flag** is `SetPropertyFlags::MemberMayBeMissing` on a new `runSetProperty` (the tail of
+  `setValueUndo`). `api/resolve.cc` and the executor are unchanged.
+- **The mark for an Enum** is `EnumMeta::atRunTime`, set by `PropertyDef::itemsAtRunTime()`. A new
+  `PropertyDef::apiName()` setter renames a def (rename, and the hook keeps the API name `value`).
+- **`kind`** takes `BOOL` … `BYTES`, or `LIST` with a separate `itemKind`. An Enum's or Flags' `items` are keys,
+  valued by their order. The numeric inputs and the subtype of a list apply to its items.
+- **Delta undo is strict:** a step acts only when the block holds the very set it expects (before or after),
+  and fails otherwise with a sticky error. So a C++ edit made under a history breaks that history's steps on
+  the block, as §4.9 warns; a test shows it.
+- **`value` has `save`,** so an undo restores "unset" and not the default.
+- **The attachment has no `dataStruct`,** so it isn't in a block's `attachments` collection.
+- **The refusal of an opaque attachment of a newer build** can't arise while the type is Transient; U2 tests it.
+
+**Measured:**
+- One attachment with 5 scalar properties: 376 bytes by `byteSize`; 472 bytes a block as the debug allocator
+  sees it, with the block's list of attachments. Bar: under 512.
+- One write and a flush (`node tools/bench.mjs custom`, best and median of 2,000, µs): 50 watchers of
+  `transform.location` 4.2 and 4.8; 50 watchers of custom properties 45.5 and 67.5. A dynamic member is
+  re-read by every watcher at each flush with changes, so the custom case pays 50 reads where the fixed one
+  pays one.
+
+**Found:** litestl's `Vector::contract()` move-assigns into unconstructed memory, which crashes on
+`PropValue` in release builds. U1 doesn't call it (`docs/debugging.md`); litestl needs the fix.
