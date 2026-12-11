@@ -1,7 +1,7 @@
 # A5: the serializer in litestl, schemas in library files, and custom properties (2026-12-11)
 
-- **Status:** draft 3, after two pressure tests (§11). The owner answered OQ1, OQ2, OQ6 and OQ8 on 2026-12-11
-  (§10); OQ3 waits on a check of sculptcore, and OQ4, OQ5 and OQ7 are open. L1 and F0 are being built.
+- **Status:** draft 3, after two pressure tests (§11). The owner answered every question of §10 on
+  2026-12-11. L1 and F0 are being built. What draft 3 changed for U1 gets a third test before U1 starts.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
@@ -51,7 +51,8 @@ What a schema gives:
   payload of free bytes (§10, OQ7).
 - **Binding C++ structs by offset,** as `BinFile`'s `defineSchema` does. sculptcore may want it later; it is a
   layer on top of what L1 builds.
-- **Changing `BinFile`.** sculptcore calls its header and primitive half (§10, OQ3).
+- **Changing `BinFile`'s header and primitive half,** which sculptcore calls. Its schema half is deleted, in
+  a PR of its own (L3; §10, OQ3).
 - **Editing a block whose kit is missing.** It can be read, not written.
 - **Migrators written in TypeScript.** Providers can't be written in TS either.
 - **Custom properties that are struct values, lists of lists, or lists of enums** (§4.9).
@@ -284,7 +285,8 @@ may hold a name twice (§4.5 says why), and each such field gets the same answer
 **The generic tree** (`io::Value`): any record, read by its type with no program type at all, and written
 back. litestl's own tests compare against it, and a client without a `PropValue` migrates on it.
 
-**What stays:** `binfile.h`, `compress.*` and `bytes.h` don't change.
+**What stays:** `compress.*` and `bytes.h` don't change. `binfile.h` keeps its header and primitive half and
+its includes; L3 deletes the rest.
 
 ### 4.3 The file: `CDCCLIB` version 2
 
@@ -447,7 +449,7 @@ a script couldn't write any of them once one held a pointer, and several readers
 
 The code already has what fits: **a collection, keyed by name, whose items are of a struct per kind.**
 
-- **`custom` is a collection member** of a block's struct. `addCustomProps(ApiStruct &)` adds it.
+- **`custom` is a collection member** of a block's struct. `addCustomProperties(ApiStruct &)` adds it.
   - `objects["Cube"].custom["radius"].value` reads and writes one property.
   - coredcc calls it for `coredcc.SceneObject`, `coredcc.Scene` and `coredcc.ObjectData`. The first is the
     base of `coredcc.Object` and of script-defined object types. A host calls it for its own block structs.
@@ -487,7 +489,7 @@ The code already has what fits: **a collection, keyed by name, whose items are o
   - `fromContext` can't be bound to one (`bind/input_spec.cc:584`);
   - the TS type of the path is the union of the kinds.
 
-### 4.9 Custom properties (`coredcc.CustomProps`)
+### 4.9 Custom properties (`coredcc.CustomProperties`)
 
 **The attachment's data:**
 - a shared, unchanging **set of definitions**. Attachments with the same definitions share one object, found
@@ -513,7 +515,7 @@ fields. Blocks with the same definitions share one schema, so the definitions ar
   when no definition and no unread field is left.
 - `core.customProperty.rename(block, name, to)`.
 - **Each is refused** for a block whose struct has no `custom` member, and for a block that holds an opaque
-  `coredcc.CustomProps` of a newer build.
+  `coredcc.CustomProperties` of a newer build.
 - **Undo keeps states, not data objects.** A state is the shared set of definitions, the values, and the
   targets of the pointers. The command keeps the state before and the state after, with pins on the blocks
   they name, and undo and redo write a state into the attachment in place.
@@ -524,7 +526,7 @@ fields. Blocks with the same definitions share one schema, so the definitions ar
   discard of an undone run destroys no attachment data. `core.attribute.setActive`, which attaches too, is
   `RerunSafe` the same way. A script command can call them. `tests/scene/test_scene_rerun.cc` gets their
   decisions and a test.
-- **From C++:** `CustomProps::add(lib, block, def)` and the like, for a host that sets blocks up. They aren't
+- **From C++:** `CustomProperties::add(lib, block, def)` and the like, for a host that sets blocks up. They aren't
   undoable, and like any edit outside the history they are for a library whose history is clear: an earlier
   step's undo would otherwise meet definitions it wasn't made for.
 
@@ -570,6 +572,7 @@ commands post `custom` and, when they attach or detach, `attachments`.
 | F0 | Measure today: a library of 100,000 blocks of a 12-field bag type, as named entries. File bytes raw and compressed, save and load times, a snapshot's bytes. Check in a version 1 file as a test fixture. | — |
 | L1 | litestl PR: record types and their bytes, `RecordWriter`, `RecordReader`, skip and `raw`, limits. | — |
 | L2 | litestl PR: `io::Value`, `matchFields` with aliases, `documentation/serialization.md`. | L1 |
+| L3 | litestl PR: delete the schema half of `io/binfile.h` and its tests. The header keeps its includes, so no user's compile changes. Then sculptcore's three users are compiled against it, native and WASM. | L2 |
 | F1 | The carrier: `PayloadSchema`, `BlockPayload::schema`, format version 2 with `SCHM`, and every carrier of a payload (§4.4). No provider writes fields yet; tests put a payload in by hand. | L1 |
 | F2 | `FieldLayout`, `field_map`, `BlockWriter::fields` and `BlockReader::fields` for a bag and for a view, `unread`, reading fast. **Then the sizes and times against F0 are reported.** | F1, L2 |
 | F3 | Migration: aliases, `PayloadMigrators`, the reader's subject, the version chain, for both shapes. | F2 |
@@ -627,7 +630,7 @@ Beyond each stage's own unit tests:
   write. Rename, undo, then undo of an earlier write. A watcher of one property isn't told of a write to
   another, and a listener of `custom` is told of both. A definition that isn't Optional refuses `Undefined`.
   An enum property with its items from the definition. A script-defined object type has `custom`. `add` on a
-  block that holds an opaque `coredcc.CustomProps`. Two blocks with the same definitions share one set, and
+  block that holds an opaque `coredcc.CustomProperties`. Two blocks with the same definitions share one set, and
   the set goes when both do.
 - **U2 and U3:** save and load; duplicate; append; a snapshot restored under other definitions; two blocks
   with the same definitions share one schema in the file; every case of §5 that names custom properties; a
@@ -695,8 +698,7 @@ Numbered as in draft 1 where they remain; §11 says what happened to each.
   F2's gate reports the sizes before most of the work is done.
 - **OQ2 (answered 2026-12-11: yes). A build from before this plan refuses a file that has a schema.** Recommended: yes. The strategy
   says files saved before milestone 2 are test data.
-- **OQ3 (open; the owner asked for a check of sculptcore's use first). `BinFile`'s schema half.** Recommended
-  before the check: leave it, and say in its header that `io/record.h` replaces it.
+- **OQ3 (answered 2026-12-11: delete it). `BinFile`'s schema half.** Stage L3.
   - **The check (2026-12-11, by reading `C:\dev\webgl-app-framework`, nothing built):** sculptcore pins
     litestl `ffbdeb7`, the same header. Its three users (`mesh/mesh_serialize.cc`, `subdiv/grids.cc`,
     `vdm/vdm_store.cc`) call the header and primitive half only. No script, build file or saved format there
@@ -704,17 +706,16 @@ Numbered as in draft 1 where they remain; §11 says what happened to each.
   - **What deleting it takes:** trimming litestl's `tests/test_binfile.cc`; and one compile of sculptcore's
     three files, native and WASM, since they may get `util/map.h`, `<functional>` or the binding headers
     through `binfile.h` without including them.
-  - **Recommended now:** delete it, as a litestl PR of its own after L2, keeping the includes the header has
-    today so that no user's compile changes.
-- **OQ4. A provider changes two calls, keeps a layout and raises its version** to write fields (§4.5), where
+- **OQ4 (answered 2026-12-11: accepted). A provider changes two calls, keeps a layout and raises its version** to write fields (§4.5), where
   the strategy said it would change nothing. Recommended: accept it.
-- **OQ5. The names:** the member `custom` and the commands `core.customProperty.add`, `.remove` and
-  `.rename`. Recommended as written.
+- **OQ5 (answered 2026-12-11: `custom` it is). The names:** the member `custom`, the commands
+  `core.customProperty.add`, `.remove` and `.rename`, and the attachment `coredcc.CustomProperties` (it was
+  `coredcc.CustomProps` until the owner's answer; the command's noun isn't shortened, so the type isn't).
 - **OQ6 (answered 2026-12-11: yes, in this plan). Custom pointers in this plan** (U3), or tracked for later. A list of pointers fits what exists. A
   single pointer needs a new kind of Pointer member in the datapath (§4.8), which is the one part of this
   plan that changes `api/resolve.cc`. Recommended: keep U3 as the last stage, and let it be dropped without
   loss to the rest if that change proves larger than it looks.
-- **OQ7. A field holds at most 64 MiB,** so UberTopo's complex keeps a payload of free bytes and stays opaque
+- **OQ7 (answered 2026-12-11: keep the limit for now). A field holds at most 64 MiB,** so UberTopo's complex keeps a payload of free bytes and stays opaque
   without its kit. Recommended: accept it for now. A payload that is fields and then free bytes is the way
   out if a type needs both.
 - **OQ8 (answered 2026-12-11). Who builds it.** Opus agents that the forge-planner session starts, which
@@ -832,7 +833,7 @@ the litestl rules and the shared schema. It read code and built nothing.
 - **A schema includes its defs' text,** so files between builds take the slower path; the mapping needed a
   home that isn't static; and a layout needs the Runtime. §4.5, and two rows in §8.
 - **Script-defined object types had no `custom`.** It goes on `coredcc.SceneObject`.
-- **`add` on a block with an opaque `coredcc.CustomProps`** is now refused (§4.9).
+- **`add` on a block with an opaque `coredcc.CustomProperties`** is now refused (§4.9).
 
 **Limits it found, now stated:** a layout isn't checked for a custom property's kind until resolved,
 `fromContext` can't bind to one, and the TS type is a union (§4.8).
