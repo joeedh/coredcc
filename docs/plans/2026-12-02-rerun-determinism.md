@@ -1,13 +1,14 @@
 # Re-run commands: blocks stay under redo slots, and a locked context (2026-12-02)
 
-- **Status:** draft v6, revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
+- **Status:** v7, revised after review 5 (2026-12-10, of v6 against master `b63fb92`, before building C2).
+  C1 is built (`3ba5424`). v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
   stream per record. Three reviews broke each version of that (§9), and the owner chose to drop it (option b,
   2026-12-02). What is left: block-making stays under `redo` slots at every level, and a re-run's reads of
   the context are locked or checked. Open questions in §8.
 - **Origin:** OQ-D10 of UberTopo's `docs/plans/2026-11-30-datapath-undo.md`, handed to coredcc on 2026-11-30.
   That plan's D0–D5b are merged (coredcc master `82c9899`).
-- **Verified against:** coredcc master `82c9899`, re-checked at `bd1b3f4`. Line numbers are from those
-  commits.
+- **Verified against:** coredcc master `82c9899`, re-checked at `bd1b3f4`. §4.2–§4.4 were re-checked at
+  `b63fb92` (review 5), and their line numbers are from that commit; the rest are from the earlier ones.
 
 ## 1. Problem
 
@@ -107,85 +108,144 @@ The second run of `exec` sees two things the first run didn't control:
 
 ### 4.2 The scene
 
-- **Locked at the first exec.** The record keeps the active scene's `BlockId` and its state then. Around a
-  re-run's `exec`, a `SceneScope` sets the Context's scene to it if the Context has another.
-- **An exec may change the scene on purpose** (`setScene` in a script). `SceneScope` restores the outer scene
-  only if the field still holds what it set; otherwise the exec's choice stands, as on the first run.
-- **Switching for the re-run** writes the field without bumping the structural epoch. ChangeBus listeners run
-  synchronously and may read the locked scene during the exec (`api/change_bus.h:56-61`). So the restore after
-  the exec bumps the epoch whenever `SceneScope` switched, which costs one re-read of the watchers (review 4,
-  I4).
-- **The recorded scene's checks are in `checkRedo`** (D3), so a refusal changes nothing:
-  - a destroyed scene answers HistoryLost;
-  - a scene in another state than at the first run (Live then, InHistory now, or the reverse) is a refusal.
-    A first run in an InHistory scene is possible (`Context::setScene` doesn't check), so the check compares
-    the scene's state, rather than requiring it Live.
-- **`rerunHead`** runs the new record with the old record's scene, as it already does with its prefix
-  (`executor.cc:521-527`).
+- **Locked at `start`.** Every record keeps the Context's scene then: its library (`LibraryRef`), its
+  `BlockId` and its state, or "none". `rerunHead` and folding read it too, so it is kept for every record,
+  not only for re-run ones (review 5, I4).
+- **`SceneScope`** wraps the whole re-run branch of `CommandRecord::redo` (`record.cc:273-286`): the exec,
+  and the roll-back of its sub-commands after a failed exec, which must undo in the same scene (review 5,
+  I5). It wraps it with or without an executor, since without one the branch calls `exec` directly.
+  - If the Context's scene isn't the locked one, it calls `setScene` with it, and calls `setScene` again
+    to restore the outer one after.
+  - Both calls bump the structural epoch (`Context::setScene`). v6 wanted the switch without a bump; that
+    buys nothing, since a bump only makes the next flush re-read every watcher (review 5, I6).
+  - **An exec may change the scene on purpose** (`setScene` in a script). The Context counts its scene
+    changes, and `SceneScope` restores the outer scene only if the count hasn't moved since it set the
+    locked one. Comparing the field's value would take an exec's A→B→A for no change (review 5, M11).
+  - A locked "none" runs the re-run without a scene.
+- **The recorded scene's checks are in `checkRedoPass`** (`record.cc:136-149`), for a record without a
+  `redo` slot, before its `checkRedo` slot. They run whether or not the command has a `checkRedo` slot, and a
+  refusal changes nothing (review 5, I3):
+  - The Context's library isn't the recorded one, or there is none. This is FailedPrecondition, never
+    HistoryLost, because HistoryLost drops the redo side for good (review 5, I4).
+  - The library is the recorded one but the id is gone, or its block is Doomed. This is HistoryLost.
+  - The scene is in another state than at the first run (Live then, InHistory now, or the reverse). This
+    is FailedPrecondition. A first run in an InHistory scene is possible (`Context::setScene` doesn't
+    check), so the check compares states rather than requiring the scene to be Live.
+- **`SceneScope` repeats the checks when it runs,** for the paths that don't preflight: D5's roll-forward
+  (`record.cc:246-247`) and `rerunHead`'s fallback (`executor.cc:694`). A failure there fails the redo, as
+  any failed redo does.
+- **`rerunHead`** checks the head's scene before its undo, as it already does with `missingInput`. It then
+  runs the new record in the old record's scene, through the same scope as its prefix
+  (`executor.cc:680-686`).
+- **Folding requires equal scene locks,** as it already requires equal prefixes (`record.cc:357`). Scripts
+  can't fold yet (`bind/foreign_command.cc:444-448`), so no built-in or script reaches this today (review 5,
+  M14).
 
 ### 4.3 Bound inputs and a drift check
 
-- **Context-bound inputs** (path.ux's locked context, done as inputs): `PropertyDef::fromContext(path)` on a
-  Pointer input. When a run doesn't give that input, `start` resolves `path` in the run's context, stores the
-  `StableRef`, and marks the input as set, so `conformInputs` and `rerunLast` keep it (`executor.cc:32`,
-  `bind/run_facades.cc:338-345`). `exec` reads the input, not the context.
-  - **`2026-12-02-script-inputs.md` owns `fromContext`** (its O6, the owner's OQ-O8): the capture, its
-    `captured` flag, required versus Optional inputs, and the script form (OQ-R5). This plan only hashes the
-    captures.
-  - For a sub-command, `start` runs again on every re-run, in the redo-time context. The drift check covers
-    that.
-- **A drift hash per record** (review 4, B1). Each record's hash covers:
-  - the reads made while it is the running record (§4.1):
-    - the canonical result (`StableRef`) of each `.active` step;
-    - each `fromContext` resolution;
-    - each input filled from `LastUsedStore`;
-    - every read of a member whose owner is a runtime owner, which is host or UI state that undo doesn't
-      restore, such as the document's `lastUsed` and `toolSettings`, or a host root's mode and focus;
-    - every result of a dynamic accessor;
-  - for each sub-command it starts: its position, its def name, and a hash of the inputs it was given (not
-    their defaults);
-  - each of those sub-commands' own hashes, folded in when the sub-command finishes.
-- **What a re-run compares:** the redone record's own hash, against the one from its first run, when its `exec`
-  returns.
-  - This works however the record is reached: redone from the history, by a parent's `redo` slot (where the
-    executor's stack is empty, `executor.cc:212-221`), or by D5's roll-forward.
-  - **A difference warns, and the redo proceeds** (OQ-R6). The redo keeps what `exec` did in the current
-    context, and returns ok.
-    - The warning is "redo of 'X' ran in a changed context: what it read from the context differs from its first
-      run". Debug builds also keep the list of steps, and add the first that differs.
-    - It goes into the history's `lastNotice()` (`command/executor.h:282-287`), joined with any other notice
-      of the same undo or redo, and is logged as a warning. The record keeps it until the history reads it
-      after the slot returns, so it also reaches the history from a sub-command redone by its parent's `redo`
-      slot, and from D5's roll-forward.
-    - The first-run hash stays as it was, so the next redo of the same record compares with the first run
-      again.
-    - **What the user may see:** the redo acted on something else than the first run did, for example on the
-      object that is active now. A later redo of a record that stored the first run's result can then fail or
-      act differently. The warning says why.
-- **Hashing is suspended while ChangeBus listeners are dispatched,** so a listener's or a host accessor's own
-  reads during the exec, which depend on which panels are open, don't raise false warnings (review 4, I3).
-- **Cost:** one hash per step, so it stays on in release, and debug and release histories don't differ.
-- **Blind spots:** a C++ command that reads host state directly, `ctx.tools()`, or a script's own JS state can
-  still drift. Such commands should have a `redo` slot.
+- **Context-bound inputs** are path.ux's locked context, done as inputs. `PropertyDef::fromContext(path)`
+  can be given on an input of any kind:
+  - when a run doesn't give that input, `start` resolves `path` in the run's context, stores the value, and
+    marks the input as captured;
+  - `exec` then reads the input, not the context.
+  - **`2026-12-02-script-inputs.md` owns `fromContext`** (its O6, `521e020`): the capture
+    (`command/executor/capture.cc`), `PropertyBag::captured`, required versus Optional inputs, and the
+    script form. This plan only hashes the captures.
+  - **A top-level record's captures are locked** in its inputs: a redo never runs `start` again.
+  - **A sub-command's `start` runs again on every re-run of its parent,** in the redo-time context, so
+    the parent's hash covers the captures (below).
+- **A drift hash per record** (review 4, B1). The Runtime gets a `ContextReads` pointer (`base/runtime.h`,
+  beside C1's `BlockLatch`). `BagScope` points it at the record's hash for `exec`, and at nothing for the
+  other slots: `canRun`, the checks, `undo` and `redo`. So a record's hash covers the reads made while its
+  exec runs and no deeper slot does.
+  - A sub-command's `start` runs inside its parent's exec, so the captures it makes are charged to the
+    parent. At top level they are charged to nothing (review 5, I1).
+  - `Runtime::noteRead` does nothing when there is no pointer, or while hashing is suspended.
+- **What is hashed.** Each entry is a kind tag and a value. A failure or a miss is hashed as its status
+  code (review 5, M15). Pointers are hashed by their canonical `StableRef` (`targetHash`), never by
+  address.
+  - **Each `.active` step** (`api/resolve.cc:292-312`): the item it reaches, or "none".
+  - **Each read of a member whose owner is a runtime owner,** at `getValue`: the canonical path and the
+    value (`PropValue::computeHash`). That is host or UI state that undo doesn't restore, such as the
+    document's `lastUsed` and `toolSettings`, or a host root's mode and focus.
+  - **Each hop out of a runtime owner** through a pointer or a collection item: the target it reaches.
+  - **Each def that a dynamic hook gave** (`effectiveDef`, `api/resolve.cc:164-171`): a fingerprint of
+    what can change what an exec does. That is the kind, the access, the default, the numeric hard range
+    and step, the pointer target, and the enum items' keys and values, hashed in an order-independent way
+    since items can follow Library iteration. UI text isn't hashed. A `PropertyDef::resolved` called
+    elsewhere, without a Context, isn't hashed (review 5, M10).
+  - **Each `fromContext` capture:** the input's name and the value captured, or nothing.
+  - **Each sub-command started** (`subRun`):
+    - when it starts: its position (the exec's count of `runSub` calls, failed ones included), its def name,
+      and a hash of the inputs it was given;
+    - when it ends: its own hash, or the status code it failed with.
+  - **No separate kind for LastUsedStore.** Its fills happen before `start` (`bind/run_facades.cc:128-129`,
+    `command/executor/invoke.cc:17`). At top level they are locked in the inputs, and a sub-command's are
+    part of the inputs its parent gave (review 5, M8).
+- **What a re-run compares:** the record's own hash after its exec returns ok, against the hash of its first
+  run. The compare is in `CommandRecord::exec`, so it works however the record is reached:
+  - redone from the history;
+  - by a parent's `redo` slot;
+  - by D5's roll-forward;
+  - by `rerunHead`'s fallback;
+  - with no executor.
+- **A difference warns, and the redo proceeds** (OQ-R6). The redo keeps what `exec` did in the current
+  context, and returns ok.
+  - **The warning** is "redo of 'X' ran in a changed context: what it read from the context differs from
+    its first run".
+  - **Debug builds** also keep each step's kind and hash, up to 256 steps a record, and name the first
+    step that differs. The list isn't counted in `byteSize`, so debug and release histories hold the same
+    records (review 5, M16).
+  - **Logging:** the warning goes to `Runtime::warn` when it happens. That is a new warning sink with a
+    settable handler, whose default writes to stderr. coredcc had no logger (review 5, I7).
+  - **The record keeps the warning until the caller collects it** (review 5, I2):
+    - `LinearHistory`'s undo and redo collect the record's warnings and its sub-commands' after the call,
+      before `afterFailedUndo` can free the record. They join them into `lastNotice()` with any other
+      notice, using "; ".
+    - `rerunHead`, `revertHead` and `rewindGroup` call `undo` and `redo` themselves. They add the warnings
+      to the error they return. A roll-forward or a fallback only happens on a path that returns an error.
+    - Each of these clears what it collects, so a warning never surfaces on a later, unrelated call.
+  - **The first-run hash stays as it was,** so the next redo of the same record compares with the first
+    run again.
+  - **What the user may see:** the redo acted on something other than what the first run acted on, for
+    example on the object that is active now. A later redo of a record that stored the first run's result
+    can then fail or act differently. The warning says why.
+- **Hashing is suspended during the ChangeBus's listener dispatch** (`notify`, `notifyAll`) and during
+  `flush`. So a listener's or a watcher's reads during the exec, which depend on which panels are open,
+  don't raise false warnings (review 4, I3).
+- **Cost:** one hash per step, so it stays on in release.
+- **Blind spots.** Such commands should have a `redo` slot:
+  - a C++ command that reads host state directly, or reads `ctx.tools()`;
+  - a script's own JS state, and reads that `PathReader` answers from its watcher cache;
+  - a command an exec runs on another executor, whose reads go to that executor's record;
+  - script reads of history state (`historyNotice`);
+  - an instance sub-command (`runSub(ctx, Owned<Command>, def)`), which hashes only its position and
+    name, since its inputs are the defaults (review 5, M9).
+  - Reads of block members, such as `scene.activeObject`, aren't hashed: undo restores them.
+- **Noisy without being false** (review 5, M13):
+  - the `evaluated` runtime owner gives the last evaluation's results, so it warns when evaluation lags;
+  - an exec that reads its own `commandDefaults[...]` warns on every redo, since `finish` remembered its
+    inputs.
 - **Rejected: a recording resolver that replays the first run's answers.** It depends on call order, reaches
   into host accessors, and when the document has changed its replayed answer can name something gone.
 
 ### 4.4 A run that fails after its exec returned
 
 - **Only a latched block fails a run after `exec` returned** (§4.1). A drift doesn't (§4.3).
-- **The undo.** The run's effects are applied, so it undoes them:
+- **The undo is built,** by C1 (`checkExec`, `executor.cc:345-356`). The run's effects are applied, so it
+  undoes them:
   - the sub-commands, as `rollBackSubs` does;
   - the command's own `undo`, with RollForward::Off;
   - the latched blocks, marked deleted and destroyed.
 - **On a redo,** the outcome is RolledBack, or Partial if that undo fails (D5). RolledBack keeps the record and
-  the redo side (`history.cc:228-234`). A latched block on redo would mean `exec` took a branch its first run
+  the redo side (`history.cc:253-258`). A latched block on redo would mean `exec` took a branch its first run
   didn't, since the first run would have been refused.
 - **Inside D5's roll-forward** a failure makes the roll-forward Partial, which is loud: the history drops the
   record.
-- **Folding:** `adoptBags` (`record.cc:316-320`) also carries the scene lock and the drift hash, so a folded
-  head re-runs against the run its inputs came from. No built-in folds without a `redo` slot today.
-- **`rerunHead`'s fallback,** which redoes the old run when the new one fails (`executor.cc:532-546`), is
-  drift-checked like any redo: it warns, and proceeds.
+- **Folding:** `adoptBags` (`record.cc:343-347`) also carries the drift hash. The scene locks are equal, since
+  folding requires it (§4.2). So a folded head re-runs against the run its inputs came from.
+- **`rerunHead`'s fallback,** which redoes the old run when the new one fails (`executor.cc:687-705`), is
+  drift-checked like any redo: it warns, adds the warning to its error, and proceeds.
 
 ### 4.5 `RerunSafe`'s contract
 
@@ -197,9 +257,11 @@ The second run of `exec` sees two things the first run didn't control:
 
 ## 5. Edge cases
 
-1. **Nested re-run commands:** each one's exec runs again inside its parent's. Each record has its own hash,
-   and a sub-command's is folded into its parent's, so a nested branch change warns at both levels. The
-   history reports each warning once.
+1. **Nested re-run commands:** at most one level warns per redo (review 5, M12).
+   - A re-run parent's redo makes new sub-command records, which have no first run to compare with.
+   - Their hashes fold into the parent's, which does compare.
+   - A sub under a parent with a `redo` slot is redone through its own `redo`, which compares; the
+     parent's exec doesn't run.
 2. **Roll-forward of a re-run sub** (D5): `CommandRecord::undo` redoes it through `redo`, which re-runs `exec`
    under the scene lock and the drift check.
 3. **Groups and interactive commands** have `redo` slots and are never re-run.
@@ -214,7 +276,7 @@ The second run of `exec` sees two things the first run didn't control:
 | Stage | What | Tests |
 |---|---|---|
 | C1 | §4.1: the running record set by `BagScope`; the latch at `Library::addRecord` and `adopt`; the refusal after exec, for records without `redo` and for script records, with `checkRerun`'s exemptions and the two messages; the cleanup (own `undo`, destroy the latched blocks); the no-op `redo` pattern in `docs/script-hosts.md`; the hook rule in `docs/embedding.md` | A C++ command without `redo` that calls `Library::create` and edits another block fails with the message and leaves the document as before, also when its exec ignores the error; filling a MissingBlock is latched; a script command with a host binding that makes a block fails, with or without a `redo` slot; with a no-op `redo` slot, a script command that duplicates through sub-commands undoes and redoes with the same id; no refusal without a history or under `UndoBarrier`; a block made by a sub-command with `redo` isn't charged to the parent; a `CreatedBlocks` redo latches nothing |
-| C2 | §4.2–4.4: `SceneScope` with the epoch bump; the scene checks in `checkRedo`; the drift hash's entries for `fromContext` captures (made by the script-inputs plan's O6); the per-record drift hash with sub-command entries, runtime-owner reads, and listener suspension; the undo after a failed re-run; folding and `rerunHead`'s fallback | A redo in another scene runs in the recorded one, and a listener's watcher reads again after; an exec's own `setScene` stands; a destroyed scene answers HistoryLost, and one in another state is refused; a `fromContext` input is stored and marked set; an `.active` change, a host root's mode change, a sub's `fromContext`, a LastUsed change, and a script branch that runs another sub-command each redo in the new context with a warning in `lastNotice()` and the log, in a release build too; a second redo of the same record compares with the first run; a re-run sub under a no-op `redo` parent is checked against its own first run, and its warning reaches the history; a listener reading during the exec doesn't warn; a latched block on redo rolls back and keeps the redo side |
+| C2 | §4.2–4.4: the scene lock and `SceneScope` (with the Context's scene-change count); the scene checks in `checkRedoPass` and at run time; `rerunHead`'s scene; folding's equal scenes and the hash in `adoptBags`; `ContextReads` on the Runtime, set by `BagScope` for exec; the drift entries (`.active`, runtime-owner reads and hops, dynamic defs, captures, sub-commands); the compare in `CommandRecord::exec`; `Runtime::warn`; collecting warnings in the history, `rerunHead`, `revertHead` and `rewindGroup`; suspension in listener dispatch and `flush` | A redo in another scene runs in the recorded one and restores the outer one, also without an executor; an exec's own `setScene` stands, also A→B→A; a watcher flushed by a listener during the exec sees the locked scene; a scene gone from its library answers HistoryLost, another library or none is refused without dropping the redo side, and another state is refused; the run-time check fails a roll-forward and `rerunHead`'s fallback cleanly; `rerunHead` runs in the head's scene. A change to a runtime-owner collection's `.active`, a host root's mode, a sub's `fromContext` capture, a LastUsed value given to a sub, a dynamic def's range, and a script branch that runs another sub-command each redo in the new context, with a warning in `lastNotice()` and through `Runtime::warn`, in a release build too; an unchanged context doesn't warn; a second redo of the same record compares with the first run; a re-run sub under a no-op `redo` parent is checked against its own first run, and its warning reaches the history; warnings from D5's roll-forward and from `rerunHead`'s fallback reach the caller and don't linger; a listener added between the run and the redo, reading during the exec, doesn't warn; a folded head compares with the folded run. (C1 already tests the undo after a latched block on redo, and O6 the capture's flag.) |
 | C3 | §4.5: `RerunSafe`'s doc comment; the decision recorded for each built-in in D0's table | Each built-in's existing `RerunSafe` test still passes |
 
 ## 7. Claims this design depends on
@@ -224,10 +286,10 @@ The second run of `exec` sees two things the first run didn't control:
 2. `checkRerun` keeps every block-making command from running under a re-run parent, while no block-making
    built-in is `RerunSafe`.
 3. Every context read that can change between a run and its redo, and that coredcc resolves, goes through one of
-   the kinds the drift check hashes, outside listener dispatch.
+   the kinds the drift check hashes, outside listener dispatch and `flush`, except the blind spots §4.3 names.
 4. What observes the scene field while `SceneScope` holds it: the exec itself (whose own `setScene` is
-   respected), and listeners that run synchronously during it. The epoch bump at the restore makes the
-   listeners read again.
+   respected), listeners that run synchronously during it, and watchers that a listener flushes. Each
+   `setScene` bumps the epoch, so watchers flushed later read the scene again (review 5, I6).
 5. Undoing a run whose `exec` returned puts the document back as it was before the run. That undo covers the
    sub-commands, the command's own `undo`, and destroying the latched blocks.
 
@@ -327,3 +389,59 @@ B1 and I3. A wrong or noisy hash now gives a wrong warning, not a failed redo or
 latched block (§4.1) still fails a run.
 
 v6 after review 4 hasn't been reviewed again.
+
+### Review 5 (2026-12-10, of v6's C2 part, against master `b63fb92`; fresh-context agent; read the code, no experiments)
+
+The review was asked for before building C2. Since review 4, O1–O6, A2 and relations-index S0–S2a had landed.
+The author checked the findings against the code, accepted all of them, and folded the answers into v7's
+§4.2–§4.4, §5, §6 and §7. Nothing broke the design.
+
+**Claims that held:**
+- Every re-run goes through the branch of `CommandRecord::redo` for records without a `redo` slot: a history
+  redo, a parent's `redo` slot, D5's roll-forward and `rerunHead`'s fallback. So one place hosts the scene
+  scope, and `CommandRecord::exec` hosts the compare.
+- A re-run sub keeps its record, and so its first-run hash.
+- `BagScope` wraps every slot that reads, and C1's armed flag tells exec apart.
+- `.active` steps resolve in one place. Runtime-owner reads are known where they happen (`Walk::owner`).
+- Listeners are dispatched synchronously, from `notify` and `notifyAll` only.
+- The redo preflight runs before any change.
+- `adoptBags` can carry more. `rerunHead`'s fallback is as described.
+- Claim 5 holds: C1 built the undo after a refused exec.
+
+**Findings, and the answers:**
+- **I1:** a record's captures are made in `start`, before the record exists, and a redo never runs `start`
+  again. Charged to the record, they would warn on every redo. → They are charged to the exec running then:
+  the parent's, or nothing at top level.
+- **I2:** `rerunHead`, `revertHead` and `rewindGroup` call `undo` and `redo` themselves, and the fallback's
+  `push` clears the notice. Their warnings were lost, or surfaced later. → Every caller collects and clears;
+  the executor's paths add the warnings to the error they return.
+- **I3:** the scene checks ran only in the preflight, which roll-forward and the fallback skip, and only for
+  commands with a `checkRedo` slot. → They are in `checkRedoPass` itself, and `SceneScope` repeats them at run
+  time.
+- **I4:** the scene was locked as a bare `BlockHandle`. A Context of another library, or none, read as "gone",
+  and HistoryLost drops the redo side. → The lock keeps the `LibraryRef`; a mismatch is FailedPrecondition.
+- **I5:** a scope around the exec alone would roll back a failed exec's sub-commands in the outer scene. → It
+  wraps the whole re-run branch.
+- **I6:** the epoch bump doesn't call listeners. It makes the next flush re-read watchers, so a switch without
+  a bump bought nothing. → `setScene` both ways; claim 4 reworded.
+- **I7:** coredcc has no logger. → `Runtime::warn`, with a settable handler.
+- **Minor:**
+  - M8: LastUsed fills happen before `start`, so a separate kind for them is redundant.
+  - M9: instance subs hash only their position and name.
+  - M10: of the two dynamic hooks, only `effectiveDef`'s result can be hashed. Its enum items can follow
+    Library order.
+  - M11: comparing the scene field misses A→B→A; a count of scene changes replaces it.
+  - M12: §5's "warns at both levels" can't happen.
+  - M13: two reads are noisy without being false.
+  - M14: folding should compare scenes.
+  - M15: misses and failed reads need hashing, pointer hops by canonical ref, and sub positions by call count.
+  - M16: debug step lists mustn't count in `byteSize`, and need a cap.
+  - Claim 3 had more blind spots, now listed in §4.3.
+- **Tests:**
+  - Two C2 tests passed already, from C1 and O6.
+  - Some others would have passed without the feature: the watcher test, the listener test, and an `.active`
+    change on a block that undo restores.
+  - Tests were missing for roll-forward, the fallback, `rerunHead`'s scene, and folding.
+  
+  §6's C2 row is rewritten.
+- **Stale references:** §4.2–§4.4 now cite `b63fb92`.
