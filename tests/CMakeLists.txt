@@ -68,6 +68,7 @@ coredcc_test(test_drive_review SOURCES drive/test_drive_review.cc DEPS coredcc_d
 coredcc_test(test_drive_list SOURCES drive/test_drive_list.cc DEPS coredcc_drive)
 coredcc_test(test_drive_relations SOURCES drive/test_drive_relations.cc DEPS coredcc_drive)
 coredcc_test(test_relations_readers SOURCES drive/test_relations_readers.cc DEPS coredcc_drive)
+coredcc_test(test_relations_sticky SOURCES drive/test_relations_sticky.cc DEPS coredcc_drive)
 coredcc_test(test_drive_sync SOURCES drive/test_drive_sync.cc DEPS coredcc_drive)
 coredcc_test(test_drive_files SOURCES drive/test_drive_files.cc DEPS coredcc_drive)
 coredcc_test(test_drive_assign SOURCES drive/test_drive_assign.cc DEPS coredcc_drive)

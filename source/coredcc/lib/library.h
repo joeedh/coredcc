@@ -495,8 +495,9 @@ private:
   void runDeferred();
   /** readPayload's end: makes `data` the record's, or has the provider destroy it. */
   void adoptData(BlockHandle h, void *data, bool keep);
-  /** Calls `visit` with a visitor over `fn`, and turns a new sticky error into a Status.
-   */
+  /** Calls `visit` with a visitor over `fn`, and turns a sticky error the provider sets
+   * into a Status, even while an earlier one is pending. The earlier one stays sticky;
+   * else the provider's does. */
   Status forEachRefWith(const Datablock &b,
                         litestl::util::function<void(RefCell &)> &fn,
                         litestl::util::function<void(RefVisitor &)> visit) const;

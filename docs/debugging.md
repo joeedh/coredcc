@@ -654,8 +654,11 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   cells it got before the failure (often none) as the block's references, and marks it clean. Found in S3 of the
   relations-index plan: `destroyFromHistory` settles once to find Strong users and again before its sweep, and
   takes the sticky error only at its end.
-- **Fix:** none yet (a follow-up of the relations-index plan). Take the sticky error before acting on an
-  enumeration, or make the index's enumeration detect the failure some other way.
+- **Fix:** `Library::forEachRefWith`, through which every enumeration of a provider or attachment passes,
+  takes any pending sticky error before calling the provider and checks whether the provider set one. If it
+  did, the call fails (its Status carries the provider's message) whether or not an error was pending. The
+  earlier error then goes back as the sticky one (the first error wins, as in `Runtime::setStickyError`);
+  with none pending, the provider's stays sticky as before. Tests: `tests/drive/test_relations_sticky.cc`.
 - **How to spot it next time:** a provider failure in the log, then a stale index; `RelationsStats::rescans`
   moved for the block although its rescan should have failed.
 

@@ -224,8 +224,8 @@ void RelationsIndex::settle()
     settling_ = false;
     applyQueue();
   }
-  /* Their rescans failed: try again at the next settle, not in this one, whose sticky
-   * error would hide a second failure. */
+  /* Their rescans failed: try again at the next settle, not in this one, where the
+   * provider would likely fail every round. */
   for (BlockHandle h : failed_) {
     dirty_.append(h);
   }

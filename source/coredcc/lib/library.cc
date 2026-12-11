@@ -525,17 +525,22 @@ Status Library::forEachRefWith(const Datablock &b,
                                litestl::util::function<void(RefCell &)> &fn,
                                litestl::util::function<void(RefVisitor &)> visit) const
 {
-  const bool stickyBefore = rt_.hasStickyError();
+  /* A pending sticky error is set aside, so a provider's failure shows even behind one
+   * nobody took yet. The earlier error stays sticky (the first error wins); the
+   * provider's then reaches the caller only through the returned Status. */
+  Status earlier = rt_.takeStickyError();
   RefVisitor visitor(
       [](void *ctx, RefCell &cell) {
         (*static_cast<litestl::util::function<void(RefCell &)> *>(ctx))(cell);
       },
       &fn);
   visit(visitor);
-  if (!stickyBefore && rt_.hasStickyError()) {
+  Status mine = rt_.takeStickyError();
+  rt_.setStickyError(earlier.ok() ? mine : std::move(earlier));
+  if (!mine.ok()) {
     return Status::error(StatusCode::Internal,
                          ("forEachRef: a provider of '" + std::string(b.name_.c_str()) +
-                          "' failed; see the Runtime's sticky error")
+                          "' failed: " + mine.message())
                              .c_str());
   }
   return Status();
