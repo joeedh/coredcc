@@ -155,27 +155,56 @@ static void test_newer_type()
 
 /* A pointer into a block the save doesn't write: its row is null, and the read gives an
  * absent value, at top level and as a list's item. */
+/* Nulled rows, in each shape written and read: an Optional pointer, the required `need`, a
+ * list's item and a struct value's field all read as not set, and nothing goes unread. */
 static void test_nulled_row()
 {
-  FldWorld w;
-  const BlockHandle a = w.doc(1, "a");
-  const Result<BlockHandle> gone = w.doc(2, "gone");
-  const BlockHandle h = w.make("h");
-  w.root(h);
-  w.set(h, "target", pointerTo(w.id(*gone)));
-  w.set(h, "links", list({pointerTo(w.id(a)), pointerTo(w.id(*gone)), pointerTo(w.id(a))}));
-  const BlockId id = w.id(h);
-  /* Deleted by the user, so a save nulls the rows that point at it. */
-  test_assert(w.lib.markDeleted(*gone).ok());
-  Result<BlockPayload> p = writePayload(w.lib, h);
-  test_assert(p.ok() && p->refs.size() == 4);
-  std::unique_ptr<FldWorld> r = reload(w, everyKind());
-  const BlockHandle rh = r->lib.find(id);
-  test_assert(rh && r->get(rh, "target").isUndefined());
-  const PropValue links = r->get(rh, "links");
-  test_assert(links.listSize() == 3 && links.listItem(1).isUndefined());
-  test_assert(links.listItem(0) == pointerTo(w.id(a)) && links.listItem(2) == pointerTo(w.id(a)));
-  test_assert(r->f(rh).unread.size() == 0);
+  for (const Shape write : {Shape::Fields, Shape::Entries, Shape::View}) {
+    for (const Shape read : {Shape::Fields, Shape::Entries, Shape::View}) {
+      if (write != Shape::Entries && read == Shape::Entries) {
+        continue; /* bag() doesn't read a payload of fields */
+      }
+      FldWorld w;
+      w.fld.write = write;
+      const BlockHandle a = w.doc(1, "a");
+      const Result<BlockHandle> gone = w.doc(2, "gone");
+      const BlockHandle h = w.make("h");
+      w.root(h);
+      w.set(h, "target", pointerTo(w.id(*gone)));
+      w.set(h, "need", pointerTo(w.id(*gone)));
+      w.set(h, "links", list({pointerTo(w.id(a)), pointerTo(w.id(*gone)), pointerTo(w.id(a))}));
+      w.set(h, "pair", structOf({{"a", pointerTo(w.id(*gone))}, {"n", PropValue::ofInt(3)}}));
+      const BlockId id = w.id(h);
+      /* Deleted by the user, so a save nulls the rows that point at it. */
+      test_assert(w.lib.markDeleted(*gone).ok());
+      Result<BlockPayload> p = writePayload(w.lib, h);
+      test_assert(p.ok() && p->refs.size() == 6);
+      const Bytes file = w.save();
+      auto r = std::make_unique<FldWorld>();
+      r->fld.read = read;
+      LoadReport report;
+      test_assert(r->load(file, &report).ok() && report.issues.total == 0);
+      const BlockHandle rh = r->lib.find(id);
+      test_assert(rh && r->get(rh, "target").isUndefined() && !r->isSet(rh, "need"));
+      const PropValue links = r->get(rh, "links");
+      test_assert(links.listSize() == 3 && links.listItem(1).isUndefined());
+      test_assert(links.listItem(0) == pointerTo(w.id(a)) &&
+                  links.listItem(2) == pointerTo(w.id(a)));
+      /* The struct value has its `n`, and no `a`. */
+      const PropValue pair = r->get(rh, "pair");
+      bool hasA = false, hasN = false;
+      for (size_t i = 0; pair.type() == PropValue::Type::Struct && i < pair.structSize(); i++) {
+        hasA = hasA || (pair.structName(i) == ls("a") && !pair.structValue(i).isUndefined());
+        hasN = hasN || (pair.structName(i) == ls("n") && pair.structValue(i) == PropValue::ofInt(3));
+      }
+      test_assert(!hasA && hasN);
+      if (r->f(rh).unread.size() != 0) {
+        fprintf(stderr, "write %d read %d: '%s' unread\n", int(write), int(read),
+                r->f(rh).unread[0].name.c_str());
+      }
+      test_assert(r->f(rh).unread.size() == 0);
+    }
+  }
 }
 
 /* A list of 1,000 pointers keeps its targets, in order. */

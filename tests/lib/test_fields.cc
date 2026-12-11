@@ -524,6 +524,247 @@ static void test_layout_refuses()
   test_assert(l->aliases().size() == 1 && l->indexOf("size") == 2 && l->indexOf("scale") < 0);
 }
 
+/* A pointer def retargeted between builds. A pointer whose type is its def's target leaves
+ * it out, and the schema names the writer's target, so a reader never puts its own in: an
+ * acme.Mesh pointer read under an acme.Light def goes unread, in each shape, as it does
+ * from named entries, and comes back to the Mesh build. Light is a name the Runtime knows
+ * and Mesh isn't, so both forms of the schema's target are read. */
+static void test_retargeted()
+{
+  const StructId kLight = StructId::of("acme.Light");
+  const auto defs = [](StructId target) {
+    Vector<PropertyDef> d;
+    d.append(PropertyDef::pointerProp("p", target).access(PropAccess::Optional));
+    d.append(PropertyDef::listProp(
+        "ps", PropertyDef::pointerProp("i", target).access(PropAccess::Optional)));
+    return d;
+  };
+  for (const Shape write : {Shape::Fields, Shape::Entries, Shape::View}) {
+    for (const Shape read : {Shape::Fields, Shape::View}) {
+      FldWorld w(defs(kMesh));
+      test_assert(w.rt.registerName(IdDomain::Struct, "acme.Light").ok());
+      w.fld.write = write;
+      w.fld.read = read;
+      const BlockHandle a = w.doc(1, "a");
+      const BlockHandle h = w.make("h");
+      w.set(h, "p", pointerTo(w.id(a)));
+      w.set(h, "ps", list({pointerTo(w.id(a))}));
+      Result<BlockPayload> p = writePayload(w.lib, h);
+      test_assert(p.ok());
+      w.fld.layout = layoutOf(w.rt, defs(kLight));
+      test_assert(write == Shape::Entries || !sameSchema(p->schema, w.fld.layout.schema()));
+      Result<BlockHandle> lit = w.lib.create(kFld, "lit", nullptr);
+      test_assert(lit.ok() && readPayload(w.lib, *lit, *p).ok());
+      test_assert(!w.isSet(*lit, "p") && !w.isSet(*lit, "ps") && w.f(*lit).unread.size() == 2);
+      /* The Light build writes it back; the Mesh build reads it as it was. */
+      Result<BlockPayload> q = writePayload(w.lib, *lit);
+      w.fld.layout = layoutOf(w.rt, defs(kMesh));
+      Result<BlockHandle> back = w.lib.create(kFld, "back", nullptr);
+      test_assert(q.ok() && back.ok() && readPayload(w.lib, *back, *q).ok());
+      test_assert(w.get(*back, "p") == pointerTo(w.id(a)) &&
+                  w.get(*back, "ps") == list({pointerTo(w.id(a))}));
+      test_assert(w.f(*back).unread.size() == 0);
+      /* A Light pointer under the Light def leaves its type out, and reads back as Light. */
+      w.fld.layout = layoutOf(w.rt, defs(kLight));
+      StableRef light;
+      light.owner = OwnerKey::ofBlock(w.id(a));
+      light.type = kLight;
+      const BlockHandle l = w.make("l");
+      w.set(l, "p", PropValue::ofPointer(light));
+      Result<BlockHandle> lb = w.through(l, "lb");
+      test_assert(lb.ok() && w.get(*lb, "p") == PropValue::ofPointer(light));
+      test_assert(w.f(*lb).unread.size() == 0);
+    }
+  }
+  /* A def of no target takes the Mesh pointer whose type the writer left out, as Mesh: the
+   * file's pointer type differs from the reader's by its target alone. */
+  {
+    FldWorld w(defs(kMesh));
+    const BlockHandle a = w.doc(1, "a");
+    const BlockHandle h = w.make("h");
+    w.set(h, "p", pointerTo(w.id(a)));
+    w.set(h, "ps", list({pointerTo(w.id(a))}));
+    Result<BlockPayload> p = writePayload(w.lib, h);
+    w.fld.layout = layoutOf(w.rt, defs(StructId()));
+    Result<BlockHandle> any = w.lib.create(kFld, "any", nullptr);
+    test_assert(p.ok() && any.ok() && readPayload(w.lib, *any, *p).ok());
+    test_assert(w.get(*any, "p") == pointerTo(w.id(a)) &&
+                w.get(*any, "ps") == list({pointerTo(w.id(a))}));
+    test_assert(w.f(*any).unread.size() == 0);
+  }
+  /* A target the reading Runtime doesn't know keeps its id: Light, by name, into a build
+   * that never registered it. */
+  FldWorld w(defs(kLight));
+  test_assert(w.rt.registerName(IdDomain::Struct, "acme.Light").ok());
+  const BlockHandle a = w.doc(1, "a");
+  const BlockHandle h = w.make("h");
+  w.root(h);
+  StableRef light;
+  light.owner = OwnerKey::ofBlock(w.id(a));
+  light.type = kLight;
+  w.set(h, "p", PropValue::ofPointer(light));
+  for (const StructId target : {kLight, kMesh}) {
+    FldWorld r(defs(target));
+    LoadReport report;
+    test_assert(r.load(w.save(), &report).ok() && report.issues.total == 0);
+    const BlockHandle rh = r.lib.find(w.id(h));
+    test_assert(rh && r.isSet(rh, "p") == (target == kLight));
+    test_assert(r.f(rh).unread.size() == (target == kLight ? 0u : 1u));
+    if (target == kLight) {
+      test_assert(r.get(rh, "p") == PropValue::ofPointer(light));
+    }
+  }
+}
+
+/* fields() reads the whole payload, alone: after another read, a second time, or with a
+ * read after it, the reader fails with Internal, and the second call adds nothing. */
+static void test_reader_order()
+{
+  FldWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  const BlockHandle h = w.make("h");
+  w.set(h, "count", PropValue::ofInt(2));
+  w.set(h, "target", pointerTo(w.id(a)));
+  w.f(h).unread.append(entryOf("old", PropValue::ofInt(5)));
+  for (const Shape write : {Shape::Fields, Shape::Entries}) {
+    w.fld.write = write;
+    Result<BlockPayload> p = writePayload(w.lib, h);
+    test_assert(p.ok() && p->refs.size() == 1);
+    using Step = litestl::util::function<void(BlockReader &, Fld &)>;
+    const Step fields = [&](BlockReader &in, Fld &f) {
+      in.fields(w.fld.layout, f.bag, f.refs, f.unread);
+    };
+    const Step steps[] = {
+        [](BlockReader &in, Fld &) { (void)in.bytes().u8(); },
+        [](BlockReader &in, Fld &) {
+          RefCell c(RefKind::OptStrong);
+          in.ref(c);
+        },
+        [](BlockReader &in, Fld &f) { in.entries(f.unread); },
+        [](BlockReader &in, Fld &f) { in.bag(f.bag, f.refs, f.unread); },
+        fields,
+    };
+    /* Whether `first` alone read without failing, and the status after both. */
+    const auto run = [&](const Step &first, const Step &second) {
+      Fld f;
+      f.bag = bagOf(w.fld.layout);
+      BlockReader in(w.lib, *p);
+      first(in, f);
+      const bool firstOk = in.finished().ok();
+      second(in, f);
+      return std::make_pair(firstOk, in.finished());
+    };
+    /* Once alone: it reads. */
+    {
+      Fld f;
+      f.bag = bagOf(w.fld.layout);
+      BlockReader in(w.lib, *p);
+      fields(in, f);
+      test_assert(in.finished().ok() && f.unread.size() == 1);
+    }
+    int i = 0;
+    for (const Step &other : steps) {
+      /* Anything after fields. */
+      const Status after = run(fields, other).second;
+      if (after.code() != StatusCode::Internal) {
+        fprintf(stderr, "write %d, step %d after fields: %s\n", int(write), i, after.message());
+      }
+      test_assert(after.code() == StatusCode::Internal);
+      /* fields after anything: Internal, unless that failed first. */
+      const auto before = run(other, fields);
+      test_assert(!before.second.ok());
+      test_assert(!before.first || before.second.code() == StatusCode::Internal);
+      i++;
+    }
+    /* A second call doesn't append the unread entry again. */
+    Fld f;
+    f.bag = bagOf(w.fld.layout);
+    BlockReader in(w.lib, *p);
+    fields(in, f);
+    fields(in, f);
+    test_assert(f.unread.size() == 1 && in.finished().code() == StatusCode::Internal);
+    test_assert(hasMsg(in.finished(), "nothing comes after it"));
+  }
+}
+
+/* An entry of named entries with tag 0xFF (kKeptFieldTag) or 0xFE (kEntryFieldTag) is one
+ * of an unknown tag, not a kept field: a fields build keeps it, saves it, and gives it back. */
+static void test_reserved_tags()
+{
+  FldWorld w;
+  BlockWriter out(w.lib);
+  BlockEntry kept, entry;
+  kept.name = ls("odd");
+  kept.unknownTag = kKeptFieldTag;
+  entry.name = ls("odder");
+  entry.unknownTag = 0xfe; /* kEntryFieldTag, internal to lib/ */
+  for (int b : {1, 2, 3}) {
+    kept.raw.append(uint8_t(b));
+    entry.raw.append(uint8_t(b + 1));
+  }
+  const BlockEntry both[] = {kept, entry, entryOf("count", PropValue::ofInt(4))};
+  out.entries(both);
+  Result<BlockPayload> p = detail::PayloadAccess::take(out, 2);
+  test_assert(p.ok());
+  for (const Shape read : {Shape::Fields, Shape::View}) {
+    w.fld.read = read;
+    w.fld.write = Shape::Fields;
+    Result<BlockHandle> t = w.lib.create(kFld, "t", nullptr);
+    test_assert(t.ok() && readPayload(w.lib, *t, *p).ok());
+    test_assert(w.get(*t, "count") == PropValue::ofInt(4) && w.f(*t).unread.size() == 2);
+    BlockPayload q;
+    Result<BlockHandle> again = w.through(*t, "again", &q);
+    if (!again.ok()) {
+      fprintf(stderr, "save: %s\n", again.status().message());
+    }
+    test_assert(again.ok() && q.schema);
+    const Vector<BlockEntry> &u = w.f(*again).unread;
+    test_assert(u.size() == 2 && w.get(*again, "count") == PropValue::ofInt(4));
+    test_assert(strcmp(u[0].name.c_str(), "odd") == 0 && strcmp(u[1].name.c_str(), "odder") == 0);
+    /* Saved again, the same bytes. */
+    BlockPayload q2;
+    Result<BlockHandle> third = w.through(*again, "third", &q2);
+    test_assert(third.ok() && sameBytes(q.bytes, q2.bytes) && sameSchema(q.schema, q2.schema));
+    /* And as named entries, which a fields build reads as before. */
+    w.fld.write = Shape::Entries;
+    Result<BlockHandle> named = w.through(*third, "named");
+    test_assert(named.ok() && w.f(*named).unread.size() == 2);
+    w.fld.write = Shape::Fields;
+    test_assert(w.through(*named, "fourth").ok());
+  }
+}
+
+/* A dynamic def's List or StructValue of an Enum: its items are the static item def's,
+ * which no hook changes, so the values are written by key and read back by key. */
+static void test_nested_enums()
+{
+  const auto defs = [](int c) {
+    Vector<PropertyDef> d;
+    d.append(PropertyDef::listProp("modes", PropertyDef::enumProp("m").item("A", 0).item("C", c))
+                 .dynamic([](PropertyDef &def, const void *) { def.description("run time"); }));
+    Vector<PropertyDef> f;
+    f.append(PropertyDef::flagsProp("bits").item("X", 1).item("Y", c == 5 ? 4 : 8));
+    d.append(PropertyDef::structProp("s", std::move(f))
+                 .dynamic([](PropertyDef &def, const void *) { def.description("run time"); }));
+    return d;
+  };
+  FldWorld w(defs(5));
+  const BlockHandle h = w.make("h");
+  w.set(h, "modes", list({PropValue::ofEnum(5), PropValue::ofEnum(0)}));
+  w.set(h, "s", structOf({{"bits", PropValue::ofFlags(1 | 4)}}));
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok());
+  const litestl::io::RecordType &t = p->schema->type();
+  test_assert(t.field(0).type().item().kind() == litestl::io::FieldKind::Enum);
+  test_assert(t.field(1).type().field(0).type().kind() == litestl::io::FieldKind::Flags);
+  /* Renumbered: C is 6, Y is 8. */
+  w.fld.layout = layoutOf(w.rt, defs(6));
+  Result<BlockHandle> r = w.lib.create(kFld, "r", nullptr);
+  test_assert(r.ok() && readPayload(w.lib, *r, *p).ok() && w.f(*r).unread.size() == 0);
+  test_assert(w.get(*r, "modes") == list({PropValue::ofEnum(6), PropValue::ofEnum(0)}));
+  test_assert(w.get(*r, "s") == structOf({{"bits", PropValue::ofFlags(1 | 8)}}));
+}
+
 int main()
 {
   test_every_kind();
@@ -535,5 +776,9 @@ int main()
   test_shapes_refused();
   test_writer_refuses();
   test_layout_refuses();
+  test_retargeted();
+  test_reader_order();
+  test_reserved_tags();
+  test_nested_enums();
   return test_end();
 }

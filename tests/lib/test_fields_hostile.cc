@@ -1,7 +1,10 @@
 /* Damaged payloads of fields (plan A5 §5, stage F2): truncated at every byte and with
  * each bit flipped, a payload's read fails cleanly or reads, and never crashes or passes
- * its budget; in a file, the block stays a placeholder with an issue. */
+ * its budget; in a file, the block stays a placeholder with an issue. So for a damaged
+ * schema, a ref table of the wrong size in a file, and a kept field damaged before a save;
+ * and the names a payload adds to the Library's table are charged. */
 #include "coredcc/lib/block_io.h"
+#include "coredcc/lib/io/format.h"
 #include "coredcc/lib/payload_access.h"
 
 #include "fields_fixture.h"
@@ -187,9 +190,190 @@ static void test_nul_names()
   }
 }
 
+/* A kept field damaged between load and save, as a provider's bug might: its value's bytes
+ * cut, its type's bytes cut, a ref lost. The save fails with InvalidArgument naming it. */
+static void test_kept_damaged()
+{
+  FldWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  const BlockHandle h = w.make("h");
+  w.set(h, "pair", structOf({{"a", pointerTo(w.id(a))}, {"n", PropValue::ofInt(4)}}));
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok());
+  Vector<PropertyDef> without;
+  for (const PropertyDef &d : everyKind()) {
+    if (strcmp(d.apiName().c_str(), "pair") != 0) {
+      without.append(d);
+    }
+  }
+  w.fld.layout = layoutOf(w.rt, std::move(without));
+  for (int damage = 0; damage < 4; damage++) {
+    Result<BlockHandle> x = w.lib.create(kFld, ("x" + std::to_string(damage)).c_str(), nullptr);
+    test_assert(x.ok() && readPayload(w.lib, *x, *p).ok());
+    BlockEntry &e = w.f(*x).unread[0];
+    test_assert(w.f(*x).unread.size() == 1 && e.unknownTag == kKeptFieldTag);
+    if (damage == 0) {
+      test_assert(writePayload(w.lib, *x).ok()); /* undamaged, it saves */
+      continue;
+    }
+    if (damage == 1) {
+      e.raw.resize(e.raw.size() - 1);
+    } else if (damage == 2) {
+      e.raw.resize(3);
+    } else {
+      e.refs.clear();
+    }
+    w.lib.noteRefsChanged();
+    const Status s = writePayload(w.lib, *x).status();
+    if (s.code() != StatusCode::InvalidArgument || !hasMsg(s, "'pair'")) {
+      fprintf(stderr, "damage %d: %s\n", damage, s.message());
+    }
+    test_assert(s.code() == StatusCode::InvalidArgument && hasMsg(s, "'pair'"));
+  }
+}
+
+/* The schema's bytes cut and with each bit flipped, against the payload written with the
+ * schema whole. Those that still parse as a type read or fail cleanly, in the budget. */
+static void test_schema_damage()
+{
+  FldWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  const BlockHandle h = hostileBlock(w, a);
+  Result<BlockPayload> good = writePayload(w.lib, h);
+  test_assert(good.ok() && good->schema);
+  const std::span<const uint8_t> bytes = good->schema->bytes();
+  const uint64_t kBudget = 1u << 20;
+  uint64_t left = kBudget;
+  w.fld.onDeserialize = [&left](BlockReader &in) { PayloadAccess::setBudget(in, &left); };
+  int n = 0, parsed = 0, failed = 0;
+  const auto tryRead = [&](std::span<const uint8_t> schema) {
+    litestl::io::RecordType type;
+    if (!litestl::io::RecordType::read(schema, type)) {
+      return;
+    }
+    parsed++;
+    BlockPayload p = *good;
+    p.schema = PayloadSchema::of(std::move(type));
+    left = kBudget;
+    Result<BlockHandle> x = w.lib.create(kFld, ("s" + std::to_string(n++)).c_str(), nullptr);
+    test_assert(x.ok());
+    failed += readPayload(w.lib, *x, p).ok() ? 0 : 1;
+    test_assert(left <= kBudget);
+  };
+  for (size_t cut = 0; cut < bytes.size(); cut++) {
+    tryRead(bytes.subspan(0, cut));
+  }
+  Bytes flipped;
+  flipped.resize<false>(bytes.size());
+  for (size_t at = 0; at < bytes.size(); at++) {
+    for (int bit = 0; bit < 8; bit++) {
+      memcpy(flipped.data(), bytes.data(), bytes.size());
+      flipped[int(at)] ^= uint8_t(1 << bit);
+      tryRead(view(flipped));
+    }
+  }
+  fprintf(stderr, "%zu schema bytes: %d parsed, %d of them failed the read\n", bytes.size(),
+          parsed, failed);
+  test_assert(parsed > 0 && failed > 0 && w.valid());
+  w.fld.onDeserialize = nullptr;
+}
+
+/* A saved file whose record has fewer or more rows than its payload's Refs: the block is a
+ * placeholder with an issue, and the load goes on. */
+static void test_ref_table_in_file()
+{
+  FldWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  const BlockHandle h = w.make("h");
+  w.set(h, "count", PropValue::ofInt(3));
+  w.set(h, "target", pointerTo(w.id(a)));
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok() && p->refs.size() == 1 && p->schema);
+  for (int rows = 0; rows < 3; rows++) {
+    RawFile f;
+    f.names = {"coredcc", "test.Fld"};
+    RawRecord r;
+    r.local = LocalId{7, 1};
+    r.blob = 1;
+    for (int i = 0; i < rows; i++) {
+      r.rows.push_back({uint8_t(1), LocalId()}); /* OptStrong, null */
+    }
+    BytesWriter schemas;
+    schemas.u32(1);
+    schemas.blob(p->schema->bytes());
+    BytesWriter field;
+    field.u32(1);
+    BytesWriter ext;
+    ext.u32(detail::libio::kFieldSchemas);
+    ext.blob(view(field.data()));
+    r.extension.assign(reinterpret_cast<const char *>(ext.data().data()), ext.data().size());
+    f.records = {r};
+    f.blobs = {p->bytes};
+    f.file();
+    const Bytes s = schemas.take();
+    f.chunks.insert(f.chunks.begin() + 1,
+                    FileBuilder::Chunk{detail::libio::kTagSchemas, 1, s, uint64_t(s.size())});
+    f.version = 2;
+    f.minReader = 2;
+    const Bytes file = f.build();
+    FldWorld l;
+    LoadReport report;
+    const Status loaded = l.load(file, &report);
+    if (!loaded.ok()) {
+      fprintf(stderr, "rows %d: %s\n", rows, loaded.message());
+    }
+    test_assert(loaded.ok());
+    const BlockHandle x = l.lib.find(BlockId{ClientId::of(kCoredccClient), LocalId{7, 1}});
+    test_assert(x);
+    if (rows == 1) {
+      test_assert(l.lib.get(x)->state() == BlockState::Live && report.issues.total == 0);
+      /* The row is null: the pointer reads as not set. */
+      test_assert(l.get(x, "count") == PropValue::ofInt(3) && !l.isSet(x, "target"));
+    } else {
+      test_assert(l.lib.get(x)->state() == BlockState::Placeholder && report.issues.total >= 1);
+    }
+    test_assert(l.valid());
+  }
+}
+
+/* A name a pointer gives that neither the Runtime nor the Library's table has is charged to
+ * the load's budget as it is added to the table. */
+static void test_names_charged()
+{
+  FldWorld w;
+  const BlockHandle h = w.make("h");
+  StableRef r;
+  r.owner = OwnerKey::ofRuntime(TypeId::of("acme.Unregistered").value);
+  r.type = kMesh;
+  w.set(h, "target", PropValue::ofPointer(r));
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok());
+  /* The writer's Runtime knows no such name: give the writer's table one. */
+  test_assert(w.lib.fileNames().add(IdDomain::Type, "acme.Unregistered"));
+  p = writePayload(w.lib, h);
+  test_assert(p.ok());
+  const auto used = [&](bool known) {
+    FldWorld r2;
+    if (known) {
+      test_assert(r2.rt.registerName(IdDomain::Type, "acme.Unregistered").ok());
+    }
+    uint64_t left = 1u << 20;
+    r2.fld.onDeserialize = [&left](BlockReader &in) { PayloadAccess::setBudget(in, &left); };
+    Result<BlockHandle> x = r2.lib.create(kFld, "x", nullptr);
+    test_assert(x.ok() && readPayload(r2.lib, *x, *p).ok());
+    test_assert(r2.get(*x, "target") == PropValue::ofPointer(r));
+    return (uint64_t(1) << 20) - left;
+  };
+  test_assert(used(false) >= used(true) + NameTable::kEntryBytes);
+}
+
 int main()
 {
   test_nul_names();
+  test_kept_damaged();
+  test_schema_damage();
+  test_ref_table_in_file();
+  test_names_charged();
   test_payload_damage();
   test_file_damage();
   return test_end();

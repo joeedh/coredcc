@@ -241,6 +241,9 @@ inline Vector<PropertyDef> everyKind()
   stop.append(PropertyDef::floatProp("position"));
   stop.append(PropertyDef::enumProp("mode").item("A", 0).item("B", 1));
   d.append(PropertyDef::listProp("stops", PropertyDef::structProp("stop", std::move(stop))));
+  /* Required: a save that nulls its row leaves it not set, never unread. A list's item and
+   * a struct value's field can't be (a Pointer item def or field must be Optional). */
+  d.append(PropertyDef::pointerProp("need", kMesh));
   return d;
 }
 
