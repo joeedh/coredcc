@@ -1577,17 +1577,19 @@ Tests: `test_scene_custom_io`, `test_scene_custom_newer`, `test_scene_custom_hos
     the field's type, a kind custom properties don't offer (a pointer, struct value, list of enums), a
     later type, a named entry, a def that `add` would refuse (hook, ReadOnly, Optional with a default, a
     name that isn't an identifier).
-  - Of two fields of one name, the last that gives a definition is the property; the others are unread.
+  - Two fields of one name (corrected in the review): the definition is the last of them that custom
+    properties take; every field of the name is offered to it in order, and one whose value it takes sets
+    it (the last such stands) and is dropped, while one whose value it can't take stays unread. With no
+    field that gives a definition, all stay unread.
   - Opaque, with an issue: a later payload version, no schema, bytes that don't fit the schema, the load's
     limit passed, or no field at all.
   - An attachment with only unread fields stays when the last property is removed (`install`).
 - **A newer build's def data:** when `fieldDefs` says `ignored`, the meta is read again with
   `defValueFromBytes` into the read's own `NameTable`, kept in the set, and handed to `FieldLayout::make`'s
-  `data` overload with that table. A rename drops that definition's data; add and remove keep the others'.
+  `data` overload with that table. A rename keeps it with its name part rewritten (since the review).
   The names source is the read's table, not `Library::fileNames()`, since sets belong to the Runtime.
-- **The three commands and the C++ calls** build the new set before they act; `add` also checks that the
-  layout takes the def (`checkSaveable`: data past 64 KiB is refused), so a definition can't be added that
-  a save would refuse. `exec` keeps defs and parts on the heap.
+- **The three commands and the C++ calls** build the new set before they act (the commands in `plan`,
+  shared by `canRun` and `exec`), so a definition a save would refuse (data past 64 KiB) can't be added.
 - **`assign`** reads into a new `Data` and moves it in, so a failed read changes nothing. A BlockSnapshot
   restores under the snapshot's own set; with the same Runtime the set is the very one it had.
 - **Persistence:** the storage line was removed (the type is saved); payload version 1; no migrator (names
@@ -1596,7 +1598,7 @@ Tests: `test_scene_custom_io`, `test_scene_custom_newer`, `test_scene_custom_hos
 - **A build before U2** (version 2 reader, type Transient): `test_before_u2` emulates it with a Transient
   provider. The file loads, the attachment stays opaque with "isn't read from files", edits are refused,
   and a save writes the same bytes.
-- **Load limits:** a new set is charged two definitions per field, and each block its `Data` and slots.
+- **Load limits:** see the review below: a schema's read and a new set are charged what they cost.
 
 **Measured** (`node tools/bench.mjs custom`, RelWithDebInfo, 100,000 objects with 5 definitions):
 
@@ -1604,21 +1606,22 @@ Tests: `test_scene_custom_io`, `test_scene_custom_newer`, `test_scene_custom_hos
 |---|---|---|
 | File bytes, more than without custom properties | 32.3 a object | 42.8 a object |
 | Schemas in the file | 1 | 100,000 |
-| Save | 810 ms | 1,346 ms |
-| Load (without custom properties) | 520 ms (400) | 2,960 ms (380) |
-| Time finding the sets in that load | 4 ms; 1 schema read | 2,264 ms; 100,000 read |
-| litestl heap a object, after the load | 480 bytes | 9,646 bytes |
+| Save | 710 ms | 1,137 ms |
+| Load (without custom properties) | 480 ms (365) | 2,550 ms (370) |
+| Time finding the sets in that load | 4 ms; 1 schema read | 1,975 ms; 100,000 read |
+| litestl heap a object, after the load | 480 bytes | 8,909 bytes |
 
 - One attachment with 5 scalar properties: 384 bytes by `byteSize` (U1: 376; the pointer to unread
   fields); 480 a block as the allocator sees it. Bar: under 512, met. With a default per object each block
-  has its own set, about 9 KB: the layout's copy of 5 defs (680 bytes each), its two schemas (the layout
-  makes one for pointers too) and tables. §8 asks only to report it.
+  has its own set, about 8.5 KB: the layout's 5 defs (680 bytes each), its schema and tables. §8 asks
+  only to report it. (Numbers since the review; before it, 9.6 KB and a load of 2.96 s.)
 - 10,000 definition edits through the commands on ten objects, history cleared: 1 set alive, 1 in use;
-  1 payload schema alive of the 9,170 written. The set's layout also holds its pointer-type schema, so
-  the PayloadSchema objects alive are two per set in use, not one.
+  1 payload schema alive of the 9,170 written. Since the review the pointer-type schema is one per
+  Runtime, so the PayloadSchema objects alive are one per set in use, plus that one.
 - 50 watchers of custom properties: 46.2 µs best, 49.6 median (U1: 45.5 and 67.5). An earlier run gave
   75 µs on a busy machine.
-- 10,000 fields in one attachment: two loads and a save in 240 to 420 ms.
+- Fields in one attachment, a load: 20,000 in 70 ms, 160,000 in 590 ms (before the review 377 ms and
+  44.6 s).
 
 **Tests that changed:** no U1 expectation changed. Every kind round-trips (set, unset, set to its
 default, optional, with and without defaults), in the same Runtime (same set pointer) and another.
@@ -1636,7 +1639,37 @@ their schemas are gone.
 
 **Not done:**
 - Pointer kinds (U3).
-- `forSchema` doesn't know a set's own layout schema, so the first restore of an in-memory snapshot reads
-  the definitions from the meta again. Seeding the table from `intern` would avoid that.
-- Per-object sets cost about 9 KB and 23 µs each to read; a cheaper set (no pointer-type schema, say) is
-  for later if per-object defaults matter.
+- Per-object sets cost about 8.5 KB and 20 µs each to read. The docs now say to keep data that differs
+  per block in the value, not the default.
+
+**Review** (an independent review of `a5-u2`, each finding confirmed by a scratch program):
+- **Found:**
+  - `add` or `rename` could take a name an unread field held; the next load gave that field's value to
+    the new property and dropped the field. Now refused in the calls and the commands' `plan` (so
+    `canRun` too), AlreadyExists, naming the newer build.
+  - A load was quadratic in a schema's fields (160,000 fields: 44.8 s): `readSet`'s dedupe by name,
+    `FieldLayout::make`'s duplicate check and the linear `takerOf`. Now a hash map in `readSet` and, in a
+    layout of 16 defs or more, a sorted table of name hashes shared by copies (former names included;
+    `formerly()` gives the layout its own). A 12-def layout is unchanged but for 16 bytes (3,320 to 3,336
+    inline); 1,000 defs take about 15 KB more heap.
+  - The load's limit undercharged a set about four times (1.9 KB charged against 5 KB used for a set of
+    one Int definition). Now a schema met the first time is charged the defs its read makes, before they
+    are made, and a new set `DefSets::setCost` (the set, its layout and table entries): 5.1 KB charged
+    against 4.2 KB used.
+  - The docs' sentence on two fields of one name was wrong; corrected above, with the §5 test
+    (`test_two_fields_one_name`, every combination of a definition taken or not).
+- **Changed besides:** one pointer-type schema per Runtime (an extension in `field_map/types.cc`); a
+  rename keeps a newer build's def data; `forSchema` times and counts only into a caller's `Stats`
+  (`countInto`); a written set's own schema is remembered (`DefSets::wrote`), so a snapshot's restore finds
+  its set without reading the meta; `checkSaveable` is gone, since making the set checks the same; docs say
+  to keep per-block data out of defaults.
+- **Tests added:** unread names refused, two fields of one name, a load's cost on two sizes eight times
+  apart and 160,000 fields, the charge against the heap (with a counting `operator new`), a large layout's
+  lookups against a scan, and U1's records beside `core.block.detach` with a save and load at each state.
+- **Expectations that changed:** `test_newer_def_data` (a rename now keeps the newer parts);
+  `test_one_schema` reads its counts through `countInto`.
+- **Planted:** the refusal removed (caught by `test_scene_custom_newer`); `readSet`'s dedupe a scan and
+  `make`'s duplicate check a scan (`test_scene_custom_hostile`, the cost test); the index never built
+  (`test_lib_fields_alias`, the lookup cost); the old charge (`test_scene_custom_hostile`, the charge test).
+  The cost test doesn't see a linear `takerOf`: a custom-properties load reads its own schema by index, or
+  through `matchFields`, not through `takerOf`.

@@ -66,9 +66,13 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
   share the schema, and a save writes it once.
 - Per block: the attachment (a pointer to the set, one slot of 56 bytes per property, and a pointer to the
   fields kept unread). One with 5 scalar properties is 384 bytes (`test_scene_custom`, "test_memory").
-- Per set: the layout's copy of the definitions (680 bytes each), its two schemas and its tables. With 5
-  definitions a set costs about 9 KB, which matters only when sets aren't shared, such as with a default of
-  each block's own (`node tools/bench.mjs custom -- --only files`).
+- Per set: the layout's definitions (680 bytes each), its schema, and its table entries; the pointer-type
+  schema a layout keeps is one per Runtime. With 5 definitions a set costs about 8.5 KB.
+- **A definition is shared by every block that has the same set, and a default is part of the
+  definition.** So data that differs per block belongs in the value, never in the default. A default of
+  each block's own gives each block its own set: for 100,000 objects with 5 definitions, about 8.5 KB and
+  one schema in the file per object, and a load about five times slower (2.5 s against 0.5 s;
+  `node tools/bench.mjs custom -- --only files`).
 - A duplicate copies the attachment (values and unread fields included) and shares the set.
 
 ## In files
@@ -85,21 +89,30 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
   - a field of a type from a later build, or one whose meta names an entry by name;
   - a definition that the add command would refuse (a hook, read-only, Optional with a default, a name that
     isn't an identifier).
-  - Of two fields with one name, the last that gives a definition is the property; the others are unread.
+- **Two fields of one name** (a file this build doesn't write: `add` and `rename` refuse such a name): the
+  property's definition is the last of them that custom properties take. Every field of the name is then
+  offered to the property, in order: one whose value the definition takes sets it (the last such stands)
+  and is gone; one whose value it can't take stays unread. With no field that gives a definition, all
+  stay unread (`test_scene_custom_newer`, "test_two_fields_one_name").
+- **A name an unread field holds is refused** by `add` and `rename` (calls and commands, AlreadyExists,
+  naming the newer build), since a property of it would take that field's value at the next load and
+  drop the field.
 - **The whole attachment stays opaque**, with an issue in the load report, when its payload is of a later
   version, it has no schema, its bytes don't fit the schema, it would pass the load's limit, or it has no
   field at all. An opaque attachment is written back as it was read. The calls and the three commands refuse
   the block ("can't be read"), and `custom` reads as empty.
 - **A definition's data from a later build** (parts this build doesn't know) is kept beside the definition in
-  the set, with the names it uses, and written back as read. Editing that definition here (a rename) drops
-  those parts; adding or removing another keeps them.
+  the set, with the names it uses, and written back as read. A rename keeps them, with the name part
+  rewritten; adding or removing another definition keeps them too.
 - **An attachment with only unread fields** stays on the block when its last property is removed.
 - **Undo** records hold sets by pointer, so they work across a save and a load in the same Runtime: a load
   finds the same set. A BlockSnapshot restores the attachment through `assign`, under whatever set its
   schema names.
 - **A build before U2** registered the type Transient. It keeps the attachment of a newer file opaque with
   the issue "isn't read from files", refuses to edit it, and writes it back unchanged.
-- **The load's limit** is charged two definitions per field for a new set, and the slots for each block.
+- **The load's limit** is charged, for a schema met the first time, the definitions its read makes, and
+  for a new set what the set holds (`DefSets::setCost`); and each block its slots. A load is linear in the
+  fields: a layout of 16 definitions or more finds names by a sorted hash index.
 
 ## What listeners hear
 

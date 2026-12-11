@@ -133,6 +133,10 @@ coredcc adds one global of its own, in N-API addons only:
   can: the type is coredcc's. Fields a newer build wrote and this one can't read are kept and written back;
   `docs/custom-properties.md` ("In files") says what stays unread and what stays opaque. A build from
   before U2 keeps the attachment of such a file opaque, with an issue, and writes it back unchanged.
+  - **Data that differs per block goes in a property's value, never in its default.** A definition is
+    shared by every block whose set is the same, and the default is part of it: a default of each block's
+    own makes a set and a file schema per block (about 8.5 KB each for 5 definitions, and a load about
+    five times slower).
 - **Which kit a type comes from** (A5 stage F4): a save writes a `KITS` chunk naming, for each block
   and attachment type it writes whose owner isn't `core`, that kit's id and version. A type of no kit,
   or of `core`, is left out, and a file of only those has no KITS, byte for byte as before.
