@@ -42,39 +42,15 @@ Vector<BlockHandle> deletePreview(const Library &lib,
   for (BlockHandle h : targets) {
     add(h);
   }
-  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
-  /* A user of many (a scene) has its cells looked at once: the Strong users, by target.
-   */
-  litestl::util::Map<BlockId, HandleSet> strong;
-  HandleSet scanned;
   for (int i = 0; i < int(out.size()); i++) {
-    const BlockId gone = lib.get(out[i])->id();
-    for (BlockHandle user : lib.usersOf(out[i])) {
+    for (const RefUse &use : lib.usesOf(out[i])) {
       /* InHistory users are already gone, and Detached ones belong to the host
        * (destroyFromHistory guards their refs). */
-      const BlockState state = lib.get(user)->state();
-      if (in.lookup_ptr(user) ||
-          (state != BlockState::Live && state != BlockState::Placeholder))
+      const BlockState state = lib.get(use.user)->state();
+      if (use.counts.strong > 0 && !in.lookup_ptr(use.user) &&
+          (state == BlockState::Live || state == BlockState::Placeholder))
       {
-        continue;
-      }
-      if (scanned.add(user, true)) {
-        lib.forEachRef(user,
-                       [&](RefCell &cell) {
-                         if (cell.kind == RefKind::Strong && !cell.target.isNull()) {
-                           const BlockId target = clients.canonical(cell.target);
-                           if (!strong.lookup_ptr(target)) {
-                             strong.add(target, HandleSet());
-                           }
-                           strong.lookup_ptr(target)->add(user, true);
-                         }
-                       })
-            .ignore(); /* a provider failure is sticky; the preview stays partial */
-      }
-      if (const HandleSet *users = strong.lookup_ptr(gone);
-          users && users->lookup_ptr(user))
-      {
-        add(user);
+        add(use.user);
       }
     }
   }

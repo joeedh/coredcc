@@ -266,6 +266,9 @@ public:
    * the relations index, which is brought up to date first unless the library is busy
    * (then it answers as of the last time it was). */
   litestl::util::Vector<BlockHandle> usersOf(BlockHandle target) const;
+  /** The same users, in the same order, each with how many cells of each kind it has
+   * pointing at `target`. O(users), from the same index. */
+  litestl::util::Vector<RefUse> usesOf(BlockHandle target) const;
   /**
    * Compares the relations index with a fresh enumeration of every record that isn't
    * Doomed. Internal when they differ, naming a block whose report was missing. Busy
@@ -459,9 +462,27 @@ private:
   void setState(BlockHandle h, BlockState state);
   /** A Live, Detached or Placeholder block with a Strong ref to `id`, or null. */
   const Datablock *strongUserOf(BlockId id) const;
-  /** For each block with a Strong user outside the history, that user. */
+  /** For each block, keyed by its canonical id: its first Strong user outside the
+   * history, by handle index, or null. */
   litestl::util::Map<BlockIdKey, const Datablock *>
   strongUsersOf(std::span<const BlockHandle> blocks) const;
+  /** One user of one of usesNow's targets. */
+  struct TargetUse {
+    BlockHandle user;
+    /** Its index in the targets. */
+    int target = 0;
+    RefCounts counts;
+  };
+  /**
+   * The users of each canonical key in `targets` (distinct) that pass `wanted`, with
+   * their counts, by ascending handle index (a user of several targets once per target).
+   * From the relations index, settled first unless the library is busy. The blocks it
+   * can't answer for now are enumerated, if wanted: those left dirty by a failed rescan,
+   * or all of them while a settle runs or when one couldn't run.
+   */
+  litestl::util::Vector<TargetUse>
+  usesNow(std::span<const BlockIdKey> targets,
+          litestl::util::function<bool(const Datablock &)> wanted) const;
   void doom(const litestl::util::Vector<BlockHandle> &blocks);
   /** onHostDestroyed and onHostRestored: the data's state goes from `from` to `to`. */
   Status hostChanged(BlockHandle h, const char *op, BlockState from, BlockState to);

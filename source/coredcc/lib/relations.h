@@ -39,6 +39,13 @@ struct RefCounts {
   bool operator==(const RefCounts &) const = default;
 };
 
+/** One block that references a target, and with how many cells of each kind
+ * (Library::usesOf). */
+struct RefUse {
+  BlockHandle user;
+  RefCounts counts;
+};
+
 /** What the relations index did since the Library was made, for tests and benchmarks.
  * Audits are not counted. */
 struct RelationsStats {
@@ -109,6 +116,14 @@ public:
   }
   /** The users of a canonical target key, by ascending handle index (pool order). */
   litestl::util::Vector<BlockHandle> usersOf(const BlockIdKey &target) const;
+  /** The same with their counts. `clean`: leave out the blocks still marked dirty, whose
+   * counts may be old. */
+  litestl::util::Vector<RefUse> usesOf(const BlockIdKey &target, bool clean) const;
+  /** Whether the tables answer for every indexed block but the dirty ones: nothing is to
+   * be rebuilt, no settle runs and nothing is queued. */
+  bool whole() const;
+  /** The blocks whose counts aren't known until they are enumerated again, each once. */
+  litestl::util::Vector<BlockHandle> dirtyBlocks() const;
   /** Compares the index with a fresh enumeration of every record. Doesn't settle. A
    * remembered underflow is returned first, and forgotten. */
   Status audit();
@@ -134,6 +149,7 @@ private:
   };
 
   Entry *entryOf(BlockHandle h);
+  const Entry *entryOf(BlockHandle h) const;
   BlockIdKey keyOf(const BlockId &target) const;
   /** The block's cells, counted. False if a provider failed. */
   bool enumerate(BlockHandle h, Targets &out, bool counted);

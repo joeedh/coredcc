@@ -52,7 +52,7 @@ A module uses those above it, and no others.
 
 ### `lib/`
 - `library.h`: `Library`. `block.h`: block records and their states.
-- `relations.h`: the relations index, who references each block (`Library::usersOf`, `auditRelations`).
+- `relations.h`: the relations index, who references each block (`Library::usersOf`, `usesOf`, `auditRelations`).
 - `provider.h`: `BlockProvider`, which a block type implements: its data, references and serialization.
 - `attachment.h`: data that other modules hang on blocks.
 - `type_names.h`: `TypeAliases`, so that a renamed block, attachment, slot, transform, node or socket type

@@ -639,6 +639,19 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the error is from `rm`, not an assertion, in a test that passed everything
   before its `close`, and the same test passes when run again.
 
+### The relations index forgets a block's references after a provider failed twice
+- **Symptom:** after a provider's `forEachRef` failed, `usersOf` misses a user whose cells are plainly there, or
+  a later `auditRelations()` says the index is stale for a block that reported every change.
+- **Cause:** `forEachRefWith` reports a failure only when the provider sets a *new* sticky error. While one is
+  still pending (nobody took it), a second failing enumeration looks like success, and a rescan records the
+  cells it got before the failure (often none) as the block's references, and marks it clean. Found in S3 of the
+  relations-index plan: `destroyFromHistory` settles once to find Strong users and again before its sweep, and
+  takes the sticky error only at its end.
+- **Fix:** none yet (a follow-up of the relations-index plan). Take the sticky error before acting on an
+  enumeration, or make the index's enumeration detect the failure some other way.
+- **How to spot it next time:** a provider failure in the log, then a stale index; `RelationsStats::rescans`
+  moved for the block although its rescan should have failed.
+
 ## Techniques
 
 ### Checking that a regression test can fail

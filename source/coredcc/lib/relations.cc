@@ -35,6 +35,11 @@ RelationsIndex::Entry *RelationsIndex::entryOf(BlockHandle h)
   return e.generation == h.generation ? &e : nullptr;
 }
 
+const RelationsIndex::Entry *RelationsIndex::entryOf(BlockHandle h) const
+{
+  return const_cast<RelationsIndex *>(this)->entryOf(h);
+}
+
 /* ---- reports ---- */
 
 void RelationsIndex::markDirty(BlockHandle h)
@@ -329,6 +334,43 @@ Vector<BlockHandle> RelationsIndex::usersOf(const BlockIdKey &target) const
     return a.index < b.index;
   });
   return out;
+}
+
+Vector<RefUse> RelationsIndex::usesOf(const BlockIdKey &target, bool clean) const
+{
+  Vector<RefUse> out;
+  if (const litestl::util::Set<BlockHandle> *users = reverse_.lookup_ptr(target)) {
+    for (const BlockHandle &h : *users) {
+      const Entry *e = entryOf(h);
+      const RefCounts *c = e ? e->targets.lookup_ptr(target) : nullptr;
+      if (c && !(clean && e->dirty)) {
+        out.append(RefUse{h, *c});
+      }
+    }
+  }
+  std::sort(out.data(), out.data() + out.size(), [](const RefUse &a, const RefUse &b) {
+    return a.user.index < b.user.index;
+  });
+  return out;
+}
+
+Vector<BlockHandle> RelationsIndex::dirtyBlocks() const
+{
+  Vector<BlockHandle> out;
+  litestl::util::Set<BlockHandle> seen;
+  for (BlockHandle h : dirty_) {
+    const Entry *e = entryOf(h);
+    if (e && e->dirty && seen.add(h)) {
+      out.append(h);
+    }
+  }
+  return out;
+}
+
+bool RelationsIndex::whole() const
+{
+  return !off_ && !settling_ && !full_ && queue_.size() == 0 &&
+         lib_.clients_.generation() == generation_;
 }
 
 /* ---- the audit ---- */

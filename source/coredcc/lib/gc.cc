@@ -3,6 +3,7 @@
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/library.h"
 
+#include <algorithm>
 #include <string>
 
 namespace coredcc {
@@ -20,6 +21,68 @@ Vector<BlockHandle> Library::usersOf(BlockHandle target) const
     relations_.settle(); /* busy: as of the last settle; the data may be half made */
   }
   return relations_.usersOf(keyOf(clients_.canonical(t->id_)));
+}
+
+Vector<RefUse> Library::usesOf(BlockHandle target) const
+{
+  const Datablock *t = rec(target);
+  if (!t) {
+    return {};
+  }
+  if (!busy()) {
+    relations_.settle();
+  }
+  return relations_.usesOf(keyOf(clients_.canonical(t->id_)), false);
+}
+
+Vector<Library::TargetUse>
+Library::usesNow(std::span<const BlockIdKey> targets,
+                 litestl::util::function<bool(const Datablock &)> wanted) const
+{
+  if (!busy()) {
+    relations_.settle();
+  }
+  Map<BlockIdKey, int> which;
+  for (int i = 0; i < int(targets.size()); i++) {
+    which.add(targets[i], i);
+  }
+  Vector<TargetUse> out;
+  Map<int, RefCounts> counts;
+  const auto enumerate = [&](BlockHandle h) {
+    if (!wanted(*rec(h))) {
+      return;
+    }
+    counts.clear();
+    forEachRef(h, [&](RefCell &cell) {
+      if (!cell.target.isNull()) {
+        if (const int *t = which.lookup_ptr(keyOf(clients_.canonical(cell.target)))) {
+          counts[*t].of(cell.kind)++;
+        }
+      }
+    }).ignore(); /* a provider's failure is sticky; its block counts as far as it got */
+    for (auto &pair : counts) {
+      out.append(TargetUse{h, pair.key, pair.value});
+    }
+  };
+  if (!relations_.whole()) {
+    forEach([&](BlockHandle h, const Datablock &) { enumerate(h); });
+  } else {
+    for (int i = 0; i < int(targets.size()); i++) {
+      for (const RefUse &use : relations_.usesOf(targets[i], true)) {
+        if (wanted(*rec(use.user))) {
+          out.append(TargetUse{use.user, i, use.counts});
+        }
+      }
+    }
+    for (BlockHandle h : relations_.dirtyBlocks()) {
+      enumerate(h);
+    }
+  }
+  std::stable_sort(
+      out.data(), out.data() + out.size(), [](const TargetUse &a, const TargetUse &b) {
+        return a.user.index < b.user.index;
+      });
+  return out;
 }
 
 Status Library::auditRelations() const
@@ -131,18 +194,47 @@ Result<int> Library::collect()
 void Library::noticeWeakLost(const Vector<BlockHandle> &lost)
 {
   Map<BlockIdKey, bool> dying;
+  Vector<BlockIdKey> keys;
   for (BlockHandle h : lost) {
     if (rec(h)->state_ != BlockState::Doomed) {
-      dying.add(keyOf(rec(h)->id_), true);
+      const BlockIdKey key = keyOf(clients_.canonical(rec(h)->id_));
+      if (dying.add(key, true)) {
+        keys.append(key);
+      }
     }
   }
   if (dying.size() == 0) {
     return;
   }
-  forEach([&](BlockHandle user, const Datablock &u) {
-    if (dying.lookup_ptr(keyOf(u.id_))) {
-      return;
+  /* Those that may hold a Weak ref into `lost`: by the index, its Weak users and the
+   * blocks it doesn't know now; every block when it can't answer (the settle before the
+   * sweep didn't run, or runs). The code below finds what each holds. */
+  Vector<BlockHandle> users;
+  if (relations_.whole()) {
+    for (const BlockIdKey &key : keys) {
+      for (const RefUse &use : relations_.usesOf(key, true)) {
+        if (use.counts.weak > 0) {
+          users.append(use.user);
+        }
+      }
     }
+    for (BlockHandle h : relations_.dirtyBlocks()) {
+      users.append(h);
+    }
+  } else {
+    forEach([&](BlockHandle h, const Datablock &) { users.append(h); });
+  }
+  std::sort(users.data(), users.data() + users.size(), [](BlockHandle a, BlockHandle b) {
+    return a.index < b.index;
+  });
+  for (int i = 0; i < int(users.size()); i++) {
+    const BlockHandle user = users[i];
+    if ((i > 0 && users[i - 1] == user) ||
+        dying.lookup_ptr(keyOf(clients_.canonical(rec(user)->id_))))
+    {
+      continue;
+    }
+    const Datablock &u = *rec(user);
     Vector<BlockHandle> hit;
     litestl::util::function<void(RefCell &)> note = [&](RefCell &cell) {
       if (cell.kind == RefKind::Weak && !cell.target.isNull() &&
@@ -172,7 +264,7 @@ void Library::noticeWeakLost(const Vector<BlockHandle> &lost)
         ap.onWeakTargetLost(u, a.data, *rec(l));
       }
     }
-  });
+  }
 }
 
 void Library::destroyBlocks(const Vector<BlockHandle> &garbage)

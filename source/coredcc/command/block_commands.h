@@ -21,8 +21,8 @@ namespace coredcc {
  * null while their target is deleted.
  */
 litestl::util::Vector<BlockHandle> deletePreview(const Library &lib, BlockHandle target);
-/** The same for several, which come first, each once; null handles are skipped. The
- * relations are built once, however many there are. */
+/** The same for several, which come first, each once; null handles are skipped.
+ * O(users of the blocks it takes), from the Library's relations index (usesOf). */
 litestl::util::Vector<BlockHandle> deletePreview(const Library &lib,
                                                  std::span<const BlockHandle> targets);
 

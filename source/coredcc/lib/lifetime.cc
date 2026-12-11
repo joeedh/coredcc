@@ -94,46 +94,49 @@ bool LibraryPin::dataAlive() const
 
 /* ---- leaving the history ---- */
 
+namespace {
+/* The users whose Strong refs hold a block that leaves the history. */
+bool outsideHistory(const Datablock &u)
+{
+  return u.state() != BlockState::InHistory;
+}
+} // namespace
+
 const Datablock *Library::strongUserOf(BlockId id) const
 {
-  const Datablock *found = nullptr;
-  forEach([&](BlockHandle h, const Datablock &u) {
-    if (found || u.state_ == BlockState::InHistory) {
-      return;
+  const BlockIdKey key = keyOf(clients_.canonical(id));
+  for (const TargetUse &use :
+       usesNow(std::span<const BlockIdKey>(&key, 1), outsideHistory))
+  {
+    if (use.counts.strong > 0) {
+      return rec(use.user);
     }
-    forEachRef(h, [&](RefCell &cell) {
-      if (cell.kind == RefKind::Strong && !cell.target.isNull() &&
-          clients_.canonical(cell.target) == id)
-      {
-        found = &u;
-      }
-    }).ignore();
-  });
-  return found;
+  }
+  return nullptr;
 }
 
 Map<BlockIdKey, const Datablock *>
 Library::strongUsersOf(std::span<const BlockHandle> blocks) const
 {
   Map<BlockIdKey, const Datablock *> users;
+  Vector<BlockIdKey> keys;
   for (BlockHandle h : blocks) {
     if (const Datablock *b = rec(h)) {
-      users.add_overwrite(keyOf(b->id_), nullptr);
+      const BlockIdKey key = keyOf(clients_.canonical(b->id_));
+      if (users.add(key, nullptr)) {
+        keys.append(key);
+      }
     }
   }
-  forEach([&](BlockHandle h, const Datablock &u) {
-    if (u.state_ == BlockState::InHistory) {
-      return;
+  /* By handle index: the first is the one the error names. */
+  for (const TargetUse &use :
+       usesNow(std::span<const BlockIdKey>(keys.data(), keys.size()), outsideHistory))
+  {
+    const Datablock **user = users.lookup_ptr(keys[use.target]);
+    if (use.counts.strong > 0 && !*user) {
+      *user = rec(use.user);
     }
-    forEachRef(h, [&](RefCell &cell) {
-      if (cell.kind == RefKind::Strong && !cell.target.isNull()) {
-        const Datablock **user = users.lookup_ptr(keyOf(clients_.canonical(cell.target)));
-        if (user && !*user) {
-          *user = &u;
-        }
-      }
-    }).ignore();
-  });
+  }
   return users;
 }
 
@@ -168,7 +171,7 @@ Status Library::destroyFromHistory(std::span<const BlockHandle> blocks)
     }
     /* Its Strong ref would dangle: the delete should have taken that user too. Refuse;
      * the block stays InHistory, which GC treats as a root. */
-    if (const Datablock *u = *users.lookup_ptr(keyOf(b->id_))) {
+    if (const Datablock *u = *users.lookup_ptr(keyOf(clients_.canonical(b->id_)))) {
       refuse(StatusCode::FailedPrecondition,
              "'" + std::string(u->name_.c_str()) + "' still holds a Strong ref to '" +
                  b->name_.c_str() + "'");
