@@ -22,7 +22,7 @@
  * it has something: `block` (a Ref), `owner` (a Runtime owner's name) or `ownerId` (its raw
  * id, when no name is known), `key` (an Array of Structs of `member`, `key` or `handle`, one
  * of the three present), `type` (the struct's name) or `typeId` (its raw id; 0 for none).
- * The type is left out when it is the writer's target, which the 	ype field's meta holds
+ * The type is left out when it is the writer's target, which the `type` field's meta holds
  * (kTargetName and the name, or kTargetId and 8 bytes of id; empty for no target), so two
  * targets give two field types and a reader resolves a left-out type against the file's
  * target, never its own def's. A pointer set to null has no parts; any pointer def reads
@@ -53,10 +53,15 @@ bool setExactly(const Runtime &rt,
                 const PropValue &value);
 
 /**
- * litestl's tag (a field type of a later version, to litestl) of a field that holds a named
- * entry's value as the entry's own bytes: for an unread entry that has no field type, one
- * of a tag this build doesn't know or a List or Struct kept whole. The type's body is the
- * entry's tag; the value is the entry's body, with the entry's refs as its Refs.
+ * A litestl field type tag of coredcc's own: a field that holds a named entry's value as
+ * the entry's own bytes, for an unread entry that has no field type (one of a value tag
+ * this build doesn't know, or a List or Struct kept whole). The type's body is the
+ * entry's value tag; the value is the entry's body, with the entry's refs as its Refs.
+ *
+ * It is in the range litestl reserves for clients (0xF0 to 0xFF, kFirstClientTag to
+ * kLastClientTag, joeedh/litestl PR #50): litestl never defines it, and every litestl
+ * reader reads it as a later type's (FieldKind::Unknown). Stated here, not taken from
+ * litestl, so that coredcc builds against a litestl from before that PR.
  */
 inline constexpr uint8_t kEntryFieldTag = 0xfe;
 
