@@ -4,6 +4,7 @@ coredcc_library(coredcc_props
     bindings.cc
     def.cc
     def_compound.cc
+    def_data.cc
     kind.cc
     pointer_walk.cc
     ref.cc
