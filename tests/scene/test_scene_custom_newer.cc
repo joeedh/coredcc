@@ -276,19 +276,156 @@ static void test_newer_def_data()
   must(back.status());
   test_assert(samePayload(*back, *first));
 
-  /* Renamed here: the newer parts go, and the other definition's data is still none. */
+  /* Renamed here: the newer parts stay, with the name rewritten, through a save and load;
+   * the other definition's data is still none. */
   must(CustomProperties::rename(again.lib, o2, "size", "sz"));
-  Result<BlockPayload> renamed = writeAttachmentPayload(again.lib, o2, kCustomType);
-  must(renamed.status());
-  Result<PropValue> meta =
-      defValueFromBytes(renamed->schema->type().field(0).meta(), d.rt, nullptr);
-  must(meta.status());
-  bool more = true;
-  test_assert(defFromValue(*meta, d.rt, nullptr, &more).ok() && !more);
+  PropValue renamedData = newer;
+  must(setField(renamedData, "name", text("sz")));
+  test_assert(custom::setOf(again.lib, o2)->data[0] == renamedData);
+  Loaded afterRename(d, save(again.lib));
+  const custom::DefSetPtr kept = custom::setOf(afterRename.lib, afterRename.byName("O"));
+  test_assert(kept && kept->data.size() == 2 && kept->data[0] == renamedData && kept->data[1].isUndefined());
+  test_assert(kept->def(0).apiName() == litestl::util::string("sz"));
+  /* Back to its name: the very bytes the newer build wrote. */
+  must(CustomProperties::rename(afterRename.lib, afterRename.byName("O"), "sz", "size"));
+  Result<BlockPayload> back2 = writeAttachmentPayload(afterRename.lib, afterRename.byName("O"), kCustomType);
+  must(back2.status());
+  test_assert(sameSchema(back2->schema, first->schema));
   /* Removing the other keeps the newer data of the first. */
   Loaded fresh(d, save(l.lib));
   must(CustomProperties::remove(fresh.lib, fresh.byName("O"), "count"));
   test_assert(custom::setOf(fresh.lib, fresh.byName("O"))->data[0] == newer);
+}
+
+/* A name that the block's unread fields hold is refused by add and rename, in the calls
+ * and the commands: a property of it would take the newer build's field at the next load. */
+static void test_unread_names_refused()
+{
+  CustomIoDoc src;
+  const BlockHandle t = src.object("T");
+  attachOpaque(*src.lib, src.o, newerPayload(src, t));
+  /* Into a document with a history, by append (a load needs a clear one). */
+  CustomIoDoc d;
+  Result<AppendResult> r = appendLibrary(*d.ctx, view(save(*src.lib)));
+  must(r.status());
+  const BlockHandle o = d.lib->find(r->ids.find(src.idOf(src.o)));
+  const auto refused = [](const Status &s) {
+    return s.code() == StatusCode::AlreadyExists && strstr(s.message(), "newer build");
+  };
+  for (const char *name : {"gone", "mixed", "s", "e", "p"}) {
+    test_assert(refused(CustomProperties::add(*d.lib, o, PropertyDef::intProp(name))));
+    test_assert(refused(CustomProperties::rename(*d.lib, o, "a", name)));
+    test_assert(refused(d.fails(kAddCustomPropertyCommand,
+                                {{"block", d.ptr(o)}, {"name", text(name)}, {"kind", text("INT")}})));
+    test_assert(refused(d.fails(kRenameCustomPropertyCommand,
+                                {{"block", d.ptr(o)}, {"name", text("a")}, {"to", text(name)}})));
+  }
+  /* The refusals left nothing to undo: the undo is of the append. */
+  test_assert(CustomProperties::count(*d.lib, o) == 1 && unreadNames(d.data(o)).size() == 5);
+  const int steps = d.history->size();
+  d.ok(kAddCustomPropertyCommand, {{"block", d.ptr(o)}, {"name", text("fresh")}, {"kind", text("INT")}});
+  test_assert(d.history->size() == steps + 1);
+  d.undo();
+  d.redo();
+  test_assert(CustomProperties::count(*d.lib, o) == 2 && unreadNames(d.data(o)).size() == 5);
+  /* Saved and loaded, each unread field is as the newer build wrote it. */
+  Loaded l(d, save(*d.lib));
+  const custom::Data *data = customData(l.lib, l.lib.find(d.idOf(o)));
+  test_assert((unreadNames(const_cast<custom::Data *>(data)) ==
+               std::vector<std::string>{"gone", "mixed", "s", "e", "p"}));
+}
+
+/* One field of the newer build's: `def` holding `value`, as a read that can't take it keeps
+ * it (its type and meta with it). */
+BlockEntry fieldOf(CustomIoDoc &d, PropertyDef def, PropValue value)
+{
+  Vector<PropertyDef> one;
+  one.append(std::move(def));
+  Result<FieldLayout> a = FieldLayout::make(d.rt, kCustomPropertiesType, std::move(one));
+  must(a.status());
+  Values v;
+  v.add(std::move(value));
+  BlockWriter out(*d.lib);
+  out.fields(*a, v);
+  Result<BlockPayload> p = PayloadAccess::take(out, 1);
+  must(p.status());
+  Vector<PropertyDef> other;
+  other.append(PropertyDef::intProp("someOtherName"));
+  Result<FieldLayout> b = FieldLayout::make(d.rt, kCustomPropertiesType, std::move(other));
+  must(b.status());
+  Values none;
+  none.add(PropValue());
+  BlockReader in(*d.lib, *p);
+  Vector<BlockEntry> unread;
+  in.fields(*b, none, unread);
+  must(in.finished());
+  test_assert(unread.size() == 1);
+  return unread[0];
+}
+
+/* Two fields of one name, each with a definition (§5), in each combination of one custom
+ * properties take and one they don't (ReadOnly). The earlier is the first field, the later
+ * the second. Every field of the name is offered to the property, in order: one whose value
+ * it takes sets it (the last stands) and is gone; one whose value it can't take stays
+ * unread. */
+static void test_two_fields_one_name()
+{
+  struct Case {
+    const char *what;
+    PropertyDef first, second;
+    PropValue a, b;
+    int count;          /* properties after the load */
+    const char *defUi;  /* the property's UI name: which field's def it has */
+    PropValue value;    /* x after the load */
+    int unread;
+  };
+  const PropertyDef firstInt = PropertyDef::intProp("x").uiName("First");
+  const PropertyDef secondInt = PropertyDef::intProp("x").uiName("Second");
+  const PropertyDef roString = PropertyDef::stringProp("x").access(PropAccess::ReadOnly);
+  const PropertyDef roInt = PropertyDef::intProp("x").uiName("Second").access(PropAccess::ReadOnly);
+  const Case cases[] = {
+      {"takes, takes", firstInt, secondInt, PropValue::ofInt(1), PropValue::ofInt(2), 1, "Second",
+       PropValue::ofInt(2), 0},
+      {"takes, doesn't", firstInt, roInt, PropValue::ofInt(1), PropValue::ofInt(2), 1, "First",
+       PropValue::ofInt(2), 0},
+      {"doesn't, takes", roString, secondInt, text("s"), PropValue::ofInt(2), 1, "Second",
+       PropValue::ofInt(2), 1},
+      {"doesn't, doesn't", roString, roInt, text("s"), PropValue::ofInt(2), 0, "", PropValue(), 2},
+  };
+  for (const Case &c : cases) {
+    CustomIoDoc d;
+    const BlockEntry earlier = fieldOf(d, c.first, c.a);
+    Vector<PropertyDef> one;
+    one.append(c.second);
+    Result<FieldLayout> layout = FieldLayout::make(d.rt, kCustomPropertiesType, std::move(one));
+    must(layout.status());
+    Values v;
+    v.add(c.b);
+    BlockWriter out(*d.lib);
+    out.fields(*layout, v, std::span<const BlockEntry>(&earlier, 1)); /* unread ones go first */
+    Result<BlockPayload> p = PayloadAccess::take(out, 1);
+    must(p.status());
+    test_assert(p->schema->type().fieldCount() == 2);
+    attachOpaque(*d.lib, d.o, *p);
+    Loaded l(d, save(*d.lib));
+    const BlockHandle o = l.byName("O");
+    const custom::Data *data = customData(l.lib, o);
+    const int unread = data && data->unread ? int(data->unread->size()) : 0;
+    const int count = CustomProperties::count(l.lib, o);
+    const PropertyDef *def = CustomProperties::find(l.lib, o, "x");
+    const bool ok = data && count == c.count && unread == c.unread &&
+                    (count == 0 || (def && strcmp(def->uiName().c_str(), c.defUi) == 0 &&
+                                    CustomProperties::stored(l.lib, o, "x") == c.value));
+    if (!ok) {
+      fprintf(stderr, "%s: %d properties (ui '%s', x %s), %d unread\n", c.what, count,
+              def ? def->uiName().c_str() : "-", CustomProperties::stored(l.lib, o, "x").toString().c_str(),
+              unread);
+    }
+    test_assert(ok);
+    /* Saved again, it reads the same. */
+    Loaded again(d, save(l.lib));
+    test_assert(CustomProperties::count(again.lib, again.byName("O")) == c.count);
+  }
 }
 
 /* An attachment of a newer version, or one whose payload doesn't read, stays opaque: the
@@ -440,6 +577,8 @@ int main()
   test_unread_fields();
   test_commands_beside_unread();
   test_newer_def_data();
+  test_unread_names_refused();
+  test_two_fields_one_name();
   test_opaque_refused();
   test_before_u2();
   test_transient_block();

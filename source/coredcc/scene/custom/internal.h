@@ -127,6 +127,9 @@ public:
    * fields. `in` gives the definitions (fieldDefs) when the schema wasn't met before.
    */
   Result<DefSetPtr> forSchema(const SchemaPtr &schema, BlockReader &in);
+  /** A payload of `set`'s own schema was written (a save's, a snapshot's): its read finds
+   * the set without reading the definitions again. */
+  void wrote(const DefSetPtr &set);
   /** Sets alive now. */
   int liveCount();
   /** Entries the two tables hold, some of sets or schemas that are gone: for tests. */
@@ -137,19 +140,37 @@ public:
   /** A layout of no fields, for an attachment that has only unread fields. */
   const FieldLayout &emptyLayout();
 
-  /** What forSchema did: for the benchmark. */
+  /** What forSchema did, counted into `stats` while it is set (the benchmark's, and tests'):
+   * a read outside them pays no clock. */
   struct Stats {
     uint64_t lookups = 0, misses = 0, nanos = 0;
   };
-  const Stats &stats() const
+  void countInto(Stats *stats)
   {
-    return stats_;
+    stats_ = stats;
   }
+
+  /**
+   * What a load is charged for a set it makes of `defs` definitions from a schema of
+   * `schemaBytes`: the set, its layout (the definitions, the schema made again, the name
+   * index) and its table entries. Measured, with a margin, by test_scene_custom_hostile's
+   * "test_set_charge".
+   */
+  static uint64_t setCost(int defs, uint64_t schemaBytes)
+  {
+    return kSetBase + uint64_t(defs) * kSetPerDef + 4 * schemaBytes;
+  }
+  static constexpr uint64_t kSetBase = 2048;
+  static constexpr uint64_t kSetPerDef = sizeof(PropertyDef) + 512;
+  /** fieldDefs' def of a field, made before any is picked, and dropped after. */
+  static constexpr uint64_t kReadCostPerField = sizeof(PropertyDef) + 128;
 
 private:
   /* Drops the entries whose set is gone. */
   void sweep();
   Result<DefSetPtr> readSet(const SchemaPtr &schema, BlockReader &in);
+  /* The set `schema` reads into (null: none), and a sweep of gone schemas now and then. */
+  void remember(const SchemaPtr &schema, const DefSetPtr &set);
   Runtime *rt_;
   litestl::util::Map<uint64_t, litestl::util::Vector<std::weak_ptr<const DefSet>>> byHash_;
   int entries_ = 0;
@@ -162,7 +183,7 @@ private:
   litestl::util::Map<const void *, BySchema> bySchema_;
   int schemaSweepAt_ = 64;
   std::optional<FieldLayout> empty_;
-  Stats stats_;
+  Stats *stats_ = nullptr;
 };
 
 /** One property's value: a value of its definition, or Undefined while it is unset. An
@@ -227,6 +248,9 @@ Status checkBlock(const Library &lib, BlockHandle block, const char *who);
 Status checkNewDef(const DefSet *set, const PropertyDef &def, const char *who);
 /** Whether `name` is a property's name: an identifier. */
 Status checkName(std::string_view name, const char *who);
+/** AlreadyExists when the block's unread fields (a newer build's) hold `name`: a property
+ * of that name would take the newer build's field at the next load, and lose it. */
+Status checkUnreadName(const Library &lib, BlockHandle block, std::string_view name, const char *who);
 
 /**
  * Puts `target` (null: no definitions, no attachment) on the block, where it has
@@ -246,15 +270,13 @@ Status install(Library &lib,
 
 /** The set of `parts` from `lib`'s Runtime. */
 Result<DefSetPtr> internSet(Library &lib, SetParts parts);
-/** Whether `def` can be saved: FieldLayout takes it (its data within the 64 KiB a field's
- * meta holds). */
-Status checkSaveable(const Runtime &rt, const PropertyDef &def, const char *who);
+
 
 /** `def` renamed to `to`; its UI name follows when it was the one its name gave. */
 PropertyDef renamedDef(const PropertyDef &def, std::string_view to);
 
-/* The three edits of SetParts. An edited definition loses the data a file gave it: what a
- * newer build said of it no longer holds once it is edited here. */
+/* The three edits of SetParts. A rename keeps the data a file gave the definition, with its
+ * name rewritten; an added definition has none. */
 void appendDef(SetParts &parts, const PropertyDef &def);
 void removeAt(SetParts &parts, int i);
 void renameAt(SetParts &parts, int i, std::string_view to);

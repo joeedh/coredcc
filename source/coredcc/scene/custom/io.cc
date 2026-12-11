@@ -68,6 +68,8 @@ Status writeData(Runtime &rt, const Data &data, BlockWriter &out)
   std::span<const BlockEntry> unread;
   if (data.hasUnread()) {
     unread = std::span<const BlockEntry>(data.unread->data(), size_t(data.unread->size()));
+  } else if (data.defs) {
+    rt.ext<DefSets>().wrote(data.defs);
   }
   /* The view only reads through a write. */
   const SlotView view(const_cast<Data &>(data));

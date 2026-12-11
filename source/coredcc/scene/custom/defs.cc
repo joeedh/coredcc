@@ -5,6 +5,7 @@
 #include "coredcc/base/name_table.h"
 #include "coredcc/base/runtime.h"
 #include "coredcc/base/text.h"
+#include "coredcc/lib/payload_migrators.h"
 #include "coredcc/lib/payload_schema.h"
 #include "coredcc/lib/read_fields.h"
 #include "coredcc/props/def_data.h"
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 
 namespace coredcc::custom {
 
@@ -202,27 +204,47 @@ Result<DefSetPtr> DefSets::intern(SetParts parts)
 
 Result<DefSetPtr> DefSets::readSet(const SchemaPtr &schema, BlockReader &in)
 {
+  const auto pastLimit = []() {
+    return Status::error(StatusCode::OutOfRange, "custom properties: past the load's limit");
+  };
+  const litestl::io::RecordType &type = schema->type();
+  uint64_t metaBytes = 0;
+  for (int i = 0; i < type.fieldCount(); i++) {
+    metaBytes += uint64_t(type.field(i).meta().size());
+  }
+  /* fieldDefs makes a def per field before any is picked: charged first. */
+  if (!in.charge(uint64_t(type.fieldCount()) * kReadCostPerField + 2 * metaBytes)) {
+    return pastLimit();
+  }
   const litestl::util::Vector<FieldDefInfo> infos = in.fieldDefs();
-  /* The fields that become definitions, by index; a later one of a name replaces it. */
+  /* The fields that become definitions, by index; a later one of a name replaces it (its
+   * place becomes -1), found by name, not by a scan. */
   litestl::util::Vector<int> picked;
+  std::unordered_map<std::string_view, int> byName;
   for (int i = 0; i < int(infos.size()); i++) {
     if (!takes(infos[i])) {
       continue;
     }
-    for (int k = 0; k < int(picked.size()); k++) {
-      if (infos[picked[k]].name == infos[i].name) {
-        picked.remove_at(k);
-        break;
-      }
+    const std::string_view name(infos[i].name.c_str(), size_t(infos[i].name.size()));
+    if (auto seen = byName.find(name); seen != byName.end()) {
+      picked[seen->second] = -1;
     }
+    byName[name] = int(picked.size());
     picked.append(i);
   }
+  litestl::util::Vector<int> kept;
+  for (int i : picked) {
+    if (i >= 0) {
+      kept.append(i);
+    }
+  }
+  picked = std::move(kept);
   if (picked.size() == 0) {
     return DefSetPtr();
   }
-  /* A set and its layout hold two defs per field: charged, as the slots are. */
-  if (!in.charge(uint64_t(picked.size()) * 2 * sizeof(PropertyDef))) {
-    return Status::error(StatusCode::OutOfRange, "custom properties: past the load's limit");
+  /* What the set will hold: charged before it is made. */
+  if (!in.charge(setCost(int(picked.size()), uint64_t(schema->bytes().size())))) {
+    return pastLimit();
   }
   SetParts parts;
   auto names = std::make_shared<NameTable>();
@@ -247,41 +269,57 @@ Result<DefSetPtr> DefSets::readSet(const SchemaPtr &schema, BlockReader &in)
 
 Result<DefSetPtr> DefSets::forSchema(const SchemaPtr &schema, BlockReader &in)
 {
-  const auto from = std::chrono::steady_clock::now();
-  stats_.lookups++;
+  std::chrono::steady_clock::time_point from;
+  if (stats_) {
+    from = std::chrono::steady_clock::now();
+    stats_->lookups++;
+  }
   Result<DefSetPtr> out = DefSetPtr();
   BySchema *seen = bySchema_.lookup_ptr(schema.get());
   DefSetPtr live;
   if (seen && seen->schema.lock() == schema && (seen->none || (live = seen->set.lock()))) {
     out = seen->none ? DefSetPtr() : std::move(live);
   } else {
-    stats_.misses++;
+    if (stats_) {
+      stats_->misses++;
+    }
     out = readSet(schema, in);
     if (out.ok()) {
-      BySchema e{schema, *out, !*out};
-      if (seen) {
-        *seen = std::move(e);
-      } else {
-        bySchema_.add(schema.get(), std::move(e));
-      }
-      if (int(bySchema_.size()) >= schemaSweepAt_) {
-        litestl::util::Vector<const void *> gone;
-        for (const void *const &key : bySchema_.keys()) {
-          if (bySchema_.lookup_ptr(key)->schema.expired()) {
-            gone.append(key);
-          }
-        }
-        for (const void *key : gone) {
-          bySchema_.remove(key);
-        }
-        schemaSweepAt_ = std::max(64, 2 * int(bySchema_.size()));
-      }
+      remember(schema, *out);
     }
   }
-  stats_.nanos += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                               std::chrono::steady_clock::now() - from)
-                               .count());
+  if (stats_) {
+    stats_->nanos += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                  std::chrono::steady_clock::now() - from)
+                                  .count());
+  }
   return out;
+}
+
+void DefSets::wrote(const DefSetPtr &set)
+{
+  const SchemaPtr &schema = set->layout.schema();
+  const BySchema *seen = bySchema_.lookup_ptr(schema.get());
+  if (!seen || seen->schema.lock() != schema) {
+    remember(schema, set);
+  }
+}
+
+void DefSets::remember(const SchemaPtr &schema, const DefSetPtr &set)
+{
+  bySchema_.add_overwrite(schema.get(), BySchema{schema, set, !set});
+  if (int(bySchema_.size()) >= schemaSweepAt_) {
+    litestl::util::Vector<const void *> gone;
+    for (const void *const &key : bySchema_.keys()) {
+      if (bySchema_.lookup_ptr(key)->schema.expired()) {
+        gone.append(key);
+      }
+    }
+    for (const void *key : gone) {
+      bySchema_.remove(key);
+    }
+    schemaSweepAt_ = std::max(64, 2 * int(bySchema_.size()));
+  }
 }
 
 const FieldLayout &DefSets::emptyLayout()
@@ -333,17 +371,6 @@ Result<DefSetPtr> internSet(Library &lib, SetParts parts)
   return lib.runtime().ext<DefSets>().intern(std::move(parts));
 }
 
-Status checkSaveable(const Runtime &rt, const PropertyDef &def, const char *who)
-{
-  litestl::util::Vector<PropertyDef> one;
-  one.append(def);
-  Result<FieldLayout> layout = FieldLayout::make(rt, kCustomPropertiesType, std::move(one));
-  if (layout.ok()) {
-    return Status();
-  }
-  return Status::error(layout.status().code(),
-                       (std::string(who) + ": " + layout.status().message()).c_str());
-}
 
 Status checkName(std::string_view name, const char *who)
 {
@@ -408,7 +435,11 @@ void removeAt(SetParts &parts, int i)
 void renameAt(SetParts &parts, int i, std::string_view to)
 {
   parts.defs[i] = renamedDef(parts.defs[i], to);
-  if (i < int(parts.data.size())) {
+  /* A rename doesn't change what the definition means: a newer build's parts stay, with
+   * the name part rewritten (a derived UI name is no part, so it follows as the def's). */
+  if (i < int(parts.data.size()) && !parts.data[i].isUndefined() &&
+      !setField(parts.data[i], "name", PropValue::ofString(std::string(to).c_str())).ok())
+  {
     parts.data[i] = PropValue();
   }
 }

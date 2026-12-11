@@ -5,6 +5,7 @@
  * test_scene_custom_newer.cc; damage in test_scene_custom_hostile.cc. */
 #include "custom_io_doc.h"
 
+#include "coredcc/command/attachment_commands.h"
 #include "coredcc/command/block_snapshot.h"
 #include "coredcc/lib/duplicate.h"
 
@@ -143,10 +144,11 @@ static void test_one_schema()
   const Bytes bytes = save(*d.lib);
   test_assert(schemaCount(bytes) == 1);
   CustomIoDoc other;
-  const custom::DefSets::Stats before = other.rt.ext<custom::DefSets>().stats();
+  custom::DefSets::Stats stats;
+  other.rt.ext<custom::DefSets>().countInto(&stats);
   Loaded l(other, bytes);
-  const custom::DefSets::Stats after = other.rt.ext<custom::DefSets>().stats();
-  test_assert(after.lookups - before.lookups == 1000 && after.misses - before.misses == 1);
+  other.rt.ext<custom::DefSets>().countInto(nullptr);
+  test_assert(stats.lookups == 1000 && stats.misses == 1);
   test_assert(CustomProperties::shareDefinitions(l.lib, l.byName("o0"), l.byName("o999")));
   test_assert(CustomProperties::stored(l.lib, l.byName("o999"), "size") == PropValue::ofFloat(999));
 
@@ -189,6 +191,50 @@ static void test_undo_across_save()
   }
 }
 
+/* U1's undo records of add, remove and rename beside core.block.detach of the attachment
+ * and its undo, now that the attachment is saved: each state saved and loaded. */
+static void test_detach_across_save()
+{
+  CustomIoDoc d;
+  const auto run = [&](const char *command, Inputs inputs) { d.ok(command, inputs); };
+  const auto now = [&]() { return describe(*d.ctx, *d.lib, d.o, "O"); };
+  const auto loaded = [&]() {
+    Loaded l(d, save(*d.lib));
+    test_assert(l.lib.hasAttachment(l.byName("O"), kCustomType) == d.lib->hasAttachment(d.o, kCustomType));
+    return describe(l.ctx, l.lib, l.byName("O"), "O");
+  };
+  const Inputs detach = {{"block", d.ptr(d.o)}, {"type", text(kCustomPropertiesType)}};
+  std::vector<std::string> states{now()};
+  run(kAddCustomPropertyCommand, {{"block", d.ptr(d.o)}, {"name", text("x")}, {"kind", text("FLOAT")}});
+  states.push_back(now());
+  d.starting("write");
+  must(setValueUndo(*d.ctx, customAt("O", "x"), PropValue::ofFloat(4)));
+  states.push_back(now());
+  run(kAddCustomPropertyCommand, {{"block", d.ptr(d.o)}, {"name", text("y")}, {"kind", text("INT")}});
+  states.push_back(now());
+  const custom::DefSetPtr two = custom::setOf(*d.lib, d.o);
+  run(kDetachBlockCommand, detach);
+  test_assert(!d.lib->hasAttachment(d.o, kCustomType) && loaded().empty());
+  d.undo();
+  test_assert(now() == states.back() && loaded() == states.back() && custom::setOf(*d.lib, d.o) == two);
+  run(kRenameCustomPropertyCommand, {{"block", d.ptr(d.o)}, {"name", text("x")}, {"to", text("z")}});
+  states.push_back(now());
+  run(kRemoveCustomPropertyCommand, {{"block", d.ptr(d.o)}, {"name", text("y")}});
+  states.push_back(now());
+  run(kDetachBlockCommand, detach);
+  states.push_back(now());
+  test_assert(states.back().empty() && loaded().empty());
+  test_assert(states[5] == "z=4|4;");
+  for (int i = int(states.size()) - 2; i >= 0; i--) {
+    d.undo();
+    test_assert(now() == states[size_t(i)] && loaded() == states[size_t(i)]);
+  }
+  for (size_t i = 1; i < states.size(); i++) {
+    d.redo();
+    test_assert(now() == states[i] && loaded() == states[i]);
+  }
+}
+
 /* A snapshot taken under one set of definitions and restored under another: the
  * definitions come back with the values, since the schema is part of the payload. */
 static void test_snapshot_other_definitions()
@@ -210,7 +256,12 @@ static void test_snapshot_other_definitions()
   const std::string after = describe(*d.ctx, *d.lib, d.o, "O");
   test_assert(after == "b=3|3;c=#1|#1;");
   void *dataBefore = d.data(d.o);
+  custom::DefSets::Stats stats;
+  d.rt.ext<custom::DefSets>().countInto(&stats);
   snap.undo(ctx);
+  d.rt.ext<custom::DefSets>().countInto(nullptr);
+  /* The snapshot's payload is of the set's own schema: found, not read from its meta. */
+  test_assert(stats.lookups == 1 && stats.misses == 0);
   test_assert(!d.rt.hasStickyError());
   test_assert(describe(*d.ctx, *d.lib, d.o, "O") == before);
   test_assert(custom::setOf(*d.lib, d.o) == setBefore); /* the same set, found again */
@@ -322,5 +373,6 @@ int main()
   test_snapshot_other_definitions();
   test_duplicate_and_append();
   test_live_sets_after_edits();
+  test_detach_across_save();
   return test_end();
 }

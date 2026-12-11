@@ -170,11 +170,11 @@ Result<PropertyDef> definitionOf(Context &ctx)
   return def;
 }
 
-/* What a run found, for canRun and exec. */
+/* What a run found, for canRun and exec: the sets before and after. Making `after` checks
+ * that a save can write it (FieldLayout takes the definitions), once for both. */
 struct Plan {
   BlockHandle block;
-  DefSetPtr before;
-  PropertyDef def = PropertyDef::boolProp("x"); /* add's */
+  DefSetPtr before, after;
 };
 
 Result<Plan> plan(Context &ctx, Op op)
@@ -183,10 +183,15 @@ Result<Plan> plan(Context &ctx, Op op)
   if (!h.ok()) {
     return h.status();
   }
+  Library &lib = *ctx.library();
   Plan p;
   p.block = *h;
-  p.before = setOf(*ctx.library(), *h);
+  p.before = setOf(lib, *h);
   const std::string_view name = stringInput(ctx, "name");
+  SetParts parts;
+  if (p.before) {
+    parts = p.before->parts();
+  }
   switch (op) {
   case Op::Add: {
     Result<PropertyDef> def = definitionOf(ctx);
@@ -194,12 +199,13 @@ Result<Plan> plan(Context &ctx, Op op)
       return def.status();
     }
     CDCC_TRY(checkNewDef(p.before.get(), *def, kAddCustomPropertyCommand));
-    CDCC_TRY(checkSaveable(ctx.runtime(), *def, kAddCustomPropertyCommand));
-    p.def = std::move(def).value();
+    CDCC_TRY(checkUnreadName(lib, *h, def->apiName().c_str(), kAddCustomPropertyCommand));
+    appendDef(parts, *def);
     break;
   }
   case Op::Remove:
     CDCC_TRY(checkHas(p.before.get(), name));
+    removeAt(parts, p.before->indexOf(name));
     break;
   case Op::Rename: {
     CDCC_TRY(checkHas(p.before.get(), name));
@@ -213,9 +219,16 @@ Result<Plan> plan(Context &ctx, Op op)
                            ("to: the block has a custom property '" + std::string(to) + "'")
                                .c_str());
     }
+    CDCC_TRY(checkUnreadName(lib, *h, to, kRenameCustomPropertyCommand));
+    renameAt(parts, p.before->indexOf(name), to);
     break;
   }
   }
+  Result<DefSetPtr> after = internSet(lib, std::move(parts));
+  if (!after.ok()) {
+    return after.status();
+  }
+  p.after = std::move(after).value();
   return p;
 }
 
@@ -254,25 +267,11 @@ template <Op op> struct DefsCommand {
     Library &lib = *ctx.library();
     block = HistoryBlock(lib, p->block);
     before = p->before;
+    after = p->after;
     name = litestl::util::string(std::string(stringInput(ctx, "name")).c_str());
-    SetParts parts;
-    if (before) {
-      parts = before->parts();
-    }
-    const int at = before ? before->indexOf(name.c_str()) : -1;
-    if (op == Op::Add) {
-      appendDef(parts, p->def);
-    } else if (op == Op::Remove) {
-      removeAt(parts, at);
-    } else {
+    if (op == Op::Rename) {
       to = litestl::util::string(std::string(stringInput(ctx, "to")).c_str());
-      renameAt(parts, at, to.c_str());
     }
-    Result<DefSetPtr> next = internSet(lib, std::move(parts));
-    if (!next.ok()) {
-      return next.status();
-    }
-    after = std::move(next).value();
     return install(lib, p->block, before, after, moves(true));
   }
   Status apply(Context &ctx, bool forward)

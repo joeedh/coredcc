@@ -120,6 +120,23 @@ int slotIndex(const Data &data, std::string_view name)
 
 } // namespace
 
+Status checkUnreadName(const Library &lib, BlockHandle block, std::string_view name, const char *who)
+{
+  const Data *d = dataOf(lib, block);
+  if (!d || !d->hasUnread()) {
+    return Status();
+  }
+  for (const BlockEntry &e : *d->unread) {
+    if (name == e.name.c_str()) {
+      return Status::error(StatusCode::AlreadyExists,
+                           (std::string(who) + ": '" + std::string(name) +
+                            "' is the name of a property a newer build wrote, which this build "
+                            "keeps unread: a property of that name would take its place")
+                               .c_str());
+    }
+  }
+  return Status();
+}
 Slot *Data::find(std::string_view name)
 {
   const int i = slotIndex(*this, name);
@@ -298,7 +315,7 @@ Status CustomProperties::add(Library &lib, BlockHandle block, const PropertyDef 
   CDCC_TRY(checkBlock(lib, block, kWho));
   const DefSetPtr cur = setOf(lib, block);
   CDCC_TRY(checkNewDef(cur.get(), def, kWho));
-  CDCC_TRY(checkSaveable(lib.runtime(), def, kWho));
+  CDCC_TRY(checkUnreadName(lib, block, def.apiName().c_str(), kWho));
   SetParts parts;
   if (cur) {
     parts = cur->parts();
@@ -349,6 +366,7 @@ Status CustomProperties::rename(Library &lib,
                           std::string(to) + "'")
                              .c_str());
   }
+  CDCC_TRY(checkUnreadName(lib, block, to, kWho));
   SetParts parts = cur->parts();
   renameAt(parts, i, to);
   Moves moves;
