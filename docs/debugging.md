@@ -23,18 +23,6 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   for each way a file can disagree with the definition. A test target that loads as a Placeholder (an
   unregistered block type) doesn't test the wrong-struct case: use a Live block of another struct.
 
-### Measuring a function's stack frame
-- **When:** a change touches a function on the nested-command stack (`walkPath`,
-  `resolve(StableRef)`, `Walk::enter`, `setPointer`, `valueAt`), whose margin is thin.
-- **How:** compile the file with its Debug command from `build/native-clang/compile_commands.json`, with
-  `/clang:-fstack-usage` added, `/Fo` pointed at a scratch directory outside the tree and `/WX` dropped.
-  clang-cl writes a `.su` beside the object: one line a function, its mangled name and its frame in
-  bytes. For a baseline, `git archive <commit> source | tar -x -C <scratch>` and compile that tree with
-  `-I<scratch>\source` in place of the worktree's. No test checks frames: `-fstack-usage` is clang only.
-- **Fix:** move what grew (an error message built inline, a def, a Status from an extra check) into a
-  function marked `CDCC_RESOLVE_NOINLINE` (`api/resolve_parts.h`), called only on the path that needs it.
-  `/Od` gives each local its own slot, so even a `Status` temporary in a branch adds to the frame.
-
 ### A planted fault doesn't build under `/WX`
 - **Symptom:** a fault that replaces a condition with `false` fails to build: an unused variable or
   parameter.
@@ -752,71 +740,8 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Cause:** a type it writes is owned by a kit other than `core`, so the save names that kit
   (`lib/io/kits.h`). Types registered outside any kit, and `core`'s, add nothing.
 - **Fix:** regenerate the golden; the chunk isn't critical, so older readers still load the file.
-
-## Techniques
-
-### Checking that a regression test can fail
-- Disable the fix by changing its condition (`if (false && ...)`), not by removing the
-  call, so the rest of the code path still runs. The test should fail; then restore the
-  fix.
-- For TS, copy the file to the scratchpad first and copy it back afterwards, then grep
-  for the disabled marker to confirm it's gone.
-
-### Scripted edits on Windows: CRLF and clang-format noise
-- **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
-  line. Pass `newline='
-'`; to repair, `sed -i 's/
-$//' <file>`. `git diff --stat` showing every line of a
-  file changed is the sign.
-- **`clang-format -i` on a changed file reflows lines the change didn't touch:** much of `tests/` and some
-  of `source/` aren't in its current form. Format only the lines you wrote, or drop the whitespace-only
-  hunks afterwards. Dropping them with `git apply --unidiff-zero` after leaving some out misplaces the rest
-  (the line numbers no longer match); apply the kept hunks by their old line numbers instead, and check that
-  the file, whitespace removed, equals the formatted one.
-
-### MSVC: LNK1235 "corrupt or invalid COFF symbol table"
-- **Cause:** incremental linking. A build that changes many files (a rebase, a checkout) links
-  some executables against stale `.ilk` files. The library named in the error is fine, and the
-  next build works. Reproduced with the build cache off by building `4e3be76` then `3e6cc1d`
-  (2 of 2 with `/INCREMENTAL`, 0 of 2 without).
-- **Fix:** coredcc's own builds link with `/INCREMENTAL:NO` (`CMakeLists.txt`).
-
-## Build cache and worktrees
-Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native builds only.
-
-- **New worktree:** `node tools/new-worktree.mjs <branch> [--deps]`.
-- **Removed a worktree:** run `node tools/cache.mjs setup` afterwards. Its own litestl
-  repository goes with it, so push litestl branches first.
-- **Is it working?** Configure prints `coredcc: using the build cache`, or why not.
-  `node tools/cache.mjs stats` has the hits. An all-hit build still preprocesses every
-  source and links everything.
-- **Suspect the cache:** configure with `-DCOREDCC_SCCACHE=OFF` (recompiles everything).
-- **Debugging:** an object's debug info names the checkout that compiled it. If the debugger
-  opens another checkout's file, rebuild with the cache off.
-- **Never run `sccache` by hand.** `--show-stats` and the like start nothing, but
-  `--zero-stats`, `--start-server` and compiles start a server with the wrong settings. Use
-  `tools/cache.mjs`.
-- **No string define may hold a path.** The key has its checkout's folder removed, so
-  another checkout would get the wrong string.
-  - **What it looks like:** a test that opens a file by a compiled-in path fails in every checkout but the
-    one that compiled it first, and in that one too once its folder is removed. `test_optional_inventory`
-    did (2026-12-06): its golden file's path was a compile definition, and other checkouts got an object
-    with a removed worktree's path. A test gets such a path from its environment, set where it is
-    registered (`set_property(TEST ... APPEND PROPERTY ENVIRONMENT ...)` in `tests/CMakeLists.txt`).
-- **wasm in a worktree** uses the main checkout's emsdk (`cmake/Emscripten.cmake`). Build
-  folders from before 2026-11-24 need `cmake --fresh --preset wasm-st`.
-- **CI's cache** is mozilla's sccache, not the fork (`docs/building.md`, "CI").
-  - For cl and clang-cl it keys on preprocessed text that has no line markers. A change that only moves code
-    lines can therefore hit, and the object's debug info then has old line numbers. The fork fixes this
-    (d64d0f07).
-  - A CI crash stack whose lines look off by a few: rerun the job with the cache off (delete the preset's
-    `build-<preset>-...` caches under Actions, Caches).
-  - For wasm it keys on `em++.bat`, which doesn't change between emsdk versions. So the cache's key includes
-    `tools/emsdk.json`.
-- **Line endings:** `git ls-files --eol` shows files that differ from a fresh checkout
-  (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
-  one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
-- **Tests of the tools:** `node --test tools/cache.test.mjs`.
+- **How to spot it next time:** load the new file and look at `Library::fileKits()`: it lists each kit and
+  type the chunk names ([schemas.md](schemas.md), "In a file").
 
 ### A crash in `PropValue::operator=` from `Vector::contract`, in release builds only
 - **Symptom:** an access violation in `PropValue::freeHeap`, called from `PropValue::operator=` inside
@@ -890,6 +815,8 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   the whole chain, so a migrator sees `rough`, not `roughness`, even one of a version after the rename.
 - **Fix:** match the stored name. A type that has migrators renames fields in the migrator of the version
   that renamed them (`renameField`), not with `formerly()`.
+- **How to spot it next time:** `writePayload` the block in the old build and list its schema's field names;
+  a hand-made reader with `PayloadAccess::setSubject` runs the chain in a test.
 
 ### After a chain, a value is wrong but the same file reads right without migrators
 - **Symptom:** a field the migrators don't touch has another value, type or reference kind after a migrated
@@ -901,8 +828,6 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **How to spot it next time:** `test_lib_fields_migrate_keep` reads one payload by hand with and without a
   subject (`PayloadAccess::setSubject`) and an identity migrator, and compares the defs and the unread
   entries byte for byte; add the failing payload to it.
-- **How to spot it next time:** `writePayload` the block in the old build and list its schema's field names;
-  a hand-made reader with `PayloadAccess::setSubject` runs the chain in a test.
 
 ### Reading fields asserts "handles are non-negative"
 - **Symptom:** a damaged payload of fields trips `KeySegment::ofHandle`'s assertion in a debug build.
@@ -911,3 +836,80 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **Fix:** `lib/field_map/read.cc` checks the handle first and reports the payload as damaged.
 - **How to spot it next time:** a value read from a file goes through the same check the entries reader
   (`props/value_io.cc`) makes before it reaches an asserting constructor.
+
+## Techniques
+
+### Measuring a function's stack frame
+- **When:** a change touches a function on the nested-command stack (`walkPath`,
+  `resolve(StableRef)`, `Walk::enter`, `setPointer`, `valueAt`), whose margin is thin.
+- **How:** compile the file with its Debug command from `build/native-clang/compile_commands.json`, with
+  `/clang:-fstack-usage` added, `/Fo` pointed at a scratch directory outside the tree and `/WX` dropped.
+  clang-cl writes a `.su` beside the object: one line a function, its mangled name and its frame in
+  bytes. For a baseline, `git archive <commit> source | tar -x -C <scratch>` and compile that tree with
+  `-I<scratch>\source` in place of the worktree's. No test checks frames: `-fstack-usage` is clang only.
+- **Fix:** move what grew (an error message built inline, a def, a Status from an extra check) into a
+  function marked `CDCC_RESOLVE_NOINLINE` (`api/resolve_parts.h`), called only on the path that needs it.
+  `/Od` gives each local its own slot, so even a `Status` temporary in a branch adds to the frame.
+
+### Checking that a regression test can fail
+- Disable the fix by changing its condition (`if (false && ...)`), not by removing the
+  call, so the rest of the code path still runs. The test should fail; then restore the
+  fix.
+- For TS, copy the file to the scratchpad first and copy it back afterwards, then grep
+  for the disabled marker to confirm it's gone.
+
+### Scripted edits on Windows: CRLF and clang-format noise
+- **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
+  line. Pass `newline='
+'`; to repair, `sed -i 's/
+$//' <file>`. `git diff --stat` showing every line of a
+  file changed is the sign.
+- **`clang-format -i` on a changed file reflows lines the change didn't touch:** much of `tests/` and some
+  of `source/` aren't in its current form. Format only the lines you wrote, or drop the whitespace-only
+  hunks afterwards. Dropping them with `git apply --unidiff-zero` after leaving some out misplaces the rest
+  (the line numbers no longer match); apply the kept hunks by their old line numbers instead, and check that
+  the file, whitespace removed, equals the formatted one.
+
+### MSVC: LNK1235 "corrupt or invalid COFF symbol table"
+- **Cause:** incremental linking. A build that changes many files (a rebase, a checkout) links
+  some executables against stale `.ilk` files. The library named in the error is fine, and the
+  next build works. Reproduced with the build cache off by building `4e3be76` then `3e6cc1d`
+  (2 of 2 with `/INCREMENTAL`, 0 of 2 without).
+- **Fix:** coredcc's own builds link with `/INCREMENTAL:NO` (`CMakeLists.txt`).
+
+## Build cache and worktrees
+Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native builds only.
+
+- **New worktree:** `node tools/new-worktree.mjs <branch> [--deps]`.
+- **Removed a worktree:** run `node tools/cache.mjs setup` afterwards. Its own litestl
+  repository goes with it, so push litestl branches first.
+- **Is it working?** Configure prints `coredcc: using the build cache`, or why not.
+  `node tools/cache.mjs stats` has the hits. An all-hit build still preprocesses every
+  source and links everything.
+- **Suspect the cache:** configure with `-DCOREDCC_SCCACHE=OFF` (recompiles everything).
+- **Debugging:** an object's debug info names the checkout that compiled it. If the debugger
+  opens another checkout's file, rebuild with the cache off.
+- **Never run `sccache` by hand.** `--show-stats` and the like start nothing, but
+  `--zero-stats`, `--start-server` and compiles start a server with the wrong settings. Use
+  `tools/cache.mjs`.
+- **No string define may hold a path.** The key has its checkout's folder removed, so
+  another checkout would get the wrong string.
+  - **What it looks like:** a test that opens a file by a compiled-in path fails in every checkout but the
+    one that compiled it first, and in that one too once its folder is removed. `test_optional_inventory`
+    did (2026-12-06): its golden file's path was a compile definition, and other checkouts got an object
+    with a removed worktree's path. A test gets such a path from its environment, set where it is
+    registered (`set_property(TEST ... APPEND PROPERTY ENVIRONMENT ...)` in `tests/CMakeLists.txt`).
+- **wasm in a worktree** uses the main checkout's emsdk (`cmake/Emscripten.cmake`). Build
+  folders from before 2026-11-24 need `cmake --fresh --preset wasm-st`.
+- **CI's cache** is mozilla's sccache, not the fork (`docs/building.md`, "CI").
+  - For cl and clang-cl it keys on preprocessed text that has no line markers. A change that only moves code
+    lines can therefore hit, and the object's debug info then has old line numbers. The fork fixes this
+    (d64d0f07).
+  - A CI crash stack whose lines look off by a few: rerun the job with the cache off (delete the preset's
+    `build-<preset>-...` caches under Actions, Caches).
+  - For wasm it keys on `em++.bat`, which doesn't change between emsdk versions. So the cache's key includes
+    `tools/emsdk.json`.
+- **Line endings:** `git ls-files --eol` shows files that differ from a fresh checkout
+  (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
+  one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
+- **Tests of the tools:** `node --test tools/cache.test.mjs`.
