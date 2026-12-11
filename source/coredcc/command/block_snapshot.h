@@ -34,7 +34,8 @@ namespace coredcc {
  * sub-command, and its after images after all of them.
  *
  * A listed block's image is its data and its persistent attachments' data, as their
- * providers serialize them, with their ref tables. Each type, and each such attachment
+ * providers serialize them, with their ref tables and schemas: two images differ when a
+ * schema does, also with equal bytes. Each type, and each such attachment
  * type, needs `assign` (BlockProvider::assign), which restores in place: the block's
  * record, id, handle and top-level data object stay. Record-level state (name, slots,
  * overrides, which attachments it has) isn't in an image.
@@ -107,6 +108,8 @@ private:
     uint32_t version = 0;
     ChunkKey chunk;
     litestl::util::Vector<RefCell> refs;
+    /** The payload's schema, shared with it; null for none. */
+    std::shared_ptr<const PayloadSchema> schema;
   };
   struct Image {
     litestl::util::Vector<Part, 1> parts;

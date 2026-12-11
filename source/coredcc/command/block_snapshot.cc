@@ -4,6 +4,7 @@
 #include "coredcc/command/executor.h"
 #include "coredcc/lib/block_io.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/payload_schema.h"
 #include "coredcc/lib/registry.h"
 
 #include <string>
@@ -131,6 +132,7 @@ Status BlockSnapshot::capture(Library &lib, BlockHandle h, Image &out)
     part.version = payload->version;
     part.chunk = *key;
     part.refs = std::move(payload->refs);
+    part.schema = std::move(payload->schema);
     image.parts.append(std::move(part));
     return Status();
   };
@@ -168,7 +170,7 @@ bool BlockSnapshot::same(const Image &a, const Image &b) const
   for (int i = 0; i < int(a.parts.size()); i++) {
     const Part &p = a.parts[i], &q = b.parts[i];
     if (p.attachment != q.attachment || p.version != q.version || !(p.chunk == q.chunk) ||
-        p.refs.size() != q.refs.size())
+        !sameSchema(p.schema, q.schema) || p.refs.size() != q.refs.size())
     {
       return false;
     }
@@ -189,6 +191,7 @@ Status BlockSnapshot::load(const Image &image, Parts &out) const
     l.attachment = p.attachment;
     l.payload.version = p.version;
     l.payload.refs = p.refs;
+    l.payload.schema = p.schema;
     CDCC_TRY(store_->read(p.chunk, l.payload.bytes));
     out.append(std::move(l));
   }
