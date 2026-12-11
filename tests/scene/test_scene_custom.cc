@@ -285,6 +285,21 @@ static void test_add_inputs()
   refused("f", "FLOAT", {{"default", str("1 2")}}, "default:");
   refused("f", "FLOAT", {{"min", PropValue::ofFloat(2)}, {"max", PropValue::ofFloat(1)}},
           "hard range is empty");
+  /* A default the hard range would clamp is refused, as CustomProperties::add refuses the
+   * same def: of a Float, an Int, a vector's component and a list's item. */
+  const char *outside = "default: outside the range";
+  refused("f", "FLOAT", {{"max", PropValue::ofFloat(1)}, {"default", str("5")}}, outside);
+  refused("i", "INT", {{"min", PropValue::ofFloat(0)}, {"default", str("-3")}}, outside);
+  refused("v", "VEC3", {{"max", PropValue::ofFloat(1)}, {"default", str("(0, 2, 0)")}}, outside);
+  refused("l",
+          "LIST",
+          {{"itemKind", str("FLOAT")}, {"max", PropValue::ofFloat(1)}, {"default", str("[0.5, 2]")}},
+          outside);
+  test_assert(CustomProperties::add(*d.lib,
+                                    d.object_,
+                                    PropertyDef::floatProp("f").range(0, 1).defaultValue(
+                                        PropValue::ofFloat(5)))
+                  .code() == StatusCode::InvalidArgument);
 
   /* A range, a step, a subtype and a unit; the default as a literal, and clamped writes. */
   d.add(d.object_,
@@ -316,7 +331,7 @@ static void test_add_inputs()
         "LIST",
         {{"itemKind", str("FLOAT")},
          {"max", PropValue::ofFloat(1)},
-         {"default", str("[0.5, 2]")}});
+         {"default", str("[0.5, 1]")}});
   test_assert(d.read(d.at("weights")) ==
               PropValue::ofList({PropValue::ofFloat(0.5), PropValue::ofFloat(1)}));
   d.write(d.at("weights") + "[0]", PropValue::ofFloat(3));

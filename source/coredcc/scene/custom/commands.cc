@@ -136,6 +136,13 @@ Result<PropertyDef> definitionOf(Context &ctx)
     }
   }
   PropertyDef def = list ? PropertyDef::listProp(name, inner) : inner;
+  /* The same without a hard range: a default it would clamp is refused, not changed. */
+  PropertyDef open = inner;
+  if (open.numeric()) {
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    open.range(-kInf, kInf);
+  }
+  open = list ? PropertyDef::listProp(name, open) : open;
   if (given(ctx, "uiName")) {
     def.uiName(stringInput(ctx, "uiName"));
   }
@@ -152,6 +159,11 @@ Result<PropertyDef> definitionOf(Context &ctx)
     if (!v.ok()) {
       return Status::error(v.status().code(),
                            (std::string("default: ") + v.status().message()).c_str());
+    }
+    Result<PropValue> unclamped =
+        parseLiteralText(ctx.runtime(), open, stringInput(ctx, "default"));
+    if (!unclamped.ok() || *unclamped != *v) {
+      return inputError("default", "outside the range (min, max)");
     }
     def.defaultValue(std::move(v).value());
   }
@@ -192,7 +204,10 @@ Result<Plan> plan(Context &ctx, Op op)
     CDCC_TRY(checkHas(p.before.get(), name));
     const std::string_view to = stringInput(ctx, "to");
     CDCC_TRY(checkName(to, "to"));
-    if (to != name && p.before->indexOf(to) >= 0) {
+    if (to == name) {
+      return inputError("to", "is the property's name already: a rename to it changes nothing");
+    }
+    if (p.before->indexOf(to) >= 0) {
       return Status::error(StatusCode::AlreadyExists,
                            ("to: the block has a custom property '" + std::string(to) + "'")
                                .c_str());

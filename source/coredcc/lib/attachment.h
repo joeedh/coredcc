@@ -123,6 +123,11 @@ struct AttachmentTypeInfo {
   uint32_t payloadVersion = 1;
   DuplicatePolicy onDuplicate = DuplicatePolicy::Drop;
   BlockStorage storage = BlockStorage::Unspecified;
+  /** Members of the block's struct whose value depends on whether the attachment is there
+   * (a collection whose items are the data's, as `custom` is coredcc.CustomProperties').
+   * core.block.attach and core.block.detach, and their undo and redo, post them besides
+   * `attachments`. */
+  litestl::util::Vector<litestl::util::string, 1> affectsMembers;
 };
 
 /** Attachment types and their providers. A Runtime extension. */

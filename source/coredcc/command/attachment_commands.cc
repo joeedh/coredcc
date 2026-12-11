@@ -148,7 +148,14 @@ struct AttachmentEdit {
   }
   void notify(Context &ctx)
   {
-    ctx.runtime().ext<ChangeBus>().notify(OwnerKey::ofBlock(block.id()), "attachments");
+    ChangeBus &bus = ctx.runtime().ext<ChangeBus>();
+    const OwnerKey owner = OwnerKey::ofBlock(block.id());
+    bus.notify(owner, "attachments");
+    if (const AttachmentTypeRegistry::Entry *e = findType(ctx.runtime(), held->type)) {
+      for (const litestl::util::string &member : e->info.affectsMembers) {
+        bus.notify(owner, std::string_view(member.c_str(), size_t(member.size())));
+      }
+    }
   }
   void discard()
   {

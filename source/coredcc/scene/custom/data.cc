@@ -238,6 +238,7 @@ Status registerAttachment(Runtime &rt)
   info.payloadVersion = 1;
   info.onDuplicate = DuplicatePolicy::Copy;
   info.storage = BlockStorage::Transient;
+  info.affectsMembers.append(litestl::util::string(kCustomMember));
   return types.add(std::move(info), std::move(provider).value()).status();
 }
 

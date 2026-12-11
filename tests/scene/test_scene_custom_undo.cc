@@ -4,12 +4,15 @@
  * block types without `assign` and with `setUndo`. */
 #include "custom_doc.h"
 
+#include "coredcc/api/change_bus.h"
 #include "coredcc/command/attachment_commands.h"
+#include "coredcc/command/library_commands.h"
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/block_io.h"
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 test_init;
 
@@ -239,6 +242,81 @@ static void test_detach()
   healthy(d);
 }
 
+/* Watchers of a custom value and of `custom.length`, and a listener of `custom`, hear
+ * core.block.detach of the attachment, its undo and its redo. */
+static void test_detach_watchers()
+{
+  CustomDoc d;
+  d.add(d.object_, "x", "INT");
+  d.write(d.at("x"), PropValue::ofInt(3));
+  ChangeBus &bus = d.rt.ext<ChangeBus>();
+  bus.flush();
+  std::vector<std::string> heard;
+  const auto watch = [&](const std::string &path, const char *tag) {
+    Result<ScopedConnection> c =
+        bus.watch(*d.ctx, path, [&heard, tag](const PropValue &v, const Status &st) {
+          heard.push_back(std::string(tag) + " " + (st.ok() ? v.toString() : "missing"));
+        });
+    must(c.status());
+    return std::move(c).value();
+  };
+  ScopedConnection value = watch(d.at("x"), "value");
+  ScopedConnection length = watch("scene.objects[\"O\"].custom.length", "length");
+  const OwnerKey owner = OwnerKey::ofBlock(d.idOf(d.object_));
+  int customs = 0;
+  ScopedConnection listener = bus.addChangeListener([&](const BusChange &c) {
+    customs += c.owner && *c.owner == owner && c.member == kCustomMember;
+  });
+  const auto step = [&](const char *what, std::vector<std::string> want, int wantCustoms) {
+    bus.flush();
+    if (heard != want || customs != wantCustoms) {
+      fprintf(stderr, "%s: heard %d, custom %d:", what, int(heard.size()), customs);
+      for (const std::string &h : heard) {
+        fprintf(stderr, " [%s]", h.c_str());
+      }
+      fprintf(stderr, "\n");
+    }
+    test_assert(heard == want && customs == wantCustoms);
+    heard.clear();
+  };
+  ok(d, kDetachBlockCommand, {{"block", d.ptr(d.object_)}, {"type", str(kCustomPropertiesType)}});
+  step("detach", {"value missing", "length 0"}, 1);
+  d.undo();
+  step("undo", {"value 3", "length 1"}, 2);
+  d.redo();
+  step("redo", {"value missing", "length 0"}, 3);
+  healthy(d);
+}
+
+/* core.block.duplicate of an object with custom properties: the copy shares the set and
+ * has the values; undo removes it, redo brings it back with them. */
+static void test_duplicate_command()
+{
+  CustomDoc d;
+  d.add(d.object_, "x", "INT");
+  d.write(d.at("x"), PropValue::ofInt(7));
+  const std::string before = CommandDoc::liveOnly(d.describe());
+  PropertyBag out = d.ok(kDuplicateBlockCommand, {{"block", d.ptr(d.object_)}});
+  const BlockHandle copy = d.blockOut(out, "block");
+  test_assert(copy && CustomProperties::stored(*d.lib, copy, "x") == PropValue::ofInt(7));
+  test_assert(CustomProperties::shareDefinitions(*d.lib, d.object_, copy));
+  const std::string after = CommandDoc::liveOnly(d.describe());
+  for (int i = 0; i < 2; i++) {
+    d.undo();
+    test_assert(CommandDoc::liveOnly(d.describe()) == before);
+    d.redo();
+    test_assert(CommandDoc::liveOnly(d.describe()) == after);
+    const BlockHandle again = d.lib->find(d.idOf(copy));
+    test_assert(again && CustomProperties::stored(*d.lib, again, "x") == PropValue::ofInt(7));
+    test_assert(CustomProperties::shareDefinitions(*d.lib, d.object_, again));
+  }
+  /* The copy's values are its own; the original's undo doesn't touch them. */
+  must(setValue(*d.ctx, "scene.objects[\"O\"].custom[\"x\"].value", PropValue::ofInt(1)));
+  test_assert(CustomProperties::stored(*d.lib, copy, "x") == PropValue::ofInt(7));
+  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 1);
+  healthy(d);
+}
+
 namespace {
 
 /* A persistent attachment without `assign`, on test.Shape, which has none either. */
@@ -384,6 +462,8 @@ static void test_commands_refuse()
   test_assert(d.fails(kRenameCustomPropertyCommand, {{"block", d.ptr(d.object_)}, {"name", str("x")}, {"to", str("not one")}}).code() == StatusCode::InvalidArgument);
   d.add(d.object_, "y", "INT");
   test_assert(d.fails(kRenameCustomPropertyCommand, {{"block", d.ptr(d.object_)}, {"name", str("x")}, {"to", str("y")}}).code() == StatusCode::AlreadyExists);
+  /* A rename to its own name records nothing. */
+  test_assert(d.fails(kRenameCustomPropertyCommand, {{"block", d.ptr(d.object_)}, {"name", str("x")}, {"to", str("x")}}).code() == StatusCode::InvalidArgument);
   test_assert(d.fails(kAddCustomPropertyCommand, {{"block", d.ptr(d.object_)}, {"name", str("z")}, {"kind", str("INT")}, {"default", str("1.5")}}).code() != StatusCode::Ok);
   healthy(d);
 }
@@ -398,6 +478,8 @@ int main()
   test_write_outside_history();
   test_cpp_edit_under_history();
   test_detach();
+  test_detach_watchers();
+  test_duplicate_command();
   test_without_assign();
   test_block_set_undo();
   test_gesture();

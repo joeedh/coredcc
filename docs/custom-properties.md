@@ -33,11 +33,15 @@ has none. Hosts haven't been told of them for that reason.
     literal of the property as text (`0.5`, `(1, 0, 0)`, `HIGH`, `"A|B"`, `[1, 2]`). None of these inputs is
     remembered between runs. Of a list, the numeric inputs and the subtype are its items'.
   - `core.customProperty.remove(block, name)`.
-  - `core.customProperty.rename(block, name, to)`. The UI name follows the name unless it was set.
+  - `core.customProperty.rename(block, name, to)`. The UI name follows the name unless it was set. A rename
+    to the same name is refused.
+  - A default outside the hard range (`max=1 default="5"`, or a component or list item past it) is refused,
+    not clamped.
 - **From C++:** `CustomProperties::add(lib, block, def)`, `remove`, `rename`, and readers (`count`, `def`,
-  `find`, `stored`). They aren't undoable. Use them only on a library whose history is clear, as when a host
-  sets blocks up: a later undo of a command on that block fails, because it finds definitions it wasn't made
-  for (it reports a sticky error and leaves the block as it was).
+  `find`, `stored`). They aren't undoable. Use them only on a block for which the history holds no steps (a
+  library whose history is clear, as when a host sets blocks up). Otherwise a later undo or redo of such a
+  step fails when it acts, because it finds definitions it wasn't made for: it reports a sticky error and
+  leaves the block as it was, after the record's earlier steps have already run.
 - **Names** are identifiers. A definition can't be read-only, can't have a hook, and can't be Optional with a
   default.
 
@@ -67,3 +71,5 @@ has none. Hosts haven't been told of them for that reason.
 - A write posts the block with `value` and with `custom`; a watcher of one property doesn't hear a write to
   another.
 - The commands post `custom`, and `attachments` when they attach or detach.
+- `core.block.detach` of the attachment, and its undo and redo, post `attachments` and `custom`: the
+  attachment type lists `custom` in `AttachmentTypeInfo::affectsMembers`.
