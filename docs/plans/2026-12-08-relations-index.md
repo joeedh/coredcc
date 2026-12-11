@@ -830,3 +830,41 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
   case within noise. Measured under 100% CPU load from other processes (S2a and S2b alternated, three runs each),
   so the absolute numbers aren't comparable with S0 and S2a. Growth is still about quadratic: the readers walk
   the library until S3 and S4.
+
+### S3 (2026-12-11, `943255b`): the Library readers
+
+- **Built:** `Library::usesOf(target)` and `struct RefUse` (public, additive; users in handle order, with counts).
+  `RelationsIndex::usesOf(key, clean)`, `whole()` (the tables can answer: no rebuild pending, no settle running,
+  nothing queued, client generation current) and `dirtyBlocks()`. A private `usesNow(keys, wanted)` serves
+  `strongUserOf` and `strongUsersOf`. `deletePreview` takes a user when `counts.strong > 0` (O(users)).
+  `noticeWeakLost`'s candidates are the index's Weak users of the dying keys plus the dirty blocks, sorted by
+  handle; the per-user hook code is unchanged. The dying keys and `destroyFromHistory`'s lookup are canonical.
+- **Tests:** new `tests/drive/test_relations_readers.cc` and `items_doc.h` (test block and attachment types with
+  and without weak-lost hooks, counting and failing providers). A differential test, 16 seeds × 400 random edits
+  over a mixed library, compares the old walks (kept in the test) with the index after each edit: `usersOf` and
+  `usesOf` for every record, `deletePreview`, `destroyFromHistory`'s error, the weak-lost hook log, and what a
+  Doomed block's last unpin does. With 40 and 2000 filler blocks a preview, destroy and doom-then-release enumerate
+  the same (9 provider enumerations, no index cells, no full build). 24 deliberate faults were each caught.
+- **Gates:** pre-commit 214; native-msvc-debug 213; wasm-st-debug 210. Rebased onto a docs-only commit.
+- **Where building corrected the design:**
+  - **§4.7 and OQ8, a reader that decides can't read a stale index:** reading "the index as last settled" while
+    busy or during a settle would let `strongUser(s)Of` destroy a block still held Strong, or `noticeWeakLost` skip
+    a hook. So the lifetime readers use the index only for clean blocks, enumerate dirty blocks themselves, and
+    walk exactly as before when the index isn't `whole()` (a provider calling back in during a settle; the index
+    switched off in the destructor).
+  - **A failed rescan leaves its block dirty** with its old counts. The public `usesOf` returns those, as
+    `usersOf` does; the lifetime readers enumerate the block fresh.
+  - **`noticeWeakLost` needs only candidates,** so when the index can't answer it falls back to every block: the
+    same provider calls as before, none new in the destructor or under busy.
+  - **`deletePreview` had an alias gap:** it compared a non-canonical target with canonical keys, so just after an
+    alias was registered it could miss a Strong user. The index's counts close it.
+  - **Error paths:** a failing provider on an unrelated block no longer sets a sticky error during a preview,
+    destroy or weak-lost notice, because only the affected blocks' users are enumerated. No test depended on it;
+    S4 expects the same for the scene readers.
+- **Found, not fixed (from S1):** `forEachRefWith` reports only a new sticky error, so while one is pending a second
+  failing enumeration looks like success, and a rescan records the partial enumeration as clean. The audit catches
+  it later. In `docs/debugging.md`; to fix before S4.
+- **Bench** (`deleteone`, ms per delete at 6400, master `a4a36d4` and S3 alternated, four runs each, about 27% CPU
+  load from other processes): one delete 1.76-1.84 vs 1.76-2.16 (median about 1.82), the same within noise;
+  evaluated under a budget 4.35-4.46 vs 3.90-4.03, about 10% faster. Growth stays until S4: `children` and
+  `KeptWorlds` still walk the library.
