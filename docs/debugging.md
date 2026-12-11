@@ -756,7 +756,8 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   constructed objects. `PropValue::operator=` then frees whatever heap pointer the garbage looks like. Any
   element type whose assignment reads its old value is affected.
 - **Fix:** don't call `contract()` on a Vector of such types. Size it first with `reserve_exact(n)` and append
-  (`scene/custom/data.cc`, `install`). The fix in litestl is placement-new in `contract()`.
+  (`scene/custom/data.cc`, `install`). litestl fixed `contract()` in PR #48 (`e85a8a5`, pinned since
+  2026-12-11), and copy assignment, which destroyed its elements twice when it had to grow.
 - **How to spot it next time:** symbolize the crash frames (`llvm-symbolizer --relative-address`); look for
   `contract` under `operator=`.
 
