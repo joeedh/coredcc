@@ -425,7 +425,9 @@ PropertyDef::listProp("objects",
 ## Pointers a block keeps
 A block may keep a list or struct with pointers inside: a mesh's materials, the objects a constraint reads.
 The value is a property of a `PropertyBag`, and a `BagRefs` beside the bag holds the references
-(`lib/bag_refs.h`).
+(`lib/bag_refs.h`). `BagRefs` keeps each value's cells in a `RefCells` (`lib/ref_cells.h`), which custom
+properties use too, for their pointers and lists of pointers ([custom-properties.md](custom-properties.md),
+"Pointers"): the cells are the truth, `RefCells::value` gives the stored view and `liveValue` the live one.
 
 ```cpp
 struct Palette {

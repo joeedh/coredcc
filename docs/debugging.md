@@ -12,6 +12,22 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ## Entries
 
+### A custom pointer reads as accepted though its target is of the wrong struct
+- **Symptom:** a file whose custom pointer named the Scene, for a definition whose target is
+  `coredcc.Object`, read the Scene back as the value.
+- **Cause:** the live view dropped only blocks that weren't Live. The write checks the struct, but a load
+  doesn't go through the write.
+- **Fix:** `Data::live` (`scene/custom/data.cc`) also drops a target whose block type's `dataStruct` isn't a
+  target (`blockIsA`); the stored view keeps it, and a save writes it back.
+- **How to spot it next time:** `test_scene_custom_pointer_io`'s hostile cases build payloads by hand; one
+  for each way a file can disagree with the definition. A test target that loads as a Placeholder (an
+  unregistered block type) doesn't test the wrong-struct case: use a Live block of another struct.
+
+### A planted fault doesn't build under `/WX`
+- **Symptom:** a fault that replaces a condition with `false` fails to build: an unused variable or
+  parameter.
+- **Fix:** keep the use: `(void(x), false)`.
+
 ### A context silently reads another document after GC
 - **Symptom:** in the TS spike, `cdcc.get(ctx, 'count')` returned another host's value,
   and `cdcc.set` wrote into the other document. No error.

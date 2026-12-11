@@ -16,8 +16,10 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
   `coredcc.CustomProperty`:
   - read-only `name`, `kind`, `uiName` and `description`;
   - `value`, which reads and writes the property.
-- **Kinds:** Bool, Int, Float, String, Vec2, Vec3, Vec4, Quat, Mat4, Enum, Flags, Bytes, and lists of Bool,
-  Int, Float, String, Vec2, Vec3 and Vec4 (`coredcc.CustomFloatList` and so on). Pointers come in stage U3.
+- **Kinds:** Bool, Int, Float, String, Vec2, Vec3, Vec4, Quat, Mat4, Enum, Flags, Bytes, lists of Bool,
+  Int, Float, String, Vec2, Vec3 and Vec4 (`coredcc.CustomFloatList` and so on), and since stage U3 a pointer
+  to a block (`coredcc.CustomPointer`) and a list of them (`coredcc.CustomPointerList`). See "Pointers"
+  below.
 - **`value`'s def is the property's own definition** (through the member's `dynamic` hook): its range, step,
   unit, subtype, items, default, UI name and whether it is Optional. A script reads it with `meta(path)`. The
   catalog shows only the kind.
@@ -27,7 +29,9 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
 ## Defining them
 
 - **Commands** (all three undoable and `RerunSafe`, so a script command may run them):
-  - `core.customProperty.add(block, name, kind, …)`. `kind` is `BOOL` … `BYTES`, or `LIST` with `itemKind`.
+  - `core.customProperty.add(block, name, kind, …)`. `kind` is `BOOL` … `BYTES`, `LIST` with `itemKind`, or
+    `POINTER`. A `POINTER`, or a `LIST` whose `itemKind` is `POINTER`, needs `target`, the name of a
+    registered struct (`"coredcc.Object"`), and takes no `default`.
     The rest is optional: `uiName`, `description`, `subtype`, `optional`, `min`, `max`, `softMin`, `softMax`,
     `step`, `unit`, `items` (the keys of an ENUM or FLAGS, valued 0, 1, 2 … or 1, 2, 4 …) and `default`, a
     literal of the property as text (`0.5`, `(1, 0, 0)`, `HIGH`, `"A|B"`, `[1, 2]`). None of these inputs is
@@ -113,6 +117,41 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
 - **The load's limit** is charged, for a schema met the first time, the definitions its read makes, and
   for a new set what the set holds (`DefSets::setCost`); and each block its slots. A load is linear in the
   fields: a layout of 16 definitions or more finds names by a sorted hash index.
+
+## Pointers
+
+- **Two kinds.** `coredcc.CustomPointer` holds one pointer; `coredcc.CustomPointerList` a list of them. The
+  definition names its target struct (`custom::pointerTarget`). A pointer is always Optional and has no
+  default; a list of them reads `[]` unset.
+- **Each pointer is a reference the Library knows of:** a cell (`RefCells`, `lib/ref_cells.h`), kept beside
+  the slots (`Data::cells`), so the attachment of scalar properties doesn't grow. The cell is the truth for
+  which block is named: remapping, unlinking and undo write it. A single pointer's slot value stays
+  Undefined; its one cell is all there is.
+- **Two views.** `value` reads the live view: a pointer to a block that isn't Live, or that isn't of the
+  target struct (a file can name one), reads null (an absent item in a list). The stored view
+  (`CustomProperties::stored`, `getStoredValue`) keeps every link, and a file writes it.
+- **Writes** refuse a block of another struct (TypeMismatch), a block this Library doesn't have, and for a
+  single pointer a struct that isn't a block's root.
+- **A path through a single pointer** works: `custom["x"].value.transform.location` is read, written with
+  undo, watched and used in a layout. `value` is a Pointer member to any block
+  (`PointerAccessor::anyBlock`, see [embedding.md](embedding.md)); a static check of a path through it says
+  "can't tell", so a layout through it is accepted, and its TS target type is `unknown`.
+- **A path doesn't continue past a pointer in a list** (`value[0].name` is InvalidArgument): that is the
+  datapath's rule for any value. `value[0]` reads and writes the item.
+- **Undo of a single pointer** goes through the cell (`PointerAccessor::cell`), so it puts back a link to a
+  block deleted since. A list's undo keeps the stored view, so its first write's undo leaves the list set to
+  `[]`, not unset (they read the same).
+- **`remove`** keeps the removed slot's cells in its undo step and pins the blocks they name, so a target
+  deleted after the remove comes back with both undos.
+- **Files:** each pointer has its row in the payload's ref table. A load checks that the rows are in step
+  with the pointers; out of step, the attachment stays opaque. A row naming no block reads null. A pointer
+  whose type disagrees with the definition's target leaves that field unread. A target struct this Runtime
+  doesn't register is kept: the property reads null and refuses writes until it is registered, and a save
+  writes its name back. A build before U3 keeps a pointer field unread, with its rows as references, and
+  writes it back.
+- **Memory** (`node tools/bench.mjs custom -- --only pointers`): `CustomProperties::byteSize` of an
+  attachment with one pointer set is 496 bytes (one Float: 112); with a list of 8 set, 3352 bytes (8 Floats:
+  728).
 
 ## What listeners hear
 

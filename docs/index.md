@@ -11,7 +11,7 @@
 - [List, struct and bytes values](values.md): the three compound value types and their defs, what `coerce`
   takes, and which parts of coredcc handle them so far.
 - [Custom properties](custom-properties.md): properties defined per block at run time, `custom["x"].value`,
-  their commands and undo. Not saved until A5's stage U2.
+  their commands, undo and files, and (stage U3) pointers to blocks and lists of them.
 - [Script hosts](script-hosts.md): the rules for a TS host: Node and NW.js, `openDocument`, watching paths, a
   script's object types, following coredcc's history.
 - [Debugging](debugging.md): problems that took effort to find, techniques, the build cache.

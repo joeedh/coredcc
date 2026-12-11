@@ -487,6 +487,22 @@ A block type may keep a list or struct with pointers to other blocks inside, as 
 - **A member of an owner that isn't a block** (a tool) has no cells: its links are weak, and its getter
   leaves out what doesn't resolve.
 
+## A pointer to any block
+A Pointer member whose target struct is known only per instance sets `PointerAccessor::anyBlock`
+(`api/struct.h`); `coredcc.CustomPointer.value` is one. What changes against a fixed Pointer member:
+- **No `target`, `candidates`, `refine` or `address`:** the registry refuses one that has any.
+- **The target is the effective def's:** the member's `dynamic` hook gives a def with `TargetMeta`. A
+  resolve through it, a read and a write check the pointer's struct against that target and fail with
+  TypeMismatch (the def is made on the heap, in `checkAnyBlock`, not in the walk's frame).
+- **`get` returns a block's root, with the block as owner.** A path through it always restarts at that
+  block, also when it is the holder's own, so a pointer to the block itself needs no `address`. A write
+  refuses a struct that isn't a block's root.
+- **Statically it can't be told:** `StaticResolver` sets `unknown` for a path through it, so a layout through
+  it is accepted and checked only when it runs. The catalog lists it with `targets: []`, which the TS path
+  types read as `unknown`. A command input can't be derived from it (`fromContext`, `bind/input_spec.cc`).
+- **Give it `cell`** when the pointer is a cell, so that `core.property.set` undoes it through the cell and
+  puts back a link to a block deleted since.
+
 ## References between blocks
 The Library keeps an index of who references whom, which deleting, the garbage collector and the history
 read. It is kept current from reports, not rebuilt, so every change of a cell that a block's `forEachRef`

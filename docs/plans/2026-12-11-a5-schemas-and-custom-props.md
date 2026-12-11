@@ -1673,3 +1673,60 @@ their schemas are gone.
   (`test_lib_fields_alias`, the lookup cost); the old charge (`test_scene_custom_hostile`, the charge test).
   The cost test doesn't see a linear `takerOf`: a custom-properties load reads its own schema by index, or
   through `matchFields`, not through `takerOf`.
+## U3 results
+
+- **Done:** both parts. `coredcc.CustomPointerList` (a list of pointers) and `coredcc.CustomPointer` (one
+  pointer), with `add`'s `target` input; the any-block Pointer member on the datapath; `api/resolve.cc`
+  split. Commits on `a5-u3`: `6dc599f` (RefCells), `4a3f38e` (lists of pointers), `b5eba27` (the resolve
+  split), `f4a2ac1` (one pointer, the any-block member), then the tests, bench and docs.
+- **Decisions:**
+  - The cells sit beside the slots (`Data::cells`, one `unique_ptr<RefCells>` per slot that holds
+    pointers), not in `Slot`: a slot stays 56 bytes and U1's memory test (5 scalars) is unchanged.
+  - A single pointer's slot value stays Undefined: its one cell (`RefCells::single`) is the whole truth,
+    and `Data::isSet`, `stored` and `live` read it.
+  - `value` of `CustomPointer` is a Pointer member with `PointerAccessor::anyBlock` (`api/struct.h`): no
+    static target; the effective def's `TargetMeta` is checked at run time (`checkAnyBlock`, which makes
+    the def on the heap) in a walk, a StableRef resolve, a read and a write. A path through it restarts at
+    the target block, also the holder's own (a self-pointer needs no `address`). A write refuses a struct
+    that isn't a block's root.
+  - Static check: "can't tell" (`StaticResolution::unknown`) through it; a layout through it is valid.
+    Catalog: `targets: []`; TS: target `unknown`. `fromContext`: an input can't be derived from it
+    (refused with a message of its own).
+  - Pointer definitions are always Optional and take no default. `add` refuses a target that isn't
+    registered (NotFound); a file may keep one, which reads null and refuses writes.
+  - `kind` keys: LIST 12, POINTER 13 (`kPointerKindKey`); `itemKind` POINTER 7.
+  - The live view drops a target that isn't Live or isn't of the target struct (checked lazily, so a file
+    naming a wrong struct loads and reads null); the stored view keeps it, and a save writes it.
+  - "A target in another library" is tested two ways: an append (ids remapped) and a write naming a block
+    the Library doesn't have (refused).
+  - A path doesn't continue past a pointer inside a list (`value[0].name`, InvalidArgument): the
+    datapath's existing rule for values. Only the single pointer is walked through.
+  - A list's first write, undone, leaves it set to `[]`, not unset: its undo keeps the stored view (the
+    registry takes `getStored` or `save`, not both). They read the same.
+  - `remove` keeps the slot's cells in the step and pins the blocks they name (`DefsCommand::pins`).
+- **Sizes (clang Debug):** `PointerAccessor` 360 → 368 and `ApiMember` 2000 → 2008 (heap, one per
+  member). Unchanged: `PropertyDef` 680, `PropertyBag` 3200, `ResolvedPath` 936, `Context` 496; no
+  resolver or executor frame grew.
+- **Numbers** (`node tools/bench.mjs custom -- --only pointers`, 10,000 objects, 2,000 reps, release):
+  - heap a object (litestl heap; `CustomProperties::byteSize` in brackets): one pointer 311 (496), a list
+    of 8 pointers 3,679 (3,352); for scale one Float 311 (112), a list of 8 Floats 1,119 (728). The
+    litestl heap doesn't count the std-heap parts (`Data::cells`, the `RefCells` object).
+  - a write: custom pointer 1.8 us, `parent` 1.2-1.3 us (median).
+  - a resolve: `custom["p"].value.transform.location` 1.1 us, `parent.transform.location` 0.5 us.
+  - 100,000 items in a list written, saved, loaded, removed and put back: about 0.47 s (Debug); 100,000
+    writes of one pointer: about 1.5 s (Debug).
+- **Tests changed:** `test_scene_custom` (a pointer was Unsupported; now a pointer that isn't Optional is
+  refused); `test_scene_custom_newer` (its unread pointer now names no target struct: one that does is a
+  property since U3); `optional_inventory.txt` regenerated (the new input, item and member).
+- **Not done:** the payload damage test runs for the list only; the any-block member has one user
+  (`CustomPointer`); a list's items can't be walked through.
+- **Planted (19, one at a time, each reverted):** each caught by `test_scene_custom_pointer` (P),
+  `_pointer_io` (IO), `_pointer_list` (L) or `test_scene_custom` (C): a self-pointer path not restarting
+  (P); `checkAnyBlock` accepting any struct (P, IO); the live view keeping a wrong-struct target (IO); `set`
+  writing a null cell (P, IO); `put` leaving the cell (IO); `isSet` reading the value (IO); no cell for a
+  pointer slot (P, IO); POINTER's kind key (P); POINTER mapping to no kind (P, IO); a non-Optional pointer
+  accepted (P, C); static resolve walking on (P); `cell` giving none (P); a duplicate without its cells (P,
+  L); saved rows dropped (IO); the getter giving no owner (P, IO); `add` making a non-Optional pointer (P,
+  IO); a list's live view keeping wrong-struct items (IO); `remove` pinning nothing (P, L); a write taking a
+  struct that isn't a block's root (P, after a test was added for it). A live view keeping a deleted
+  single target isn't observable: the getter's `blockRootOf` also needs the block Live.
