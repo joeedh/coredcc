@@ -186,7 +186,7 @@ bool BlockReader::runChain(
     } else if (const auto at = byName.find(std::string_view(c.name.c_str()));
                at != byName.end())
     {
-      given[at->second] = true;
+      given[int(at->second)] = true;
       const PropValue v = value.structValue(at->second);
       if (!give(c.name, v)) {
         ok = v == c.value ? keepStored(k, std::move(c.value))
@@ -200,7 +200,7 @@ bool BlockReader::runChain(
   /* What the chain added or renamed, in its order. */
   const Vector<RefCell> none;
   for (size_t i = 0; i < n; i++) {
-    if (!given[i] && !give(value.structName(i), value.structValue(i))) {
+    if (!given[int(i)] && !give(value.structName(i), value.structValue(i))) {
       unread.append(asUnread(value.structName(i), value.structValue(i), none));
     }
   }
