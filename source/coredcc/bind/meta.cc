@@ -2,6 +2,7 @@
 
 #include "coredcc/api/ref_text.h"
 #include "coredcc/api/resolve_inside.h"
+#include "coredcc/base/name_table.h"
 #include "coredcc/base/text.h"
 #include "coredcc/props/units.h"
 
@@ -228,7 +229,8 @@ void writeStruct(JsonWriter &out, const ApiRegistry &reg, StructId id)
 static void writeProperty(JsonWriter &out,
                           const Runtime &rt,
                           const PropertyDef &def,
-                          const PropValue &fallback);
+                          const PropValue &fallback,
+                          const NameTable *names = nullptr);
 
 const char *pathKindName(const ResolvedPath &rp)
 {
@@ -265,9 +267,12 @@ const char *pathKindName(const ResolvedPath &rp)
   return "";
 }
 
-void writePropertyMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def)
+void writePropertyMeta(JsonWriter &out,
+                       const Runtime &rt,
+                       const PropertyDef &def,
+                       const NameTable *names)
 {
-  writeProperty(out, rt, def, def.defaultValue());
+  writeProperty(out, rt, def, def.defaultValue(), names);
 }
 
 void writeInputMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def)
@@ -286,7 +291,8 @@ void writeInputMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def)
 static void writeProperty(JsonWriter &out,
                           const Runtime &rt,
                           const PropertyDef &def,
-                          const PropValue &fallback)
+                          const PropValue &fallback,
+                          const NameTable *names)
 {
   out.key("name").string(def.apiName().c_str());
   out.key("uiName").string(def.uiName().c_str());
@@ -307,11 +313,14 @@ static void writeProperty(JsonWriter &out,
     out.key("maxLength").integer(s->maxLength);
   }
   if (const TargetMeta *t = def.target()) {
-    writeStructName(out, rt, "target", t->target);
+    const char *known = t->target && names && !rt.nameOf(t->target)
+                            ? names->nameOf(IdDomain::Struct, t->target.value)
+                            : nullptr;
+    known ? (void)out.key("target").string(known) : writeStructName(out, rt, "target", t->target);
   }
   if (const ListMeta *m = def.listMeta(); m && m->item) {
     out.key("item").beginObject();
-    writePropertyMeta(out, rt, *m->item);
+    writePropertyMeta(out, rt, *m->item, names);
     out.endObject();
     out.key("minCount").integer(m->minCount);
     out.key("maxCount").integer(m->maxCount);
@@ -320,7 +329,7 @@ static void writeProperty(JsonWriter &out,
     out.key("fields").beginArray();
     for (int i = 0; i < m->count(); i++) {
       out.beginObject();
-      writePropertyMeta(out, rt, m->at(i));
+      writePropertyMeta(out, rt, m->at(i), names);
       out.endObject();
     }
     out.endArray();

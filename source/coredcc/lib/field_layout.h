@@ -30,6 +30,7 @@
 
 namespace coredcc {
 
+class NameTable;
 class Runtime;
 
 /**
@@ -56,13 +57,19 @@ public:
   /**
    * The same, with data[i], where it isn't Undefined, as field i's meta in place of defs[i]
    * as data: for a def that defFromValue built from a newer build's data (its `ignored`),
-   * which keeps what this build doesn't know until it is edited here. Not checked against
-   * the def.
+   * which keeps what this build doesn't know until it is edited here. InvalidArgument,
+   * naming the def, for data[i] that isn't def data (defFromValue refuses it) or is of
+   * another kind or name than defs[i].
+   *
+   * `names`, when given, names the targets the Runtime doesn't (a Library's fileNames(), or
+   * the table fieldDefs gave with the defs), in each field's meta and in its pointers'
+   * `type` meta. A target with a name in neither is written by its raw id.
    */
   static Result<FieldLayout> make(const Runtime &rt,
                                   std::string_view typeName,
                                   litestl::util::Vector<PropertyDef> defs,
-                                  std::span<const PropValue> data);
+                                  std::span<const PropValue> data,
+                                  const NameTable *names = nullptr);
 
   /** Empty: no defs and no schema. */
   FieldLayout() = default;

@@ -61,13 +61,27 @@ bool setExactly(const Runtime &rt,
 inline constexpr uint8_t kEntryFieldTag = 0xfe;
 
 /** The layout's record type and the pointer's one-field type. Each field's meta is its def
- * as data, or data[i] where that isn't Undefined (FieldLayout::make). */
+ * as data, or data[i] where that isn't Undefined (FieldLayout::make). A target's name comes
+ * from the Runtime, or else `names` (may be null). */
 Status buildLayout(const Runtime &rt,
                    std::string_view typeName,
                    std::span<const PropertyDef> defs,
                    std::span<const PropValue> data,
+                   const NameTable *names,
                    SchemaPtr &schema,
                    SchemaPtr &pointer);
+
+/** Where a pointer's `type` meta gets its target's name: the Runtime, or else `names` (may be
+ * null); by raw id for every target when `byId`. */
+struct TypeNames {
+  const Runtime &rt;
+  const NameTable *names = nullptr;
+  bool byId = false;
+};
+
+/** A record type of one field, `def`'s field type, as buildLayout makes it. False for a def
+ * that can't be a field. */
+bool defFieldType(const TypeNames &t, const PropertyDef &def, litestl::io::RecordType &out);
 
 /** The schema of `unread` and then the layout's fields. */
 Result<SchemaPtr> schemaWithUnread(const FieldLayout &layout, std::span<const BlockEntry> unread);

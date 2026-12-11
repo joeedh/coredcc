@@ -29,7 +29,8 @@ FieldLayout::make(const Runtime &rt, std::string_view typeName, Vector<PropertyD
 Result<FieldLayout> FieldLayout::make(const Runtime &rt,
                                       std::string_view typeName,
                                       Vector<PropertyDef> defs,
-                                      std::span<const PropValue> data)
+                                      std::span<const PropValue> data,
+                                      const NameTable *names)
 {
   for (int i = 0; i < int(defs.size()); i++) {
     const std::string name = defs[i].apiName().c_str();
@@ -56,6 +57,7 @@ Result<FieldLayout> FieldLayout::make(const Runtime &rt,
                                typeName,
                                std::span<const PropertyDef>(defs.data(), defs.size()),
                                data,
+                               names,
                                l.schema_,
                                l.pointer_));
   l.defs_ = std::move(defs);

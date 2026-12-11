@@ -5,6 +5,7 @@
 #include "coredcc/lib/block_io.h"
 #include "coredcc/lib/field_map.h"
 #include "coredcc/lib/payload_access.h"
+#include "coredcc/lib/read_fields.h"
 #include "coredcc/props/def_data.h"
 
 #include "litestl/io/record_value.h"
@@ -169,6 +170,76 @@ void test_newer_data_kept()
   test_assert(own.ok() && !own->field("laterPart"));
 }
 
+
+/* make's `data` must be def data of the def's kind and name. */
+void test_data_checked()
+{
+  Runtime rt;
+  const auto make = [&](const PropValue &data) {
+    Vector<PropertyDef> defs;
+    defs.append(PropertyDef::floatProp("size"));
+    const PropValue one[] = {data};
+    return FieldLayout::make(rt, "t.Data", std::move(defs), one);
+  };
+  test_assert(make(*defToValue(PropertyDef::floatProp("size").range(0, 3), rt, nullptr)).ok());
+  Result<FieldLayout> kind = make(*defToValue(PropertyDef::intProp("size"), rt, nullptr));
+  test_assert(!kind.ok() && kind.status().code() == StatusCode::InvalidArgument &&
+              hasMsg(kind.status(), "FieldLayout: 'size': its data is the definition of Int 'size'"));
+  Result<FieldLayout> name = make(*defToValue(PropertyDef::floatProp("width"), rt, nullptr));
+  test_assert(!name.ok() && hasMsg(name.status(), "'size': its data is the definition of Float 'width'"));
+  Result<FieldLayout> junk = make(PropValue::ofInt(3));
+  test_assert(!junk.ok() && hasMsg(junk.status(), "'size': its data isn't a definition"));
+}
+
+/* make's `names`: a target the Runtime doesn't know, but the table does, is written by its
+ * name, in the field's meta and in its pointer's `type` meta, and reads back by name. */
+void test_names_source()
+{
+  const StructId mesh = StructId::of("acme.Mesh");
+  const auto defs = [&] {
+    Vector<PropertyDef> d;
+    d.append(PropertyDef::pointerProp("to", mesh));
+    d.append(PropertyDef::listProp(
+        "all", PropertyDef::pointerProp("item", mesh).access(PropAccess::Optional)));
+    return d;
+  };
+  Runtime rt;
+  NameTable names;
+  test_assert(names.add(IdDomain::Struct, "acme.Mesh"));
+  Result<FieldLayout> byTable = FieldLayout::make(rt, "t.P", defs(), {}, &names);
+  Result<FieldLayout> byId = FieldLayout::make(rt, "t.P", defs());
+  Runtime knows;
+  test_assert(knows.registerId<IdDomain::Struct>("acme.Mesh").ok());
+  Result<FieldLayout> byRuntime = FieldLayout::make(knows, "t.P", defs());
+  for (const Result<FieldLayout> *l : {&byTable, &byId, &byRuntime}) {
+    if (!l->ok()) {
+      fprintf(stderr, "make: %s\n", l->status().message());
+    }
+  }
+  test_assert(byTable.ok() && byId.ok() && byRuntime.ok());
+  if (!byTable.ok() || !byId.ok() || !byRuntime.ok()) {
+    return;
+  }
+  /* The table's layout is the one a Runtime that knows the name makes. */
+  test_assert(sameSchema(byTable->schema(), byRuntime->schema()));
+  test_assert(!sameSchema(byTable->schema(), byId->schema()));
+  /* sameType sees the pointer's `type` meta: by name and by id are two types. */
+  test_assert(!io::sameType(byTable->schema()->type().field(0).type(),
+                            byId->schema()->type().field(0).type()));
+  /* Read back in a Runtime that knows it, by name; in one that doesn't, the name kept. */
+  Vector<FieldDefInfo> read = fieldDefs(knows, *byTable->schema());
+  test_assert(read.size() == 2 && read[0].def && read[0].def->target()->target == mesh);
+  test_assert(read[1].def && read[1].why.ok());
+  NameTable kept;
+  Vector<FieldDefInfo> elsewhere = fieldDefs(rt, *byTable->schema(), &kept);
+  test_assert(elsewhere[0].def && kept.nameOf(IdDomain::Struct, mesh.value));
+  /* Without either, by id: no name to keep. */
+  NameTable none;
+  Vector<FieldDefInfo> raw = fieldDefs(rt, *byId->schema(), &none);
+  test_assert(raw[0].def && raw[0].def->target()->target == mesh &&
+              !none.nameOf(IdDomain::Struct, mesh.value));
+}
+
 } // namespace
 
 int main()
@@ -177,5 +248,7 @@ int main()
   test_other_meta_reads_the_same();
   test_refused();
   test_newer_data_kept();
+  test_data_checked();
+  test_names_source();
   return test_end();
 }

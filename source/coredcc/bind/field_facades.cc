@@ -47,7 +47,7 @@ Result<BlockHandle> blockOf(Context &ctx, const char *what, const string &text)
 
 void writeKit(JsonWriter &out, const Library &lib, FileTypeKind kind, std::string_view type)
 {
-  const KitNeed *need = lib.fileKits().find(kind, type);
+  const KitNeed *need = fileKitOf(lib, kind, type);
   if (need) {
     out.key("kit").string(need->kit.c_str());
     out.key("kitVersion").unsignedInteger(need->version);
@@ -67,7 +67,8 @@ StringResult listPlaceholders(Context &ctx)
   const Library &lib = *ctx.library();
   const AttachmentTypeRegistry &attachments = ctx.runtime().ext<AttachmentTypeRegistry>();
   JsonWriter out;
-  out.beginArray();
+  out.beginObject();
+  out.key("entries").beginArray();
   int64_t n = 0;
   lib.forEach([&](BlockHandle h, const Datablock &b) {
     const bool missing = b.state() == BlockState::Placeholder &&
@@ -101,6 +102,8 @@ StringResult listPlaceholders(Context &ctx)
     out.endObject();
   });
   out.endArray();
+  out.key("truncated").boolean(n > kMaxListed);
+  out.endObject();
   return ok<StringResult>(string(out.take().c_str()));
 }
 
@@ -113,13 +116,26 @@ ValueResult readFields(Context &ctx, const string &block, const string &attachme
   if (!h.ok()) {
     return failed<ValueResult>(h.status());
   }
-  Result<PropValue> v = attachment.size() > 0
-                            ? readAttachmentFields(*ctx.library(), *h, attachment.c_str())
-                            : coredcc::readFields(*ctx.library(), *h);
+  Result<FieldValues> v = attachment.size() > 0
+                              ? readAttachmentFields(*ctx.library(), *h, attachment.c_str())
+                              : coredcc::readFields(*ctx.library(), *h);
   if (!v.ok()) {
     return failed<ValueResult>(v.status());
   }
-  return ok<ValueResult>(std::move(v).value());
+  /* { fields, typed }: typed has a Bool per member of fields. */
+  litestl::util::Vector<PropValue::Field> typed;
+  for (size_t i = 0; i < v->fields.structSize(); i++) {
+    typed.append(PropValue::Field{v->fields.structName(i), PropValue::ofBool(v->typed[int(i)])});
+  }
+  Result<PropValue> marks = PropValue::makeStruct(std::move(typed));
+  litestl::util::Vector<PropValue::Field> both;
+  both.append(PropValue::Field{string("fields"), std::move(v->fields)});
+  both.append(PropValue::Field{string("typed"), marks.ok() ? std::move(marks).value() : PropValue()});
+  Result<PropValue> out = PropValue::makeStruct(std::move(both));
+  if (!out.ok()) {
+    return failed<ValueResult>(out.status());
+  }
+  return ok<ValueResult>(std::move(out).value());
 }
 
 StringResult fieldDefs(Context &ctx, const string &block, const string &attachment)
@@ -146,7 +162,7 @@ StringResult fieldDefs(Context &ctx, const string &block, const string &attachme
     if (d.def) {
       out.beginObject();
       out.key("kind").string(propKindName(d.def->kind()));
-      writePropertyMeta(out, ctx.runtime(), *d.def);
+      writePropertyMeta(out, ctx.runtime(), *d.def, d.names.get());
       out.endObject();
     } else {
       out.null();
@@ -162,6 +178,7 @@ StringResult fieldDefs(Context &ctx, const string &block, const string &attachme
     }
     out.key("ignored").boolean(d.ignored);
     out.key("laterType").boolean(d.laterType);
+    out.key("namedEntry").boolean(d.namedEntry);
     out.endObject();
   }
   out.endArray();

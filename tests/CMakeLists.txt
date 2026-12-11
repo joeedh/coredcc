@@ -121,6 +121,7 @@ coredcc_test(test_lib_fields_migrate_keep SOURCES lib/test_fields_migrate_keep.c
 coredcc_test(test_lib_fields_migrate_hostile SOURCES lib/test_fields_migrate_hostile.cc DEPS coredcc_lib)
 coredcc_test(test_lib_field_meta SOURCES lib/test_field_meta.cc DEPS coredcc_lib)
 coredcc_test(test_lib_read_fields SOURCES lib/test_read_fields.cc DEPS coredcc_lib)
+coredcc_test(test_lib_read_fields_checks SOURCES lib/test_read_fields_checks.cc DEPS coredcc_lib)
 coredcc_test(test_lib_kits_chunk SOURCES lib/test_kits_chunk.cc DEPS coredcc_lib)
 coredcc_test(test_lib_payload_schema_hostile SOURCES lib/test_payload_schema_hostile.cc
   DEPS coredcc_lib)

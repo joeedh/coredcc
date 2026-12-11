@@ -73,7 +73,10 @@ struct FieldsProvider {
   {
     FieldsData *f = litestl::alloc::New<FieldsData>("testapp::FieldsData");
     for (int i = 0; i < layout.size(); i++) {
-      CDCC_TRY(f->bag.add(layout.def(i)));
+      if (Status s = f->bag.add(layout.def(i)); !s.ok()) {
+        litestl::alloc::Delete(f);
+        return s;
+      }
     }
     in.setData(f);
     in.fields(layout, f->bag, f->refs, f->unread);
@@ -98,11 +101,11 @@ void registerFieldsBlocks(Runtime &rt)
   const char *impl = "testapp.Fields#provider";
   CDCC_CHECK((registerImpl<BlockProvider, FieldsProvider>(rt, impl).ok()),
              "testapp: FieldsProvider");
-  FieldsProvider *provider = litestl::alloc::New<FieldsProvider>("testapp::FieldsProvider");
   Result<FieldLayout> layout = FieldLayout::make(rt, "testapp.Fields", fieldDefs());
   CDCC_CHECK(layout.ok(), "testapp: the Fields layout");
+  FieldsProvider *provider = litestl::alloc::New<FieldsProvider>("testapp::FieldsProvider");
   provider->layout = std::move(layout).value();
-  Result<Owned<BlockProvider>> p = own<BlockProvider>(rt, impl, provider);
+  Result<Owned<BlockProvider>> p = own<BlockProvider>(rt, impl, provider); /* frees it on failure */
   BlockTypeInfo info;
   info.name = "testapp.Fields";
   info.client = kClient;

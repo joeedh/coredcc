@@ -106,9 +106,18 @@ void test_loads_without_the_kit()
   }
 
   /* readFields: what was written, field by field. */
-  Result<PropValue> fields = readFields(w.lib, h);
-  test_assert(fields.ok());
+  Result<FieldValues> read = readFields(w.lib, h);
+  test_assert(read.ok());
+  const PropValue *fields = read.ok() ? &read->fields : nullptr;
+  if (!fields) {
+    return;
+  }
   test_assert(!fields->field("label")); /* never set */
+  test_assert(int(read->typed.size()) == int(fields->structSize()));
+  for (size_t i = 0; i < fields->structSize(); i++) {
+    /* Each typed by its def, but the hook's item, which the static def lacks. */
+    test_assert(read->typed[int(i)] == (std::string_view(fields->structName(i).c_str()) != "kind"));
+  }
   for (const auto &[name, value] : s.values) {
     const PropValue got = member(*fields, name.c_str());
     if (name == "kind") {
@@ -150,8 +159,8 @@ void test_loads_without_the_kit()
     test_assert(w2.get(h2, name.c_str()) == value);
   }
   /* A live block reads the same through readFields. */
-  Result<PropValue> live = readFields(w2.lib, h2);
-  test_assert(live.ok() && member(*live, "size") == PropValue::ofFloat(2.5));
+  Result<FieldValues> live = readFields(w2.lib, h2);
+  test_assert(live.ok() && member(live->fields, "size") == PropValue::ofFloat(2.5));
 }
 
 void test_older_kit_named()
@@ -174,7 +183,7 @@ void test_refused()
   w.fld.write = Shape::Entries;
   const BlockHandle h = w.make("e");
   w.set(h, "count", PropValue::ofInt(3));
-  Result<PropValue> v = readFields(w.lib, h);
+  Result<FieldValues> v = readFields(w.lib, h);
   test_assert(!v.ok() && v.status().code() == StatusCode::Unsupported);
   test_assert(fieldDefs(w.lib, h).status().code() == StatusCode::Unsupported);
   w.fld.write = Shape::Fields;
@@ -248,11 +257,16 @@ void test_schema_by_hand()
   test_assert(hasMsg(named("size").why, "another name"));
   test_assert(named("blob").def != nullptr);
   const FieldDefInfo &last = named("later");
-  test_assert(std::string_view(last.name.c_str()) == "later" && last.laterType && !last.def);
+  /* An entry kept whole is a named entry, not a later type. */
+  test_assert(std::string_view(last.name.c_str()) == "later" && last.namedEntry &&
+              !last.laterType && !last.def);
+  test_assert(!named("blob").namedEntry && !named("blob").laterType);
   /* Values are still read, untyped where there is no def. */
-  Result<PropValue> v = readPayloadFields(w.lib, mine);
-  test_assert(v.ok() && member(*v, "count") == PropValue::ofInt(42) &&
-              member(*v, "size") == PropValue::ofFloat(1.5) && !v->field("later"));
+  Result<FieldValues> v = readPayloadFields(w.lib, mine);
+  test_assert(v.ok() && member(v->fields, "count") == PropValue::ofInt(42) &&
+              member(v->fields, "size") == PropValue::ofFloat(1.5) && !v->fields.field("later"));
+  test_assert(v.ok() && !v->typed[v->fields.fieldIndex("count")] &&
+              !v->typed[v->fields.fieldIndex("size")]);
 }
 
 } // namespace

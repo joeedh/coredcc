@@ -40,8 +40,9 @@ test('a file of a kit that is not loaded: listed, its fields and defs read', () 
   assert.ok(report.issues.first.some((i) => /from the kit 'testapp', version 1, which isn't loaded/.test(i.message)))
 
   const listed = cdcc.listPlaceholders(doc.ctx)
+  assert.equal(listed.truncated, false)
   /* The document doesn't know the client `testapp` by name, so the id's text is its own. */
-  const entry = listed.find((p) => p.type === 'testapp.Fields')
+  const entry = listed.entries.find((p) => p.type === 'testapp.Fields')
   assert.ok(entry, JSON.stringify(listed))
   const block = entry.block
   assert.equal(entry.type, 'testapp.Fields')
@@ -50,12 +51,13 @@ test('a file of a kit that is not loaded: listed, its fields and defs read', () 
   assert.equal(entry.kitVersion, 1)
   assert.deepEqual(entry.attachments, [])
 
-  const fields = cdcc.readFields(doc.ctx, block) as Record<string, unknown>
+  const {fields, typed} = cdcc.readFields(doc.ctx, block)
   assert.equal(fields.label, 'first')
   assert.equal(fields.size, 2.5)
-  assert.equal(fields.mode, 1)
+  assert.equal(fields.mode, 1) /* a static enum: its number */
   assert.deepEqual(fields.tags, ['a', 'b'])
   assert.equal('box' in fields, false)
+  assert.deepEqual({...typed}, {label: true, size: true, mode: true, tags: true}) /* typed has no prototype */
 
   const defs = cdcc.fieldDefs(doc.ctx, block)
   assert.deepEqual(
@@ -75,6 +77,7 @@ test('a file of a kit that is not loaded: listed, its fields and defs read', () 
     assert.equal(d.why, null)
     assert.equal(d.ignored, false)
     assert.equal(d.laterType, false)
+    assert.equal(d.namedEntry, false)
   }
 
   /* Saved again without the kit: the same bytes. */
@@ -87,7 +90,7 @@ test('readFields and fieldDefs refuse what they cannot read', () => {
   sessions.push(doc)
   cdcc.loadLibrary(doc.ctx, bytes)
   assert.throws(() => cdcc.readFields(doc.ctx, 'not an id'), ScriptError)
-  assert.throws(() => cdcc.fieldDefs(doc.ctx, cdcc.listPlaceholders(doc.ctx)[0].block, 'acme.None'), fails(StatusCode.NotFound, /attachment/))
+  assert.throws(() => cdcc.fieldDefs(doc.ctx, cdcc.listPlaceholders(doc.ctx).entries[0].block, 'acme.None'), fails(StatusCode.NotFound, /attachment/))
 })
 
 test('a document with the kit lists nothing', () => {
@@ -95,7 +98,7 @@ test('a document with the kit lists nothing', () => {
   const s = new Session(host, app.context(host) as Context)
   sessions.push(s)
   const block = app.addFieldsBlock(host, 'live', 1) as string
-  assert.deepEqual(cdcc.listPlaceholders(s.ctx), [])
+  assert.deepEqual(cdcc.listPlaceholders(s.ctx), {entries: [], truncated: false})
   /* A live block reads through its provider's payload. */
-  assert.equal((cdcc.readFields(s.ctx, block) as Record<string, unknown>).label, 'live')
+  assert.equal(cdcc.readFields(s.ctx, block).fields.label, 'live')
 })

@@ -9,6 +9,7 @@
 #include "litestl/tests/test_util.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -394,6 +395,63 @@ void test_bytes_truncated_and_flipped()
   test_assert(!defValueFromBytes({big.data(), size_t(big.size())}, rt, nullptr).ok());
 }
 
+
+/* ---- stack use ---- */
+
+#ifdef _MSC_VER
+#define DEF_DATA_NOINLINE __declspec(noinline)
+#else
+#define DEF_DATA_NOINLINE __attribute__((noinline))
+#endif
+
+constexpr size_t kPainted = size_t(256) << 10;
+
+/* Fills kPainted bytes of the stack below the caller with a pattern; the lowest address. */
+DEF_DATA_NOINLINE uintptr_t paintStack()
+{
+  volatile uint8_t buf[kPainted];
+  for (size_t i = 0; i < kPainted; i++) {
+    buf[i] = 0xa5;
+  }
+  volatile uintptr_t at = reinterpret_cast<uintptr_t>(static_cast<volatile uint8_t *>(buf));
+  return at;
+}
+
+/* The bytes below `top` that something wrote since paintStack: the deepest it went. */
+DEF_DATA_NOINLINE size_t stackUsed(uintptr_t bottom, uintptr_t top)
+{
+  const volatile uint8_t *p = reinterpret_cast<const volatile uint8_t *>(bottom);
+  size_t i = 0;
+  while (bottom + i < top && p[i] == 0xa5) {
+    i++;
+  }
+  return size_t(top - bottom) - i;
+}
+
+DEF_DATA_NOINLINE bool readNested(const Runtime &rt, std::span<const uint8_t> bytes)
+{
+  NameTable names;
+  Result<PropValue> v = defValueFromBytes(bytes, rt, &names);
+  return v.ok() && defFromValue(*v, rt, &names, nullptr, DefUse::Any).ok();
+}
+
+/* What fieldDefs does per field, from a file's meta to a validated def, at the deepest
+ * nesting kept: its stack use, which a script's call adds to its own (docs/debugging.md,
+ * "Nested script commands"). Printed, and bounded well under V8's ~984 KB. */
+void test_stack_use()
+{
+  Runtime rt;
+  Vector<uint8_t> bytes;
+  test_assert(defToBytes(nested(kDefMaxNesting), rt, nullptr, bytes).ok());
+  volatile uint8_t mark = 0;
+  const uintptr_t top = uintptr_t(&mark);
+  const uintptr_t bottom = paintStack();
+  test_assert(readNested(rt, {bytes.data(), size_t(bytes.size())}));
+  const size_t used = stackUsed(bottom, top);
+  printf("stack: %zu bytes to read and validate a def nested %d deep\n", used, kDefMaxNesting);
+  test_assert(used < kPainted / 2);
+}
+
 } // namespace
 
 int main()
@@ -409,5 +467,6 @@ int main()
   test_nested_past_the_limit();
   test_newer_parts();
   test_bytes_truncated_and_flipped();
+  test_stack_use();
   return test_end();
 }

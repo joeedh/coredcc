@@ -11,6 +11,8 @@
 
 namespace coredcc {
 
+class NameTable;
+
 /** What `rp` is: a PropKind's name for a member, or "Struct", "Component", "EnumKey",
  * "Length". */
 const char *pathKindName(const ResolvedPath &rp);
@@ -38,7 +40,8 @@ Result<std::string> pathMeta(Context &ctx, std::string_view path);
  * - Enum and Flags: `items`, each with `key`, `value`, `uiName`, and `description` and
  * `icon` if any;
  * - String: `maxLength`, if any;
- * - Pointer and Collection: `target`, the struct's name, if it's static;
+ * - Pointer and Collection: `target`, the struct's name, if it's static: the Runtime's, or
+ * else the one `names` has (the table a read of a file's defs gave, lib/read_fields.h);
  * - List: `item`, the item def as an object of these fields, with `minCount` and
  * `maxCount`; StructValue: `fields`, an array of such objects; Bytes: `maxSize`, and
  * `format` if any;
@@ -46,7 +49,10 @@ Result<std::string> pathMeta(Context &ctx, std::string_view path);
  * a pointer's text; a list as an array, a struct value as an object, bytes as hex). An
  * infinite bound is left out, and integers past 2^53 are strings.
  */
-void writePropertyMeta(JsonWriter &out, const Runtime &rt, const PropertyDef &def);
+void writePropertyMeta(JsonWriter &out,
+                       const Runtime &rt,
+                       const PropertyDef &def,
+                       const NameTable *names = nullptr);
 
 /**
  * The same for a command's input: `required` (true) when it must be given (it isn't

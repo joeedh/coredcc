@@ -43,15 +43,16 @@ void addPointerType(io::TypeBuilder &b, std::span<const uint8_t> target = {})
 }
 
 /* A def's target as the meta of its pointer's `type` part: nothing for none; kTargetName
- * and the name, when the Runtime knows one that hashes back to it; else kTargetId and the
- * id, 8 bytes little-endian. Two targets give two field types. */
-Vector<uint8_t> targetMeta(const Runtime &rt, StructId target)
+ * and the name, when the Runtime or `t.names` knows one that hashes back to it (and not
+ * t.byId); else kTargetId and the id, 8 bytes little-endian. Two targets give two field
+ * types. */
+Vector<uint8_t> targetMeta(const TypeNames &t, StructId target)
 {
   Vector<uint8_t> out;
   if (!target) {
     return out;
   }
-  if (const char *name = knownName(rt, nullptr, IdDomain::Struct, target.value)) {
+  if (const char *name = t.byId ? nullptr : knownName(t.rt, t.names, IdDomain::Struct, target.value)) {
     out.append(kTargetName);
     putBytes(out, std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(name), strlen(name)));
     return out;
@@ -69,7 +70,7 @@ void addComponents(io::TypeBuilder &b, int n)
 }
 
 /* The field type of `def`, which holds no Collection. False, with `why`, if it can't be one. */
-bool addDefType(io::TypeBuilder &b, const Runtime &rt, const PropertyDef &def, std::string &why)
+bool addDefType(io::TypeBuilder &b, const TypeNames &t, const PropertyDef &def, std::string &why)
 {
   switch (def.kind()) {
   case PropKind::Bool:
@@ -114,7 +115,7 @@ bool addDefType(io::TypeBuilder &b, const Runtime &rt, const PropertyDef &def, s
     return true;
   }
   case PropKind::Pointer: {
-    const Vector<uint8_t> target = targetMeta(rt, def.target() ? def.target()->target : StructId());
+    const Vector<uint8_t> target = targetMeta(t, def.target() ? def.target()->target : StructId());
     addPointerType(b, view(target));
     return true;
   }
@@ -125,14 +126,14 @@ bool addDefType(io::TypeBuilder &b, const Runtime &rt, const PropertyDef &def, s
       return false;
     }
     b.array(true);
-    return addDefType(b, rt, item, why);
+    return addDefType(b, t, item, why);
   }
   case PropKind::StructValue: {
     const StructMeta &m = *def.structMeta();
     b.beginStruct();
     for (int i = 0; i < m.count(); i++) {
       b.field(m.at(i).apiName().c_str());
-      if (!addDefType(b, rt, m.at(i), why)) {
+      if (!addDefType(b, t, m.at(i), why)) {
         return false;
       }
     }
@@ -274,17 +275,19 @@ Status buildLayout(const Runtime &rt,
                    std::string_view typeName,
                    std::span<const PropertyDef> defs,
                    std::span<const PropValue> data,
+                   const NameTable *names,
                    SchemaPtr &schema,
                    SchemaPtr &pointer)
 {
+  const TypeNames t{rt, names, false};
   io::TypeBuilder b(typeName);
   for (size_t i = 0; i < defs.size(); i++) {
     const PropertyDef &def = defs[i];
     std::string why;
     Vector<uint8_t> meta;
-    CDCC_TRY(fieldMeta(rt, def, i < data.size() ? data[i] : PropValue(), meta));
+    CDCC_TRY(fieldMeta(rt, names, def, i < data.size() ? data[i] : PropValue(), meta));
     b.field(def.apiName().c_str(), view(meta));
-    if (!addDefType(b, rt, def, why)) {
+    if (!addDefType(b, t, def, why)) {
       return Status::error(StatusCode::InvalidArgument,
                            ("FieldLayout: '" + std::string(def.apiName().c_str()) +
                             "' can't be a field: " + why)
@@ -306,6 +309,14 @@ Status buildLayout(const Runtime &rt,
   schema = PayloadSchema::of(std::move(type));
   pointer = PayloadSchema::of(std::move(ptr));
   return Status();
+}
+
+bool defFieldType(const TypeNames &t, const PropertyDef &def, io::RecordType &out)
+{
+  io::TypeBuilder b("def");
+  b.field("f");
+  std::string why;
+  return addDefType(b, t, def, why) && b.finish(out);
 }
 
 Result<SchemaPtr> schemaWithUnread(const FieldLayout &layout,

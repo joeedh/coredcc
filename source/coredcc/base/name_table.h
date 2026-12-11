@@ -28,6 +28,11 @@ public:
   bool add(IdDomain domain, std::string_view name);
   /** The name of `id`, or null. */
   const char *nameOf(IdDomain domain, uint64_t id) const;
+  /** What the names count against kMaxBytes: 0 for an empty table. */
+  size_t bytes() const
+  {
+    return bytes_;
+  }
 
   /** Test hook: add() for a chosen id, to exercise collisions. */
   bool debugAddAs(IdDomain domain, uint64_t id, std::string_view name);

@@ -1,6 +1,7 @@
 /* A payload's fields read without its provider (lib/read_fields.h). */
 #include "coredcc/lib/read_fields.h"
 
+#include "coredcc/base/name_table.h"
 #include "coredcc/base/text.h"
 
 #include "coredcc/lib/attachment.h"
@@ -14,6 +15,8 @@
 #include "coredcc/lib/type_names.h"
 #include "coredcc/props/def_data.h"
 
+#include "litestl/io/record_value.h"
+
 #include <string>
 #include <utility>
 
@@ -24,12 +27,29 @@ namespace io = litestl::io;
 
 namespace {
 
+/* Whether `def`'s field type is the field's. A pointer's `type` meta names its target, or
+ * gives its raw id when the writer knew no name: one or the other. */
+bool typeFits(const Runtime &rt, const NameTable *names, const PropertyDef &def, io::FieldType type)
+{
+  for (const bool byId : {false, true}) {
+    io::RecordType mine;
+    if (detail::defFieldType(detail::TypeNames{rt, names, byId}, def, mine) &&
+        io::sameType(mine.field(0).type(), type))
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* A def is 680 bytes, and a meta's value may be large: both off the stack. */
 FieldDefInfo defOf(const Runtime &rt, io::Field f, NameTable *names)
 {
   FieldDefInfo out;
   out.name = lsString(f.name());
-  out.laterType = detail::fmap::formOf(f.type()) != 0;
+  const uint8_t form = detail::fmap::formOf(f.type());
+  out.laterType = form == 1;
+  out.namedEntry = form == 2;
   const std::span<const uint8_t> meta = f.meta();
   if (meta.empty()) {
     out.why = Status::error(StatusCode::NotFound,
@@ -52,7 +72,27 @@ FieldDefInfo defOf(const Runtime &rt, io::Field f, NameTable *names)
                             ("'" + std::string(f.name()) + "': its definition is of another name").c_str());
     return out;
   }
+  if (form == 0 && !typeFits(rt, names, **def, f.type())) {
+    out.why = Status::error(StatusCode::InvalidArgument,
+                            ("'" + std::string(f.name()) + "': its definition, a " +
+                             propKindName((*def)->kind()) + ", isn't of the field's type")
+                                .c_str());
+    return out;
+  }
   out.def = std::make_shared<const PropertyDef>(std::move(**def));
+  return out;
+}
+
+/* fieldDefs into a table of the call's own: the Library's fileNames() stays as it was. */
+Vector<FieldDefInfo> ownFieldDefs(const Runtime &rt, const PayloadSchema &schema)
+{
+  auto names = std::make_shared<NameTable>();
+  Vector<FieldDefInfo> out = fieldDefs(rt, schema, names.get());
+  if (names->bytes() > 0) {
+    for (FieldDefInfo &d : out) {
+      d.names = names;
+    }
+  }
   return out;
 }
 
@@ -133,23 +173,27 @@ Result<Vector<FieldDefInfo>> payloadFieldDefs(Library &lib, const BlockPayload &
     return Status::error(StatusCode::Unsupported,
                          "the payload has no schema: it is named entries (BlockReader::entries)");
   }
-  return fieldDefs(lib.runtime(), *payload.schema, &lib.fileNames());
+  return ownFieldDefs(lib.runtime(), *payload.schema);
 }
 
-Result<PropValue> readPayloadFields(Library &lib, const BlockPayload &payload, uint64_t budget)
+Result<FieldValues> readPayloadFields(Library &lib, const BlockPayload &payload, uint64_t budget)
 {
-  Result<Vector<FieldDefInfo>> defs = payloadFieldDefs(lib, payload);
-  CDCC_TRY(defs.status());
+  if (!payload.schema) {
+    return Status::error(StatusCode::Unsupported,
+                         "the payload has no schema: it is named entries (BlockReader::entries)");
+  }
+  auto names = std::make_shared<NameTable>();
+  const Vector<FieldDefInfo> defs = fieldDefs(lib.runtime(), *payload.schema, names.get());
   Result<FieldLayout> layout = pointerLayout(lib.runtime());
   CDCC_TRY(layout.status());
   Vector<const PropertyDef *> byIndex;
-  for (const FieldDefInfo &d : *defs) {
+  for (const FieldDefInfo &d : defs) {
     byIndex.append(d.def.get());
   }
   uint64_t left = budget;
   detail::FieldRead c{
       lib.runtime(),
-      &lib.fileNames(),
+      names.get(),
       std::span<const RefCell>(payload.refs.data(), payload.refs.size()),
       [&left](uint64_t n) {
         if (n > left) {
@@ -172,33 +216,42 @@ Result<PropValue> readPayloadFields(Library &lib, const BlockPayload &payload, u
     return c.status;
   }
   Vector<PropValue::Field> fields;
+  FieldValues out;
   for (int i = 0; i < int(values.size()); i++) {
     if (values[i].isUndefined()) {
       continue;
     }
     PropValue v = std::move(values[i]);
+    bool typed = false;
     if (const PropertyDef *def = byIndex[i]) {
-      Result<PropValue> typed = coerce(lib.runtime(), *def, v);
-      if (typed.ok() && detail::keptValue(v, *typed)) {
-        v = std::move(*typed);
+      Result<PropValue> t = coerce(lib.runtime(), *def, v);
+      typed = t.ok() && detail::keptValue(v, *t);
+      if (typed) {
+        v = std::move(*t);
       }
     }
-    const litestl::util::string &name = (*defs)[i].name;
+    const litestl::util::string &name = defs[i].name;
     int at = -1;
     for (int j = 0; j < int(fields.size()); j++) {
       at = fields[j].name == name ? j : at;
     }
     if (at >= 0) {
       fields[at].value = std::move(v); /* a name twice: the last */
+      out.typed[at] = typed;
     } else {
       fields.append(PropValue::Field{name, std::move(v)});
+      out.typed.append(typed);
     }
   }
-  Result<PropValue> out = PropValue::makeStruct(std::move(fields));
-  if (!out.ok()) {
+  Result<PropValue> made = PropValue::makeStruct(std::move(fields));
+  if (!made.ok()) {
     return Status::error(StatusCode::InvalidArgument,
-                         (std::string("the fields can't be a struct value: ") + out.status().message())
+                         (std::string("the fields can't be a struct value: ") + made.status().message())
                              .c_str());
+  }
+  out.fields = std::move(made).value();
+  if (names->bytes() > 0) {
+    out.names = std::move(names);
   }
   return out;
 }
@@ -218,14 +271,14 @@ attachmentFieldDefs(Library &lib, BlockHandle h, std::string_view typeName)
   return payloadFieldDefs(lib, *p);
 }
 
-Result<PropValue> readFields(Library &lib, BlockHandle h, uint64_t budget)
+Result<FieldValues> readFields(Library &lib, BlockHandle h, uint64_t budget)
 {
   Result<BlockPayload> p = blockPayload(lib, h);
   CDCC_TRY(p.status());
   return readPayloadFields(lib, *p, budget);
 }
 
-Result<PropValue>
+Result<FieldValues>
 readAttachmentFields(Library &lib, BlockHandle h, std::string_view typeName, uint64_t budget)
 {
   Result<BlockPayload> p = attachmentPayload(lib, h, typeName);
@@ -238,7 +291,7 @@ Vector<FieldDefInfo> BlockReader::fieldDefs() const
   if (!payload_.schema) {
     return {};
   }
-  return coredcc::fieldDefs(lib_.runtime(), *payload_.schema, &lib_.fileNames());
+  return ownFieldDefs(lib_.runtime(), *payload_.schema);
 }
 
 } // namespace coredcc

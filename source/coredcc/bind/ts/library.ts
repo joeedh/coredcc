@@ -131,19 +131,43 @@ export interface PlaceholderEntry extends BlockEntry {
   /** The block's attachments whose type isn't registered. */
   attachments: {type: string; kit: string | null; kitVersion: number | null}[]
 }
-/** The blocks a kit that isn't loaded would read, and the kit each needs. */
-export function listPlaceholders(ctx: Context): PlaceholderEntry[] {
+/** What `listPlaceholders` gives. */
+export interface PlaceholderList {
+  entries: PlaceholderEntry[]
+  /** More blocks than the 10,000 listed matched: the rest are left out. */
+  truncated: boolean
+}
+/** The blocks a kit that isn't loaded would read, and the kit each needs: the first 10,000. */
+export function listPlaceholders(ctx: Context): PlaceholderList {
   return JSON.parse(take(cd.listPlaceholders(ctx), (json) => json))
 }
-/**
- * A block's payload's fields, read without its provider (lib/read_fields.h): an object of the
- * fields, each typed by the def the file carries. `attachment`: of the block's attachment of that type.
- * Fails with Unsupported for a payload of named entries.
- */
-export function readFields(ctx: Context, block: string, attachment = ''): Value {
-  return take(cd.readFields(ctx, block, attachment), (v) => toJs(ctx, v))
+/** What `readFields` gives. */
+export interface FieldValues {
+  /** The fields with a value, by name. */
+  fields: Record<string, unknown>
+  /**
+   * Per name in `fields`: true when the value is what its def takes it as, false when it is
+   * the value as stored, because the field has no def or its def would change it. A stored
+   * value is an Int, Float, String (an enum's key), array or object, never a def's type.
+   */
+  typed: Record<string, boolean>
 }
-/** A field's def as the file carries it: `def` is a property's meta (`propertyMeta`), null with `why`. */
+/**
+ * A block's payload's fields, read without its provider (lib/read_fields.h), each typed by the
+ * def the file carries where it can be. `attachment`: of the block's attachment of that type.
+ * Fails with Unsupported for a payload of named entries.
+ *
+ * An Enum or Flags arrives as script values of a def do: a static enum (one whose items the def
+ * lists) as its number, and a dynamic one (items a kit's hook adds at run time, which a file
+ * can't carry) as its key, a string, also when typed.
+ */
+export function readFields(ctx: Context, block: string, attachment = ''): FieldValues {
+  return take(cd.readFields(ctx, block, attachment), (v) => toJs(ctx, v)) as unknown as FieldValues
+}
+/**
+ * A field's def as the file carries it: `def` is a property's meta (`propertyMeta`), null with
+ * `why`. A pointer's `target` is named even when no kit here registers the struct.
+ */
 export interface FieldDef {
   name: string
   def: Record<string, unknown> | null
@@ -152,6 +176,8 @@ export interface FieldDef {
   ignored: boolean
   /** Of a type a later build wrote: readFields leaves its value out. */
   laterType: boolean
+  /** A named entry kept whole (one the writer couldn't type): readFields leaves its value out. */
+  namedEntry: boolean
 }
 /** The defs of a block's payload's fields, as its file carries them. */
 export function fieldDefs(ctx: Context, block: string, attachment = ''): FieldDef[] {

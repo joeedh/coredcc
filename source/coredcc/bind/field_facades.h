@@ -12,26 +12,29 @@
 namespace coredcc::script {
 
 /**
- * The document's placeholders whose type isn't registered, as JSON: `[{block, name, type,
- * kit, kitVersion, attachments: [{type, kit, kitVersion}]}]`. `kit` is the kit the file said
- * the type comes from (lib/file_kits.h), or null when it said none; `attachments` are the
- * block's attachments whose type isn't registered. A live block with such an attachment is
- * listed too, with `type` its own. The first 10,000.
+ * The document's placeholders whose type isn't registered, as JSON: `{entries: [{block,
+ * name, type, placeholder, kit, kitVersion, attachments: [{type, kit, kitVersion}]}],
+ * truncated}`. `kit` is the kit the file said the type comes from (lib/file_kits.h
+ * fileKitOf), or null when it said none; `attachments` are the block's attachments whose
+ * type isn't registered. A live block with such an attachment is listed too, with `type`
+ * its own. The first 10,000: `truncated` is true when there were more.
  */
 StringResult listPlaceholders(Context &ctx);
 
 /**
  * readFields (lib/read_fields.h) of the block whose id text (api/ref_text.h) is `block`, or
- * of its attachment of type `attachment` when that isn't empty: a struct value. NotFound
- * for no such block or attachment.
+ * of its attachment of type `attachment` when that isn't empty: a struct value of `fields`
+ * (FieldValues::fields) and `typed`, a struct value of a Bool per member of `fields`, true
+ * when it is its def's value and false when it is the value as stored. NotFound for no such
+ * block or attachment.
  */
 ValueResult readFields(Context &ctx, const string &block, const string &attachment);
 
 /**
- * fieldDefs of the same, as JSON: `[{name, def, why, ignored, laterType}]`, where `def` is
- * an object of `kind` (propKindName) and what bind/meta.h's writePropertyMeta writes (null
- * when there is none) and `why` is the
- * reason there is none, as `{code, message}`, or null.
+ * fieldDefs of the same, as JSON: `[{name, def, why, ignored, laterType, namedEntry}]`,
+ * where `def` is an object of `kind` (propKindName) and what bind/meta.h's writePropertyMeta
+ * writes, a target named by the Runtime or by the read's own names (null when there is no
+ * def), and `why` is the reason there is none, as `{code, message}`, or null.
  */
 StringResult fieldDefs(Context &ctx, const string &block, const string &attachment);
 
