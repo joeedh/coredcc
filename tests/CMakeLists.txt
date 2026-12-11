@@ -111,6 +111,9 @@ coredcc_test(test_lib_adopt SOURCES lib/test_adopt.cc DEPS coredcc_lib)
 coredcc_test(test_lib_library_hostile SOURCES lib/test_library_hostile.cc DEPS coredcc_lib)
 coredcc_test(test_lib_relations_index SOURCES lib/test_relations_index.cc DEPS coredcc_lib)
 coredcc_test(test_lib_payload_schema SOURCES lib/test_payload_schema.cc DEPS coredcc_lib)
+coredcc_test(test_lib_fields SOURCES lib/test_fields.cc DEPS coredcc_lib)
+coredcc_test(test_lib_fields_unread SOURCES lib/test_fields_unread.cc DEPS coredcc_lib)
+coredcc_test(test_lib_fields_hostile SOURCES lib/test_fields_hostile.cc DEPS coredcc_lib)
 coredcc_test(test_lib_payload_schema_hostile SOURCES lib/test_payload_schema_hostile.cc
   DEPS coredcc_lib)
 # The version 1 fixture (tests/fixtures/README.md) is compiled in as bytes: the WASM tests

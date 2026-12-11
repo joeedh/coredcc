@@ -1,0 +1,240 @@
+/* Payloads of fields across saves (plan A5 §4.5 and §5, stage F2): unread fields with
+ * references survive two saves, a duplicate and an append; a newer build's field of
+ * another type comes back to it; a Ref whose row a save nulled; a list of 1,000 pointers;
+ * two blocks whose unread fields differ have two schemas. */
+#include "coredcc/lib/block_io.h"
+#include "coredcc/lib/duplicate.h"
+
+#include "fields_fixture.h"
+
+#include <cstring>
+
+test_init;
+
+using namespace fields_test;
+
+namespace {
+
+/* The newer build's defs: everyKind, with `extra` (a pointer) and `more` (a list of them),
+ * which this build doesn't have. */
+Vector<PropertyDef> newer()
+{
+  Vector<PropertyDef> d = everyKind();
+  d.append(optPointer("extra"));
+  d.append(PropertyDef::listProp("more", optPointer("m")));
+  return d;
+}
+
+const BlockEntry *unreadOf(FldWorld &w, BlockHandle h, const char *name)
+{
+  for (const BlockEntry &e : w.f(h).unread) {
+    if (strcmp(e.name.c_str(), name) == 0) {
+      return &e;
+    }
+  }
+  return nullptr;
+}
+
+/* Saves `from` and loads it into a new world with `defs`. */
+std::unique_ptr<FldWorld> reload(FldWorld &from, Vector<PropertyDef> defs)
+{
+  const Bytes file = from.save();
+  auto to = std::make_unique<FldWorld>(std::move(defs));
+  LoadReport report;
+  const Status s = to->load(file, &report);
+  if (!s.ok() || report.issues.total != 0) {
+    fprintf(stderr, "load: %s\n%s", s.message(), issueText(report.issues).c_str());
+  }
+  test_assert(s.ok() && report.issues.total == 0);
+  return to;
+}
+
+} // namespace
+
+static void test_unread_survives()
+{
+  /* A newer build saves a block whose extra fields point at a and b. */
+  FldWorld n(newer());
+  const BlockHandle a = n.doc(1, "a"), b = n.doc(2, "b");
+  const BlockHandle h = n.make("h");
+  n.root(h);
+  n.set(h, "count", PropValue::ofInt(5));
+  n.set(h, "extra", pointerTo(n.id(a)));
+  n.set(h, "more", list({pointerTo(n.id(b)), PropValue(), pointerTo(n.id(a))}));
+  const BlockId id = n.id(h), ida = n.id(a), idb = n.id(b);
+
+  /* This build loads it: the two fields are unread, their rows the block's. */
+  std::unique_ptr<FldWorld> o = reload(n, everyKind());
+  const BlockHandle oh = o->lib.find(id);
+  test_assert(oh && o->get(oh, "count") == PropValue::ofInt(5));
+  const BlockEntry *extra = unreadOf(*o, oh, "extra");
+  const BlockEntry *more = unreadOf(*o, oh, "more");
+  test_assert(extra && more && o->f(oh).unread.size() == 2);
+  test_assert(extra->refs.size() == 1 && extra->refs[0].target == ida);
+  test_assert(more->refs.size() == 2 && more->refs[0].target == idb && more->refs[1].target == ida);
+  test_assert(o->lib.usersOf(o->lib.find(ida)).size() == 1 &&
+              o->lib.usersOf(o->lib.find(idb)).size() == 1);
+
+  /* Saved twice by this build, and the newer build has its values back. */
+  std::unique_ptr<FldWorld> o2 = reload(*o, everyKind());
+  std::unique_ptr<FldWorld> back = reload(*o2, newer());
+  const BlockHandle bh = back->lib.find(id);
+  test_assert(bh && back->f(bh).unread.size() == 0);
+  test_assert(back->get(bh, "extra") == n.get(h, "extra"));
+  test_assert(back->get(bh, "more") == n.get(h, "more"));
+
+  /* A duplicate of the block and of a: the copy's unread row points at a's copy. */
+  const BlockHandle oa = o->lib.find(ida);
+  const BlockHandle pair[] = {oh, oa};
+  Result<IdMap> map = duplicateBlocks(o->lib, pair);
+  test_assert(map.ok());
+  const BlockHandle copy = o->lib.find(map->find(id));
+  test_assert(copy && unreadOf(*o, copy, "extra"));
+  test_assert(unreadOf(*o, copy, "extra")->refs[0].target == map->find(ida));
+  test_assert(unreadOf(*o, copy, "more")->refs[0].target == idb);
+  test_assert(unreadOf(*o, copy, "more")->refs[1].target == map->find(ida));
+
+  /* An append into a library that has these ids: new ids, and the rows follow them. */
+  const Bytes file = o->save();
+  Result<AppendResult> appended = o->append(file);
+  test_assert(appended.ok());
+  const BlockHandle ah = o->lib.find(appended->ids.find(id));
+  test_assert(ah && ah != oh && unreadOf(*o, ah, "extra"));
+  test_assert(unreadOf(*o, ah, "extra")->refs[0].target == appended->ids.find(ida));
+  test_assert(unreadOf(*o, ah, "more")->refs[0].target == appended->ids.find(idb));
+  /* And the newer build reads the appended copy's fields. */
+  std::unique_ptr<FldWorld> later = reload(*o, newer());
+  const BlockHandle lh = later->lib.find(appended->ids.find(id));
+  test_assert(lh && later->get(lh, "extra") == pointerTo(appended->ids.find(ida)));
+  test_assert(o->valid());
+}
+
+/* A newer build changed `size` from a Float to a struct. This build keeps that unread; the
+ * user sets `size` here as a Float; both are written; the newer build gets its struct
+ * and keeps the Float unread, and this build its Float. */
+static void test_newer_type()
+{
+  Vector<PropertyDef> nd;
+  for (const PropertyDef &d : everyKind()) {
+    if (strcmp(d.apiName().c_str(), "size") != 0) {
+      nd.append(d);
+    }
+  }
+  Vector<PropertyDef> sz;
+  sz.append(PropertyDef::floatProp("w"));
+  sz.append(PropertyDef::floatProp("h"));
+  nd.append(PropertyDef::structProp("size", std::move(sz)));
+  FldWorld n(std::move(nd));
+  const BlockHandle h = n.make("h");
+  n.root(h);
+  const PropValue big = structOf({{"w", PropValue::ofFloat(3)}, {"h", PropValue::ofFloat(4)}});
+  n.set(h, "size", big);
+  const BlockId id = n.id(h);
+  Vector<PropertyDef> newDefs;
+  for (int i = 0; i < n.fld.layout.size(); i++) {
+    newDefs.append(n.fld.layout.def(i));
+  }
+
+  std::unique_ptr<FldWorld> o = reload(n, everyKind());
+  const BlockHandle oh = o->lib.find(id);
+  test_assert(oh && !o->isSet(oh, "size") && unreadOf(*o, oh, "size"));
+  o->set(oh, "size", PropValue::ofFloat(2.5));
+  Result<BlockPayload> p = writePayload(o->lib, oh);
+  test_assert(p.ok() && p->schema->type().fieldCount() == int(everyKind().size()) + 1);
+
+  std::unique_ptr<FldWorld> back = reload(*o, std::move(newDefs));
+  const BlockHandle bh = back->lib.find(id);
+  test_assert(bh && back->get(bh, "size") == big);
+  test_assert(back->f(bh).unread.size() == 1 && unreadOf(*back, bh, "size"));
+  /* This build, again: its Float, and the struct kept. */
+  std::unique_ptr<FldWorld> again = reload(*o, everyKind());
+  const BlockHandle ah = again->lib.find(id);
+  test_assert(ah && again->get(ah, "size") == PropValue::ofFloat(2.5));
+  test_assert(again->f(ah).unread.size() == 1);
+}
+
+/* A pointer into a block the save doesn't write: its row is null, and the read gives an
+ * absent value, at top level and as a list's item. */
+static void test_nulled_row()
+{
+  FldWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  const Result<BlockHandle> gone = w.doc(2, "gone");
+  const BlockHandle h = w.make("h");
+  w.root(h);
+  w.set(h, "target", pointerTo(w.id(*gone)));
+  w.set(h, "links", list({pointerTo(w.id(a)), pointerTo(w.id(*gone)), pointerTo(w.id(a))}));
+  const BlockId id = w.id(h);
+  /* Deleted by the user, so a save nulls the rows that point at it. */
+  test_assert(w.lib.markDeleted(*gone).ok());
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok() && p->refs.size() == 4);
+  std::unique_ptr<FldWorld> r = reload(w, everyKind());
+  const BlockHandle rh = r->lib.find(id);
+  test_assert(rh && r->get(rh, "target").isUndefined());
+  const PropValue links = r->get(rh, "links");
+  test_assert(links.listSize() == 3 && links.listItem(1).isUndefined());
+  test_assert(links.listItem(0) == pointerTo(w.id(a)) && links.listItem(2) == pointerTo(w.id(a)));
+  test_assert(r->f(rh).unread.size() == 0);
+}
+
+/* A list of 1,000 pointers keeps its targets, in order. */
+static void test_thousand_pointers()
+{
+  FldWorld w;
+  Vector<BlockId> ids;
+  for (int i = 0; i < 50; i++) {
+    ids.append(w.id(w.doc(uint64_t(100 + i), ("d" + std::to_string(i)).c_str())));
+  }
+  Vector<PropValue> items;
+  for (int i = 0; i < 1000; i++) {
+    items.append(pointerTo(ids[(i * 7) % 50], i % 3 ? "verts" : "faces"));
+  }
+  const BlockHandle h = w.make("h");
+  w.root(h);
+  w.set(h, "links", PropValue::ofList(items));
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok() && p->refs.size() == 1000);
+  const BlockId id = w.id(h);
+  for (const Shape read : {Shape::Fields, Shape::View}) {
+    std::unique_ptr<FldWorld> r = std::make_unique<FldWorld>();
+    r->fld.read = read;
+    LoadReport report;
+    test_assert(r->load(w.save(), &report).ok() && report.issues.total == 0);
+    const BlockHandle rh = r->lib.find(id);
+    test_assert(rh && r->get(rh, "links") == PropValue::ofList(items));
+  }
+}
+
+/* §5: two blocks of one type whose unread fields differ have two schemas in the file, and
+ * both load. */
+static void test_two_schemas()
+{
+  FldWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  const BlockHandle x = w.make("x"), y = w.make("y");
+  w.root(x);
+  w.root(y);
+  w.f(x).unread.append(entryOf("old", pointerTo(w.id(a))));
+  w.f(y).unread.append(entryOf("older", PropValue::ofInt(3)));
+  w.lib.noteRefsChanged();
+  Result<BlockPayload> px = writePayload(w.lib, x), py = writePayload(w.lib, y);
+  test_assert(px.ok() && py.ok() && !sameSchema(px->schema, py->schema));
+  test_assert(!sameSchema(px->schema, w.fld.layout.schema()));
+  std::unique_ptr<FldWorld> r = reload(w, everyKind());
+  test_assert(unreadOf(*r, r->lib.find(w.id(x)), "old")->refs[0].target == w.id(a));
+  /* Read from a schema, an unread field is kept as its bytes, not as a value. */
+  test_assert(unreadOf(*r, r->lib.find(w.id(y)), "older")->unknownTag == kKeptFieldTag);
+  /* Saved again, the same bytes. */
+  test_assert(sameBytes(w.save(), r->save()));
+}
+
+int main()
+{
+  test_unread_survives();
+  test_newer_type();
+  test_nulled_row();
+  test_thousand_pointers();
+  test_two_schemas();
+  return test_end();
+}
