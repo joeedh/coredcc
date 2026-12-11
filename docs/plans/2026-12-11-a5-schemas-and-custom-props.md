@@ -1,7 +1,8 @@
 # A5: the serializer in litestl, schemas in library files, and custom properties (2026-12-11)
 
 - **Status:** draft 4, after three pressure tests (§11). The owner answered every question of §10 on
-  2026-12-11. F0 is done ("F0 results", at the end). L1 is merged (litestl PR #46; "L1 results", at the end). U1 is being built, and L2 is next.
+  2026-12-11. F0, L1, U1 and F1 are done, each with a results section at the end, and L2 is merged in litestl (PR #47).
+  F2 and L3 are next.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
@@ -1107,3 +1108,33 @@ file system, no threads, and only small in-memory files.
 - **MSVC and both WASM presets were not built locally for this stage.** Their build trees are 5 to 10 GB
   each, and C: was close to full while other worktrees built. A `native-msvc-release` run was stopped at
   1 GB free and its tree deleted. CI builds all of them on the merge.
+
+## L2 results
+
+litestl PR #47, merged 2026-12-11. `io/record_value.h` has the tree and `matchFields`;
+`documentation/serialization.md` describes the format's use.
+
+**Where L2 filled in §4.2:**
+- **`io::Value`** reads and writes back the same bytes for every kind, with a field of a later type kept as
+  its bytes, its `Ref` count and its first `Ref`. `writeValue` refuses a tree that doesn't fit the type, a
+  value out of its kind's range among them.
+- **References when a tree is written:** the writer calls back with each run of `Ref`s, by the ordinals the
+  tree holds, in write order. A client that edited the tree builds its new table from those calls. A `Ref`
+  the client added carries a handle from 2^32 up, which no old row has. The calls come before the write is
+  known to succeed, so a failed write's table is thrown away.
+- **`matchFields`** answers, per field of the file: the program's field, whether an alias matched, whether
+  the two field types are the same bytes, and whether their `meta` is. A name beats an alias; the first
+  alias given wins; a name the program holds twice resolves to the last. It matches top-level fields only:
+  a client calls it again for the fields of a `Struct`. Two fields of the file with different names can map
+  to one field of the program (a name and its former name), which §4.5's rule for a name twice must cover.
+- **Memory:** `readValue` charges what it allocates before allocating, without the allocator's own headers,
+  so real use can reach about twice the budget for many small items. An input byte can ask for about 650
+  bytes at most.
+
+**Review:** the automatic review found nothing. A fresh agent found that the writer truncated out-of-range
+values silently, that moving a child into its parent read freed memory, and that `matchFields` was quadratic
+in a hostile type's fields. All were fixed with tests before the merge.
+
+**Also merged, litestl PR #48:** `Vector::contract()` assigned into memory that held no objects, and copy
+assignment destroyed its elements twice when it had to grow. U1 met the first in a release build and works
+around it (`docs/debugging.md`); the workaround can go once the pin has the fix.
