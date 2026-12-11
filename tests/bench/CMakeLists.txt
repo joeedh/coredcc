@@ -62,3 +62,10 @@ endif()
 add_custom_target(benchmarks)
 add_dependencies(benchmarks bench_bvh bench_custom bench_drive bench_files bench_geometry bench_graph bench_scene
   bench_scene_commands bench_tool_drag bench_values)
+
+add_executable(bench_objects EXCLUDE_FROM_ALL bench_objects.cc)
+target_link_libraries(bench_objects PRIVATE coredcc_scene coredcc_command)
+coredcc_target_flags(bench_objects)
+if(EMSCRIPTEN)
+  target_link_options(bench_objects PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
+endif()
