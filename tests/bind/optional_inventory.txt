@@ -19,11 +19,11 @@ input core.block.unlinkRef.index Int required
 input core.customProperty.add.block Pointer->* required
 input core.customProperty.add.default String optional
 input core.customProperty.add.description String optional
+input core.customProperty.add.hardMax Float optional
+input core.customProperty.add.hardMin Float optional
 input core.customProperty.add.itemKind Enum optional
 input core.customProperty.add.items List optional
 input core.customProperty.add.kind Enum required
-input core.customProperty.add.max Float optional
-input core.customProperty.add.min Float optional
 input core.customProperty.add.name String required
 input core.customProperty.add.optional Bool optional
 input core.customProperty.add.softMax Float optional

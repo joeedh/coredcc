@@ -273,7 +273,7 @@ static void test_add_inputs()
     test_assert(!d.rt.hasStickyError() && d.history->size() == steps);
   };
   refused("a b", "INT", {}, "identifier");
-  refused("s", "STRING", {{"min", PropValue::ofFloat(0)}}, "min: only for a numeric kind");
+  refused("s", "STRING", {{"hardMin", PropValue::ofFloat(0)}}, "hardMin: only for a numeric kind");
   refused("s", "STRING", {{"unit", str("LENGTH")}}, "unit: only for a numeric kind");
   refused("f", "FLOAT", {{"optional", PropValue::ofBool(true)}, {"default", str("1")}},
           "default: an Optional property has no default");
@@ -284,17 +284,17 @@ static void test_add_inputs()
   refused("i", "INT", {{"itemKind", str("INT")}}, "only a LIST");
   refused("f", "FLOAT", {{"default", str("abc")}}, "default:");
   refused("f", "FLOAT", {{"default", str("1 2")}}, "default:");
-  refused("f", "FLOAT", {{"min", PropValue::ofFloat(2)}, {"max", PropValue::ofFloat(1)}},
+  refused("f", "FLOAT", {{"hardMin", PropValue::ofFloat(2)}, {"hardMax", PropValue::ofFloat(1)}},
           "hard range is empty");
   /* A default the hard range would clamp is refused, as CustomProperties::add refuses the
    * same def: of a Float, an Int, a vector's component and a list's item. */
   const char *outside = "default: outside the range";
-  refused("f", "FLOAT", {{"max", PropValue::ofFloat(1)}, {"default", str("5")}}, outside);
-  refused("i", "INT", {{"min", PropValue::ofFloat(0)}, {"default", str("-3")}}, outside);
-  refused("v", "VEC3", {{"max", PropValue::ofFloat(1)}, {"default", str("(0, 2, 0)")}}, outside);
+  refused("f", "FLOAT", {{"hardMax", PropValue::ofFloat(1)}, {"default", str("5")}}, outside);
+  refused("i", "INT", {{"hardMin", PropValue::ofFloat(0)}, {"default", str("-3")}}, outside);
+  refused("v", "VEC3", {{"hardMax", PropValue::ofFloat(1)}, {"default", str("(0, 2, 0)")}}, outside);
   refused("l",
           "LIST",
-          {{"itemKind", str("FLOAT")}, {"max", PropValue::ofFloat(1)}, {"default", str("[0.5, 2]")}},
+          {{"itemKind", str("FLOAT")}, {"hardMax", PropValue::ofFloat(1)}, {"default", str("[0.5, 2]")}},
           outside);
   test_assert(CustomProperties::add(*d.lib,
                                     d.object_,
@@ -306,8 +306,8 @@ static void test_add_inputs()
   d.add(d.object_,
         "angle",
         "FLOAT",
-        {{"min", PropValue::ofFloat(0)},
-         {"max", PropValue::ofFloat(1)},
+        {{"hardMin", PropValue::ofFloat(0)},
+         {"hardMax", PropValue::ofFloat(1)},
          {"softMax", PropValue::ofFloat(0.5)},
          {"step", PropValue::ofFloat(0.1)},
          {"subtype", str("ANGLE")},
@@ -331,7 +331,7 @@ static void test_add_inputs()
         "weights",
         "LIST",
         {{"itemKind", str("FLOAT")},
-         {"max", PropValue::ofFloat(1)},
+         {"hardMax", PropValue::ofFloat(1)},
          {"default", str("[0.5, 1]")}});
   test_assert(d.read(d.at("weights")) ==
               PropValue::ofList({PropValue::ofFloat(0.5), PropValue::ofFloat(1)}));

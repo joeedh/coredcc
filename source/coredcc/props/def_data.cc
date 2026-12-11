@@ -27,8 +27,6 @@ using litestl::util::Vector;
 
 namespace {
 
-constexpr double kInf = std::numeric_limits<double>::infinity();
-
 /* The parts' names: the format. */
 namespace part {
 constexpr const char *kKind = "kind", *kName = "name", *kUiName = "uiName",
@@ -46,24 +44,18 @@ constexpr const char *kIconsOnly = "iconsOnly", *kExpand = "expand",
                      *kMultiline = "multiline", *kSlider = "slider";
 } // namespace part
 
-constexpr PropAccess kKnownAccess = PropAccess(0x7f);
-
-const char *sliderName(SliderStyle s)
+int64_t formatPrecision(PropKind kind)
 {
-  switch (s) {
-  case SliderStyle::Default:
-    return "Default";
-  case SliderStyle::Slider:
-    return "Slider";
-  case SliderStyle::Number:
-    return "Number";
-  }
-  return "Default";
+  return kind == PropKind::Int ? defdata::kIntPrecision : defdata::kPrecision;
 }
 
-int defaultPrecision(PropKind kind)
+uint64_t accessBits(PropAccess a)
 {
-  return kind == PropKind::Int ? 0 : 3;
+  uint64_t bits = 0;
+  for (const defdata::AccessBit &b : defdata::kAccessBits) {
+    bits |= hasFlag(a, b.flag) ? b.bit : 0;
+  }
+  return bits;
 }
 
 /* Bitwise, so that -0.0 and 0.0 differ, as PropValue compares them. */
@@ -129,7 +121,7 @@ Result<PropValue> itemsValue(const EnumMeta &m)
     Out o;
     o.add(part::kKey, PropValue::ofString(it.key.c_str()));
     o.add(part::kValue, PropValue::ofInt(it.value));
-    if (!(it.uiName == lsString(uiNameFromApiName(it.key.c_str())))) {
+    if (!(it.uiName == it.key)) {
       o.add(part::kUiName, PropValue::ofString(it.uiName.c_str()));
     }
     o.text(part::kDescription, it.description);
@@ -144,17 +136,17 @@ Result<PropValue> itemsValue(const EnumMeta &m)
 Result<PropValue> toValue(const PropertyDef &def, const Runtime &rt, const NameTable *names)
 {
   Out o;
-  o.add(part::kKind, PropValue::ofString(propKindName(def.kind())));
+  o.add(part::kKind, PropValue::ofString(defdata::kindKey(def.kind())));
   o.add(part::kName, PropValue::ofString(def.apiName().c_str()));
-  if (!(def.uiName() == lsString(uiNameFromApiName(def.apiName().c_str())))) {
+  if (!(def.uiName() == def.apiName())) {
     o.add(part::kUiName, PropValue::ofString(def.uiName().c_str()));
   }
   o.text(part::kDescription, def.description());
   o.text(part::kIcon, def.icon());
   if (def.subtype() != PropSubtype::None) {
-    o.add(part::kSubtype, PropValue::ofString(propSubtypeName(def.subtype())));
+    o.add(part::kSubtype, PropValue::ofString(defdata::subtypeKey(def.subtype())));
   }
-  o.integer(part::kAccess, int64_t(def.access()), 0);
+  o.integer(part::kAccess, int64_t(accessBits(def.access())), 0);
   const PropUi &ui = def.ui();
   if (ui.iconsOnly || ui.expand || ui.multiline || ui.slider != SliderStyle::Default) {
     Out u;
@@ -168,7 +160,7 @@ Result<PropValue> toValue(const PropertyDef &def, const Runtime &rt, const NameT
       u.add(part::kMultiline, PropValue::ofBool(true));
     }
     if (ui.slider != SliderStyle::Default) {
-      u.add(part::kSlider, PropValue::ofString(sliderName(ui.slider)));
+      u.add(part::kSlider, PropValue::ofString(defdata::sliderKey(ui.slider)));
     }
     Result<PropValue> v = u.take();
     CDCC_TRY(v.status());
@@ -185,14 +177,14 @@ Result<PropValue> toValue(const PropertyDef &def, const Runtime &rt, const NameT
     o.add(part::kDynamic, PropValue::ofBool(true));
   }
   if (const NumericMeta *m = def.numeric()) {
-    o.number(part::kHardMin, m->hardMin, -kInf);
-    o.number(part::kHardMax, m->hardMax, kInf);
-    o.number(part::kSoftMin, m->softMin, -kInf);
-    o.number(part::kSoftMax, m->softMax, kInf);
-    o.number(part::kStep, m->step, 0.0);
-    o.integer(part::kPrecision, m->precision, defaultPrecision(def.kind()));
+    o.number(part::kHardMin, m->hardMin, defdata::kHardMin);
+    o.number(part::kHardMax, m->hardMax, defdata::kHardMax);
+    o.number(part::kSoftMin, m->softMin, defdata::kSoftMin);
+    o.number(part::kSoftMax, m->softMax, defdata::kSoftMax);
+    o.number(part::kStep, m->step, defdata::kStep);
+    o.integer(part::kPrecision, m->precision, formatPrecision(def.kind()));
     if (m->unit != UnitFamily::None) {
-      o.add(part::kUnit, PropValue::ofString(unitFamilyName(m->unit)));
+      o.add(part::kUnit, PropValue::ofString(defdata::unitKey(m->unit)));
     }
     o.text(part::kDisplayUnit, m->displayUnit);
   }
@@ -202,7 +194,7 @@ Result<PropValue> toValue(const PropertyDef &def, const Runtime &rt, const NameT
     o.add(part::kItems, std::move(*items));
   }
   if (const StringMeta *m = def.stringMeta()) {
-    o.integer(part::kMaxLength, m->maxLength, 0);
+    o.integer(part::kMaxLength, m->maxLength, defdata::kMaxLength);
   }
   if (const TargetMeta *m = def.target(); m && m->target) {
     o.add(part::kTarget, targetValue(m->target, rt, names));
@@ -213,8 +205,8 @@ Result<PropValue> toValue(const PropertyDef &def, const Runtime &rt, const NameT
       CDCC_TRY(item.status());
       o.add(part::kItem, std::move(*item));
     }
-    o.integer(part::kMinCount, m->minCount, 0);
-    o.integer(part::kMaxCount, m->maxCount, int64_t(kListMaxItems));
+    o.integer(part::kMinCount, m->minCount, defdata::kMinCount);
+    o.integer(part::kMaxCount, m->maxCount, defdata::kMaxCount);
   }
   if (const StructMeta *m = def.structMeta()) {
     Vector<PropValue> fields;
@@ -228,7 +220,7 @@ Result<PropValue> toValue(const PropertyDef &def, const Runtime &rt, const NameT
     o.add(part::kFields, std::move(*list));
   }
   if (const BytesMeta *m = def.bytesMeta()) {
-    o.integer(part::kMaxSize, m->maxSize, int64_t(kBytesMaxSize));
+    o.integer(part::kMaxSize, m->maxSize, defdata::kMaxSize);
     o.text(part::kFormat, m->format);
   }
   return o.take();
@@ -257,7 +249,7 @@ using DefPtr = std::unique_ptr<PropertyDef>;
 std::optional<PropKind> kindOfName(std::string_view s)
 {
   for (int k = 0; k <= int(PropKind::Bytes); k++) {
-    if (s == propKindName(PropKind(k))) {
+    if (s == defdata::kindKey(PropKind(k))) {
       return PropKind(k);
     }
   }
@@ -267,8 +259,24 @@ std::optional<PropKind> kindOfName(std::string_view s)
 std::optional<PropSubtype> subtypeOfName(std::string_view s)
 {
   for (int k = 0; k <= int(PropSubtype::Password); k++) {
-    if (s == propSubtypeName(PropSubtype(k))) {
+    if (s == defdata::subtypeKey(PropSubtype(k))) {
       return PropSubtype(k);
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<UnitFamily> unitOfName(std::string_view s)
+{
+  for (const UnitFamily f : {UnitFamily::None,
+                             UnitFamily::Length,
+                             UnitFamily::Angle,
+                             UnitFamily::Time,
+                             UnitFamily::Mass,
+                             UnitFamily::Factor})
+  {
+    if (s == defdata::unitKey(f)) {
+      return f;
     }
   }
   return std::nullopt;
@@ -489,10 +497,13 @@ bool readItems(In &c, PropertyDef &d, const std::string &name, const PropValue &
       c.fail("'" + name + "': an item without a key or a value");
       return false;
     }
-    d.item(key, value, uiName, description, icon);
+    d.item(key, value, uiName.empty() ? key : uiName, description, icon); /* left out: the key */
     return true;
   });
 }
+
+/* The `ui` part's format constants: every flag false, the slider DEFAULT. */
+constexpr PropUi kFormatUi{false, false, SliderStyle::Default, false};
 
 bool readUi(In &c, PropertyDef &d, const std::string &name, const PropValue &v)
 {
@@ -500,7 +511,7 @@ bool readUi(In &c, PropertyDef &d, const std::string &name, const PropValue &v)
     c.fail("'" + name + "': 'ui' isn't a struct value");
     return false;
   }
-  PropUi ui;
+  PropUi ui = kFormatUi;
   for (size_t i = 0; i < v.structSize(); i++) {
     const std::string field = v.structName(i).c_str();
     const PropValue f = v.structValue(i);
@@ -524,7 +535,7 @@ bool readUi(In &c, PropertyDef &d, const std::string &name, const PropValue &v)
     if (field == part::kSlider) {
       bool known = false;
       for (SliderStyle s : {SliderStyle::Default, SliderStyle::Slider, SliderStyle::Number}) {
-        if (slider == sliderName(s)) {
+        if (slider == defdata::sliderKey(s)) {
           ui.slider = s;
           known = true;
         }
@@ -542,11 +553,23 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
 {
   const PropValue *dflt = nullptr;
   PropValue dfltValue;
-  NumericMeta num = d.numeric() ? *d.numeric() : NumericMeta{};
-  bool numChanged = false, unitChanged = false;
+  /* Every part starts at its format constant, never at what the builder holds. */
+  NumericMeta num;
+  num.hardMin = defdata::kHardMin;
+  num.hardMax = defdata::kHardMax;
+  num.softMin = defdata::kSoftMin;
+  num.softMax = defdata::kSoftMax;
+  num.step = defdata::kStep;
+  num.precision = int(formatPrecision(d.kind()));
   std::string unitName, displayUnit;
-  int64_t minCount = 0, maxCount = int64_t(kListMaxItems);
-  bool countChanged = false;
+  int64_t minCount = defdata::kMinCount, maxCount = defdata::kMaxCount;
+  d.uiName(name).subtype(PropSubtype::None).ui(kFormatUi);
+  if (d.stringMeta()) {
+    d.maxLength(defdata::kMaxLength);
+  }
+  if (d.bytesMeta()) {
+    d.maxSize(defdata::kMaxSize).format("");
+  }
   for (size_t i = 0; i < v.structSize() && c.status.ok(); i++) {
     const std::string field = v.structName(i).c_str();
     const PropValue f = v.structValue(i);
@@ -556,7 +579,7 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
     bool b = false;
     const auto onlyFor = [&](bool has, const char *kinds) {
       if (!has) {
-        c.fail("'" + name + "': '" + field + "' on a " + propKindName(d.kind()) +
+        c.fail("'" + name + "': '" + field + "' on a " + defdata::kindKey(d.kind()) +
                ", which only " + kinds + " have");
       }
       return has;
@@ -568,7 +591,7 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
     }
     if (field == part::kUiName) {
       if (p.text(s)) {
-        d.uiName(s);
+        d.uiName(s.empty() ? name : s);
       }
     } else if (field == part::kDescription) {
       if (p.text(s)) {
@@ -585,8 +608,14 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
       }
     } else if (field == part::kAccess) {
       if (p.integer(n)) {
-        c.ignored = c.ignored || (uint64_t(n) & ~uint64_t(kKnownAccess)) != 0;
-        d.access(PropAccess(uint64_t(n) & uint64_t(kKnownAccess)));
+        uint64_t known = 0;
+        for (const defdata::AccessBit &a : defdata::kAccessBits) {
+          known |= a.bit;
+          if (uint64_t(n) & a.bit) {
+            d.access(a.flag);
+          }
+        }
+        c.ignored = c.ignored || (uint64_t(n) & ~known) != 0;
       }
     } else if (field == part::kUi) {
       readUi(c, d, name, f);
@@ -613,20 +642,18 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
          : field == part::kSoftMin ? num.softMin
          : field == part::kSoftMax ? num.softMax
                                    : num.step) = x;
-        numChanged = true;
       }
     } else if (field == part::kPrecision) {
       if (onlyFor(d.numeric(), "numeric kinds") && p.integer(n)) {
         num.precision = n < -1 || n > 99 ? -1 : int(n); /* validate refuses -1 */
-        numChanged = true;
       }
     } else if (field == part::kUnit) {
-      if (onlyFor(d.numeric(), "numeric kinds") && p.text(unitName)) {
-        unitChanged = true;
+      if (onlyFor(d.numeric(), "numeric kinds")) {
+        p.text(unitName);
       }
     } else if (field == part::kDisplayUnit) {
-      if (onlyFor(d.numeric(), "numeric kinds") && p.text(displayUnit)) {
-        unitChanged = true;
+      if (onlyFor(d.numeric(), "numeric kinds")) {
+        p.text(displayUnit);
       }
     } else if (field == part::kItems) {
       if (onlyFor(d.enumMeta(), "Enum and Flags")) {
@@ -639,7 +666,6 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
     } else if (field == part::kMinCount || field == part::kMaxCount) {
       if (onlyFor(d.listMeta(), "Lists") && p.integer(n)) {
         (field == part::kMinCount ? minCount : maxCount) = n;
-        countChanged = true;
       }
     } else if (field == part::kMaxSize) {
       if (onlyFor(d.bytesMeta(), "Bytes") && p.integer(n)) {
@@ -656,17 +682,15 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
   if (!c.status.ok()) {
     return false;
   }
-  if (numChanged) {
+  if (d.numeric()) {
     d.range(num.hardMin, num.hardMax).softRange(num.softMin, num.softMax).step(num.step);
     d.precision(num.precision);
-  }
-  if (unitChanged) {
     const std::optional<UnitFamily> u =
-        unitName.empty() ? std::optional<UnitFamily>(UnitFamily::None) : unitFamilyOfName(unitName);
+        unitName.empty() ? std::optional<UnitFamily>(UnitFamily::None) : unitOfName(unitName);
     c.ignored = c.ignored || !u;
     d.unit(u ? *u : UnitFamily::None, u ? std::string_view(displayUnit) : std::string_view());
   }
-  if (countChanged) {
+  if (d.listMeta()) {
     d.countRange(minCount, maxCount);
   }
   if (dflt) {
@@ -732,6 +756,114 @@ private:
 };
 
 } // namespace
+
+namespace defdata {
+
+const char *kindKey(PropKind kind)
+{
+  switch (kind) {
+  case PropKind::Bool:
+    return "BOOL";
+  case PropKind::Int:
+    return "INT";
+  case PropKind::Float:
+    return "FLOAT";
+  case PropKind::String:
+    return "STRING";
+  case PropKind::Enum:
+    return "ENUM";
+  case PropKind::Flags:
+    return "FLAGS";
+  case PropKind::Vec2:
+    return "VEC2";
+  case PropKind::Vec3:
+    return "VEC3";
+  case PropKind::Vec4:
+    return "VEC4";
+  case PropKind::Mat4:
+    return "MAT4";
+  case PropKind::Quat:
+    return "QUAT";
+  case PropKind::Pointer:
+    return "POINTER";
+  case PropKind::Collection:
+    return "COLLECTION";
+  case PropKind::List:
+    return "LIST";
+  case PropKind::StructValue:
+    return "STRUCT_VALUE";
+  case PropKind::Bytes:
+    return "BYTES";
+  }
+  return "?";
+}
+
+const char *subtypeKey(PropSubtype subtype)
+{
+  switch (subtype) {
+  case PropSubtype::None:
+    return "NONE";
+  case PropSubtype::Color:
+    return "COLOR";
+  case PropSubtype::ColorGamma:
+    return "COLOR_GAMMA";
+  case PropSubtype::Angle:
+    return "ANGLE";
+  case PropSubtype::Distance:
+    return "DISTANCE";
+  case PropSubtype::Factor:
+    return "FACTOR";
+  case PropSubtype::Percentage:
+    return "PERCENTAGE";
+  case PropSubtype::Time:
+    return "TIME";
+  case PropSubtype::Direction:
+    return "DIRECTION";
+  case PropSubtype::Euler:
+    return "EULER";
+  case PropSubtype::Xyz:
+    return "XYZ";
+  case PropSubtype::FilePath:
+    return "FILE_PATH";
+  case PropSubtype::Password:
+    return "PASSWORD";
+  }
+  return "?";
+}
+
+const char *unitKey(UnitFamily unit)
+{
+  switch (unit) {
+  case UnitFamily::None:
+    return "NONE";
+  case UnitFamily::Length:
+    return "LENGTH";
+  case UnitFamily::Angle:
+    return "ANGLE";
+  case UnitFamily::Time:
+    return "TIME";
+  case UnitFamily::Mass:
+    return "MASS";
+  case UnitFamily::Factor:
+    return "FACTOR";
+  }
+  return "?";
+}
+
+const char *sliderKey(SliderStyle slider)
+{
+  switch (slider) {
+  case SliderStyle::Default:
+    return "DEFAULT";
+  case SliderStyle::Slider:
+    return "SLIDER";
+  case SliderStyle::Number:
+    return "NUMBER";
+  }
+  return "?";
+}
+
+} // namespace defdata
 
 int defNesting(const PropertyDef &def)
 {

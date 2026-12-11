@@ -72,7 +72,7 @@ Status checkHas(const DefSet *set, std::string_view name)
       ("name: the block has no custom property '" + std::string(name) + "'").c_str());
 }
 
-constexpr const char *kNumericInputs[] = {"min", "max", "softMin", "softMax", "step", "unit"};
+constexpr const char *kNumericInputs[] = {"hardMin", "hardMax", "softMin", "softMax", "step", "unit"};
 
 double floatInput(Context &ctx, const char *name, double absent)
 {
@@ -131,8 +131,8 @@ Result<PropertyDef> definitionOf(Context &ctx)
   }
   if (inner.numeric()) {
     constexpr double kInf = std::numeric_limits<double>::infinity();
-    if (given(ctx, "min") || given(ctx, "max")) {
-      inner.range(floatInput(ctx, "min", -kInf), floatInput(ctx, "max", kInf));
+    if (given(ctx, "hardMin") || given(ctx, "hardMax")) {
+      inner.range(floatInput(ctx, "hardMin", -kInf), floatInput(ctx, "hardMax", kInf));
     }
     if (given(ctx, "softMin") || given(ctx, "softMax")) {
       inner.softRange(floatInput(ctx, "softMin", -kInf), floatInput(ctx, "softMax", kInf));
@@ -495,8 +495,8 @@ Status registerCustomPropertyCommands(Runtime &rt)
       .input(PropertyDef::boolProp("optional")
                  .description("Whether it may have no value; then it has no default")
                  .access(kFlat))
-      .input(PropertyDef::floatProp("min").description("The hard range").access(kFlat))
-      .input(PropertyDef::floatProp("max").access(kFlat))
+      .input(PropertyDef::floatProp("hardMin").description("The hard range").access(kFlat))
+      .input(PropertyDef::floatProp("hardMax").access(kFlat))
       .input(PropertyDef::floatProp("softMin").description("A UI's range").access(kFlat))
       .input(PropertyDef::floatProp("softMax").access(kFlat))
       .input(PropertyDef::floatProp("step").access(kFlat))

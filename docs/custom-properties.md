@@ -33,14 +33,14 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
     `POINTER`. A `POINTER`, or a `LIST` whose `itemKind` is `POINTER`, needs `target`, the name of a
     registered struct that a block type's data struct is or inherits from (`"coredcc.Object"`,
     `"coredcc.SceneObject"`), and takes no `default`.
-    The rest is optional: `uiName`, `description`, `subtype`, `optional`, `min`, `max`, `softMin`, `softMax`,
+    The rest is optional: `uiName`, `description`, `subtype`, `optional`, `hardMin`, `hardMax`, `softMin`, `softMax`,
     `step`, `unit`, `items` (the keys of an ENUM or FLAGS, valued 0, 1, 2 … or 1, 2, 4 …) and `default`, a
     literal of the property as text (`0.5`, `(1, 0, 0)`, `HIGH`, `"A|B"`, `[1, 2]`). None of these inputs is
     remembered between runs. Of a list, the numeric inputs and the subtype are its items'.
   - `core.customProperty.remove(block, name)`.
   - `core.customProperty.rename(block, name, to)`. The UI name follows the name unless it was set. A rename
     to the same name is refused.
-  - A default outside the hard range (`max=1 default="5"`, or a component or list item past it) is refused,
+  - A default outside the hard range (`hardMax=1 default="5"`, or a component or list item past it) is refused,
     not clamped.
 - **From C++:** `CustomProperties::add(lib, block, def)`, `remove`, `rename`, and readers (`count`, `def`,
   `find`, `stored`). They aren't undoable. Use them only on a block for which the history holds no steps (a

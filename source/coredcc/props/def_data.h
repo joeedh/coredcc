@@ -5,34 +5,39 @@
  * §4.7): what a field of a payload's schema keeps in its `meta`, so that a reader without
  * the kit that wrote it knows the field's kind, names, units, ranges and items.
  *
- * **The value** is a struct value. Each part is a field, left out when it holds what a def
- * of its kind holds when nothing was said, so that `defFromValue` gets the same back by
- * building the def the ordinary way:
+ * **The value** is a struct value. Each part is a field, left out when it holds its
+ * **format constant**: the value the part has when it is left out (namespace `defdata`
+ * below). The format constants are the file format's, fixed for good, and are stated
+ * apart from the code's defaults (NumericMeta's, kListMaxItems, kBytesMaxSize,
+ * uiNameFromApiName, PropAccess's bits): a writer leaves a part out only when it equals its
+ * format constant, and a reader puts the format constant in, whatever a def built the
+ * ordinary way holds. So a change of a code default never changes what an older file
+ * means. docs/file-format.md has the encoding byte by byte.
  *
- * | Field | Value | Left out when |
+ * | Field | Value | Left out when (its format constant) |
  * |---|---|---|
- * | `kind` | String: propKindName ("Float", "StructValue") | never |
+ * | `kind` | String: defdata::kindKey ("FLOAT", "STRUCT_VALUE") | never |
  * | `name` | String: the API name | never |
- * | `uiName` | String | it is the one derived from the API name |
+ * | `uiName` | String | it is the API name itself |
  * | `description`, `icon` | String | empty |
- * | `subtype` | String: propSubtypeName | None |
- * | `access` | Int: PropAccess's bits | no bits |
- * | `ui` | Struct of `iconsOnly`, `expand`, `multiline` (Bool) and `slider` (String) | all default |
+ * | `subtype` | String: defdata::subtypeKey ("COLOR_GAMMA") | NONE |
+ * | `access` | Int: defdata::kAccessBits's bits, not PropAccess's | no bits |
+ * | `ui` | Struct of `iconsOnly`, `expand`, `multiline` (Bool) and `slider` (String: SLIDER, NUMBER) | all false, slider DEFAULT |
  * | `default` | the default value itself | the default is implicit |
  * | `context` | String: fromContext's path | empty |
  * | `itemsAtRunTime` | Bool | false |
  * | `dynamic` | Bool: the def had a hook | no hook |
- * | `hardMin`, `hardMax`, `softMin`, `softMax`, `step` | Float | the kind's own (infinite, 0) |
- * | `precision` | Int | the kind's own (0 for Int, 3 otherwise) |
- * | `unit` | String: unitFamilyName | None |
+ * | `hardMin`, `hardMax`, `softMin`, `softMax`, `step` | Float | -inf, +inf, -inf, +inf, 0 |
+ * | `precision` | Int | 0 for an INT, 3 for every other numeric kind |
+ * | `unit` | String: defdata::unitKey ("LENGTH") | NONE |
  * | `displayUnit` | String | empty |
- * | `items` | List of Struct of `key` (String), `value` (Int), `uiName`, `description`, `icon` (String; an item's `uiName` left out when derived from its key) | not Enum or Flags |
+ * | `items` | List of Struct of `key` (String), `value` (Int), `uiName`, `description`, `icon` (String; an item's `uiName` left out when it is its key) | not Enum or Flags |
  * | `maxLength` | Int | 0 |
  * | `target` | String: the struct's name; Int: its raw id when no name is known | no target |
  * | `item` | Struct: the List's item def, as data | not a List |
- * | `minCount`, `maxCount` | Int | 0, kListMaxItems |
+ * | `minCount`, `maxCount` | Int | 0, 16,777,216 |
  * | `fields` | List of Struct: the StructValue's field defs, as data | not a StructValue |
- * | `maxSize` | Int | kBytesMaxSize |
+ * | `maxSize` | Int | 67,108,864 |
  * | `format` | String | empty |
  *
  * **What isn't data:** a `dynamic` hook, which is code. The value says only that there was
@@ -56,12 +61,62 @@
 #include "litestl/util/vector.h"
 
 #include <cstdint>
+#include <limits>
 #include <span>
 
 namespace coredcc {
 
 class NameTable;
 class Runtime;
+
+/**
+ * Def data's format constants and spellings: what a part left out means, and how kinds,
+ * subtypes, units, slider styles and access flags are spelled. Part of the file format:
+ * these never change, whatever the code's defaults become (test_def_data pins each by
+ * value). Keys are UPPER_SNAKE, as stored enum keys are (docs/naming.md).
+ */
+namespace defdata {
+inline constexpr double kHardMin = -std::numeric_limits<double>::infinity();
+inline constexpr double kHardMax = std::numeric_limits<double>::infinity();
+inline constexpr double kSoftMin = -std::numeric_limits<double>::infinity();
+inline constexpr double kSoftMax = std::numeric_limits<double>::infinity();
+inline constexpr double kStep = 0.0;
+/** An INT's precision when the part is left out. */
+inline constexpr int64_t kIntPrecision = 0;
+/** Every other numeric kind's (FLOAT, VEC2 to VEC4, QUAT, MAT4). */
+inline constexpr int64_t kPrecision = 3;
+inline constexpr int64_t kMaxLength = 0;
+inline constexpr int64_t kMinCount = 0;
+inline constexpr int64_t kMaxCount = 16777216;
+inline constexpr int64_t kMaxSize = 67108864;
+
+/** An access flag and its bit in the `access` part. The bits are the format's own: a
+ * PropAccess that moves keeps its bit here. */
+struct AccessBit {
+  PropAccess flag;
+  uint64_t bit;
+};
+inline constexpr AccessBit kAccessBits[] = {
+    {PropAccess::ReadOnly, 1},
+    {PropAccess::Private, 2},
+    {PropAccess::NoUndo, 4},
+    {PropAccess::Optional, 8},
+    {PropAccess::SaveLastValue, 16},
+    {PropAccess::Animatable, 32},
+    {PropAccess::NotRemembered, 64},
+};
+
+/** A kind's key in the `kind` part: BOOL, INT, FLOAT, STRING, ENUM, FLAGS, VEC2, VEC3,
+ * VEC4, MAT4, QUAT, POINTER, COLLECTION, LIST, STRUCT_VALUE, BYTES. */
+const char *kindKey(PropKind kind);
+/** A subtype's key: NONE, COLOR, COLOR_GAMMA, ANGLE, DISTANCE, FACTOR, PERCENTAGE, TIME,
+ * DIRECTION, EULER, XYZ, FILE_PATH, PASSWORD (the custom-property command's keys). */
+const char *subtypeKey(PropSubtype subtype);
+/** A unit family's key: NONE, LENGTH, ANGLE, TIME, MASS, FACTOR. */
+const char *unitKey(UnitFamily unit);
+/** A slider style's key: DEFAULT, SLIDER, NUMBER. */
+const char *sliderKey(SliderStyle slider);
+} // namespace defdata
 
 /** How deep a def may nest as data: a List's item def, or a StructValue's fields, is one
  * level below it. Deeper, its value would pass kValueMaxDepth. */

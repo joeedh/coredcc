@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
@@ -122,10 +123,117 @@ void test_common_parts()
   PropertyDef n = PropertyDef::floatProp("level");
   n.ui(PropUi{false, false, SliderStyle::Number, false});
   test_assert(same(rt, n));
-  /* A UI name that is the derived one isn't written, and comes back derived. */
+  /* A UI name is written unless it is the API name, which is what a left-out one means. */
   Result<PropValue> v = defToValue(PropertyDef::intProp("edgeCount"), rt);
-  test_assert(v.ok() && !v->field("uiName"));
-  test_assert(v->structSize() == 2); /* kind and name: nothing else differs */
+  test_assert(v.ok() && v->field("uiName") && *v->field("uiName") == PropValue::ofString("Edge Count"));
+  test_assert(v->structSize() == 3); /* kind, name and uiName: nothing else differs */
+  PropertyDef plain = PropertyDef::intProp("edgeCount");
+  plain.uiName("edgeCount");
+  v = defToValue(plain, rt);
+  test_assert(v.ok() && v->structSize() == 2);
+}
+
+/* Def data's format constants and spellings, pinned by value: a part left out means these,
+ * whatever the code's defaults are (props/def_data.h, docs/file-format.md). */
+void test_format_constants()
+{
+  test_assert(defdata::kHardMin == -kInf && defdata::kHardMax == kInf);
+  test_assert(defdata::kSoftMin == -kInf && defdata::kSoftMax == kInf && defdata::kStep == 0.0);
+  test_assert(!std::signbit(defdata::kStep));
+  test_assert(defdata::kIntPrecision == 0 && defdata::kPrecision == 3);
+  test_assert(defdata::kMaxLength == 0 && defdata::kMinCount == 0);
+  test_assert(defdata::kMaxCount == 16777216 && defdata::kMaxSize == 67108864);
+  const char *kinds[] = {"BOOL", "INT", "FLOAT", "STRING", "ENUM", "FLAGS", "VEC2", "VEC3",
+                         "VEC4", "MAT4", "QUAT", "POINTER", "COLLECTION", "LIST", "STRUCT_VALUE",
+                         "BYTES"};
+  for (int k = 0; k <= int(PropKind::Bytes); k++) {
+    test_assert(strcmp(defdata::kindKey(PropKind(k)), kinds[k]) == 0);
+  }
+  const char *subtypes[] = {"NONE", "COLOR", "COLOR_GAMMA", "ANGLE", "DISTANCE", "FACTOR", "PERCENTAGE",
+                            "TIME", "DIRECTION", "EULER", "XYZ", "FILE_PATH", "PASSWORD"};
+  for (int k = 0; k <= int(PropSubtype::Password); k++) {
+    test_assert(strcmp(defdata::subtypeKey(PropSubtype(k)), subtypes[k]) == 0);
+  }
+  test_assert(strcmp(defdata::unitKey(UnitFamily::None), "NONE") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::Length), "LENGTH") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::Angle), "ANGLE") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::Time), "TIME") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::Mass), "MASS") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::Factor), "FACTOR") == 0);
+  test_assert(strcmp(defdata::sliderKey(SliderStyle::Default), "DEFAULT") == 0 &&
+              strcmp(defdata::sliderKey(SliderStyle::Slider), "SLIDER") == 0 &&
+              strcmp(defdata::sliderKey(SliderStyle::Number), "NUMBER") == 0);
+  const struct {
+    PropAccess flag;
+    uint64_t bit;
+  } access[] = {{PropAccess::ReadOnly, 1},
+                {PropAccess::Private, 2},
+                {PropAccess::NoUndo, 4},
+                {PropAccess::Optional, 8},
+                {PropAccess::SaveLastValue, 16},
+                {PropAccess::Animatable, 32},
+                {PropAccess::NotRemembered, 64}};
+  test_assert(std::size(defdata::kAccessBits) == std::size(access));
+  for (size_t i = 0; i < std::size(access); i++) {
+    test_assert(defdata::kAccessBits[i].flag == access[i].flag && defdata::kAccessBits[i].bit == access[i].bit);
+  }
+
+  /* Data of a kind and a name only: every other part is its format constant. */
+  Runtime rt;
+  const auto bare = [&](const char *kind, const char *name) {
+    Vector<PropValue::Field> f;
+    f.append({litestl::util::string("kind"), PropValue::ofString(kind)});
+    f.append({litestl::util::string("name"), PropValue::ofString(name)});
+    return defFromValue(PropValue::ofStruct(std::move(f)), rt);
+  };
+  Result<PropertyDef> fl = bare("FLOAT", "edgeCrease");
+  test_assert(fl.ok() && strcmp(fl->uiName().c_str(), "edgeCrease") == 0); /* not "Edge Crease" */
+  const NumericMeta *m = fl->numeric();
+  test_assert(m && m->hardMin == -kInf && m->hardMax == kInf && m->softMin == -kInf && m->softMax == kInf);
+  test_assert(m->step == 0.0 && m->precision == 3 && m->unit == UnitFamily::None && m->displayUnit.size() == 0);
+  test_assert(fl->subtype() == PropSubtype::None && fl->access() == PropAccess::None);
+  test_assert(!fl->ui().iconsOnly && !fl->ui().expand && !fl->ui().multiline &&
+              fl->ui().slider == SliderStyle::Default);
+  Result<PropertyDef> in = bare("INT", "n");
+  test_assert(in.ok() && in->numeric()->precision == 0);
+  for (const char *k : {"VEC2", "VEC3", "VEC4", "QUAT", "MAT4"}) {
+    Result<PropertyDef> d = bare(k, "v");
+    test_assert(d.ok() && d->numeric()->precision == 3);
+  }
+  Result<PropertyDef> s = bare("STRING", "s");
+  test_assert(s.ok() && s->stringMeta()->maxLength == 0);
+  Result<PropertyDef> b = bare("BYTES", "b");
+  test_assert(b.ok() && b->bytesMeta()->maxSize == 67108864 && b->bytesMeta()->format.size() == 0);
+  Vector<PropValue::Field> lf;
+  lf.append({litestl::util::string("kind"), PropValue::ofString("LIST")});
+  lf.append({litestl::util::string("name"), PropValue::ofString("l")});
+  lf.append({litestl::util::string("item"), *defToValue(PropertyDef::intProp("item"), rt)});
+  Result<PropertyDef> l = defFromValue(PropValue::ofStruct(std::move(lf)), rt);
+  test_assert(l.ok() && l->listMeta()->minCount == 0 && l->listMeta()->maxCount == 16777216);
+
+  /* An item's UI name left out is its key; access is read by the format's bits. */
+  PropertyDef e = PropertyDef::enumProp("mode").item("SOFT_EDGE", 0).access(PropAccess::Optional);
+  Result<PropValue> ev = defToValue(e, rt);
+  test_assert(ev.ok() && *ev->field("access") == PropValue::ofInt(8));
+  const PropValue items = *ev->field("items");
+  test_assert(items.listItem(0).field("uiName") &&
+              *items.listItem(0).field("uiName") == PropValue::ofString(e.enumMeta()->items[0].uiName.c_str()));
+  Vector<PropValue::Field> ef;
+  ef.append({litestl::util::string("kind"), PropValue::ofString("ENUM")});
+  ef.append({litestl::util::string("name"), PropValue::ofString("mode")});
+  ef.append({litestl::util::string("access"), PropValue::ofInt(8 | 2)});
+  Vector<PropValue::Field> item;
+  item.append({litestl::util::string("key"), PropValue::ofString("SOFT_EDGE")});
+  item.append({litestl::util::string("value"), PropValue::ofInt(0)});
+  ef.append({litestl::util::string("items"), PropValue::ofList({PropValue::ofStruct(std::move(item))})});
+  Result<PropertyDef> er = defFromValue(PropValue::ofStruct(std::move(ef)), rt);
+  test_assert(er.ok() && strcmp(er->enumMeta()->items[0].uiName.c_str(), "SOFT_EDGE") == 0);
+  test_assert(er->access() == (PropAccess::Optional | PropAccess::Private));
+
+  /* A writer compares with the format constant, not the builder's default. */
+  Result<PropValue> pf = defToValue(PropertyDef::floatProp("p").precision(3), rt);
+  Result<PropValue> pi = defToValue(PropertyDef::intProp("p").precision(3), rt);
+  test_assert(pf.ok() && !pf->field("precision") && pi.ok() && *pi->field("precision") == PropValue::ofInt(3));
 }
 
 void test_enum_and_flags()
@@ -285,7 +393,7 @@ void test_malformed()
   /* A List without its item, a StructValue without fields, a target of the wrong type. */
   PropValue list = *defToValue(PropertyDef::listProp("l", PropertyDef::intProp("i")), rt);
   test_assert(hasMsg(fromValue(with(list, "item", PropValue::ofInt(1))), "not a struct"));
-  test_assert(hasMsg(fromValue(field("kind", PropValue::ofString("List"))), "'kind' and 'name'"));
+  test_assert(hasMsg(fromValue(field("kind", PropValue::ofString("LIST"))), "'kind' and 'name'"));
   PropValue st = *defToValue(PropertyDef::structProp("s", Vector<PropertyDef>()), rt);
   test_assert(hasMsg(fromValue(with(st, "fields", PropValue::ofInt(1))), "List of fields"));
   PropValue ptr = *defToValue(PropertyDef::pointerProp("p", StructId::of("acme.Mesh")), rt);
@@ -320,7 +428,7 @@ void test_nested_past_the_limit()
   /* Data nested past the limit, made by hand since defToValue refuses it. */
   PropValue v = *defToValue(PropertyDef::intProp("leaf"), rt);
   for (int i = 0; i <= kDefMaxNesting; i++) {
-    v = with(with(field("kind", PropValue::ofString("List")), "name", PropValue::ofString("l")), "item", v);
+    v = with(with(field("kind", PropValue::ofString("LIST")), "name", PropValue::ofString("l")), "item", v);
   }
   test_assert(hasMsg(fromValue(v), "nests deeper"));
   /* And past the value's own depth: readValue refuses it. */
@@ -458,6 +566,7 @@ int main()
 {
   test_scalars();
   test_common_parts();
+  test_format_constants();
   test_enum_and_flags();
   test_dynamic();
   test_targets();

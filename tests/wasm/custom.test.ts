@@ -65,7 +65,7 @@ test('each kind: added, written, undone and redone', () => {
 })
 
 test('the definition: its metadata, and the inputs canRun checks', () => {
-  add('radius', 'FLOAT', {min: 0, max: 2, default: '1.5', uiName: 'Size', unit: 'LENGTH'})
+  add('radius', 'FLOAT', {hardMin: 0, hardMax: 2, default: '1.5', uiName: 'Size', unit: 'LENGTH'})
   assert.equal(cdcc.get(ctx, at('radius')), 1.5)
   const meta = cdcc.meta(ctx, at('radius'))
   assert.equal(meta.hardMax, 2)
@@ -76,14 +76,14 @@ test('the definition: its metadata, and the inputs canRun checks', () => {
   /* writeValue, outside the history. */
   cdcc.write(ctx, at('radius'), 1)
   assert.equal(cdcc.get(ctx, at('radius')), 1)
-  assert.throws(() => add('s', 'STRING', {min: 0}), fails(StatusCode.InvalidArgument, /min: only for a numeric kind/))
+  assert.throws(() => add('s', 'STRING', {hardMin: 0}), fails(StatusCode.InvalidArgument, /hardMin: only for a numeric kind/))
   assert.throws(() => add('not one', 'INT'), fails(StatusCode.InvalidArgument, /identifier/))
   assert.throws(() => add('radius', 'INT'), fails(StatusCode.AlreadyExists, /radius/))
   assert.throws(() => cdcc.set(ctx, at('radius'), 'abc'), ScriptError)
 })
 
 test('properties added from a script survive a save and a load (stage U2)', () => {
-  add('radius', 'FLOAT', {min: 0, max: 2, default: '1.5', uiName: 'Size'})
+  add('radius', 'FLOAT', {hardMin: 0, hardMax: 2, default: '1.5', uiName: 'Size'})
   add('tags', 'LIST', {itemKind: 'STRING'})
   add('mode', 'ENUM', {items: ['LOW', 'HIGH']})
   add('maybe', 'INT', {optional: true})
