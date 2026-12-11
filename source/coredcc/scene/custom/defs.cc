@@ -2,9 +2,15 @@
 #include "coredcc/scene/custom/internal.h"
 
 #include "coredcc/base/id.h"
+#include "coredcc/base/name_table.h"
 #include "coredcc/base/runtime.h"
 #include "coredcc/base/text.h"
+#include "coredcc/lib/payload_schema.h"
+#include "coredcc/lib/read_fields.h"
+#include "coredcc/props/def_data.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <string>
 
@@ -72,17 +78,30 @@ uint64_t defHash(const PropertyDef &d)
   return h;
 }
 
-bool sameDefs(const DefSet &set, const litestl::util::Vector<PropertyDef> &defs)
+const PropValue &dataAt(const litestl::util::Vector<PropValue> &data, int i)
 {
-  if (set.defs.size() != defs.size()) {
+  static const PropValue kNone;
+  return i < int(data.size()) ? data[i] : kNone;
+}
+
+bool sameParts(const DefSet &set, const SetParts &parts)
+{
+  if (set.size() != int(parts.defs.size())) {
     return false;
   }
-  for (int i = 0; i < int(defs.size()); i++) {
-    if (!set.defs[i].sameAs(defs[i])) {
+  for (int i = 0; i < set.size(); i++) {
+    if (!set.def(i).sameAs(parts.defs[i]) || !(dataAt(set.data, i) == dataAt(parts.data, i))) {
       return false;
     }
   }
   return true;
+}
+
+/* Whether a field's def is one custom properties take, as `add` would. */
+bool takes(const FieldDefInfo &info)
+{
+  return info.why.ok() && info.def && !info.laterType && !info.namedEntry && kindOf(*info.def) &&
+         checkNewDef(nullptr, *info.def, "custom properties").ok();
 }
 
 } // namespace
@@ -106,30 +125,44 @@ std::optional<Kind> kindOf(const PropertyDef &def)
 
 int DefSet::indexOf(std::string_view name) const
 {
-  for (int i = 0; i < int(defs.size()); i++) {
-    if (std::string_view(defs[i].apiName().c_str(), size_t(defs[i].apiName().size())) ==
-        name)
-    {
-      return i;
-    }
-  }
-  return -1;
+  return layout.indexOf(name);
 }
 
-DefSetPtr DefSets::intern(litestl::util::Vector<PropertyDef> defs)
+SetParts DefSet::parts() const
 {
-  if (defs.size() == 0) {
-    return nullptr;
+  SetParts p;
+  p.defs.reserve_exact(size_t(size()));
+  for (int i = 0; i < size(); i++) {
+    p.defs.append(def(i));
   }
-  uint64_t h = uint64_t(defs.size());
-  for (const PropertyDef &d : defs) {
-    h = foldHash(h, defHash(d));
+  p.data = data;
+  p.names = names;
+  return p;
+}
+
+Result<DefSetPtr> DefSets::intern(SetParts parts)
+{
+  if (parts.defs.size() == 0) {
+    return DefSetPtr();
+  }
+  bool anyData = false;
+  for (const PropValue &v : parts.data) {
+    anyData = anyData || !v.isUndefined();
+  }
+  if (!anyData) {
+    parts.data.clear();
+    parts.names.reset();
+  }
+  uint64_t h = uint64_t(parts.defs.size());
+  for (int i = 0; i < int(parts.defs.size()); i++) {
+    h = foldHash(h, defHash(parts.defs[i]));
+    h = foldHash(h, dataAt(parts.data, i).computeHash());
   }
   litestl::util::Vector<std::weak_ptr<const DefSet>> *bucket = byHash_.lookup_ptr(h);
   if (bucket) {
     for (int i = 0; i < int(bucket->size());) {
       if (DefSetPtr live = (*bucket)[i].lock()) {
-        if (sameDefs(*live, defs)) {
+        if (sameParts(*live, parts)) {
           return live;
         }
         i++;
@@ -139,9 +172,23 @@ DefSetPtr DefSets::intern(litestl::util::Vector<PropertyDef> defs)
       }
     }
   }
+  /* The definitions move into the layout, which holds them for the set. */
+  Result<FieldLayout> layout =
+      FieldLayout::make(*rt_,
+                        kCustomPropertiesType,
+                        std::move(parts.defs),
+                        std::span<const PropValue>(parts.data.data(), size_t(parts.data.size())),
+                        parts.names.get());
+  if (!layout.ok()) {
+    return Status::error(layout.status().code(),
+                         (std::string("custom properties: ") + layout.status().message()).c_str());
+  }
   auto made = std::make_shared<DefSet>();
-  made->defs = std::move(defs);
+  made->layout = std::move(layout).value();
+  made->data = std::move(parts.data);
+  made->names = std::move(parts.names);
   made->hash = h;
+  bucket = byHash_.lookup_ptr(h); /* make() may not touch the map, but stay safe */
   if (!bucket) {
     byHash_.add(h, {});
     bucket = byHash_.lookup_ptr(h);
@@ -150,7 +197,102 @@ DefSetPtr DefSets::intern(litestl::util::Vector<PropertyDef> defs)
   if (++entries_ >= sweepAt_) {
     sweep(); /* entries of sets that are gone, in other buckets */
   }
-  return made;
+  return DefSetPtr(std::move(made));
+}
+
+Result<DefSetPtr> DefSets::readSet(const SchemaPtr &schema, BlockReader &in)
+{
+  const litestl::util::Vector<FieldDefInfo> infos = in.fieldDefs();
+  /* The fields that become definitions, by index; a later one of a name replaces it. */
+  litestl::util::Vector<int> picked;
+  for (int i = 0; i < int(infos.size()); i++) {
+    if (!takes(infos[i])) {
+      continue;
+    }
+    for (int k = 0; k < int(picked.size()); k++) {
+      if (infos[picked[k]].name == infos[i].name) {
+        picked.remove_at(k);
+        break;
+      }
+    }
+    picked.append(i);
+  }
+  if (picked.size() == 0) {
+    return DefSetPtr();
+  }
+  /* A set and its layout hold two defs per field: charged, as the slots are. */
+  if (!in.charge(uint64_t(picked.size()) * 2 * sizeof(PropertyDef))) {
+    return Status::error(StatusCode::OutOfRange, "custom properties: past the load's limit");
+  }
+  SetParts parts;
+  auto names = std::make_shared<NameTable>();
+  for (int i : picked) {
+    parts.defs.append(*infos[i].def);
+    PropValue data;
+    if (infos[i].ignored) {
+      /* Parts of a newer build's: the value as read, to write back. */
+      Result<PropValue> v = defValueFromBytes(schema->type().field(i).meta(), *rt_, names.get());
+      if (!v.ok()) {
+        return v.status();
+      }
+      data = std::move(v).value();
+    }
+    parts.data.append(std::move(data));
+  }
+  if (names->bytes() > 0) {
+    parts.names = std::move(names);
+  }
+  return intern(std::move(parts));
+}
+
+Result<DefSetPtr> DefSets::forSchema(const SchemaPtr &schema, BlockReader &in)
+{
+  const auto from = std::chrono::steady_clock::now();
+  stats_.lookups++;
+  Result<DefSetPtr> out = DefSetPtr();
+  BySchema *seen = bySchema_.lookup_ptr(schema.get());
+  DefSetPtr live;
+  if (seen && seen->schema.lock() == schema && (seen->none || (live = seen->set.lock()))) {
+    out = seen->none ? DefSetPtr() : std::move(live);
+  } else {
+    stats_.misses++;
+    out = readSet(schema, in);
+    if (out.ok()) {
+      BySchema e{schema, *out, !*out};
+      if (seen) {
+        *seen = std::move(e);
+      } else {
+        bySchema_.add(schema.get(), std::move(e));
+      }
+      if (int(bySchema_.size()) >= schemaSweepAt_) {
+        litestl::util::Vector<const void *> gone;
+        for (const void *const &key : bySchema_.keys()) {
+          if (bySchema_.lookup_ptr(key)->schema.expired()) {
+            gone.append(key);
+          }
+        }
+        for (const void *key : gone) {
+          bySchema_.remove(key);
+        }
+        schemaSweepAt_ = std::max(64, 2 * int(bySchema_.size()));
+      }
+    }
+  }
+  stats_.nanos += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now() - from)
+                               .count());
+  return out;
+}
+
+const FieldLayout &DefSets::emptyLayout()
+{
+  if (!empty_) {
+    Result<FieldLayout> made =
+        FieldLayout::make(*rt_, kCustomPropertiesType, litestl::util::Vector<PropertyDef>());
+    CDCC_CHECK(made.ok(), "custom properties: a layout of no fields");
+    empty_ = std::move(made).value();
+  }
+  return *empty_;
 }
 
 void DefSets::sweep()
@@ -186,9 +328,21 @@ int DefSets::liveCount()
   return entries_;
 }
 
-DefSetPtr internSet(Library &lib, litestl::util::Vector<PropertyDef> defs)
+Result<DefSetPtr> internSet(Library &lib, SetParts parts)
 {
-  return lib.runtime().ext<DefSets>().intern(std::move(defs));
+  return lib.runtime().ext<DefSets>().intern(std::move(parts));
+}
+
+Status checkSaveable(const Runtime &rt, const PropertyDef &def, const char *who)
+{
+  litestl::util::Vector<PropertyDef> one;
+  one.append(def);
+  Result<FieldLayout> layout = FieldLayout::make(rt, kCustomPropertiesType, std::move(one));
+  if (layout.ok()) {
+    return Status();
+  }
+  return Status::error(layout.status().code(),
+                       (std::string(who) + ": " + layout.status().message()).c_str());
 }
 
 Status checkName(std::string_view name, const char *who)
@@ -233,6 +387,30 @@ Status checkNewDef(const DefSet *set, const PropertyDef &def, const char *who)
     return fail(StatusCode::AlreadyExists, "the block has a custom property of that name");
   }
   return Status();
+}
+
+void appendDef(SetParts &parts, const PropertyDef &def)
+{
+  parts.defs.append(def);
+  if (parts.data.size() > 0) {
+    parts.data.append(PropValue());
+  }
+}
+
+void removeAt(SetParts &parts, int i)
+{
+  parts.defs.remove_at(i);
+  if (i < int(parts.data.size())) {
+    parts.data.remove_at(i);
+  }
+}
+
+void renameAt(SetParts &parts, int i, std::string_view to)
+{
+  parts.defs[i] = renamedDef(parts.defs[i], to);
+  if (i < int(parts.data.size())) {
+    parts.data[i] = PropValue();
+  }
 }
 
 PropertyDef renamedDef(const PropertyDef &def, std::string_view to)

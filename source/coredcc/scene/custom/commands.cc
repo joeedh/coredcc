@@ -194,6 +194,7 @@ Result<Plan> plan(Context &ctx, Op op)
       return def.status();
     }
     CDCC_TRY(checkNewDef(p.before.get(), *def, kAddCustomPropertyCommand));
+    CDCC_TRY(checkSaveable(ctx.runtime(), *def, kAddCustomPropertyCommand));
     p.def = std::move(def).value();
     break;
   }
@@ -254,20 +255,24 @@ template <Op op> struct DefsCommand {
     block = HistoryBlock(lib, p->block);
     before = p->before;
     name = litestl::util::string(std::string(stringInput(ctx, "name")).c_str());
-    litestl::util::Vector<PropertyDef> defs;
+    SetParts parts;
     if (before) {
-      defs = before->defs;
+      parts = before->parts();
     }
     const int at = before ? before->indexOf(name.c_str()) : -1;
     if (op == Op::Add) {
-      defs.append(p->def);
+      appendDef(parts, p->def);
     } else if (op == Op::Remove) {
-      defs.remove_at(at);
+      removeAt(parts, at);
     } else {
       to = litestl::util::string(std::string(stringInput(ctx, "to")).c_str());
-      defs[at] = renamedDef(defs[at], to.c_str());
+      renameAt(parts, at, to.c_str());
     }
-    after = internSet(lib, std::move(defs));
+    Result<DefSetPtr> next = internSet(lib, std::move(parts));
+    if (!next.ok()) {
+      return next.status();
+    }
+    after = std::move(next).value();
     return install(lib, p->block, before, after, moves(true));
   }
   Status apply(Context &ctx, bool forward)

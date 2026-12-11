@@ -26,22 +26,58 @@ std::string_view nameOf(const PropertyDef &def)
   return std::string_view(def.apiName().c_str(), size_t(def.apiName().size()));
 }
 
-/* Transient until stage U2: no serialize, deserialize or assign. */
+/* The payload is io.cc's. A provider belongs to one Runtime, whose sets it reads into. */
 struct Provider {
+  Runtime *rt = nullptr;
+
   void destroy(void *data)
   {
     litestl::alloc::Delete(static_cast<Data *>(data));
   }
-  /* A duplicate keeps the properties: the same set, and the values. */
+  /* A duplicate keeps the properties: the same set, the values and the unread fields. */
   void *copy(const Datablock &, const void *data, const Datablock &)
   {
-    Data *made = litestl::alloc::New<Data>("coredcc::CustomProperties");
-    *made = *static_cast<const Data *>(data);
-    return made;
+    return static_cast<const Data *>(data)->clone();
   }
-  /* No pointers yet (stage U3 adds lists of them). */
-  void forEachRef(const Datablock &, const void *, RefVisitor &) const
+  Status serialize(const Datablock &, const void *data, BlockWriter &out) const
   {
+    return writeData(*rt, *static_cast<const Data *>(data), out);
+  }
+  Status deserialize(const Datablock &, BlockReader &in)
+  {
+    Result<Data *> made = readData(*rt, in);
+    if (!made.ok()) {
+      return made.status();
+    }
+    in.setData(*made);
+    return Status();
+  }
+  /* In place: the data object stays, and on an error nothing changes. */
+  Status assign(const Datablock &, void *data, BlockReader &in)
+  {
+    Result<Data *> made = readData(*rt, in);
+    if (!made.ok()) {
+      return made.status();
+    }
+    Data &d = *static_cast<Data *>(data);
+    d.defs = std::move((*made)->defs);
+    d.slots = std::move((*made)->slots);
+    d.unread = std::move((*made)->unread);
+    litestl::alloc::Delete(*made);
+    return Status();
+  }
+  /* The properties hold no pointers until stage U3; unread fields may. */
+  void forEachRef(const Datablock &, const void *data, RefVisitor &v) const
+  {
+    Data &d = *static_cast<Data *>(const_cast<void *>(data));
+    if (!d.unread) {
+      return;
+    }
+    for (BlockEntry &e : *d.unread) {
+      for (RefCell &c : e.refs) {
+        v.visit(c);
+      }
+    }
   }
   static lbt::Struct<Provider> *defineBindings()
   {
@@ -51,6 +87,9 @@ struct Provider {
       st = new lbt::Struct<Provider>("coredcc::CustomPropertiesProvider", sizeof(Provider));
       BIND_STRUCT_METHOD(st, destroy, MARGS("data"));
       BIND_STRUCT_METHOD(st, copy, MARGS("from", "data", "to"));
+      BIND_STRUCT_METHOD(st, serialize, MARGS("block", "data", "out"));
+      BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+      BIND_STRUCT_METHOD(st, assign, MARGS("block", "data", "in"));
       BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "data", "visitor"));
     }
     return st;
@@ -150,10 +189,10 @@ Status install(Library &lib,
   /* The slots the target has, before anything changes, without spare room. Not by
    * contract(): litestl's move-assigns into raw memory, which crashes a PropValue. */
   litestl::util::Vector<Slot, 1> next;
-  next.reserve_exact(target ? size_t(target->defs.size()) : 0);
+  next.reserve_exact(target ? size_t(target->size()) : 0);
   bool keptIn = false;
-  for (int i = 0; target && i < int(target->defs.size()); i++) {
-    const PropertyDef &def = target->defs[i];
+  for (int i = 0; target && i < target->size(); i++) {
+    const PropertyDef &def = target->def(i);
     const std::string_view name = nameOf(def);
     const std::string_view source =
         !moves.renamedFrom.empty() && name == moves.renamedTo ? moves.renamedFrom : name;
@@ -184,7 +223,11 @@ Status install(Library &lib,
   ChangeBus &bus = lib.runtime().ext<ChangeBus>();
   const OwnerKey owner = OwnerKey::ofBlock(b->id());
   bool attachments = false;
-  if (!target) {
+  if (!target && cur && cur->hasUnread()) {
+    /* Fields of a newer build's are left: the attachment stays for them. */
+    cur->defs = nullptr;
+    cur->slots.clear();
+  } else if (!target) {
     if (cur) {
       Result<void *> detached = lib.detach(block, kType);
       if (!detached.ok()) {
@@ -227,17 +270,18 @@ Status registerAttachment(Runtime &rt)
   }
   const std::string impl = std::string(kCustomPropertiesType) + "#provider";
   CDCC_TRY((registerImpl<AttachmentProvider, Provider>(rt, impl)));
-  Result<Owned<AttachmentProvider>> provider =
-      own<AttachmentProvider>(rt, impl, litestl::alloc::New<Provider>("provider"));
+  Provider *made = litestl::alloc::New<Provider>("provider");
+  made->rt = &rt;
+  Result<Owned<AttachmentProvider>> provider = own<AttachmentProvider>(rt, impl, made);
   if (!provider.ok()) {
     return provider.status();
   }
   AttachmentTypeInfo info;
   info.name = kCustomPropertiesType;
-  /* No data struct: the datapath reaches the properties through `custom`. */
+  /* No data struct: the datapath reaches the properties through `custom`. Version 1 is
+   * the first that files hold: until stage U2 the type was Transient. */
   info.payloadVersion = 1;
   info.onDuplicate = DuplicatePolicy::Copy;
-  info.storage = BlockStorage::Transient;
   info.affectsMembers.append(litestl::util::string(kCustomMember));
   return types.add(std::move(info), std::move(provider).value()).status();
 }
@@ -254,12 +298,14 @@ Status CustomProperties::add(Library &lib, BlockHandle block, const PropertyDef 
   CDCC_TRY(checkBlock(lib, block, kWho));
   const DefSetPtr cur = setOf(lib, block);
   CDCC_TRY(checkNewDef(cur.get(), def, kWho));
-  litestl::util::Vector<PropertyDef> defs;
+  CDCC_TRY(checkSaveable(lib.runtime(), def, kWho));
+  SetParts parts;
   if (cur) {
-    defs = cur->defs;
+    parts = cur->parts();
   }
-  defs.append(def);
-  return install(lib, block, cur, internSet(lib, std::move(defs)));
+  appendDef(parts, def);
+  Result<DefSetPtr> next = internSet(lib, std::move(parts));
+  return next.ok() ? install(lib, block, cur, *next) : next.status();
 }
 
 Status CustomProperties::remove(Library &lib, BlockHandle block, std::string_view name)
@@ -273,9 +319,10 @@ Status CustomProperties::remove(Library &lib, BlockHandle block, std::string_vie
         StatusCode::NotFound,
         (std::string(kWho) + ": no custom property '" + std::string(name) + "'").c_str());
   }
-  litestl::util::Vector<PropertyDef> defs = cur->defs;
-  defs.remove_at(i);
-  return install(lib, block, cur, internSet(lib, std::move(defs)));
+  SetParts parts = cur->parts();
+  removeAt(parts, i);
+  Result<DefSetPtr> next = internSet(lib, std::move(parts));
+  return next.ok() ? install(lib, block, cur, *next) : next.status();
 }
 
 Status CustomProperties::rename(Library &lib,
@@ -302,12 +349,13 @@ Status CustomProperties::rename(Library &lib,
                           std::string(to) + "'")
                              .c_str());
   }
-  litestl::util::Vector<PropertyDef> defs = cur->defs;
-  defs[i] = renamedDef(defs[i], to);
+  SetParts parts = cur->parts();
+  renameAt(parts, i, to);
   Moves moves;
   moves.renamedFrom = name;
   moves.renamedTo = to;
-  return install(lib, block, cur, internSet(lib, std::move(defs)), moves);
+  Result<DefSetPtr> next = internSet(lib, std::move(parts));
+  return next.ok() ? install(lib, block, cur, *next, moves) : next.status();
 }
 
 int CustomProperties::count(const Library &lib, BlockHandle block)

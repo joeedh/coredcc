@@ -6,6 +6,8 @@
  * commands' exec, undo and redo all make (install).
  */
 
+#include "coredcc/lib/block_io.h"
+#include "coredcc/lib/field_layout.h"
 #include "coredcc/scene/custom_properties.h"
 
 #include "litestl/util/map.h"
@@ -64,35 +66,103 @@ std::optional<Kind> kindOf(const PropertyDef &def);
 /** The value of `add`'s `kind` input for LIST, past the kinds that aren't lists. */
 inline constexpr int64_t kListKindKey = 12;
 
-/** A set of definitions. Shared, and never changed once made: an edit makes another. */
-struct DefSet {
+/** What a set is made of: definitions in order, and per definition the def data a file gave
+ * it that this build doesn't wholly know (props/def_data.h), written back as it was until
+ * the definition is edited here. */
+struct SetParts {
   litestl::util::Vector<PropertyDef> defs;
+  /** Empty, or one per definition: Undefined for none. */
+  litestl::util::Vector<PropValue> data;
+  /** The names `data` needs that the Runtime doesn't know (the read's own table), or null. */
+  std::shared_ptr<const NameTable> names;
+};
+
+/**
+ * A set of definitions. Shared, and never changed once made: an edit makes another. The
+ * definitions live in the set's FieldLayout, which maps them onto the schema a payload of
+ * them has (lib/field_layout.h): blocks that share a set share that schema, so a file holds
+ * the definitions once.
+ */
+struct DefSet {
+  FieldLayout layout;
+  /** SetParts::data and names, as the set was made with them. */
+  litestl::util::Vector<PropValue> data;
+  std::shared_ptr<const NameTable> names;
   uint64_t hash = 0;
 
+  int size() const
+  {
+    return layout.size();
+  }
+  const PropertyDef &def(int i) const
+  {
+    return layout.def(i);
+  }
   /** The index of the definition named `name`, or -1. */
   int indexOf(std::string_view name) const;
+  /** A copy of what the set is made of, for an edit. */
+  SetParts parts() const;
 };
 using DefSetPtr = std::shared_ptr<const DefSet>;
 
-/** The Runtime's sets, by content, held weakly: equal definitions give one set while
- * anything holds it. One thread (the document's) makes and drops them. */
+/**
+ * The Runtime's sets, by content, held weakly: equal definitions give one set while
+ * anything holds it. One thread (the document's) makes and drops them. Also the set each
+ * payload schema a read met gives, held weakly by the schema, so that a load finds the set of
+ * 100,000 blocks that share one schema once.
+ */
 class DefSets {
 public:
   static constexpr const char *kExtName = "coredcc.CustomPropertyDefs";
-  explicit DefSets(Runtime *)
+  explicit DefSets(Runtime *rt) : rt_(rt)
   {
   }
-  /** The set of `defs`: one alive with equal definitions, or a new one. Null for none. */
-  DefSetPtr intern(litestl::util::Vector<PropertyDef> defs);
+  /** The set of `parts`: one alive with equal definitions and data, or a new one. Null for
+   * no definitions. InvalidArgument for definitions FieldLayout refuses (data past 64 KiB). */
+  Result<DefSetPtr> intern(SetParts parts);
+  /**
+   * The set a payload of `schema` reads into (null for one with no definition this build
+   * reads), and whether it is new: the fields whose meta is a definition custom properties
+   * take (checkNewDef's rules), the last of a name winning. The rest are read as unread
+   * fields. `in` gives the definitions (fieldDefs) when the schema wasn't met before.
+   */
+  Result<DefSetPtr> forSchema(const SchemaPtr &schema, BlockReader &in);
   /** Sets alive now. */
   int liveCount();
+  /** Entries the two tables hold, some of sets or schemas that are gone: for tests. */
+  int tableSize() const
+  {
+    return entries_ + int(bySchema_.size());
+  }
+  /** A layout of no fields, for an attachment that has only unread fields. */
+  const FieldLayout &emptyLayout();
+
+  /** What forSchema did: for the benchmark. */
+  struct Stats {
+    uint64_t lookups = 0, misses = 0, nanos = 0;
+  };
+  const Stats &stats() const
+  {
+    return stats_;
+  }
 
 private:
   /* Drops the entries whose set is gone. */
   void sweep();
+  Result<DefSetPtr> readSet(const SchemaPtr &schema, BlockReader &in);
+  Runtime *rt_;
   litestl::util::Map<uint64_t, litestl::util::Vector<std::weak_ptr<const DefSet>>> byHash_;
   int entries_ = 0;
   int sweepAt_ = 64;
+  struct BySchema {
+    std::weak_ptr<const PayloadSchema> schema;
+    std::weak_ptr<const DefSet> set;
+    bool none = false; /* no definition: no set */
+  };
+  litestl::util::Map<const void *, BySchema> bySchema_;
+  int schemaSweepAt_ = 64;
+  std::optional<FieldLayout> empty_;
+  Stats stats_;
 };
 
 /** One property's value: a value of its definition, or Undefined while it is unset. An
@@ -104,13 +174,26 @@ struct Slot {
   PropValue value;
 };
 
-/** The attachment's data: the set, and a slot for each of its definitions, in order. */
+/**
+ * The attachment's data: the set, a slot for each of its definitions, in order, and the
+ * fields a read couldn't take (BlockReader::fields' unread: of a kind custom properties don't
+ * offer, a later build's type, meta that isn't a definition), written back on each save.
+ * The attachment stays while it has a definition or an unread field.
+ */
 struct Data {
   DefSetPtr defs;
   litestl::util::Vector<Slot, 1> slots;
+  /** Null for none, which is the common case: 8 bytes, not a Vector's. */
+  std::unique_ptr<litestl::util::Vector<BlockEntry>> unread;
 
   /** The slot of the property named `name`, or null. */
   Slot *find(std::string_view name);
+  bool hasUnread() const
+  {
+    return unread && unread->size() > 0;
+  }
+  /** A copy, the unread fields included. */
+  Data *clone() const;
 };
 
 /** A slot an undo step holds while the property isn't on the block: a removed one. */
@@ -161,14 +244,30 @@ Status install(Library &lib,
                const DefSetPtr &target,
                const Moves &moves = {});
 
-/** The set of `defs` from `lib`'s Runtime. */
-DefSetPtr internSet(Library &lib, litestl::util::Vector<PropertyDef> defs);
+/** The set of `parts` from `lib`'s Runtime. */
+Result<DefSetPtr> internSet(Library &lib, SetParts parts);
+/** Whether `def` can be saved: FieldLayout takes it (its data within the 64 KiB a field's
+ * meta holds). */
+Status checkSaveable(const Runtime &rt, const PropertyDef &def, const char *who);
 
 /** `def` renamed to `to`; its UI name follows when it was the one its name gave. */
 PropertyDef renamedDef(const PropertyDef &def, std::string_view to);
 
+/* The three edits of SetParts. An edited definition loses the data a file gave it: what a
+ * newer build said of it no longer holds once it is edited here. */
+void appendDef(SetParts &parts, const PropertyDef &def);
+void removeAt(SetParts &parts, int i);
+void renameAt(SetParts &parts, int i, std::string_view to);
+
 /** The structs and the attachment type (api.cc, data.cc). */
 Status registerStructs(Runtime &rt);
 Status registerAttachment(Runtime &rt);
+
+/* The attachment's payload (io.cc). */
+/** Writes `data` as fields of its set's schema, its unread fields first. */
+Status writeData(Runtime &rt, const Data &data, BlockWriter &out);
+/** Reads a payload into a new Data, on the heap: an error, with nothing made, for one it
+ * can't read (no schema, bytes that don't fit it, past the load's limit). */
+Result<Data *> readData(Runtime &rt, BlockReader &in);
 
 } // namespace coredcc::custom

@@ -6,8 +6,9 @@
  * docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.8 and §4.9).
  *
  * - They live in an attachment of coredcc's, `coredcc.CustomProperties`, which a block has
- * exactly while it has a definition. Until stage U2 the type is Transient: a save doesn't
- * keep custom properties. A duplicate does.
+ * while it has a definition (or fields of a newer build it keeps unread). A save keeps them,
+ * as fields of the shared set's schema (docs/custom-properties.md, "In files"). A duplicate
+ * copies them.
  * - The definitions are PropertyDefs, kept in shared sets that never change: blocks with
  * the same definitions hold one set. An edit of the definitions makes another set.
  * - Each property's value is written with `core.property.set`, as any member's.

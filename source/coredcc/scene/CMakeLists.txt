@@ -8,6 +8,7 @@ coredcc_library(coredcc_scene
     custom/commands.cc
     custom/data.cc
     custom/defs.cc
+    custom/io.cc
     channel_io.cc
     duplicate_commands.cc
     evaluated.cc
