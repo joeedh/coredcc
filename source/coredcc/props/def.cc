@@ -370,7 +370,8 @@ PropertyDef &PropertyDef::item(std::string_view key,
 
 PropertyDef &PropertyDef::itemsAtRunTime()
 {
-  enumMut().atRunTime = true;
+  enumMut();
+  itemsAtRunTime_ = true;
   return *this;
 }
 
@@ -399,7 +400,7 @@ bool same(const NumericMeta &a, const NumericMeta &b)
 
 bool same(const EnumMeta &a, const EnumMeta &b)
 {
-  bool out = a.items.size() == b.items.size() && a.atRunTime == b.atRunTime;
+  bool out = a.items.size() == b.items.size();
   for (int i = 0; out && i < int(a.items.size()); i++) {
     const EnumItem &x = a.items[i], &y = b.items[i];
     out = x.key == y.key && x.value == y.value && x.uiName == y.uiName &&
@@ -451,6 +452,7 @@ bool PropertyDef::sameAs(const PropertyDef &b) const
   return kind_ == b.kind_ && apiName_ == b.apiName_ && uiName_ == b.uiName_ &&
          description_ == b.description_ && icon_ == b.icon_ && subtype_ == b.subtype_ &&
          access_ == b.access_ && contextPath_ == b.contextPath_ &&
+         itemsAtRunTime_ == b.itemsAtRunTime_ &&
          ui_.iconsOnly == b.ui_.iconsOnly && ui_.expand == b.ui_.expand &&
          ui_.slider == b.ui_.slider && ui_.multiline == b.ui_.multiline &&
          default_ == b.default_ && sameOrNone(numeric(), b.numeric()) &&
@@ -515,7 +517,7 @@ Status PropertyDef::validate(DefUse use) const
     return fail("maxLength must be >= 0");
   }
   if (const EnumMeta *m = enumMeta()) {
-    if (kind_ == PropKind::Enum && m->items.size() == 0 && !m->atRunTime) {
+    if (kind_ == PropKind::Enum && m->items.size() == 0 && !itemsAtRunTime_) {
       return fail("an Enum needs at least one item");
     }
     for (int i = 0; i < int(m->items.size()); i++) {
@@ -583,7 +585,7 @@ Status PropertyDef::validate(DefUse use) const
     /* What keeps such a value has a cell for each pointer, and an unset one has none. */
     return fail("the default value holds a pointer, which a List or StructValue can't");
   }
-  if (const EnumMeta *m = enumMeta(); m && m->atRunTime) {
+  if (itemsAtRunTime_) {
     return Status(); /* the items to check it against come with the instance */
   }
   /* The static def: a dynamic hook needs a real owner, which validation doesn't have. */

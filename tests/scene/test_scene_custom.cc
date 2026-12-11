@@ -360,7 +360,7 @@ static void test_enum_items()
   /* The static def has none, and passes validate with its mark. */
   const ApiMember *m =
       d.rt.ext<ApiRegistry>().findMember(StructId::of("coredcc.CustomEnum"), "value");
-  test_assert(m && m->def().enumMeta()->items.size() == 0 && m->def().enumMeta()->atRunTime &&
+  test_assert(m && m->def().enumMeta()->items.size() == 0 && m->def().hasItemsAtRunTime() &&
               m->def().validate().ok() && m->isDynamic());
   d.add(d.object_,
         "mask",

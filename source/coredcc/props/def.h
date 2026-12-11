@@ -61,9 +61,6 @@ const char *componentName(PropKind kind, PropSubtype subtype, int i);
 /** Enum and Flags properties. Flags items are single bits. */
 struct EnumMeta {
   litestl::util::Vector<EnumItem, 1> items;
-  /** The items come at run time, from a member's dynamic hook (PropertyDef::itemsAtRunTime).
-   * validate() then takes an Enum with no items, and doesn't check its default. */
-  bool atRunTime = false;
 
   const EnumItem *findKey(std::string_view key) const;
   const EnumItem *findValue(int64_t value) const;
@@ -214,6 +211,11 @@ public:
   PropertyDef &itemsAtRunTime();
   /** Renames the def. The UI name stays as it is. */
   PropertyDef &apiName(std::string_view s);
+  /** Whether itemsAtRunTime() marked it. */
+  bool hasItemsAtRunTime() const
+  {
+    return itemsAtRunTime_;
+  }
   /* String only. */
   PropertyDef &maxLength(int64_t n);
   /* List only: how many items it may have, both ends included. */
@@ -396,6 +398,9 @@ private:
   PropDynamicFn dynamic_;
   litestl::util::string contextPath_;
   bool defaultSet_ = false;
+  /* itemsAtRunTime(). Here rather than in EnumMeta, where it would grow every def by 8
+   * bytes: a script command's nesting on N-API has no stack to spare (debugging.md). */
+  bool itemsAtRunTime_ = false;
 
   NumericMeta &numericMut();
   EnumMeta &enumMut();

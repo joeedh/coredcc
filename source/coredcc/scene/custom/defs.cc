@@ -223,7 +223,7 @@ Status checkNewDef(const DefSet *set, const PropertyDef &def, const char *who)
   if (def.hasAccess(PropAccess::ReadOnly) || def.hasAccess(PropAccess::NoUndo)) {
     return fail(StatusCode::InvalidArgument, "a custom property can't be ReadOnly or NoUndo");
   }
-  if (const EnumMeta *m = def.enumMeta(); m && m->atRunTime) {
+  if (def.hasItemsAtRunTime()) {
     return fail(StatusCode::InvalidArgument, "a custom property's definition has its items");
   }
   if (Status s = def.validate(DefUse::Any); !s.ok()) {

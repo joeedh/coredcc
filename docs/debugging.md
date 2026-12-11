@@ -372,6 +372,13 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   lets all 32 levels run, which confirms the cause.
 - **How to spot it next time:** a JS RangeError text inside a coredcc Status means the stack, not coredcc, ran
   out. Count the levels with a command that stops at a given depth.
+- **The margin is thin (Debug, NW.js).** On A5's U1 branch, 8 more bytes in `PropertyDef` (a `bool` in
+  `EnumMeta`: `PropertyBag` 3,200 to 3,232 bytes) turned A1's clean RangeError into a renderer crash:
+  `testapp_napi` lost its CDP socket. The minidump (`apps/testapp/test-artifacts/ta1-*/crash-reports`) showed
+  a breakpoint exception (0x80000003, V8 giving up) with about 1,029 KB of the main thread's stack in use,
+  just past V8's limit of about 984 KB. Keep frames on the command path from growing: check
+  `sizeof(PropertyDef)` and `sizeof(PropertyBag)` (a `template <int> struct S; S<sizeof(X)> s;` compile
+  error prints them) when adding members to defs, and run `testapp_napi` in Debug.
 
 ### An addon loads in Node but the NW.js page dies at its `require`
 - **Symptom:** in NW.js, the page stops at `require('...node')` with no error and no log line, and nw.exe exits 0.
