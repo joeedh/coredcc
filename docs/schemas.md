@@ -147,7 +147,8 @@ in.fields(layout, data->bag, data->refs, unread);    // was in.bag(...)
   of schemas and kept in `Library::fieldMatches_`, keyed by the two schemas (which it holds) and the
   layout's former names. Outside a load, a read with another schema makes its own. Values are coerced by
   the def on both paths.
-  - The `matchFields` path cost 0 to 9% more than the fast path in F5's runs.
+  - In F5's runs the `matchFields` path cost 5 to 7% more than the fast path with a bag per block, and
+    nothing measurable with a `FieldView`.
 
 ## What a read forgives
 The same as for named entries ([values.md](values.md), "In files"):

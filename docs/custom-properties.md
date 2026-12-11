@@ -69,8 +69,10 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
   pointers). A set goes when no block and no undo step holds it.
 - A set owns its `FieldLayout` (`lib/field_layout.h`), so its payload schema too. Blocks that share a set
   share the schema, and a save writes it once.
-- Per block: the attachment (a pointer to the set, one slot of 56 bytes per property, and a pointer to the
-  fields kept unread). One with 5 scalar properties is 400 bytes (`test_scene_custom`, "test_memory").
+- Per block: the attachment (a pointer to the set, one slot of 56 bytes per property, a pointer to the
+  fields kept unread, and two to the cells of pointers and the kept views of lists, null without
+  pointers). One with 5 scalar properties is 400 bytes by `byteSize`, and 496 as the allocator sees it
+  with the block's list of attachments (`test_scene_custom`, "test_memory"; the A5 plan's bar is 512).
 - Per set: the layout's definitions (680 bytes each), its schema, and its table entries; the pointer-type
   schema a layout keeps is one per Runtime. With 5 definitions a set costs about 8.5 KB.
 - **A definition is shared by every block that has the same set, and a default is part of the
