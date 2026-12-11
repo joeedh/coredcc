@@ -112,7 +112,8 @@ jobs:
             build/*/Testing/Temporary/CTestCostData.txt
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Keep the logs
-        if: failure()
+        # A job that runs out of time is cancelled, not failed, and its logs say where it stopped.
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs-${{ matrix.preset }}
