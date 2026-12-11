@@ -1856,7 +1856,7 @@ their schemas are gone.
 
 ### §8, measured again
 
-**How:** branch `a5-f5` at `193b0d7` (master `17d5f3a` and one commit that lets `bench_files` load by defs that
+**How:** branch `a5-f5` at `193b0d7`, which is `25fa28d` once rebased on master's `8477a68` (documentation only) (master `17d5f3a` and one commit that lets `bench_files` load by defs that
 differ only in a UI name; litestl `1e467a4`), native-clang RelWithDebInfo (clang-cl 22.1.3), 64-bit,
 Windows 11, 16 logical processors. `node tools/bench.mjs files` three times, then `node tools/bench.mjs custom`
 three times, each with its defaults (100,000 blocks or objects; `files` 7 repetitions a run, `custom` 2,000
