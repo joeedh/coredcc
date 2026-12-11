@@ -1,7 +1,7 @@
 # Re-run commands: blocks stay under redo slots, and a locked context (2026-12-02)
 
 - **Status:** v7, revised after review 5 (2026-12-10, of v6 against master `b63fb92`, before building C2).
-  C1 is built (`3ba5424`), and C2 (§10). v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
+  C1 is built (`3ba5424`), and C2 and C3 (§10): the plan is done. v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
   stream per record. Three reviews broke each version of that (§9), and the owner chose to drop it (option b,
   2026-12-02). What is left: block-making stays under `redo` slots at every level, and a re-run's reads of
   the context are locked or checked. Open questions in §8.
@@ -448,7 +448,7 @@ The author checked the findings against the code, accepted all of them, and fold
 
 ## 10. What building found
 
-- **C2** (2026-12-10; the commit that adds this section), built from v7 by the session that ran review 5.
+- **C2** (`58321d2`, 2026-12-10), built from v7 by the session that ran review 5.
   - **Where it lives:**
     - The Runtime has `ContextReads`, `noteRead`, the read suspension and `warn` (`base/runtime.h`).
     - The record has `DriftHash` and `SceneLock` (`command/record.h`).
@@ -504,3 +504,18 @@ The author checked the findings against the code, accepted all of them, and fold
     could see. Cases were added for each.
   - **Results:** the pre-commit gate passed: 212 tests on `native-clang-release`. `native-msvc-release`
     passed with 211 tests and no warnings. `native-clang-debug` passed with 214.
+- **C3** (2026-12-10; the commit that adds this entry).
+  - **The contract** is in RerunSafe's doc comment (`command/command.h`). It names what a re-run locks or checks,
+    and it says that making blocks or ids rules a command out for good.
+  - **The decision table** (`tests/scene/test_scene_rerun.cc`) states the same contract in its header.
+    - Its "not yet decided" reasons now read "a candidate, untested".
+    - No decision changed, and no flag.
+  - **The architecture doc** no longer says that block-making commands wait for deterministic ids.
+  - **`docs/script-hosts.md`** states what a script promises when it flags its own command RerunSafe.
+  - **Left open: nine candidates.** Each would need a test under a re-run parent before it is flagged:
+    - `core.block.unlinkRef` and `core.block.detach`;
+    - `core.driver.remove`;
+    - `core.graph.node.remove`, `core.graph.link.remove`, `core.graph.interface.remove`,
+      `core.graph.interface.move` and `core.graph.interface.setType`;
+    - `core.element.applyDelta`.
+  - **Results:** `test_scene_rerun` passes unchanged.

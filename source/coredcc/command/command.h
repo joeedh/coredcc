@@ -177,13 +177,24 @@ enum class CommandFlags : uint32_t {
   /** Runs through beginInteractive/commit/cancel; needs a `redo` slot. */
   Interactive = 1 << 3,
   /**
-   * Safe to discard and run again: undone, discarded, then made again the same way (by
-   * its parent's exec, from the same inputs and document state) and run, it gives the
-   * same state with the same identities. Only such commands, and commands without a
-   * `redo` slot, may run as sub-commands of a command without one, because redoing that
-   * command discards its sub-commands and runs its exec again (CommandExecutor::runSub).
-   * A command that makes blocks or ids, or whose discard of an undone run destroys
-   * anything, doesn't qualify, and neither does an Interactive one.
+   * Safe to discard and run again. Redoing a command without a `redo` slot discards its
+   * sub-commands and runs its exec again, which makes them anew. So under such a command,
+   * at any depth, runSub allows only commands without a `redo` slot and RerunSafe ones
+   * (CommandExecutor::runSub; docs/plans/2026-12-02-rerun-determinism.md §4.5).
+   *
+   * The contract. Undone, discarded, then made again by its parent's exec from the same
+   * inputs and document, a RerunSafe command gives the same state with the same
+   * identities. That holds when:
+   * - its exec reads only its inputs, the document, and the context that a re-run
+   *   locks or checks: the scene (locked), `.active` items, runtime owners' members,
+   *   dynamic defs and fromContext captures (hashed, and a change warns);
+   * - it makes no blocks and no ids: a re-run would make them with new ids, and
+   *   re-runs don't make ids repeat;
+   * - its discard of an undone run destroys nothing.
+   *
+   * Nothing checks the contract. An Interactive command never qualifies. A script
+   * command may set the flag; the drift check sees its reads of the context, but not
+   * its own JS state.
    */
   RerunSafe = 1 << 4,
 };

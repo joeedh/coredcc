@@ -269,6 +269,14 @@ discarded. So its `exec` may run only commands without `redo` and those flagged 
   existing blocks (`tests/scene/test_scene_rerun.cc` lists every built-in's decision).
 - Commands that make blocks or ids (`core.object.new`, `core.block.duplicate`, graph edits that add nodes) need a
   parent with `redo`. A no-op `redo` is enough when the sub-commands hold all of the work.
+- **A script may flag its own command RerunSafe** (`flags: CommandFlags.RerunSafe`). It then promises what
+  RerunSafe's doc comment says (`command/command.h`):
+  - its `exec` reads only its inputs, the document and the context;
+  - it makes no blocks;
+  - its `discard` destroys nothing.
+
+  Nothing checks the promise. A re-run warns when what the exec read of the context changed (see "Re-running a
+  script command"), but nothing sees the JS state the command keeps.
 - A `NoUndo` command is exempt: nothing redoes it.
 - An Interactive script command can take the writes of `cdcc.writeInteractive` with a `writeInteractive(ctx, path,
   value)` method, so its undo covers them; `cdcc.write` is allowed there.

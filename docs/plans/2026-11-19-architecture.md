@@ -519,8 +519,10 @@ resolving the path for writing, `setValueUndo` picks one, the most specific firs
     - Not checked when nothing of the run can be redone: no history, or a top-level command
       that is NoUndo or an UndoBarrier.
     - `core.property.set` is RerunSafe, so a script command without `redo` may call
-      `cdcc.set`. Commands that make blocks or ids aren't, until ids are deterministic
-      (ubertopo plan's OQ-D10). Each native built-in's decision is in
+      `cdcc.set`. Commands that make blocks or ids never are: re-runs don't make ids
+      repeat, so block-making work stays under `redo` slots (re-run plan
+      `2026-12-02-rerun-determinism.md` §2, §4.1). RerunSafe's doc comment
+      (`command/command.h`) states the contract, and each native built-in's decision is in
       `tests/scene/test_scene_rerun.cc`, which tests it.
 - **Sub-commands:** `ctx.runSub(cmd)` inside `exec` runs `cmd` and appends it to an
   implicit group owned by the current command.

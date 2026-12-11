@@ -1,8 +1,14 @@
 /* The RerunSafe decision of every native built-in with a redo slot (ubertopo plan
- * 2026-11-30-datapath-undo §3.2.7). A command without a redo slot is redone by running
- * its exec again, which runs its sub-commands again; under one, a built-in with a redo
- * slot may run only if it is RerunSafe. Each decision is tested: a RerunSafe built-in,
- * run under such a parent, redoes to the same document; others are refused by runSub. */
+ * 2026-11-30-datapath-undo §3.2.7), against the contract in RerunSafe's doc comment
+ * (command/command.h; docs/plans/2026-12-02-rerun-determinism.md §4.5, stage C3). A
+ * command without a redo slot is redone by running its exec again, which runs its
+ * sub-commands again; under one, a built-in with a redo slot may run only if it is
+ * RerunSafe. Each decision is tested: a RerunSafe built-in, run under such a parent,
+ * redoes to the same document; others are refused by runSub.
+ *
+ * Making blocks or ids rules a command out for good: re-runs don't make ids repeat
+ * (re-run plan, option b). "A candidate" means its exec looks like it meets the contract,
+ * but no test has run it under a re-run parent yet. */
 #include "command_doc.h"
 
 #include "coredcc/api/ref_text.h"
@@ -38,23 +44,23 @@ const Decision kDecisions[] = {
     {"core.property.set", true, ""},
     {"core.block.delete", true, ""},
     {"core.block.rename", true, ""},
-    {"core.block.unlinkRef", false, "not yet decided: a candidate, untested"},
+    {"core.block.unlinkRef", false, "a candidate, untested"},
     {"core.block.attach", false, "makes attachment data, which a provider may give ids"},
-    {"core.block.detach", false, "not yet decided: a candidate, untested"},
+    {"core.block.detach", false, "a candidate, untested"},
     {"core.block.attachData", false, "its data is the caller's, not in its inputs"},
     {"core.block.duplicate", false, "makes blocks"},
     {"core.library.append", false, "makes blocks"},
     {"core.driver.add", false, "makes a driver list when there is none"},
-    {"core.driver.remove", false, "not yet decided: a candidate, untested"},
+    {"core.driver.remove", false, "a candidate, untested"},
     {"core.graph.new", false, "makes a block"},
     {"core.graph.node.add", false, "makes a node id"},
-    {"core.graph.node.remove", false, "not yet decided: a candidate, untested"},
+    {"core.graph.node.remove", false, "a candidate, untested"},
     {"core.graph.link.add", false, "makes a link id"},
-    {"core.graph.link.remove", false, "not yet decided: a candidate, untested"},
+    {"core.graph.link.remove", false, "a candidate, untested"},
     {"core.graph.interface.add", false, "makes a socket id"},
-    {"core.graph.interface.remove", false, "not yet decided: a candidate, untested"},
-    {"core.graph.interface.move", false, "not yet decided: a candidate, untested"},
-    {"core.graph.interface.setType", false, "not yet decided: a candidate, untested"},
+    {"core.graph.interface.remove", false, "a candidate, untested"},
+    {"core.graph.interface.move", false, "a candidate, untested"},
+    {"core.graph.interface.setType", false, "a candidate, untested"},
     {"core.graph.edit", false, "its edits are the caller's, and may make ids"},
     {"core.attribute.setActive", true, ""},
     {"core.scene.new", false, "makes a block"},
@@ -74,7 +80,7 @@ const Decision kDecisions[] = {
     {"core.object.setFlags", true, ""},
     {"core.object.setLocks", true, ""},
     {"core.object.setWorld", true, ""},
-    {"core.element.applyDelta", false, "not yet decided: a candidate, untested"},
+    {"core.element.applyDelta", false, "a candidate, untested"},
     {"core.element.dragDelta", false, "interactive"},
     {"core.stroke.apply", false, "interactive"},
 };
