@@ -13,7 +13,8 @@
  * (BlockWriter::fields with the bag), and the same fields from a provider that keeps plain
  * C++ members and gives a FieldView, so it has no bag per block. The 12 defs are
  * widgetDefs() and the data is fillWidget(): every shape shares them. For fields, the file
- * is also loaded by a build whose defs differ in one field's name: the matchFields path. */
+ * is also loaded by two other builds: one whose defs differ in one field's name, and one whose
+ * defs differ in one field's UI name. Both take the matchFields path. */
 
 #include "coredcc/api/context.h"
 #include "coredcc/api/struct.h"
@@ -109,8 +110,12 @@ const char *shapeName(Shape s)
 
 constexpr const char *kWidget = "bench.Widget";
 
-/** A material-like set of 12 fields. `renamed`: `label` is called `title`. */
-Vector<PropertyDef> widgetDefs(bool renamed = false)
+/** Which build's defs: this one's; one where `label` is called `title`; one where `label`
+ * has another UI name, which changes only the field's meta (§8's third row). */
+enum class Defs { Same, Renamed, UiName };
+
+/** A material-like set of 12 fields, as the build `defs` has them. */
+Vector<PropertyDef> widgetDefs(Defs defs = Defs::Same)
 {
   Vector<PropertyDef> d;
   d.append(PropertyDef::floatProp("size").range(0, 1000));
@@ -123,7 +128,11 @@ Vector<PropertyDef> widgetDefs(bool renamed = false)
   d.append(PropertyDef::boolProp("visible"));
   d.append(
       PropertyDef::enumProp("mode").item("SURFACE", 0).item("VOLUME", 1).item("HAIR", 2));
-  d.append(PropertyDef::stringProp(renamed ? "title" : "label"));
+  PropertyDef label = PropertyDef::stringProp(defs == Defs::Renamed ? "title" : "label");
+  if (defs == Defs::UiName) {
+    label.uiName("Title");
+  }
+  d.append(std::move(label));
   d.append(PropertyDef::vecProp("offset", 3));
   d.append(PropertyDef::vecProp("color", 4).subtype(PropSubtype::Color));
   d.append(PropertyDef::pointerProp("link", StructId::of(kWidget))
@@ -138,10 +147,10 @@ struct Widget {
   Vector<BlockEntry> unread;
 };
 
-PropertyBag newBag(bool renamed = false)
+PropertyBag newBag(Defs defs = Defs::Same)
 {
   PropertyBag bag;
-  for (const PropertyDef &def : widgetDefs(renamed)) {
+  for (const PropertyDef &def : widgetDefs(defs)) {
     must(bag.add(def), "PropertyBag::add");
   }
   return bag;
@@ -313,8 +322,9 @@ private:
 struct WidgetProvider {
   Shape shape = Shape::Entries;
   FieldLayout layout;
-  /** What a read uses, when not `layout`: the renamed build's. */
+  /** What a read uses, when not `layout`: the other build's, whose defs are `readDefs`. */
   const FieldLayout *readAs = nullptr;
+  Defs readDefs = Defs::Same;
 
   void *data(const Datablock &b) const
   {
@@ -385,7 +395,7 @@ struct WidgetProvider {
       return Status();
     }
     Widget *w = litestl::alloc::New<Widget>("bench Widget");
-    w->bag = newBag(readAs != nullptr);
+    w->bag = newBag(readAs ? readDefs : Defs::Same);
     in.setData(w);
     read(in, *w);
     return Status();
@@ -401,7 +411,7 @@ struct WidgetProvider {
       return Status();
     }
     Widget fresh;
-    fresh.bag = newBag(readAs != nullptr);
+    fresh.bag = newBag(readAs ? readDefs : Defs::Same);
     read(in, fresh);
     CDCC_TRY(in.finished());
     *static_cast<Widget *>(b.clientData()) = std::move(fresh);
@@ -421,9 +431,9 @@ struct WidgetProvider {
   }
 };
 
-FieldLayout layoutOf(const Runtime &rt, bool renamed)
+FieldLayout layoutOf(const Runtime &rt, Defs defs)
 {
-  Result<FieldLayout> l = FieldLayout::make(rt, kWidget, widgetDefs(renamed));
+  Result<FieldLayout> l = FieldLayout::make(rt, kWidget, widgetDefs(defs));
   must(l.status(), "FieldLayout::make");
   return std::move(l).value();
 }
@@ -435,7 +445,7 @@ TypeId addWidgetType(Runtime &rt, Shape shape, WidgetProvider **provider)
   must((registerImpl<BlockProvider, WidgetProvider>(rt, impl)), "registerImpl");
   WidgetProvider *p = litestl::alloc::New<WidgetProvider>("bench provider");
   p->shape = shape;
-  p->layout = layoutOf(rt, false);
+  p->layout = layoutOf(rt, Defs::Same);
   *provider = p;
   Result<Owned<BlockProvider>> owned = own<BlockProvider>(rt, impl, p);
   must(owned.status(), "own");
@@ -650,8 +660,8 @@ void measure(Shape shape, size_t count, int reps, uint64_t seed)
     const Widget *w = static_cast<const Widget *>(data);
     return w->refs.value(w->bag, i);
   };
-  /* Loads into a new library; `renamed`: by the build whose `label` is `title`. */
-  const auto loadOnce = [&](bool renamed) {
+  /* Loads into a new library, by the build whose defs are `defs`. */
+  const auto loadOnce = [&](Defs defs) {
     Library loaded(&rt);
     const size_t before = litestl::alloc::getMemorySize();
     Result<LoadReport> lr = LoadReport();
@@ -666,7 +676,7 @@ void measure(Shape shape, size_t count, int reps, uint64_t seed)
     }
     const BlockHandle b = loaded.find(ids[0]);
     for (int i = 0; i < 12; i++) {
-      if (!(i == 7 && renamed) && !(fieldOf(lib, handles[0], i) == fieldOf(loaded, b, i))) {
+      if (!(i == 7 && defs == Defs::Renamed) && !(fieldOf(lib, handles[0], i) == fieldOf(loaded, b, i))) {
         fprintf(stderr, "the load gave another field %d\n", i);
         exit(1);
       }
@@ -674,26 +684,31 @@ void measure(Shape shape, size_t count, int reps, uint64_t seed)
     return ms;
   };
   for (int k = 0; k < reps; k++) {
-    loads.push_back(loadOnce(false));
+    loads.push_back(loadOnce(Defs::Same));
   }
-  std::vector<double> renamedLoads;
+  std::vector<double> renamedLoads, uiNameLoads;
   if (shape != Shape::Entries) {
-    const FieldLayout renamed = layoutOf(rt, true);
-    provider->readAs = &renamed;
-    for (int k = 0; k < reps; k++) {
-      renamedLoads.push_back(loadOnce(true));
+    for (Defs defs : {Defs::Renamed, Defs::UiName}) {
+      const FieldLayout other = layoutOf(rt, defs);
+      provider->readAs = &other;
+      provider->readDefs = defs;
+      for (int k = 0; k < reps; k++) {
+        (defs == Defs::Renamed ? renamedLoads : uiNameLoads).push_back(loadOnce(defs));
+      }
+      provider->readAs = nullptr;
+      provider->readDefs = Defs::Same;
     }
-    provider->readAs = nullptr;
   }
   printf(" times (%d runs)\n", reps);
   timeLine("saveLibrary", saves);
   timeLine("loadLibrary, into a new library", loads);
   if (!renamedLoads.empty()) {
     timeLine("  by defs with a field renamed (matchFields)", renamedLoads);
+    timeLine("  by defs with a UI name changed (matchFields)", uiNameLoads);
   }
-  /* The last load is a renamed one when there was one: measure memory from a plain load. */
+  /* The last load is another build's when there was one: measure memory from a plain load. */
   if (!renamedLoads.empty()) {
-    loadOnce(false);
+    loadOnce(Defs::Same);
   }
   printf(" memory\n");
   bytesLine("litestl heap the loaded library holds", double(held));
