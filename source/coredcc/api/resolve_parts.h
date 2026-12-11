@@ -1,0 +1,31 @@
+#pragma once
+
+/** \file
+ * Inside the datapath's resolver: what its three parts share. `resolve.cc` walks paths and
+ * StableRefs, `resolve_read.cc` reads what they name (getValue, getMeta), and
+ * `resolve_write.cc` writes it (setValue). Not a public header.
+ */
+
+#include "coredcc/api/resolve.h"
+#include "coredcc/api/struct.h"
+
+#include <string>
+
+namespace coredcc::detail::resolver {
+
+/** A Status of `code` with `msg`. */
+Status err(StatusCode code, const std::string &msg);
+/** The struct an owner's keys start from: a block's data, or a runtime owner. Null when
+ * the owner is gone. */
+PointerRef ownerRoot(Context &ctx, const ApiRegistry &reg, const OwnerKey &owner);
+/** The struct a Pointer member's target is: its own type, the member's static target, or
+ * what `refine` says. */
+StructId pointerTargetType(const ApiMember &m, const PointerRef &target);
+/** The member's def with both dynamic hooks applied, for the instance `self`. */
+PropertyDef effectiveDef(Context &ctx, const ApiMember &m, const PointerRef &self);
+PropertyDef effectiveDef(Context &ctx, const ResolvedPath &rp);
+/** A value member's whole value (or with `stored` its stored view), checked against its
+ * def. */
+Result<PropValue> readMember(Context &ctx, const ResolvedPath &rp, bool stored = false);
+
+} // namespace coredcc::detail::resolver

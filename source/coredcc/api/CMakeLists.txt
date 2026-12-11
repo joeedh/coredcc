@@ -9,6 +9,8 @@ coredcc_library(coredcc_api
     ref_text.cc
     resolve.cc
     resolve_inside.cc
+    resolve_read.cc
+    resolve_write.cc
     resolve_kept.cc
     static_resolve.cc
     struct.cc
