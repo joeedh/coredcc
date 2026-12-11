@@ -1,7 +1,7 @@
 # A5: the serializer in litestl, schemas in library files, and custom properties (2026-12-11)
 
 - **Status:** draft 4, after three pressure tests (§11). The owner answered every question of §10 on
-  2026-12-11. F0 is done ("F0 results", at the end). L1 is in review as litestl PR #46, and U1 is being built.
+  2026-12-11. F0 is done ("F0 results", at the end). L1 is merged (litestl PR #46; "L1 results", at the end). U1 is being built, and L2 is next.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
@@ -962,3 +962,33 @@ The byte counts don't depend on the machine; the times and the save's spread (1.
   by `tests/lib/test_library_v1.cc`. It is compiled in as bytes (`tests/CMakeLists.txt`), because the WASM
   tests can't read the source tree and a path in a compile definition would differ between checkouts that
   share the build cache. It holds everything F0 asked for, the unknown extension field included.
+
+## L1 results
+
+litestl PR #46, merged 2026-12-11 (`b82601f` to `687fe3f` on litestl master). `io/record.h` is the API and the
+specification of the byte format; the sources are `io/record/`.
+
+**Where L1 filled in or departed from §4.2:**
+- **The writer takes a level's presence up front,** since presence comes first in the bytes. So the reader
+  answers `levelCount()` and `isPresent(i)`, which a writer of the same element needs.
+- **`skip()` answers the element's bytes, its `Ref` count and its first `Ref`'s ordinal.** After a read or a
+  skip, the reader still answers the element's field, type and index until it moves on.
+- **A record type is one shared block** with a reference count. A copy allocates nothing, and views of its
+  fields stay valid while any copy lives. A reader and a writer keep a share.
+- **Integers of lengths and counts are minimal LEB128,** so one value has one byte form. A `Flags` value is a
+  mask over the items by index and the client's bits that have no item; keeping the second part canonical is
+  the client's.
+- **Limits:** nesting 32, a name 1 to 1,024 bytes, a `meta` 64 KiB, 64 `Flags` items, an array's count below
+  2^31, a record's `Ref`s below 2^32, a type's bytes 256 MiB.
+- **An array whose item is a bare `Ref` is refused** also when its items can be absent. coredcc's pointer is
+  a `Struct`, so nothing of §4.5 needs it.
+- **An `Enum` or `Flags` without items is accepted,** and repeated item names aren't checked.
+- **A later field type** is any tag from 20 up: a length and a body in a type, and a length, a `Ref` count and
+  bytes in a record.
+
+**Review:** the PR's automatic review posted nothing on two runs, so a fresh agent reviewed the code. It found
+no bug reachable from input, and five in the API (views that went stale when a type moved, a skipped field
+that lost its name and index, a copy that could abort), all fixed with tests before the merge. One check has
+no test: the block size against a 32-bit `size_t`, which a 64-bit build can't reach.
+
+**Not verified:** litestl's `wasm` preset with the WASI sysroot, and sanitizer runs.
