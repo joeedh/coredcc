@@ -1407,3 +1407,110 @@ and four smaller faults. What changed:
   names before the chain, the cache key without former names, the helpers without a name check, the
   handle checked late). Kinds by position was caught only after `test_changed_keeps_kinds` gained a list
   with a weak and a strong item.
+
+## F4 results
+
+**What was built:**
+- `props/def_data.{h,cc}`: `defToValue`, `defFromValue` (validates; untrusted input), and their byte forms
+  `defToBytes` and `defValueFromBytes` (value_io's binary form, a charging codec). The header has the table
+  of parts. A part holding what its kind holds when nothing was said is left out.
+- Field meta: `buildLayout` writes each top-level def's bytes as its field's meta (`lib/field_map/meta.cc`).
+  A struct value's fields carry none: their defs are inside their struct's. `FieldLayout::make` refuses
+  a def nested past 12 levels, or whose data passes litestl's `kMaxMetaBytes` (64 KiB), naming the def.
+  A new overload takes a value per def to write as its meta in place of the def's own data.
+- `lib/read_fields.{h,cc}`: `fieldDefs`, `attachmentFieldDefs`, `readFields`, `readAttachmentFields`,
+  their payload forms, and `BlockReader::fieldDefs()`. Values come from a new `readRecordValues`,
+  appended to `field_map/read.cc`, which reads with no type trusted.
+- KITS: `lib/file_kits.{h,cc}` (`FileKits`, kept by the Library as `fileKits()`; `kitOfType`; `withKit`)
+  and `lib/io/kits.{h,cc}` (the chunk's writer and reader). Small edits in `parse.cc`, `load.cc`,
+  `fill.cc` and `save.cc`.
+- TS: `listPlaceholders`, `readFields` and `fieldDefs` (`bind/field_facades.{h,cc}`, `bind/ts/library.ts`).
+  The test app's kit gained a block type of fields, `testapp.Fields` (`testapp/fields.{h,cc}`), and
+  `testapp::addFieldsBlock`.
+
+**What doesn't travel as data, and what stands in for it:**
+- A `dynamic` hook is code. The data says only `dynamic: true`. The def read back has no hook, and an Enum
+  or Flags is marked `itemsAtRunTime`, so it validates without the hook's items and its field stays a
+  String of keys. `readFields` gives such a value as its key (a String) when the static items lack it.
+- Every other part of §3.3 round-trips, checked part by part: `defFromValue(defToValue(d))` is `sameAs`
+  `d`, with the same `hasExplicitDefault`, and its data is equal to the first.
+
+**Decisions:**
+- Meta at the top level only. litestl gives every field a meta, but a struct value's field defs are
+  already in their struct's data; writing them twice would double SCHM for nothing.
+- A pointer's target is written by name when the Runtime or the Library's names know it (and the
+  name hashes to the id), else by its raw id. A name the reader doesn't know goes into `fileNames()`.
+- `defFromValue` takes a `DefUse`, so a command input's `fromContext` validates (Any refuses it).
+- A newer build's data: unknown parts, access bits, subtypes, units and slider names are ignored and
+  reported through `ignored`; an unknown kind fails. Writing the newer data back is the caller's, through
+  the new `FieldLayout::make` overload. No provider keeps it yet.
+- `readFields` coerces a value by its def only when `keptValue` says coercion didn't change it; otherwise
+  it gives the stored value. Repeated names: the last wins. Named-entry fields (tag 0xFE) and later types
+  are left out.
+- KITS is written only when some written type is owned by a kit other than `core`, so files of core
+  types are byte for byte as before (the save golden is unchanged). It sits after SCHM, before BLCK,
+  not critical, lz4 when that is smaller. A save writes the entries of placeholders from `fileKits()`.
+- A damaged KITS is an issue and the load goes on without it; only a budget overrun fails the load.
+- A load doesn't compare kit versions: the type's payload version already decides what it can read.
+- Placeholders' messages name the kit: "(from the kit 'acme', version 3, which isn't loaded)" or ", of
+  which version 1 is loaded".
+
+**How a version 2 reader without F4 treats KITS:** as any chunk it doesn't know that isn't critical:
+the file loads, with the issue "a chunk 'KITS' this build doesn't know". `test_lib_kits_chunk` checks
+this by renaming the chunk's tag (and that a critical unknown chunk fails).
+
+**Numbers** (`node tools/bench.mjs files` once, then the kept master build of `bench_files` and this one
+run in turns, twice; 100,000 blocks, clang RelWithDebInfo; the machine was shared with another agent's
+builds, so the busy-wait of `--against` never ended and was not used):
+- SCHM: 246 bytes raw and stored before; 1,235 raw, 639 stored after (12 defs). The file grows by 393 bytes.
+- Per block: unchanged. Payload mean 145 bytes, record 104, DATA 14,474,126 bytes, in both builds.
+- Times, best of 7, master / F4 (round 1; round 2):
+  - fields, a bag: save 999 / 2,079* (a busy run); 785 / 830. Load 1,989 / 1,855; 1,785 / 1,784.
+  - fields, a FieldView: save 691 / 656; 586 / 597. Load 470 / 450; 408 / 413.
+  - `matchFields` load (a view): 484 / 442; 421 / 422.
+  - Within the run-to-run spread: no change to per-block bytes or load time.
+
+**Tests:** `test_props_def_data` (every part of every kind round-trips, an Enum of 1,000 items, nested
+Lists and struct values to the limit and past it, targets by name and by id, malformed data, items that
+repeat a key or a value, a newer build's parts, the bytes cut at every length and every bit flipped, a
+count that lies against the budget), `test_lib_field_meta` (meta is the def; other meta reads the same
+through `matchFields` with `sameMeta` false; the depth and 64 KiB refusals; newer data written back),
+`test_lib_read_fields` (a file saved with kit `acme` loads without it; the issue names the kit;
+`fieldDefs` and `readFields` give every kind as written; saved again, the payload is byte for byte the
+same; the kit added, `resolvePlaceholders` gives the block; payloads without a schema, bare
+placeholders, missing attachments; a schema by hand with empty, malformed and misnamed meta and a later
+type), `test_lib_kits_chunk` (written, not critical, absent for core types; a reader that doesn't know
+it; truncated at every byte, every bit flipped, entries out of order or repeated, an unknown kind, counts
+that lie, trailing bytes; kept through a save without the kit; the budget), and `tests/wasm/fields.test.ts`
+(the test app's file loaded into `openDocument()`: `listPlaceholders`, `readFields`, `fieldDefs`, saved
+again byte for byte). No existing test changed.
+
+**Planted faults:** 16, one at a time, each reverted and checked with `git status`; all caught:
+- `description` dropped by `defToValue`, `icon` dropped by `defFromValue` (`test_props_def_data`);
+- an enum item's value off by one (`test_props_def_data`, `test_lib_read_fields`);
+- the nesting check on read removed (`test_props_def_data`);
+- the 64 KiB meta check removed (`test_lib_field_meta`);
+- `planFields` taking `sameMeta` as `sameType` (`test_lib_field_meta`);
+- a placeholder's field coerced, or read, by its neighbour's def (two faults; `test_lib_read_fields`);
+- `readFields` changing the placeholder's payload, and a save writing a placeholder's bytes changed
+  (two faults; `test_lib_read_fields`);
+- a KITS entry's version off by one (`test_lib_kits_chunk`, `test_lib_read_fields`);
+- `withKit` not naming a missing kit (both);
+- KITS's order check removed, and KITS written as critical (`test_lib_kits_chunk`);
+- `defFromValue` not validating (`test_props_def_data`);
+- `laterType` never set (`test_lib_read_fields`);
+- newer data not written back (`test_lib_field_meta`);
+- the TS `readFields` changing a field (`fields.test.ts`, through `spike_napi`).
+- Not a fault: skipping `readRecordValues`'s later-type check reads the same, since `readValue` already
+  gives Undefined for such a type. Two faults crashed `test_lib_read_fields` after its first failed check
+  (a null def, a block that stayed a placeholder); the test now stops at those points.
+
+**Seen, not caused here:** `testapp_napi` (NW.js) failed once with A1's renderer crash at the nesting cap
+and once with a foreign handle left over from it, then passed twice in a row unchanged. Its stack margin
+is thin (`docs/debugging.md`); F4 adds no members to defs, bags or the executor's frames.
+
+**Files F3 is also likely to change:** `lib/field_map/types.cc` (`buildLayout`, `planFields`),
+`lib/field_map/read.cc` (F4 appended `readRecordValues` at the end), `lib/field_map.h`,
+`lib/block_fields.cc` (`FieldLayout::make`), `lib/field_layout.h`, `lib/io/load.cc`, `lib/io/fill.cc`,
+`lib/io/save.cc`, `lib/io/parse.{h,cc}`, `lib/library.h`, `lib/CMakeLists.txt`, `tests/CMakeLists.txt`,
+and this plan file.
