@@ -868,3 +868,23 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
   load from other processes): one delete 1.76-1.84 vs 1.76-2.16 (median about 1.82), the same within noise;
   evaluated under a budget 4.35-4.46 vs 3.90-4.03, about 10% faster. Growth stays until S4: `children` and
   `KeptWorlds` still walk the library.
+
+### The sticky-error fix (2026-12-11, `e740ba8`)
+
+- **The bug (found in S3, from S1):** `forEachRefWith` reported a failure only when the provider set a *new* sticky
+  error, so behind a pending one a failing enumeration looked like success and a rescan recorded its partial
+  cells as clean.
+- **The fix:** `forEachRefWith` takes the pending sticky error aside, runs the provider, takes what it set, and
+  puts the earlier one back (the first error wins, as `Runtime::setStickyError` already does); the call fails when
+  the provider set one. Its message now carries the provider's message. A failed rescan keeps the old counts and
+  is retried at the next settle.
+- **Tests:** new `tests/drive/test_relations_sticky.cc`: a rescan behind a pending error; the enumeration's status
+  and which error stays sticky; `destroyFromHistory`, which settles twice. With the fix disabled the first two
+  fail and the third can't pass. Gates before rebasing: pre-commit 215, native-msvc-debug 214, wasm-st-debug 211;
+  pre-commit 223 on the merged commit, which also carries A5 F1 and L2.
+- **Callers that now see a failure they missed behind a pending error:** `duplicate.cc`'s `remapAll`, `io/save.cc`,
+  `io/fill.cc`'s `noteMissing`. They take the sticky error, which is then the earlier one, not this provider's;
+  reporting the returned Status would be better (follow-up).
+- **Unchanged, as before:** `strongUsersOf` and `usesNow` count a user whose provider failed as far as it got, so
+  `destroyFromHistory` can miss a Strong ref held by such a user. Direct provider calls outside `forEachRefWith`
+  (`block_io.cc`'s `checkRefs`, `fill.cc`'s sever loop) keep their own handling.
