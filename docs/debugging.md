@@ -717,6 +717,28 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
 - **Tests of the tools:** `node --test tools/cache.test.mjs`.
 
+### A crash in `PropValue::operator=` from `Vector::contract`, in release builds only
+- **Symptom:** an access violation in `PropValue::freeHeap`, called from `PropValue::operator=` inside
+  `litestl::util::Vector<T>::contract()`. Release only, and not every run.
+- **Cause:** litestl's `contract()` move-assigns elements into memory it just allocated, which holds no
+  constructed objects. `PropValue::operator=` then frees whatever heap pointer the garbage looks like. Any
+  element type whose assignment reads its old value is affected.
+- **Fix:** don't call `contract()` on a Vector of such types. Size it first with `reserve_exact(n)` and append
+  (`scene/custom/data.cc`, `install`). The fix in litestl is placement-new in `contract()`.
+- **How to spot it next time:** symbolize the crash frames (`llvm-symbolizer --relative-address`); look for
+  `contract` under `operator=`.
+
+### A custom property's undo fails: "definitions aren't those this step was made for"
+- **Symptom:** undo or redo of `core.customProperty.add`, `.remove` or `.rename` leaves a sticky error that
+  says the block's definitions aren't those the step was made for, and the block is unchanged.
+- **Cause:** something changed the block's custom properties outside the history after the step ran:
+  `CustomProperties::add` and the other C++ calls, which aren't undoable. Each step keeps the set of
+  definitions before and after by pointer and refuses to act on another.
+- **Fix:** make the edit with the commands, or only on a library whose history is clear (setting a block
+  up), or clear the history after it.
+- **How to spot it next time:** `CustomProperties::def(lib, block, i)` lists what the block has; the step's
+  record holds `before` and `after` (`scene/custom/commands.cc`).
+
 ### A redo warns "ran in a changed context"
 - **Symptom:** `lastNotice()` (or `historyNotice` in a script, or stderr) says
   "redo of 'X' ran in a changed context: what it read from the context differs from its first run".

@@ -92,6 +92,8 @@ A module uses those above it, and no others.
   small change (its `README.md`).
 - `active_attributes.h`: which named set of a block a bare `uv`, `color` or `normal` means, and the command
   that sets it ([render-geometry.md](render-geometry.md), "Active attributes").
+- `custom_properties.h`: custom properties, the `custom` collection and `core.customProperty.*`
+  ([custom-properties.md](custom-properties.md)). The inside is in `custom/`.
 - `object.h` and `scene.h`: coredcc's own object and scene. `evaluateScene` computes world transforms and
   bounds.
 - `transform.h`: `TransformModel`, for transform types. `models.h` has the built-in ones.
