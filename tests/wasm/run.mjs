@@ -80,12 +80,19 @@ const aliases = [
   `--alias:coredcc-script=${script}`,
   `--alias:coredcc-gen=${gen}`,
 ]
-const bundle = (entry, outfile) =>
-  run([
-    tools.esbuild,
-    entry, '--bundle', '--platform=node', '--format=esm', '--target=node20',
-    ...aliases, `--outfile=${outfile}`, '--log-level=warning',
-  ])
+/* esbuild-wasm now and then never exits (CI, 2026-12-11: 120 s on one suite that takes 4 s).
+ * It isn't what these tests are about, so a bundle that times out is tried again. */
+const bundleSeconds = 60
+const esbuild = (args) => {
+  for (let attempt = 1; ; attempt++) {
+    const status = run([tools.esbuild, ...args, '--bundle', '--platform=node', '--format=esm', '--target=node20', ...aliases, '--log-level=warning'], {}, bundleSeconds)
+    if (status !== 124 || attempt === 3) {
+      return status
+    }
+    console.error(`esbuild: attempt ${attempt + 1} of 3`)
+  }
+}
+const bundle = (entry, outfile) => esbuild([entry, `--outfile=${outfile}`])
 
 console.log('== generating the bindings TS')
 const genBundle = join(out, 'gen.mjs')
@@ -141,7 +148,15 @@ if (run([tools.tsc, '-p', tsconfig]) !== 0) {
 
 console.log('== suites')
 const mjs = (s) => join(out, s.replace(/\.ts$/, '.mjs'))
-if ([...suites, ...helpers].some((s) => bundle(join(here, s), mjs(s)) !== 0)) {
+for (const s of [...suites, ...helpers]) {
+  rmSync(mjs(s), {force: true})
+}
+/* One esbuild for all of them: each entry is still its own bundle, named after it. */
+if (esbuild([...[...suites, ...helpers].map((s) => join(here, s)), `--outdir=${out}`, '--out-extension:.js=.mjs']) !== 0) {
+  process.exit(1)
+}
+if (![...suites, ...helpers].every((s) => existsSync(mjs(s)))) {
+  console.error('esbuild did not write every suite')
   process.exit(1)
 }
 const tap = join(out, 'results.tap')

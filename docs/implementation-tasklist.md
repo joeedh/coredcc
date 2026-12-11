@@ -127,14 +127,15 @@ then.
   `SCCACHE_SERVER_PIPE`.
 
 ## Tracked, without a plan yet
-- **The script suites hung twice in CI on 2026-12-11, and the cause isn't known.** `wasm-st-debug` of
-  `c777b20` ran out its two hours (probably in `spike_ts`, which then had no timeout) and `spike_napi`
-  printed nothing for 590 s in `native-clang-debug` of `358cd9f`. The same commits passed the other
-  presets, Node and the runner image hadn't changed, and eight local Debug runs passed. Since `c6cf439`
-  `tests/wasm/run.mjs` stops a hung step, names the suite processes still running and prints the results
-  so far, and a cancelled job keeps its logs: the next occurrence should say which suite it is.
-  `testapp` and `testapp_napi` also fail now and then with "timed out waiting for the CDP port" when two
-  NW.js runs overlap on one machine.
+- **`esbuild-wasm` now and then never exits in CI** (2026-12-11). The script suites' runner
+  (`tests/wasm/run.mjs`) bundled each suite in its own `esbuild-wasm` process, and in `native-clang-debug`
+  of `0be226d` one of them, on a suite that takes 4 s, was stopped after 120 s. Two earlier stalls that day
+  (`wasm-st-debug` of `c777b20` for two hours, `spike_napi` of `358cd9f` for 590 s) left no evidence but
+  fit. Node and the runner image hadn't changed, and it never happened locally. The runner now bundles all
+  suites in one process and tries a bundle that times out again, up to three times, saying so in the log;
+  a hung suite is still stopped and named. Why the bundler hangs isn't known. `testapp` and `testapp_napi`
+  also fail now and then with "timed out waiting for the CDP port" when two NW.js runs overlap on one
+  machine.
 - **`canRun` of the custom-property commands builds a definition set on every call** (A5's U2). A UI that
   polls it pays more than the old check of one def; not measured.
 - **A pointer target with no name is written to a schema by its id** (A5's F4, 2026-12-11; "F4 results").
