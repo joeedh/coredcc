@@ -160,13 +160,31 @@ then.
   value the chain is shown, to compare it afterwards, and that copy isn't charged to the load limit, so a
   migrated payload can use about twice its budget. And a null pointer stored under a name no def has can't
   be renamed by a migrator, which doesn't see nulls: it is written back under the old name for good.
+- **Whether `coredcc.Object` writes fields of a schema** (A5's F5, 2026-12-11; "F5 results" in the plan,
+  for the owner's decision). Its payload stays two lists of named entries until the owner decides; the
+  report has the sizes, the costs and a recommendation.
+- **A check of custom properties that no test can fail** (A5's U2, 2026-12-11; "U2 results"). The weak
+  table that finds a set by its schema (`forSchema`) checks that an entry's schema is still alive, since a
+  new schema can reuse a freed one's address. Removing the check was not caught: the Windows heap didn't
+  reuse the address in `test_a_set_per_block`. A test needs a way to force the reuse.
+- **The workaround for litestl's `Vector::contract()` can go** (A5's U1; `docs/debugging.md`). litestl
+  fixed it in PR #48 (`e85a8a5`), which coredcc pins; `scene/custom/data.cc`'s `install` still avoids it.
+- **litestl's record serializer was never built with a WASI sysroot or a sanitizer** (A5's L1 and L3).
+  Both PRs say so; coredcc's WASM presets build and test it through coredcc only. One size check (a block
+  against a 32-bit `size_t`) has no test, since a 64-bit build can't reach it.
+- **Three code comments are out of date after A5** (found by F5's documentation pass; "F5 results"):
+  `lib/field_map.h` has a literal tab in "the \type field's meta", `lib/io/format.h`'s layout doesn't list
+  `KITS`, and `lib/payload_migrators.h` and `lib/field_layout.h` send readers to values.md "In files" for
+  what is now in `docs/schemas.md`.
 - **The nested-command test has almost no stack to spare in a Debug build** (found 2026-12-11 building A5's
   U1). `testapp_napi`'s "a command that runs itself fails at the nesting cap" relies on V8 reporting
   "Maximum call stack size exceeded" before the C++ frames between script levels overflow the stack. Eight
   bytes more in `PropertyDef` (680 bytes; a `PropertyBag` is 3,200) made the renderer crash instead. So any
   growth of `PropertyDef`, `PropertyBag` or a frame on the invoke path can break that test, and nothing warns
   before it does. `docs/debugging.md`, "Nested script commands", has the measurements. Not fixed: the
-  frames on that path want to hold less on the stack, or the cap wants to be reached before V8's limit.
+  frames on that path want to hold less on the stack, or the cap wants to be reached before V8's limit. No test checks
+  those frames' sizes: A5's U3 measured them by hand (`docs/debugging.md`, "Measuring a function's stack
+  frame"), and its first version had grown five of them.
 - **A record that changes whether something exists and also writes to it loses its history** (found
   2026-12-11 by the A5 plan's third pressure test, by reading; no test shows it yet). A record checks every
   step before any acts, and `core.property.set`'s check answers `HistoryLost` for a path that doesn't

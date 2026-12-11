@@ -2,7 +2,10 @@
 
 - **Status:** draft 4, after three pressure tests (§11). The owner answered every question of §10 on
   2026-12-11. F0, L1, U1 and F1 are done, each with a results section at the end, and L2 is merged in litestl (PR #47).
-  L3 is merged too (PR #49; "L3 results"). F2 is done and met §8's bar ("F2 results"). F3, F4, U2 and U3 are done ("F3 results", "F4 results", "U2 results", "U3 results"). F5 is next.
+  L3 is merged too (PR #49; "L3 results"). F2 is done and met §8's bar ("F2 results"). F3, F4, U2 and U3 are done ("F3 results", "F4 results", "U2 results", "U3 results").
+  **All stages are done.** F5 measured every row of §8 again and reported on `coredcc.Object` with a
+  schema: see "F5 results" at the end. What was built differs from §4 in places, listed in "What was built
+  differs from §4 here", before the results.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
@@ -914,6 +917,69 @@ One fresh agent, on what test 2's answers had changed and U1 builds on. It read 
 **Not tested by a fresh agent:** the flag on the write's entry and the delta form of undo, which answer this
 test; the Pointer member of U3 (claim 19). Claim 15 waits for F0 and F2.
 
+## What was built differs from §4 here
+
+§4 is the design as it was approved. Where the built behaviour differs, this list says how, and which
+results section explains it. [docs/schemas.md](../schemas.md) describes what was built.
+
+- **§4.2, litestl:**
+  - The writer takes a level's presence up front, so a reader also answers `levelCount()` and `isPresent(i)`;
+    `skip()` answers the bytes, the `Ref` count and the first `Ref`'s ordinal ("L1 results").
+  - Limits: nesting 32, a name 1 to 1,024 bytes, a `meta` 64 KiB, 64 `Flags` items. An array of bare `Ref`s
+    is refused even when its items can be absent; an `Enum` or `Flags` without items is accepted ("L1
+    results").
+  - `matchFields` matches top-level fields only, a name beats an alias, and a name the program holds twice
+    resolves to the last ("L2 results").
+- **§4.3, the file:**
+  - The record's field is `kFieldSchemas`: one u32 per payload, exactly; anything more per payload needs a
+    new field. `SCHM` may be in any position, empty, or hold unused schemas ("F1 results").
+  - `KITS` names only types whose owner isn't `core`, so a file of core types has none and is byte for
+    byte as before. A damaged `KITS` is an issue and the load goes on; a file's entry can't relabel a
+    registered type ("F4 results").
+- **§4.4, the carrier:** `BlockWriter::take` is a carrier too. `PayloadSchema` is made only by `of` and
+  `read`. `BlockSnapshot::same` compares schemas by bytes. `Library::byteSize` and
+  `BlockSnapshot::byteSize` count a schema as a pointer ("F1 results").
+- **§4.5, fields:**
+  - An unread field is a `BlockEntry` of tag 0xFF whose value is Bool true; an unread entry from a payload
+    of entries is written as a field typed from its value, or under tag 0xFE ("F2 results").
+  - A pointer's type is left out when it is the *writer's* target, which the schema names in the meta of
+    the pointer struct's `type` field; a reader never fills it from its own def ("F2 results", "Review").
+  - A pointer set to null is read as not set by any pointer def, and never goes to unread ("F2 results").
+  - A name twice: an earlier field the def takes is dropped, not kept unread; only those it can't take
+    stay unread ("F3 results", review finding 2).
+  - A payload whose schema has the layout's bytes is read by index; the plan for any pair of schemas is
+    kept in the Library during a load, keyed by both schemas and the former names ("F2 results", "F3
+    results").
+  - Meta is written for top-level fields only; a struct value's fields carry none ("F4 results").
+  - `FieldView` has `unset(i)` ("F3 results").
+- **§4.6, migration:**
+  - Former names apply after the chain, so a type with migrators renames in a migrator ("F3 results").
+  - The gap rule: once a type has a migrator, every version needs one, and version 0 always is a gap
+    ("F3 results").
+  - `in.version()` answers the registered version only when a chain ran and the read succeeded ("F3
+    results", review finding 4).
+  - A field the chain didn't change keeps its stored bytes, type and rows; references are not "taken again
+    from the pointers" for it. A changed one keeps its rows' kinds by position ("F3 results", "Review").
+- **§4.7, defs as data:** `defFromValue` takes a `DefUse`; the byte forms are `defToBytes` and
+  `defValueFromBytes`. A newer build's def data is written back only when the caller hands it to
+  `FieldLayout::make`'s `data` overload. `readFields` returns `FieldValues` (`fields`, `typed`, `names`)
+  and reads into names of its own; TS also has `fieldDefs`, and `listPlaceholders` gives
+  `{entries, truncated}` ("F4 results", "Review").
+- **§4.8, the datapath:** the flag is `SetPropertyFlags::MemberMayBeMissing` on `runSetProperty`; the
+  Enum mark is a flag of `PropertyDef` (`itemsAtRunTime`), not of `EnumMeta`; `value` has `save`; the
+  attachment has no `dataStruct`; detach posts `custom` through `AttachmentTypeInfo::affectsMembers`
+  ("U1 results"). `CustomPointerList.value` has `save` beside `getStored`, which the registry now takes
+  ("U3 results", "Review").
+- **§4.9, custom properties:**
+  - A set owns a `FieldLayout`; sets are interned in `DefSets` by a hash, and a load finds them through a
+    second weak table keyed by schema ("U2 results").
+  - The cells of pointers sit beside the slots (`Data::cells`), and a list's live view is kept
+    (`Data::liveViews`) ("U3 results").
+  - Undo steps act only on the very set they expect ("U1 results"). `add` and `rename` refuse a name an
+    unread field holds ("U2 results", "Review"). A pointer definition is always Optional, has no default,
+    and must name a target that a block's struct is ("U3 results").
+  - No migrator and no former names: payload version 1, and a rename is saved as it is ("U2 results").
+
 ## F0 results
 
 Measured 2026-12-11 at `1111356` (branch `a5-f0`, on master `67d8678`; litestl `ffbdeb7`), native-clang
@@ -1785,3 +1851,158 @@ their schemas are gone.
     - a kept live view ignoring the epoch (L);
     - a write keeping the kept view (L, after `test_kept_live_view` was added);
     - `setBlockPointer` inlined back into `setPointer`: the frame measurement shows 1,624 → 1,784.
+
+## F5 results
+
+### §8, measured again
+
+**How:** branch `a5-f5` at `193b0d7` (master `17d5f3a` and one commit that lets `bench_files` load by defs that
+differ only in a UI name; litestl `1e467a4`), native-clang RelWithDebInfo (clang-cl 22.1.3), 64-bit,
+Windows 11, 16 logical processors. `node tools/bench.mjs files` three times, then `node tools/bench.mjs custom`
+three times, each with its defaults (100,000 blocks or objects; `files` 7 repetitions a run, `custom` 2,000
+writes and 3 loads a run). No build or test ran meanwhile (checked before the first run). Average CPU load,
+read over 5 s before and after each run: 5 to 13% (about 1 to 2 of 16 processors busy with other programs).
+The memory row comes from `test_scene_custom`'s `test_memory` in the release build, which prints it.
+
+A time is the median of the three runs' medians, with the range of those medians; "best" is the best single
+repetition. Bytes didn't change between runs (custom properties' files vary by a few hundred bytes with their
+random ids; the per-object figures didn't).
+
+| §8 row | Bar | Measured now | Verdict | The owning stage reported |
+|---|---|---|---|---|
+| File bytes, 100,000 blocks of a 12-field type, raw and stored | below named entries, both | Stored 20,939,989 against 48,141,575 (-56.5%); raw 26,564,424 against 52,678,521 (-49.6%) | met | F2: 20,939,596 and 26,563,435. F4's meta made `SCHM` 393 bytes larger stored and 989 raw; per block unchanged. |
+| Save and load of the same | no slower than named entries | Save: entries 884 ms (856-886), fields with a bag 780 (778-804), fields with a view 570 (568-578). Load: entries 1,711 (1,668-1,718), bag 1,665 (1,636-1,702), view 404 (398-406) | met: saves 12% and 36% faster; a load with a bag is level (3% faster, within the spread), with a view 4.2 times faster | F2: the same picture. F0's entries load of 4,466 ms was on a busy machine; F2 got 1.8 to 2.0 s, now 1.7 s. |
+| A load by a build whose defs differ in a UI name (`matchFields`) | reported | Bag 1,782 ms (1,755-1,819): 7% over the bag's own load. View 401 ms (400-407): level with its own load. For comparison, a field renamed: bag 1,743 (1,667-1,765, +5%), view 414 (409-421, +2%) | reported | F2 measured only a renamed field (no `meta` then): at most 7% (bag) and 6% (view). Now measured as §8 words it. |
+| A snapshot of one such block | no larger | `BlockSnapshot::byteSize` 6,035 bytes against 6,311; per block of 1,000, 1,611 against 1,884; the chunk 207 against 480 | met | F2: the same bytes. |
+| A save of 100,000 objects with the same 5 custom properties | the definitions are written once | 1 schema in the file; 32.3 bytes an object more than without custom properties | met | U2: the same. |
+| The same, with a default that differs in every object | reported: file bytes and memory | 100,000 schemas; 42.8 bytes an object more in the file; litestl heap 8,459 bytes an object as made, 8,925 after a load | reported | U2: 42.8 bytes, 8,909 bytes after a load. |
+| A load of that file | reported, with the time to find the shared definitions | One default: 510 ms (483-524; 389 without custom properties), finding the sets 3.8 ms (3.7-3.9), 1 schema read. A default each: 2,645 ms (2,549-2,705), finding the sets 2,081 ms (1,968-2,109), 100,000 read | reported | U2: 480 ms and 4 ms; 2,550 ms and 1,975 ms. Within the spread. |
+| Memory of one attachment with 5 scalar properties | under 512 bytes | `byteSize` 400 bytes; 496 bytes a block as the allocator sees it, with the block's list of attachments | met, with 16 bytes to spare on the allocator's figure | U1: 376 and 472. U2: 384 and 480. U3 added `Data::cells` and `Data::liveViews` (16 bytes) after U2 measured. |
+| Live `PayloadSchema` objects after 10,000 edits of definitions, history cleared | as many as distinct sets in use | 1 set alive and 1 in use; 1 payload schema alive of 9,170 payloads written, besides the Runtime's one pointer-type schema | met | U2: the same. |
+| A flush with 50 watchers of custom properties | reported, against 50 watchers of fixed members | Custom: best 44.2 µs (43.4-44.3), median 48.3 (48.2-48.5). Fixed: best 2.6 (2.5-2.7), median 3.0 (3.0-3.1) | reported: 16 times the fixed case | U1: 45.5 and 67.5 against 4.2 and 4.8; U2: 46.2 and 49.6. The fixed case and U1's custom median moved: both were measured on a busier machine. |
+| `coredcc.Object` with a schema, in a branch that isn't merged | reported, for the owner's decision | below | reported | — |
+
+- **What moved by more than noise:** U1's 67.5 µs median for custom watchers (now 48.3) and its 4.2 µs fixed
+  case (now 2.6), F0's 4.5 s load of named entries (now 1.7 s): each was measured while other builds ran. The
+  attachment's memory grew by 16 bytes since U2 measured it, from U3's two members; it is now 16 bytes under
+  §8's bar on the allocator's count.
+- **The UI-name row with a bag costs 7%, the renamed-field row 5%:** a payload read through `matchFields`
+  with a bag takes the plan's path for every field, where the fast path reads by index. With a view the
+  difference is in the noise. Nothing here was tuned.
+- **Pointers** (`custom -- --only pointers` is part of the default run): unchanged from U3's numbers after
+  its review: one pointer 319 bytes of litestl heap an object (`byteSize` 504), a list of 8 3,687 (3,360); a
+  write 1.8 µs against `parent`'s 1.3; a resolve 1.1 against 0.5-0.6; `xs[0]` and `xs.length` on 100,000
+  items 0.8 and 0.7 µs.
+
+### `coredcc.Object` with a schema: a report for the owner's decision
+
+**In short:** moving `coredcc.Object` to fields would make an object's payload about 58% smaller and a file of
+objects about half the size, but its load and memory stay the same, and the move is not the two-call change
+§4.5 describes. It needs more than a day even as an experiment, so it wasn't done; a stand-in measured what it
+would write. **Recommendation: don't move it now.** Details follow.
+
+**Why the move itself wasn't made.** `Object::write` (`scene/object_io.cc`) doesn't fit one `FieldLayout`:
+- **The fields depend on each object's transform type and its version.** After the object's own six fields
+  (`transformType`, `transformVersion`, `flags`, `locks`, `parent`, `data`) come the transform type's channels,
+  by their defs' names. A provider holds one layout in §4.5's model; objects need one per transform type and
+  version, picked when a payload is read, before its fields are (by the schema's record type name, say).
+- **The payload is two lists of named entries,** the object's fields and the channels, each with its own unread
+  list (`unreadFields()` and `unread()`). `in.fields` reads one list, so the old form needs `Object::readFrom`
+  kept as it is, beside the new reader, for every file written before the move.
+- **Objects whose transform type isn't there, or is of another version,** keep their channels as named entries
+  until the type registers (`resolve()`), and `TransformModel::upgrade` rewrites them by name through
+  `ChannelEntries`. That is public API for hosts and for scripts (`defineTransformType`'s `upgrade`). From a
+  payload with a schema, fields no def takes are kept as raw bytes (tag 0xFF), not values, so that path needs
+  new code to decode them (through `BlockReader::fieldDefs` and a layout made from them), and a rule for
+  writing such an object back.
+- **Channels of a type whose count differs** are written as numbered entries (`#0`, `#1`, …), another form a
+  layout doesn't have.
+- **`PayloadMigrators` don't help:** they are per block type, and channel changes are per transform type.
+- **Estimate:** two to three days for an engineer: about one for the write and read paths with a layout per
+  transform type and version, one for pending objects, upgrades and the unread lists, and half a day to a
+  day for the tests and fixtures below. The two-list payload and `TransformModel::upgrade` are what make it
+  more than a day.
+
+**What was measured instead.** Branch `a5-f5-object-schema` (from `a5-f5`), head ``8d2e46e``, adds
+`tests/bench/bench_objects.cc` (`node tools/bench.mjs objects`). It builds two libraries of 100,000 objects with
+the same ids, names, channels and parents (chains of four, TRS channels random, no data blocks): one of real
+`coredcc.Object` blocks, and one of a stand-in type whose provider writes exactly the fields the move would
+write for an object whose transform type is registered at its version, through a `FieldView`, with the TRS
+type's channel defs. It doesn't model the other cases above. The branch changes nothing in `source/`, so
+`a5-f5` would measure the same: the two columns are the two "branches" of the question.
+
+Three runs of `node tools/bench.mjs objects` on `8d2e46e` (100,000 objects, 7 repetitions a run), CPU load 6 to
+12% around them. Times: the median of the runs' medians, with their range. Stored sizes vary by about 1.6 KB
+between runs (the random ids compress differently); the rest is identical.
+
+| | `coredcc.Object` today (named entries) | The stand-in (fields of a schema) | Change |
+|---|---|---|---|
+| File, stored | 36,431,360 bytes | 18,694,747 bytes | -48.7% |
+| File, raw | 40,889,041 bytes | 24,240,544 bytes | -40.7% |
+| `SCHM` chunk, stored and raw | none | 724 and 1,475 bytes | |
+| One payload, mean | 305 bytes | 127 bytes | -58% |
+| Save | 545 ms (542-565) | 506 ms (506-508) | -7% |
+| Load | 365 ms (361-367) | 375 ms (370-376) | +3%, about the spread |
+| litestl heap a loaded block holds | 2,537 bytes | 3,433 bytes | not comparable: the stand-in's own object, not `Object`'s |
+| `BlockSnapshot::byteSize`, one object | 6,072 bytes | 5,910 bytes | -162 bytes |
+| Its chunk (`SnapshotStore::sizeOf`, mean of 1,000) | 369 bytes | 191 bytes | -48% |
+
+- **Memory:** a real `Object` reads its payload into its own C++ members in both forms, so a move wouldn't
+  change its memory; the stand-in keeps a heavier object of its own (strings and a vector of unread fields),
+  which is what its row measures.
+- **Payloads aren't compressed** in either form: each is under 512 bytes, F0's threshold, so the saving is the
+  names that fields don't repeat.
+
+**What the move would cost besides the numbers:**
+- **Files.** Every file with an object would get `minReader` 2, so no build from before F1 could open any
+  scene. Today only custom properties force that. A build from F1 up to the move would see objects of a newer
+  payload version and keep them as placeholders: kept and written back, but not shown or editable.
+- **Old files keep loading only if `Object::readFrom` stays.** Version 1 files and today's version 2 files
+  hold objects in the old form; `tests/fixtures/library_v1.cdcclib` has four. With the old reader kept they
+  load; without it they don't.
+- **Tests that pin the payload's form,** and would need their expectations changed:
+  - `test_library_v1`: a save of the fixture is the fixture with its version set to 2, byte for byte. Its
+    four objects would be written as fields, and the file would need `minReader` 2.
+  - `test_scene_formats`: `testObjectFields` and `testOldNullPointerField` read a written payload back with
+    `BlockReader::entries`; `testVersions`, `testLittleOfAFile` and `testFailedUpgrade` check saves byte for
+    byte against older ones and look for entries by name (`hasEntry`); `testLoadCost` bounds a load's budget
+    for objects.
+  - `test_scene_io`: `testAliases`, `testMissingType`, `testNumbers`, `testOtherVersion` and `testUnread`
+    (entries by name, numbered channels, a save that equals the file it loaded).
+  - `test_scene_locks`: `testFiles` (locks by name in the payload).
+  - Tests that build an object's payload by hand in the entries form would still pass, through the kept old
+    reader.
+- **forgedcc and UberTopo** don't read or write an object's payload. forgedcc names `coredcc.Object` as a
+  type and a pointer target (`kits/renderkit/src/{slot,look_at,camera}.cc`, its tests), and saves and loads
+  libraries through coredcc (`tests/renderkit/test_renderkit.cc`, `tests/node/smoke.test.ts`) without
+  comparing bytes. UberTopo names it only in a note in its `docs/debugging.md`. Neither's code would change;
+  their files would change form.
+- **A migration path,** if the owner wants the move: keep `readFrom` for payloads without a schema; write
+  fields only for objects whose transform type is registered at the file's version, with a layout per type
+  and version kept in a Runtime extension and named in the schema; keep writing the old form for pending
+  objects, or decode their kept fields through their schema's defs; raise the payload version to 2 with no
+  migrators; and change the tests above.
+
+**Recommendation: keep `coredcc.Object`'s payload as it is, for now.** The saving is in bytes only, and only
+because a payload under 512 bytes isn't compressed (F0): an object's 305 bytes are written raw, names and all.
+A load doesn't get faster, since `Object` already keeps C++ members and reads no bag, and memory per object
+doesn't change. Against that, the move needs a second reader kept for good, a second scheme beside
+`TransformModel::upgrade` for the same channels, and every scene file then refuses builds before F1. Worth
+revisiting if scene files' size starts to matter; then also weigh compressing small payloads together, which
+would shrink every type's names without a format change per type (not measured). The branch stays unmerged
+whatever the owner decides.
+
+### What F5 ran
+
+- `node tools/gate.mjs pre-commit` before `193b0d7` (242 tests passed) and before the experiment branch's
+  `8d2e46e` (242 passed); `node tools/gate.mjs ci --only native-clang-debug` on `8d2e46e` (244 passed, none
+  skipped). The other commits of F5 are documentation.
+- `node tools/bench.mjs files` and `custom`, three times each, at `193b0d7`; `node tools/bench.mjs objects`
+  three times at `8d2e46e`. `ctest --preset native-clang-release -R ^test_scene_custom$ -V` for the memory row.
+- **Not part of this work:** F5's feature review (a separate task) and telling the hosts.
+- Not run: the full CI gate (master's CI runs it on the merge), the MSVC and WASM presets, and any benchmark
+  on MSVC or in WASM.
+- **Problems seen, not fixed** (code comments, left for a gated commit): `lib/field_map.h` has a literal tab
+  in "the \type field's meta"; `lib/io/format.h`'s layout comment doesn't list `KITS`;
+  `lib/payload_migrators.h` and `lib/field_layout.h` send readers to values.md "In files" for what now lives
+  in [schemas.md](../schemas.md).
