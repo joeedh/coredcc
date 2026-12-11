@@ -163,6 +163,23 @@ static void test_undo_unsets()
   test_assert(d.lib->auditRelations().ok() && d.history->validate().ok());
 }
 
+/* The kept live view: a read after the slot is written, without the epoch moving, reads the
+ * write; one after a target's delete reads it absent. */
+static void test_kept_live_view()
+{
+  PointerDoc d;
+  d.addList(d.o, "xs");
+  d.write(kXs, d.list({d.t, d.u}));
+  test_assert(d.read(kXs + "[0]") == d.ptr(d.t) && d.read(kXs + ".length") == PropValue::ofInt(2));
+  custom::Data *data = d.data(d.o);
+  const uint64_t epoch = d.lib->epoch();
+  data->put(*data->find("xs"), d.list({d.u}));
+  test_assert(d.lib->epoch() == epoch && d.read(kXs) == d.list({d.u}));
+  d.lib->noteRefsChanged(d.o);
+  d.deleteBlock(d.u);
+  test_assert(d.read(kXs + "[0]").isUndefined() && d.read(kXs + ".length") == PropValue::ofInt(1));
+}
+
 /* A target of the wrong struct, and a pointer that isn't into a block of this Library, are
  * refused at the write. */
 static void test_wrong_target()
@@ -331,6 +348,7 @@ int main()
   test_add_set_undo();
   test_add_refusals();
   test_undo_unsets();
+  test_kept_live_view();
   test_wrong_target();
   test_target_deleted();
   test_remove_pins();
