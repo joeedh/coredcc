@@ -4,8 +4,8 @@ Properties a user or a script defines on one block, at run time: `objects["Cube"
 The design is §4.8 and §4.9 of [the A5 plan](plans/2026-12-11-a5-schemas-and-custom-props.md). The code is
 `source/coredcc/scene/custom_properties.h` (public) and `source/coredcc/scene/custom/` (inside).
 
-Since stage U2 the attachment is saved with its block, so custom properties survive a save and a load
-(see "In files" below).
+The attachment is saved with its block, so custom properties survive a save and a load ("In files"
+below). How payloads of fields work in general is [schemas.md](schemas.md).
 
 ## Where they are
 
@@ -17,9 +17,9 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
   - read-only `name`, `kind`, `uiName` and `description`;
   - `value`, which reads and writes the property.
 - **Kinds:** Bool, Int, Float, String, Vec2, Vec3, Vec4, Quat, Mat4, Enum, Flags, Bytes, lists of Bool,
-  Int, Float, String, Vec2, Vec3 and Vec4 (`coredcc.CustomFloatList` and so on), and since stage U3 a pointer
-  to a block (`coredcc.CustomPointer`) and a list of them (`coredcc.CustomPointerList`). See "Pointers"
-  below.
+  Int, Float, String, Vec2, Vec3 and Vec4 (`coredcc.CustomFloatList` and so on), a pointer to a block
+  (`coredcc.CustomPointer`) and a list of them (`coredcc.CustomPointerList`). See "Pointers" below. Not
+  offered: struct values, lists of lists, lists of enums.
 - **`value`'s def is the property's own definition** (through the member's `dynamic` hook): its range, step,
   unit, subtype, items, default, UI name and whether it is Optional. A script reads it with `meta(path)`. The
   catalog shows only the kind.
@@ -89,11 +89,11 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
 - **A load** takes the definitions from the schema's meta (`BlockReader::fieldDefs`) once per schema, through
   a weak cache keyed by the schema, then finds the equal set or makes it. Blocks of one schema share a set.
 - **Fields this build can't take** are kept unread, beside the properties it reads, and written back as read:
-  - meta that is missing, malformed, or names a kind custom properties don't offer (a pointer, a struct
-    value, a list of enums);
+  - meta that is missing, malformed, or names a kind custom properties don't offer (a struct value, a
+    list of lists or of enums);
   - a field of a type from a later build, or one whose meta names an entry by name;
   - a definition that the add command would refuse (a hook, read-only, Optional with a default, a name that
-    isn't an identifier).
+    isn't an identifier, a pointer that isn't Optional or names no target).
 - **Two fields of one name** (a file this build doesn't write: `add` and `rename` refuse such a name): the
   property's definition is the last of them that custom properties take. Every field of the name is then
   offered to the property, in order: one whose value the definition takes sets it (the last such stands)
