@@ -3,6 +3,7 @@
 
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/io/fill.h"
+#include "coredcc/lib/io/schemas.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_access.h"
 
@@ -135,13 +136,16 @@ public:
       blocks.endSection(record);
     }
     CDCC_TRY(blocks.status());
-    BytesWriter names;
+    BytesWriter names, schemas;
     names_.write(names);
     CDCC_TRY(names.status());
+    schemas_.write(schemas);
+    CDCC_TRY(schemas.status());
     const Stored packedNames = pack(view(names.data())),
-                 packedBlocks = pack(view(blocks.data()));
-    countLoad(packedNames, packedBlocks);
-    return assemble(packedNames, packedBlocks);
+                 packedBlocks = pack(view(blocks.data())),
+                 packedSchemas = schemas_.size() > 0 ? pack(view(schemas.data())) : Stored();
+    countLoad(packedNames, packedBlocks, packedSchemas);
+    return assemble(packedNames, packedBlocks, packedSchemas);
   }
 
 private:
@@ -397,7 +401,8 @@ private:
     return Status();
   }
 
-  Status writeAttachments(BytesWriter &out, const Item &item)
+  /* Appends each attachment's schema index to `schemas`, in the record's order. */
+  Status writeAttachments(BytesWriter &out, const Item &item, Vector<uint32_t> &schemas)
   {
     struct Att {
       std::string name;
@@ -439,6 +444,7 @@ private:
       if (!data.ok()) {
         return data.status();
       }
+      schemas.append(schemas_.index(payload.schema));
       report_.loadBytes += kAttachmentCost + a.name.size();
       out.u32(names_.text(a.name));
       out.u32(payload.version);
@@ -502,20 +508,42 @@ private:
     out.u32(names_.text(source));
     writeRows(out, payload->refs);
     CDCC_TRY(writeSlots(out, item));
-    CDCC_TRY(writeAttachments(out, item));
+    Vector<uint32_t> schemas;
+    schemas.append(as == StoredAs::NoPayload ? 0 : schemas_.index(payload->schema));
+    CDCC_TRY(writeAttachments(out, item, schemas));
     Result<uint32_t> data =
         as == StoredAs::NoPayload ? Result<uint32_t>(uint32_t(0)) : blob(payload->bytes);
     if (!data.ok()) {
       return data.status();
     }
     out.u32(*data);
-    out.blob(b.fileExtension());
+    writeExtension(out, b, schemas);
     return Status();
+  }
+
+  /* The kept fields, and kFieldSchemas when a payload has a schema. */
+  void writeExtension(BytesWriter &out, const Datablock &b, const Vector<uint32_t> &schemas)
+  {
+    bool any = false;
+    for (uint32_t s : schemas) {
+      any |= s != 0;
+    }
+    if (!any) {
+      out.blob(b.fileExtension());
+      return;
+    }
+    BytesWriter body;
+    for (uint32_t s : schemas) {
+      body.u32(s);
+    }
+    const Vector<uint8_t> all = withField(b.fileExtension(), kFieldSchemas, view(body.data()));
+    report_.loadBytes += uint64_t(all.size()) - b.fileExtension().size();
+    out.blob(view(all));
   }
 
   /* ---- the file ---- */
 
-  void countLoad(const Stored &names, const Stored &blocks)
+  void countLoad(const Stored &names, const Stored &blocks, const Stored &schemas)
   {
     report_.blocks = int64_t(items_.size());
     for (const Item &item : items_) {
@@ -525,7 +553,9 @@ private:
     report_.loadBytes += uint64_t(strongTargets_.size()) * kRecordCost +
                          uint64_t(names_.size()) * kNameCost +
                          (names.lz4 ? unpackCost(names.raw) : 0) +
-                         (blocks.lz4 ? unpackCost(blocks.raw) : 0);
+                         (blocks.lz4 ? unpackCost(blocks.raw) : 0) +
+                         (schemas.lz4 ? unpackCost(schemas.raw) : 0) +
+                         schemas_.loadCost();
   }
 
   static void
@@ -537,16 +567,20 @@ private:
     out.u64(stored);
   }
 
-  Result<Vector<uint8_t>> assemble(const Stored &names, const Stored &blocks)
+  /* A file without a schema has no SCHM, and a version 1 reader can read it. */
+  Result<Vector<uint8_t>>
+  assemble(const Stored &names, const Stored &blocks, const Stored &schemas)
   {
     constexpr uint64_t kChunkHeaderBytes = 24;
+    const bool withSchemas = schemas_.size() > 0;
     uint64_t data = 4;
     for (const Stored &s : blobs_) {
       data += kBlobBytes + uint64_t(s.bytes.size());
     }
-    const uint64_t total = kHeaderBytes + 3 * kChunkHeaderBytes +
-                           uint64_t(names.bytes.size()) + uint64_t(blocks.bytes.size()) +
-                           data + 8;
+    const uint64_t total =
+        kHeaderBytes + (withSchemas ? 4 : 3) * kChunkHeaderBytes +
+        uint64_t(names.bytes.size()) + uint64_t(schemas.bytes.size()) +
+        uint64_t(blocks.bytes.size()) + data + 8;
     if (total > SIZE_MAX / 4) {
       return Status::error(StatusCode::OutOfRange, "the library is too large to save");
     }
@@ -554,11 +588,16 @@ private:
     BytesWriter out(SIZE_MAX / 2);
     out.raw(kMagic);
     out.u32(kVersion);
-    out.u32(kMinReader);
+    out.u32(withSchemas ? kMinReaderSchemas : kMinReader);
     out.u64(total);
-    out.u32(3);
+    out.u32(withSchemas ? 4 : 3);
     chunkHeader(out, kTagName, names.lz4, names.raw, uint64_t(names.bytes.size()));
     put(out, names.bytes);
+    if (withSchemas) {
+      chunkHeader(
+          out, kTagSchemas, schemas.lz4, schemas.raw, uint64_t(schemas.bytes.size()));
+      put(out, schemas.bytes);
+    }
     chunkHeader(out, kTagBlocks, blocks.lz4, blocks.raw, uint64_t(blocks.bytes.size()));
     put(out, blocks.bytes);
     chunkHeader(out, kTagData, false, data, data);
@@ -586,6 +625,7 @@ private:
   Names names_;
   Vector<Item> items_;
   Vector<Stored> blobs_;
+  SchemaTable schemas_;
   std::set<BlockId> strongTargets_;
 };
 

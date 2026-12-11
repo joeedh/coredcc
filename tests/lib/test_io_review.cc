@@ -405,11 +405,12 @@ static void test_newer_codes()
   const auto refused = [](const RawFile &f, const char *what) {
     IoWorld w;
     Status s = w.load(f.build());
-    const StatusCode want =
-        f.version > 1 ? StatusCode::Unsupported : StatusCode::InvalidArgument;
+    const StatusCode want = f.version > detail::libio::kVersion ? StatusCode::Unsupported
+                                                                : StatusCode::InvalidArgument;
     return s.code() == want && hasMsg(s, what) && w.lib.size() == 0;
   };
-  for (uint32_t version : {1u, 2u}) {
+  /* A code this build doesn't know is damage in a file of its own version or older. */
+  for (uint32_t version : {1u, detail::libio::kVersion, detail::libio::kVersion + 1}) {
     test_assert(refused(
         with(version, [](RawFile &f) { f.records[0].rows = {{9, LocalId{7, 2}}}; }),
         "unknown kind of reference"));

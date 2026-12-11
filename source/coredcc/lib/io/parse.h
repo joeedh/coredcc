@@ -8,6 +8,7 @@
 #include "coredcc/lib/id_map.h"
 #include "coredcc/lib/io/format.h"
 #include "coredcc/lib/io/library_io.h"
+#include "coredcc/lib/payload_schema.h"
 #include "coredcc/lib/provider.h"
 
 #include "litestl/util/function.h"
@@ -48,6 +49,8 @@ struct ParsedAttachment {
   uint32_t version = 0;
   /** As stored: 0 for no bytes, else an index plus 1. */
   uint32_t blob = 0;
+  /** From the record's kFieldSchemas: 0 for none, else an index into `schemas` plus 1. */
+  uint32_t schema = 0;
   Range rows;
 };
 
@@ -62,7 +65,12 @@ struct ParsedRecord {
   StoredAs storedAs = StoredAs::Payload;
   uint32_t version = 0;
   uint32_t blob = 0;
+  /** As ParsedAttachment::schema, for the block's payload. */
+  uint32_t schema = 0;
+  /** The extension as stored. The record keeps it without the bytes `cut` names: the
+   * kFieldSchemas field, which the payloads take instead. */
   std::span<const uint8_t> extension;
+  Range cut;
   Range rows;
   Range slots;
   Range attachments;
@@ -72,8 +80,11 @@ struct ParsedFile {
   /** The decompressed chunks the views below point into; empty for a chunk stored as it
    * is. */
   litestl::util::Vector<uint8_t> nameBytes;
+  litestl::util::Vector<uint8_t> schemaBytes;
   litestl::util::Vector<uint8_t> blockBytes;
   litestl::util::Vector<FileName> names;
+  /** SCHM, read: what the payloads that name one share. */
+  litestl::util::Vector<SchemaPtr> schemas;
   litestl::util::Vector<ParsedRecord> records;
   litestl::util::Vector<RefCell> rows;
   litestl::util::Vector<ParsedSlot> slots;

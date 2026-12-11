@@ -1,15 +1,14 @@
 /* The version 1 fixture (tests/fixtures/library_v1.cdcclib): a library file of the format
- * before schemas, checked in because later builds write version 2 and can't make it again
- * (docs/plans/2026-12-11-a5-schemas-and-custom-props.md, stage F0).
+ * before schemas, checked in because builds since stage F1 write version 2 and can't make
+ * it again (docs/plans/2026-12-11-a5-schemas-and-custom-props.md, stages F0 and F1).
  *
- * The test loads it, checks every block, saves it again and checks that loading the
- * result gives the same blocks. The fixture is compiled in (tests/CMakeLists.txt), so the
- * WASM presets read it too.
+ * The test loads it, checks every block, saves it again and checks that the result is
+ * the fixture but for its version number (2) and checksum, and that loading it gives the
+ * same blocks. The fixture is compiled in (tests/CMakeLists.txt), so the WASM presets read
+ * it too.
  *
- *   test_lib_library_v1 --write PATH     writes a new fixture, as long as this build
- * writes version 1; see tests/fixtures/README.md */
-#define _CRT_SECURE_NO_WARNINGS /* fopen */
-
+ * The generator that made it (makeFixture) still runs, as a test: what it makes now is
+ * version 2, with the same blocks. See tests/fixtures/README.md. */
 #include "io_fixture.h"
 
 #include "coredcc/api/library_io.h"
@@ -695,47 +694,62 @@ void test_load_fixture()
   checkFixture(w, w.load({kFixture, sizeof(kFixture)}));
 }
 
+/* The header's version and minReader. */
+std::pair<uint32_t, uint32_t> versions(const Bytes &file)
+{
+  BytesReader in(view(file).subspan(8));
+  const uint32_t version = in.u32();
+  return {version, in.u32()};
+}
+
+/* `file` with another version number, as a hand-made file would have it. */
+Bytes withVersion(const Bytes &file, uint32_t version)
+{
+  Bytes b = file;
+  for (int i = 0; i < 4; i++) {
+    b[8 + i] = uint8_t(version >> (8 * i));
+  }
+  fixUp(b);
+  return b;
+}
+
 void test_save_and_load_again()
 {
   World first;
   first.load({kFixture, sizeof(kFixture)});
   const Bytes saved = first.save();
+  /* Version 2, which a version 1 reader opens: nothing else changed. */
+  test_assert(versions(saved) == std::make_pair(uint32_t(2), uint32_t(1)));
+  Bytes fixture;
+  fixture.resize(sizeof(kFixture));
+  memcpy(fixture.data(), kFixture, sizeof(kFixture));
+  test_assert(sameBytes(saved, withVersion(fixture, 2)));
   World second;
   checkFixture(second, second.load(view(saved)));
   checkSame(first, second);
   test_assert(sameBytes(saved, second.save()));
+  /* What this build reads as version 1, strictly, takes it whole. */
+  World third;
+  checkFixture(third, third.load(view(withVersion(saved, 1))));
+  checkSame(first, third);
 }
 
-/* The generator: makes the fixture, checks it as the test does, and writes it. */
-bool writeFixture(const char *path)
+/* The generator that made the fixture: now it makes version 2, with the same blocks. */
+void test_generator()
 {
   const Bytes bytes = makeFixture();
-  if (bytes.size() < 12 || bytes[8] != 1 || bytes[9] || bytes[10] || bytes[11]) {
-    fprintf(stderr, "this build doesn't write version 1, which the fixture must be\n");
-    return false;
-  }
+  test_assert(versions(bytes) == std::make_pair(uint32_t(2), uint32_t(1)));
   World check;
   checkFixture(check, check.load(view(bytes)));
-  FILE *f = fopen(path, "wb");
-  bool ok = f && fwrite(bytes.data(), 1, size_t(bytes.size()), f) == size_t(bytes.size());
-  ok = f && fclose(f) == 0 && ok;
-  printf("%s %zu bytes to %s\n",
-         ok ? "wrote" : "couldn't write",
-         size_t(bytes.size()),
-         path);
-  return ok;
 }
 
 } // namespace
 
-int main(int argc, char **argv)
+int main()
 {
-  if (argc == 3 && strcmp(argv[1], "--write") == 0) {
-    const bool ok = writeFixture(argv[2]);
-    return test_end() == 0 && ok ? 0 : 1;
-  }
   test_fixture_is_version_1();
   test_load_fixture();
   test_save_and_load_again();
+  test_generator();
   return test_end();
 }

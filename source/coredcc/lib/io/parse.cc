@@ -1,4 +1,5 @@
 #include "coredcc/lib/io/parse.h"
+#include "coredcc/lib/io/schemas.h"
 #include "coredcc/lib/type_names.h"
 
 #include <algorithm>
@@ -80,13 +81,21 @@ public:
   {
     CDCC_TRY(header());
     CDCC_TRY(chunks());
-    std::span<const uint8_t> names, blocks;
+    std::span<const uint8_t> names, schemas, blocks;
     CDCC_TRY(open(name_, "NAME", file_->nameBytes, names));
+    if (schemas_.found && minReader_ < kMinReaderSchemas) {
+      return damaged("SCHM, in a file that says a version 1 reader can read it");
+    }
+    CDCC_TRY(open(schemas_, "SCHM", file_->schemaBytes, schemas));
     CDCC_TRY(open(blocks_, "BLCK", file_->blockBytes, blocks));
     if (data_.flags & kChunkLz4) {
       return damaged("DATA is never compressed as a whole");
     }
     CDCC_TRY(section("NAME", names, [this](BytesReader &in) { return readNames(in); }));
+    if (schemas_.found) {
+      CDCC_TRY(
+          section("SCHM", schemas, [this](BytesReader &in) { return readSchemas(in); }));
+    }
     CDCC_TRY(section("BLCK", blocks, [this](BytesReader &in) { return readBlocks(in); }));
     CDCC_TRY(
         section("DATA", data_.stored, [this](BytesReader &in) { return readData(in); }));
@@ -106,7 +115,7 @@ private:
     }
     BytesReader in(bytes_.subspan(sizeof(kMagic)));
     version_ = in.u32();
-    const uint32_t minReader = in.u32();
+    const uint32_t minReader = minReader_ = in.u32();
     const uint64_t total = in.u64();
     chunkCount_ = in.u32();
     if (minReader > kVersion) {
@@ -151,10 +160,11 @@ private:
       if (!in.ok()) {
         break;
       }
-      Chunk *to = tag == kTagName     ? &name_
-                  : tag == kTagBlocks ? &blocks_
-                  : tag == kTagData   ? &data_
-                                      : nullptr;
+      Chunk *to = tag == kTagName      ? &name_
+                  : tag == kTagBlocks  ? &blocks_
+                  : tag == kTagData    ? &data_
+                  : tag == kTagSchemas ? &schemas_
+                                       : nullptr;
       if (!to) {
         if (c.flags & kChunkCritical) {
           return Status::error(StatusCode::Unsupported,
@@ -339,6 +349,62 @@ private:
     return n->text;
   }
 
+  /* ---- SCHM ---- */
+
+  Status readSchemas(BytesReader &in)
+  {
+    const uint32_t n = in.count(kSchemaBytes);
+    CDCC_TRY(in.status());
+    CDCC_TRY(charge(uint64_t(n) * kSchemaCost));
+    CDCC_TRY(reserve(file_->schemas, n));
+    const litestl::io::ChargeFn take = [this](uint64_t bytes) {
+      return file_->budget.take(bytes);
+    };
+    for (uint32_t i = 0; i < n; i++) {
+      const std::span<const uint8_t> bytes = in.blob();
+      CDCC_TRY(in.status());
+      Result<SchemaPtr> s = PayloadSchema::read(bytes, &take);
+      if (!s.ok()) {
+        return s.status().code() == StatusCode::OutOfRange
+                   ? tooLarge("it needs more memory than allowed")
+                   : damaged("schema " + std::to_string(i) + ": " + s.status().message());
+      }
+      file_->schemas.append(std::move(s).value());
+    }
+    return Status();
+  }
+
+  /* Reads kFieldSchemas into the record and its attachments, and marks it to be cut. */
+  Status schemaField(ParsedRecord &r)
+  {
+    const FieldAt at = findField(r.extension, kFieldSchemas);
+    if (!at.found) {
+      return Status();
+    }
+    if (minReader_ < kMinReaderSchemas) {
+      return damaged("a schema, in a file that says a version 1 reader can read it");
+    }
+    if (at.body.size() != 4 * (uint64_t(r.attachments.count) + 1)) {
+      return damaged("a block's schemas don't match its payloads");
+    }
+    BytesReader in(at.body);
+    const uint32_t have = uint32_t(file_->schemas.size());
+    for (uint32_t i = 0; i <= r.attachments.count; i++) {
+      const uint32_t index = in.u32();
+      if (index > have) {
+        return damaged(have == 0 ? "a schema, but the file has no SCHM"
+                                 : "a schema index outside SCHM");
+      }
+      (i == 0 ? r.schema
+              : file_->attachments[int(r.attachments.begin + i - 1)].schema) = index;
+    }
+    if (r.schema != 0 && r.storedAs == StoredAs::NoPayload) {
+      return damaged("a block without a payload has a schema");
+    }
+    r.cut = Range{uint32_t(at.begin), uint32_t(at.size)};
+    return Status();
+  }
+
   /* ---- BLCK ---- */
 
   RefCell row(BytesReader &in)
@@ -478,6 +544,7 @@ private:
     if (!fields.ok()) {
       return damaged(std::string("a block's extension: ") + fields.status().message());
     }
+    CDCC_TRY(schemaField(r));
     if (r.blob != 0 && r.storedAs == StoredAs::NoPayload) {
       return damaged("a block without a payload has bytes");
     }
@@ -570,7 +637,8 @@ private:
   uint32_t version_ = 0;
   uint32_t chunkCount_ = 0;
   uint64_t rowRoom_ = 0, slotRoom_ = 0, attachmentRoom_ = 0;
-  Chunk name_, blocks_, data_;
+  uint32_t minReader_ = 0;
+  Chunk name_, blocks_, data_, schemas_;
 };
 
 } // namespace

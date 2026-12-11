@@ -1,6 +1,7 @@
 #include "coredcc/lib/io/load.h"
 #include "coredcc/lib/io/fill.h"
 #include "coredcc/lib/io/parse.h"
+#include "coredcc/lib/io/schemas.h"
 #include "coredcc/lib/type_names.h"
 
 #include <algorithm>
@@ -77,8 +78,10 @@ Status canonicalizeTypes(const Runtime &rt, ParsedFile &file)
   return Status();
 }
 
-/* Takes the blob out of the file. */
-BlockPayload payloadOf(ParsedFile &file, uint32_t version, uint32_t blob, Range rows)
+/* Takes the blob out of the file. `schema` is as stored: 0 for none, else an index plus 1.
+ */
+BlockPayload payloadOf(
+    ParsedFile &file, uint32_t version, uint32_t blob, Range rows, uint32_t schema)
 {
   BlockPayload p;
   p.version = version;
@@ -89,7 +92,21 @@ BlockPayload payloadOf(ParsedFile &file, uint32_t version, uint32_t blob, Range 
   for (uint32_t i = 0; i < rows.count; i++) {
     p.refs.append(file.rows[int(rows.begin + i)]);
   }
+  if (schema) {
+    p.schema = file.schemas[int(schema - 1)];
+  }
   return p;
+}
+
+/* The record's extension, without the field that the payloads took. */
+void keepExtension(LibraryFiller &filler, BlockHandle h, const ParsedRecord &r)
+{
+  if (r.cut.count == 0) {
+    filler.setExtension(h, r.extension);
+    return;
+  }
+  const Vector<uint8_t> kept = withoutBytes(r.extension, r.cut.begin, r.cut.count);
+  filler.setExtension(h, std::span<const uint8_t>(kept.data(), size_t(kept.size())));
 }
 
 BlockFlags flagsOf(uint32_t stored)
@@ -129,13 +146,13 @@ Status addRecord(LibraryFiller &filler,
   info.typeName = own(r.type);
   info.name = own(r.name);
   info.sourceName = own(r.source);
-  info.payload = payloadOf(file, r.version, r.blob, r.rows);
+  info.payload = payloadOf(file, r.version, r.blob, r.rows, r.schema);
   Result<BlockHandle> h =
       filler.addRecord(r.id, std::move(info), flagsOf(r.flags), refill);
   if (!h.ok()) {
     return h.status();
   }
-  filler.setExtension(*h, r.extension);
+  keepExtension(filler, *h, r);
   for (uint32_t i = 0; i < r.slots.count; i++) {
     const ParsedSlot &s = file.slots[int(r.slots.begin + i)];
     filler.addSlot(*h, s.ns, s.key, s.cell);
@@ -150,7 +167,7 @@ Status addRecord(LibraryFiller &filler,
     const ParsedAttachment &a = file.attachments[int(r.attachments.begin + i)];
     OpaqueAttachment o;
     o.typeName = own(a.type);
-    o.payload = payloadOf(file, a.version, a.blob, a.rows);
+    o.payload = payloadOf(file, a.version, a.blob, a.rows, a.schema);
     if (!filler.addOpaque(*h, std::move(o))) {
       report.issues.add(r.id,
                         r.name,

@@ -146,7 +146,7 @@ static void test_container()
   test_assert(refused(with([&]() { f.minReader = 0; }), kBad, "version numbers"));
   test_assert(refused(with([&]() {
                         f.version = 1;
-                        f.minReader = 2;
+                        f.minReader = kVersion + 1;
                       }),
                       kUnsupported,
                       "newer build"));
@@ -176,7 +176,7 @@ static void test_versions()
     r.flags = 1 | 64;
     r.after = [](BytesWriter &out) { out.u32(123); };
   });
-  f.version = 2;
+  f.version = kVersion + 1;
   f.blobs.push_back(bytesOf({1}));
   f.file();
   for (FileBuilder::Chunk &c : f.chunks) {

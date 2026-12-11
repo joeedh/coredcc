@@ -16,6 +16,7 @@ coredcc_library(coredcc_lib
     io/parse.cc
     io/plan_ids.cc
     io/save.cc
+    io/schemas.cc
     library.cc
     lifetime.cc
     payload_schema.cc

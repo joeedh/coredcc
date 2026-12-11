@@ -109,6 +109,9 @@ coredcc_test(test_lib_io_review_save SOURCES lib/test_io_review_save.cc DEPS cor
 coredcc_test(test_lib_adopt SOURCES lib/test_adopt.cc DEPS coredcc_lib)
 coredcc_test(test_lib_library_hostile SOURCES lib/test_library_hostile.cc DEPS coredcc_lib)
 coredcc_test(test_lib_relations_index SOURCES lib/test_relations_index.cc DEPS coredcc_lib)
+coredcc_test(test_lib_payload_schema SOURCES lib/test_payload_schema.cc DEPS coredcc_lib)
+coredcc_test(test_lib_payload_schema_hostile SOURCES lib/test_payload_schema_hostile.cc
+  DEPS coredcc_lib)
 # The version 1 fixture (tests/fixtures/README.md) is compiled in as bytes: the WASM tests
 # can't read the source tree, and a path in a compile definition would differ between the
 # checkouts that share the build cache.
