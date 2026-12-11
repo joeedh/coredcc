@@ -415,6 +415,16 @@ parseLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
   return v.ok() ? coerce(rt, def, *v) : v;
 }
 
+Result<PropValue>
+parseLiteralText(const Runtime &rt, const PropertyDef &def, std::string_view text)
+{
+  Result<RawValue> raw = parseRawValue(text);
+  if (!raw.ok()) {
+    return raw.status();
+  }
+  return parseLiteral(rt, def, *raw);
+}
+
 Status checkLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw)
 {
   return (def.isDynamic() ? literalValue(rt, nullptr, def, raw) : parseLiteral(rt, def, raw))

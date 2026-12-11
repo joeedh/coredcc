@@ -421,4 +421,29 @@ Result<Invocation> parseInvocation(std::string_view text, size_t *errorOffset)
   return inv;
 }
 
+Result<RawValue> parseRawValue(std::string_view text, size_t *errorOffset)
+{
+  Lexer lx(text);
+  RawValue value;
+  Failure fail;
+  if (text.size() > kMaxPathLength) {
+    fail = Failure{0, "value longer than " + std::to_string(kMaxPathLength) + " bytes"};
+  } else {
+    lx.skipSpace();
+    if (parseValue(lx, value, fail)) {
+      lx.skipSpace();
+      if (!lx.atEnd()) {
+        fail = lx.failHere("unexpected " + lx.describeHere() + " after the value");
+      }
+    }
+  }
+  if (!fail.what.empty()) {
+    if (errorOffset) {
+      *errorOffset = fail.offset;
+    }
+    return parse_detail::toStatus("value", fail);
+  }
+  return value;
+}
+
 } // namespace coredcc

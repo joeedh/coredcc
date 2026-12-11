@@ -5,6 +5,7 @@
  */
 
 #include "coredcc/api/context.h"
+#include "coredcc/base/flags.h"
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/props/bag.h"
 #include "coredcc/props/value.h"
@@ -43,6 +44,31 @@ Status setValueUndo(Context &ctx,
                     const Path &path,
                     const PropValue &value,
                     uint64_t gestureId = 0);
+
+/** How runSetProperty's step is checked. */
+enum class SetPropertyFlags : uint8_t {
+  None = 0,
+  /**
+   * The member may not exist when the step's undo or redo is checked: a path that isn't
+   * found on a live block passes, where it would otherwise answer HistoryLost. The step
+   * then fails when it acts, if the member still isn't there. For a member that an
+   * earlier step of the same undo or redo may bring back: a custom property that a group
+   * also adds, renames or removes (a record checks every step before any acts).
+   */
+  MemberMayBeMissing = 1 << 0,
+};
+CDCC_FLAG_OPERATORS(SetPropertyFlags)
+
+/**
+ * Sets `path` with a `core.property.set` command, as step 3 of setValueUndo does,
+ * without asking the member or the block type for a handler: for a member's undo
+ * handler that wants the generic step. Errors as setValueUndo's.
+ */
+Status runSetProperty(Context &ctx,
+                      const Path &path,
+                      const PropValue &value,
+                      uint64_t gestureId = 0,
+                      SetPropertyFlags flags = SetPropertyFlags::None);
 
 /**
  * Runs a command the way setValueUndo runs `core.property.set`: as a sub-command of the

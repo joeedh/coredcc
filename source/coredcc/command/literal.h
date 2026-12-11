@@ -39,6 +39,11 @@ formatLiteral(const Runtime &rt, const PropertyDef &def, const PropValue &value)
 Result<PropValue>
 parseLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw);
 
+/** parseLiteral of one literal written as text (`(1, 2, 3)`, `"x"`, `A|B` quoted as
+ * `"A|B"`): the value parseRawValue reads, as a value of `def`. */
+Result<PropValue>
+parseLiteralText(const Runtime &rt, const PropertyDef &def, std::string_view text);
+
 /** Whether a literal could be a value of `def`. A dynamic def's kind is all that counts:
  * its items and length depend on its owner. */
 Status checkLiteral(const Runtime &rt, const PropertyDef &def, const RawValue &raw);

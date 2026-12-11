@@ -61,6 +61,9 @@ const char *componentName(PropKind kind, PropSubtype subtype, int i);
 /** Enum and Flags properties. Flags items are single bits. */
 struct EnumMeta {
   litestl::util::Vector<EnumItem, 1> items;
+  /** The items come at run time, from a member's dynamic hook (PropertyDef::itemsAtRunTime).
+   * validate() then takes an Enum with no items, and doesn't check its default. */
+  bool atRunTime = false;
 
   const EnumItem *findKey(std::string_view key) const;
   const EnumItem *findValue(int64_t value) const;
@@ -204,6 +207,13 @@ public:
                     std::string_view uiName = {},
                     std::string_view description = {},
                     std::string_view icon = {});
+  /** Enum and Flags only: the items come at run time, from a hook validate() can't see
+   * (an ApiMember's `dynamic`, which gives the whole def). validate() then takes an Enum
+   * with no items, and doesn't check the default against the items. A static check of an
+   * enum key can't tell whether it is one. */
+  PropertyDef &itemsAtRunTime();
+  /** Renames the def. The UI name stays as it is. */
+  PropertyDef &apiName(std::string_view s);
   /* String only. */
   PropertyDef &maxLength(int64_t n);
   /* List only: how many items it may have, both ends included. */

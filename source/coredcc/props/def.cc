@@ -368,6 +368,18 @@ PropertyDef &PropertyDef::item(std::string_view key,
   return *this;
 }
 
+PropertyDef &PropertyDef::itemsAtRunTime()
+{
+  enumMut().atRunTime = true;
+  return *this;
+}
+
+PropertyDef &PropertyDef::apiName(std::string_view s)
+{
+  apiName_ = lsString(s);
+  return *this;
+}
+
 PropertyDef &PropertyDef::maxLength(int64_t n)
 {
   StringMeta *m = std::get_if<StringMeta>(&meta_);
@@ -387,7 +399,7 @@ bool same(const NumericMeta &a, const NumericMeta &b)
 
 bool same(const EnumMeta &a, const EnumMeta &b)
 {
-  bool out = a.items.size() == b.items.size();
+  bool out = a.items.size() == b.items.size() && a.atRunTime == b.atRunTime;
   for (int i = 0; out && i < int(a.items.size()); i++) {
     const EnumItem &x = a.items[i], &y = b.items[i];
     out = x.key == y.key && x.value == y.value && x.uiName == y.uiName &&
@@ -503,7 +515,7 @@ Status PropertyDef::validate(DefUse use) const
     return fail("maxLength must be >= 0");
   }
   if (const EnumMeta *m = enumMeta()) {
-    if (kind_ == PropKind::Enum && m->items.size() == 0) {
+    if (kind_ == PropKind::Enum && m->items.size() == 0 && !m->atRunTime) {
       return fail("an Enum needs at least one item");
     }
     for (int i = 0; i < int(m->items.size()); i++) {
@@ -570,6 +582,9 @@ Status PropertyDef::validate(DefUse use) const
   if (kind_ != PropKind::Pointer && default_.holdsPointer()) {
     /* What keeps such a value has a cell for each pointer, and an unset one has none. */
     return fail("the default value holds a pointer, which a List or StructValue can't");
+  }
+  if (const EnumMeta *m = enumMeta(); m && m->atRunTime) {
+    return Status(); /* the items to check it against come with the instance */
   }
   /* The static def: a dynamic hook needs a real owner, which validation doesn't have. */
   PropertyDef plain = *this;

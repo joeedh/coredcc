@@ -30,6 +30,8 @@ struct SetProperty {
   Path path;
   PropValue input;
   uint64_t gesture = 0;
+  /* SetPropertyFlags::MemberMayBeMissing: a check passes a path it doesn't find. */
+  bool mayBeMissing = false;
   StableRef ref;
   PropValue oldValue;
   PropValue newValue;
@@ -156,6 +158,9 @@ struct SetProperty {
     if (!rp.ok()) {
       if (rp.status().code() != StatusCode::NotFound) {
         return rp.status();
+      }
+      if (mayBeMissing) {
+        return Status(); /* an earlier step may bring it back; the act fails if none does */
       }
       return Status::error(
           StatusCode::HistoryLost,
@@ -389,6 +394,15 @@ setValueUndo(Context &ctx, const Path &path, const PropValue &value, uint64_t ge
   if (const SetUndoFn *handler = blockTypeHandler(ctx, *rp)) {
     return (*handler)(ctx, *rp, path, value, gestureId);
   }
+  return runSetProperty(ctx, path, value, gestureId);
+}
+
+Status runSetProperty(Context &ctx,
+                      const Path &path,
+                      const PropValue &value,
+                      uint64_t gestureId,
+                      SetPropertyFlags flags)
+{
   CommandExecutor *ex = ctx.executor();
   if (!ex) {
     return Status::error(StatusCode::FailedPrecondition,
@@ -402,6 +416,7 @@ setValueUndo(Context &ctx, const Path &path, const PropValue &value, uint64_t ge
   impl->path = path;
   impl->input = value;
   impl->gesture = gestureId;
+  impl->mayBeMissing = hasFlag(flags, SetPropertyFlags::MemberMayBeMissing);
   Result<Owned<Command>> cmd = own<Command>(ctx.runtime(), kImpl, impl);
   if (!cmd.ok()) {
     return cmd.status();

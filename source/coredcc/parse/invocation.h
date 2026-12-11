@@ -115,4 +115,8 @@ struct Invocation {
 /** Parses an invocation; errors report an offset as parsePath does. */
 Result<Invocation> parseInvocation(std::string_view text, size_t *errorOffset = nullptr);
 
+/** Parses one value, as an argument's is written (`(1, 2)`, `"x"`, `[a, b]`), with
+ * whitespace around it and nothing else. Errors as parseInvocation's. */
+Result<RawValue> parseRawValue(std::string_view text, size_t *errorOffset = nullptr);
+
 } // namespace coredcc
