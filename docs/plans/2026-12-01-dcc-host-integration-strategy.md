@@ -795,6 +795,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      (that plan's §10). Flagging them is a separate task, and no milestone waits on it.
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
+   - **Planned** (2026-12-11, `2026-12-11-a5-schemas-and-custom-props.md`, after two pressure tests). It waits
+     on the owner's answers to its §10. Three things there differ from §6 above: a provider changes two
+     calls to get a schema, where §6 said none; a field holds at most 64 MiB, so a UTCX complex stays free
+     bytes; and custom properties are a collection of the block's struct, not members of the attachment.
 6. What shading networks need of `graph/` (§8).
 7. Aspects of a datapath write: a property def says which aspects a write to it posts to the ChangeBus.
    Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and

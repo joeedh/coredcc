@@ -1,0 +1,833 @@
+# A5: the serializer in litestl, schemas in library files, and custom properties (2026-12-11)
+
+- **Status:** draft 3, after two pressure tests (§11). Nothing is built. Open questions for the owner are in
+  §10.
+- **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
+  (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
+- **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
+  struct and bytes values (A2) and pointers a block keeps (P1b) are on master too, and this plan builds on both.
+- **Breaks:** no host's code. A file that holds a payload with a schema can't be opened by a build from before
+  this plan (§4.3).
+- **Checked against:** coredcc master `a4a36d4`, litestl master `ffbdeb7`.
+
+**Words.** "Record" already means a block's entry in the Library and in a file (`lib/block.h`,
+`lib/io/format.h`). So in coredcc this plan says **schema** for the list of fields a payload has, and **a
+payload with a schema** for one written that way. Only litestl's serializer, which knows nothing of blocks,
+calls the thing it writes a record.
+
+## 1. Goal
+
+Three things, in the order the strategy gives them:
+
+1. **A general serializer in litestl:** a record type says what fields a record has, and records are written
+   packed, without names. It replaces the schema half of `io/binfile.h`, which is a prototype.
+2. **Schemas in library files:** a block or an attachment can write its data as fields of a schema. The file
+   holds each schema once. This is a third payload shape, beside free bytes and named entries, and it is
+   opt-in.
+3. **Custom properties:** a built-in attachment that holds properties the user defines at run time, reached
+   through the datapath, saved with their definitions.
+
+What a schema gives:
+
+- **Definitions are written once for all the blocks that share them.** Custom properties need this: their
+  definitions exist nowhere in code, and 100,000 objects with the same five must not write them 100,000 times.
+- **Names are written once per type,** not once per block. A save compresses each payload on its own
+  (`lib/io/save.cc:360-371`), so today's names repeat in every block.
+- **A block whose kit is missing can be read,** with its fields' names, kinds and units, also the fields that
+  weren't set. Today such a block is a placeholder that keeps opaque bytes.
+- **Migration has a place to run.** A kit registers a function per type and version that rewrites a block's
+  fields before the type reads them. Today each provider reads `in.version()` and branches by hand.
+
+§4.1 says which of these a smaller change would also give, and §10 asks the owner about it.
+
+## 2. Non-goals
+
+- **Moving coredcc's own block types to schemas.** `coredcc.Object`, `coredcc.Scene`, `coredcc.GraphDef` and
+  `coredcc.DriverList` keep their payloads (the strategy, §6). Stage F5 measures what moving
+  `coredcc.Object` would save, and the owner decides then.
+- **A payload that is fields and something else.** A payload with a schema holds nothing but its fields. A
+  type that also writes free bytes (`coredcc.GraphDef`) keeps its shape, and migrators don't reach it.
+- **Data above 64 MiB in a field.** A Bytes value stops there (`props/value.h:36`). UberTopo's complex stays a
+  payload of free bytes (§10, OQ7).
+- **Binding C++ structs by offset,** as `BinFile`'s `defineSchema` does. sculptcore may want it later; it is a
+  layer on top of what L1 builds.
+- **Changing `BinFile`.** sculptcore calls its header and primitive half (§10, OQ3).
+- **Editing a block whose kit is missing.** It can be read, not written.
+- **Migrators written in TypeScript.** Providers can't be written in TS either.
+- **Custom properties that are struct values, lists of lists, or lists of enums** (§4.9).
+- **`fromContext` bound to a custom property.** A static check can't tell its kind (§4.8).
+- **Animating or driving a custom property.**
+- **`attachments` on the datapath of `coredcc.Object`, `coredcc.Scene` and `coredcc.ObjectData`.** It stays a
+  tracked item of the task list. Custom properties get their own member (§4.8).
+
+## 3. What exists
+
+### 3.1 litestl (`extern/litestl`, master `ffbdeb7`)
+
+- **`io/binfile.h`** is in namespace `sculptcore::io`, and includes the binding headers.
+  - Its header and primitive half (`writeUint32`, `readString`, `writeHeader` and the like) is what sculptcore
+    uses, in `vdm/vdm_store.cc`, `mesh/mesh_serialize.cc` and `subdiv/grids.cc`.
+  - **Nothing outside `tests/test_binfile.cc` uses its schema half** (`IOStructDef`, `StructSchema`,
+    `StructData`, `writeSchema`, `readStructData`): not sculptcore, UberTopo, forgedcc or coredcc.
+  - The schema half binds C++ fields by `offsetof`, stores each name in 508 bytes, writes a pointer as its
+    address, and aborts on a dynamic array (`:1314`, `:1371`, `:1458`).
+  - It checks no read. Counts from the file are trusted, an unknown field type is dereferenced as null
+    (`:1070`), and recursion is unbounded. Nothing compares a file's schema with the program's.
+- **`io/bytes.h`** is in namespace `litestl::io` and is header-only: `ByteWriter`, and a bounds-checked
+  `ByteReader` with a sticky failure. `attr/` and UberTopo use it.
+  - `ByteWriter` can't refuse a write: `put` resizes with no check (`bytes.h:27-35`).
+- **The `io` target** links `util`, `math`, `binding` and `lz4`. coredcc's `coredcc_lib` links it already, for
+  `compress.h` (`lib/CMakeLists.txt:27`).
+- **Errors:** litestl has no general status type. `attr/` returns `bool` and a `const char **err`.
+- **Bounding a load:** `attr/read_budget.h` has a budget whose core is one `function<bool(uint64_t)>`. `io`
+  doesn't link `attr`.
+- **`attr/schema.h` has an `attr::Schema`** already, for attribute columns.
+- **Hostile-input tests to copy:** `test_read_failures_and_fuzz` in `tests/test_attr_group.cc:426`.
+- **Rules a new component follows** (litestl's `CLAUDE.md`): `util::` containers only, allocation through
+  `litestl::alloc`, `tryAlloc` for sizes from untrusted input, includes by relative path, and a test per
+  component registered in `tests/CMakeLists.txt`.
+
+### 3.2 coredcc files (`lib/io/`, `lib/block_io.*`)
+
+- **The library section is `CDCCLIB` version 1** (`lib/io/format.h`): chunks `NAME`, `BLCK` and `DATA`.
+  - A reader refuses a file whose `minReader` is above its own version (`parse.cc:112`). A file of a newer
+    version whose `minReader` it meets loads, with leniency for what it doesn't know (`:229-248`).
+  - An unknown chunk with the critical flag fails the load. One without it is an issue and is **dropped**
+    (`parse.cc:159-171`): nothing keeps it for the next save.
+  - A block's record has an extension of tagged fields, which a build keeps (`fileExtension_`) and writes
+    back when it doesn't know them. A field with the top bit set is critical.
+  - The kept extension travels: a duplicate copies it (`duplicate.cc:162`), an adopt moves it
+    (`adopt.cc:45`), and a critical field blocks a fill (`fill.cc:270`).
+- **`BlockPayload`** (`lib/block.h:115`) is a version, the bytes and the reference table. Every carrier of a
+  block's data holds one:
+  - a save and a load (`lib/io/save.cc`, `parse.cc`, `fill.cc`, `load.cc:81`);
+  - a duplicate and an adopt;
+  - a placeholder (`placeholderData_`, `Datablock::Missing::data`) and an `OpaqueAttachment`, also the one an
+    undo step holds (`command/attachment_commands.cc:43`);
+  - a block snapshot, which keeps the version, the reference rows and a chunk of the bytes, and compares
+    those three to tell whether a block changed (`command/block_snapshot.cc:120-192`).
+- **A payload is free bytes** that the provider writes. It may hold named entries (`BlockWriter::entries`),
+  each a name, a tag, its reference rows and a length-prefixed body.
+  - An entry's pointers are numbered within the entry, and the entry's header lists its rows
+    (`block_io.cc:46-53`, `:121-124`). So an entry that is kept as bytes can be written into another payload.
+  - `BlockWriter::bag` writes a `PropertyBag`'s set entries this way, and `BlockReader::bag` reads them by
+    name. Entries that no def takes go to `unread`. The provider writes them back, before the bag's own, so
+    that the bag's value wins on the next read (`block_io.cc:153`).
+  - Nothing in a payload says which of these shapes it has. Only the provider knows.
+- **`BlockReader` knows the payload and the Library,** and not the type it reads for, nor that type's
+  registered version (`fill.cc:235`, `assign.cc:153`).
+- **Who writes what today:**
+
+  | Provider | Shape |
+  |---|---|
+  | `coredcc.Object`, `coredcc.Scene`, `coredcc.DriverList` | `entries` |
+  | `coredcc.GraphDef` | a mix of `bytes`, `entries` and `ref` |
+  | `coredcc.ActiveAttributes` (attachment) | `bytes` |
+  | forgedcc's render kit (`kits/renderkit/src/fields.cc`, `material.cc`) | `bag`, and nothing else |
+  | UberTopo's complex (`dcc/complex_block.h:332`) | one blob in `bytes` |
+
+- **Versions:** a type has a `payloadVersion`. A payload newer than the registered type stays a placeholder
+  (`fill.cc:273`), and an older one is passed to `deserialize`, which reads `in.version()`. There is no
+  migration hook above the provider.
+- **Renamed types:** `TypeAliases` (`lib/type_names.h`), applied on load, per kind of name (block,
+  attachment and others). There is nothing for a renamed field.
+- **A placeholder isn't on the datapath.** `blockPointer` answers null for a block that isn't Live
+  (`api/resolve.cc:465-483`). Nothing lists a library's placeholders for a script.
+- **A file doesn't say which kits its types came from.** `docs/kits.md` ("Not there yet") gives that to
+  this step.
+- **`LoadLimits`** bound a load. A provider's entries are charged through `BlockReader::charge`.
+
+### 3.3 Values and definitions (`props/`)
+
+- **A `PropValue` is a tree since A2:** lists, struct values and bytes, with a text form, a script form and
+  paths into it. Its file form (`props/value_io.*`) is self-describing: each item carries a tag, and each
+  field its name.
+  - An enum or flags value is written as its keys, so an item that is renumbered still loads. A dynamic def's
+    keys come from the instance (`value_io.cc:520`).
+  - A pointer's body is its owner (a block, or a Runtime name), its key segments and its struct type
+    (`value_io.cc:61-100`). The type's name is written in full with every pointer. A name the Runtime doesn't
+    know is written as its raw id.
+  - Values nest at most 32 deep (`kValueMaxDepth`).
+- **A `PropertyDef`** (`props/def.h:367-388`) is data, but for one callback (`dynamic_`): the kind, the API
+  and UI names, the description, the icon, the subtype, the access flags, the UI hints (`PropUi`), the
+  default and whether it was given, a context path, and by kind:
+  - numeric: hard and soft range, step, precision, unit and display unit;
+  - enum and flags: items, each a key, a value, a UI name, a description and an icon;
+  - string: a maximum length;
+  - pointer: the target struct, as an id. Its name comes from the Runtime's or the Library's names;
+  - list: the item def and a count range;
+  - struct value: the field defs;
+  - bytes: a maximum size and a format.
+- **Nothing writes a def to bytes or builds one from data.** `bind/meta.h` writes a def's metadata as JSON,
+  one way. There is no equality of defs; `sameAs` (`def.cc:438`) compares most of one.
+- **Command literals** (`command/literal.h`) parse a value of a def from text.
+
+### 3.4 The datapath, undo and attachments
+
+- **A struct's members are fixed when it is registered.** Registries can't remove a struct.
+- **A member's def can be patched per instance** (`ApiMember::dynamic`, `effectiveDef` in
+  `api/resolve.cc:208`): its range, items and flags. A path into a list or struct value is checked against
+  the static def, and so are several readers after it (`bind/meta.cc:262`, `layout/validate.cc:52`,
+  `api/static_resolve.cc:224`).
+- **A collection's items can be of different structs.** An item's own type wins over the collection's
+  (`api/struct.h:130`), and a static check tries every struct of the family (`static_resolve.cc:150-170`).
+  Tool settings are such a collection (`tool/settings.cc:207`).
+- **A read tests Optional on the member's static def** (`resolve.cc:685`), and a hook can add access flags
+  but not take one away (`props/def.cc:247`). `validate` refuses an Enum def without items (`def.cc:506`).
+- **A Pointer member's accepted target is its accessor's static `target` or `candidates`**
+  (`resolve.cc:896-907`). The def isn't asked, so a hook can't change it, and `ApiRegistry::add` refuses a
+  pointer member that has neither (`struct.cc:201`). Block structs share no base.
+- **A settable value member that holds pointers** needs `getStored` (P1b). A script's `writeValue` refuses
+  such a member (`bind/facades.cc:499`); `setValue` from a script command's exec works. `keepsPointers` asks
+  only whether the accessor exists (`resolve.cc:783`). The item target of a list of pointers is checked
+  against the effective def (`resolve.cc:982-1010`).
+- **`setValueUndo` gives a write to the block type's `setUndo`** when the type has one, unless the member has
+  its own handler (`command/set_property.cc:386-391`). UberTopo's complex has one
+  (`dcc/complex_block.h:464`), and its struct inherits from `coredcc.ObjectData`.
+  - `core.property.set`'s own command is private to `set_property.cc`: a member's handler has no way to
+    run it.
+- **A write posts the block with the member's name** (`resolve.cc:1017`): `value`, for a member of that name
+  in a collection's item.
+- **The Library has no call that replaces an attachment's data.** A detach and an attach each move the
+  epoch (`library.cc:692`, `:708`), and an attach fails when the block holds an opaque attachment of the
+  type.
+- **Object structs:** `coredcc.Object` and script-defined object types inherit from `coredcc.SceneObject`
+  (`scene/object.h:58-68`, `bind/foreign_object.cc:339`).
+- **`core.property.set` keeps the member's whole old and new value** (`set_property.cc:25-28`).
+- **A `BlockSnapshot` needs `assign`** on the block's type and on each of its persistent attachments' types
+  (`lib/assign.cc:112-137`). No host's provider has it: forgedcc's camera, light, material and material
+  slot, and UberTopo's complex.
+- **Attach and detach are undone by keeping the data itself** (`AttachmentEdit`,
+  `command/attachment_commands.cc:55-159`), with pins on the blocks it references.
+- **A sub-command with a `redo` slot runs under a script command only when it is `RerunSafe`**
+  (`command/command.h:180-199`). `tests/scene/test_scene_rerun.cc` holds a decision for each built-in.
+  `core.block.attach` isn't, because a provider may give its data ids.
+- **`BagRefs` and `PropertyBag` can't remove or rename an entry.** `BagRefs` keeps cells by name.
+- **A watcher of a member with a dynamic hook is read again at every flush** that has a change
+  (`api/change_bus.cc:365`).
+
+## 4. Design
+
+### 4.1 Two layers, and where each type system ends
+
+The owner decided on 2026-12-01 that the serializer is litestl's and that two type systems result: litestl's
+field types for storage, and coredcc's `PropValue` for the API. This plan keeps that, and draws the line here:
+
+- **litestl knows record types, records and references as a count.** It knows nothing of blocks, property
+  definitions or `PropValue`.
+- **coredcc maps a list of `PropertyDef`s onto a record type, and a `PropValue` onto a field, in one file**
+  (`lib/field_map.cc`). Nothing else in coredcc names a litestl field type.
+- **coredcc's generic tree is a `PropValue`.** A migrator, a tool and an agent all see a payload's fields as a
+  struct value. litestl has a small tree of its own (L2) for clients without coredcc.
+
+**What has moved since that decision.** A2 made `PropValue`'s file form self-describing. A smaller change is
+now possible: mark a payload as "named entries only", and then a tool can read it without its kit and a
+migrator can run on it, with no schema and nothing new in litestl. That change would not write names or
+definitions once: each block would repeat them, and custom definitions shared by many blocks would still
+need a table in the file. This plan goes on with the decision, and F0 and F2 measure the sizes (§8). The
+owner is asked in §10, OQ1.
+
+### 4.2 The serializer in litestl (`io/record.h`, namespace `litestl::io`)
+
+The file is named for what it writes, since `attr/schema.h` is taken.
+
+**A record type** is a name and an ordered list of fields. A field is a name, a field type, and bytes of the
+client's that litestl keeps and doesn't read (`meta`).
+
+**Field types:**
+
+| Type | In a record |
+|---|---|
+| `Bool`, `I8` to `I64`, `U8` to `U64`, `F32`, `F64` | the value, little-endian |
+| `String`, `Bytes` | a length and the bytes |
+| `Array` of a type, of a fixed count | that many items |
+| `Array` of a type, of any count | a count and the items |
+| `Struct`, holding its own fields | a record |
+| `Ref` | nothing: the reader and the writer count them |
+| `Enum`, with its items' names | a number: 0 and then a value that has no item, or an item's index plus 1 |
+| `Flags`, with its items' names | two numbers: a mask over the items, and the bits that have no item |
+
+- **A record type is self-contained.** A `Struct` field holds its fields inline, and names no other type. So
+  a type's bytes can be copied from one file to another unchanged, a type can't hold itself, and reading a
+  record always ends.
+- **A `Ref` is positional.** The n-th `Ref` of a record is the n-th row of a table that the client keeps
+  beside the record. A record's bytes hold no index, so a field's bytes can be moved into another record
+  with its rows.
+- **An array's items can be absent** when its type says so. Such an array has a presence bit per item.
+- **An array's item takes at least one byte,** or one bit when it can be absent. A type whose item could take
+  none (a `Struct` without fields, an array of count 0, a bare `Ref`) is refused when the type is read. Every
+  other type of the table takes a byte or more. So a count from a file never exceeds eight times the bytes
+  that remain, and what it makes the reader allocate is charged first.
+
+**A record** is a presence bit per field, then the fields that are present, in order. It holds no names, tags
+or lengths of its own.
+
+**A field type this build doesn't know** stays readable around:
+- Every type added after the first version is written, in a type's bytes, with its length; and in a record,
+  with its length and the number of `Ref`s it holds.
+- So an older reader skips it, keeps it, and writes it back, without knowing what it is.
+
+**Reading and writing:**
+- `RecordWriter` writes one record against a type, field by field, into a sink the client gives. The sink
+  can refuse, and the writer then fails. coredcc's `BytesWriter` is the sink, with its own size limit.
+- `RecordReader` reads one from a span. The client asks for each present field in turn, or skips it. A skip
+  answers the field's bytes and how many `Ref`s it held, so the client can keep both.
+- `RecordWriter::raw` writes a field that was kept that way.
+- **No `abort`.** A reader has a sticky failure and a message, as `ByteReader` has.
+- **Hostile input is bounded.** No count is trusted beyond the bytes that remain. A type's nesting is limited
+  when its bytes are read. The reader charges what it is about to allocate to a callback the client gives.
+
+**Comparing types** (`matchFields`): given a file's type, the program's, and the program's aliases for
+renamed fields, it answers for each field of the file which field of the program takes it, or none. A type
+may hold a name twice (§4.5 says why), and each such field gets the same answer.
+
+**The generic tree** (`io::Value`): any record, read by its type with no program type at all, and written
+back. litestl's own tests compare against it, and a client without a `PropValue` migrates on it.
+
+**What stays:** `binfile.h`, `compress.*` and `bytes.h` don't change.
+
+### 4.3 The file: `CDCCLIB` version 2
+
+- **A new chunk, `SCHM`,** holds the file's schemas: a count, then each record type's bytes with their
+  length. It is critical. Schemas are written in the order they are first used, by blocks in file order, so
+  equal libraries still give equal bytes.
+- **A block's record gets one extension field** that says which schema the block's payload has, and which
+  each of its attachments' payloads has. It is critical.
+  - The loader reads it into the payloads and **never leaves it in `fileExtension_`**, which a duplicate and
+    an adopt copy.
+  - `format.h` says an extension field holds no indices into the file, because a build that doesn't know a
+    field writes it back unchanged. Every build that can open the file knows this field. The comment is
+    changed to say so.
+- **A new chunk, `KITS`,** says which kit registered each block and attachment type in the file. It isn't
+  critical: a build that doesn't know it drops it. A placeholder then says which kit it needs.
+- **Versions:**
+  - A file without a schema is written as version 2 with `minReader` 1 and no `SCHM` chunk. A build from
+    before this plan opens it, and reports the `KITS` chunk as one it doesn't know.
+  - A file with a schema has `minReader` 2. A build from before this plan refuses it, with "needs a newer
+    build". It would drop the chunk, so it must not rewrite the file (§10, OQ2).
+  - Version 1 files load.
+- **A load charges the schemas** to `LoadLimits`.
+
+### 4.4 The carrier: `BlockPayload::schema`
+
+- **`BlockPayload` gets a member, `schema`:** a shared pointer to a `PayloadSchema`, or null. It is the one
+  thing that says a payload has a schema.
+- **A `PayloadSchema`** is the record type and its bytes. It doesn't change once made. It lives as long as a
+  payload or a layout holds it, so nothing collects schemas and nothing grows with a session's length.
+  - A load makes one for each schema of the file, and every payload that names it shares it.
+  - A save gathers the schemas of the payloads it writes, by their bytes.
+- **Every carrier of §3.2 keeps the pointer with the payload.** Three need a change beyond a copy:
+  - `load.cc:81` and `block_snapshot.cc:188-192` rebuild a payload from its parts;
+  - a snapshot's "did this block change" also compares the schema, or a change of definitions that leaves
+    the bytes alike is missed.
+
+### 4.5 Writing and reading fields (`lib/field_layout.h`, `lib/block_fields.cc`)
+
+**A `FieldLayout`** is made once from a Runtime, a type's name and a list of defs. It holds the
+`PayloadSchema` the defs map onto, and the aliases of renamed fields. A provider keeps one as a member. It
+isn't a C++ static: it needs the Runtime for the names of pointer targets, and a provider belongs to one
+Runtime.
+
+**A provider moves from named entries by changing two calls,** keeping a layout, and raising its
+`payloadVersion`:
+
+    out.bag(bag, refs, unread)      becomes   out.fields(layout, bag, refs, unread)
+    in.bag(bag, refs, unread)       becomes   in.fields(layout, bag, refs, unread)
+
+- **`BlockWriter::fields`** writes the bag's set entries. It is the payload's only content: a provider that
+  also calls `bytes()`, `ref()` or `entries()` gets Internal from the write.
+- **`BlockReader::fields`** reads either shape. A payload without a schema is read as `bag` reads it today,
+  so files from before the move load, and the provider has no branch.
+- **Both also take a view in place of a bag:** a count, and for each field whether it is set, its stored
+  value and its cells. Custom properties don't keep a bag (§4.9), and a host's table of C++ fields
+  (forgedcc's `Fields`) then needs no bag per block either.
+- **The strategy said a bag payload would get a schema "with no change to its provider".** The provider does
+  change, by this much (§10, OQ4).
+
+**How a def maps onto a field** (`lib/field_map.cc`):
+
+| Def kind | Field type |
+|---|---|
+| Bool | `Bool` |
+| Int | `I64` |
+| Float | `F64` |
+| String | `String` |
+| Vec2, Vec3, Vec4, Quat, Mat4 | a fixed `Array` of `F64` |
+| Enum, Flags, with static items | `Enum`, `Flags`, with the def's keys as the items |
+| Enum, Flags, with a dynamic def | `String`: the keys, as they are stored today |
+| Bytes | `Bytes` |
+| List | an `Array` of the item def's type, whose items can be absent |
+| StructValue | a `Struct` of the field defs' types |
+| Pointer | a `Struct`, the same for every pointer |
+| Collection | refused: a bag can't hold one |
+
+- **A pointer's `Struct`** has the parts a pointer's body has today: the block, as a `Ref`; or the Runtime
+  owner, by name or by raw id; the key segments; and the struct type, by name or by raw id.
+  - **The type is left out when it is the def's target,** which is the common case. A pointer to a whole
+    block is then one presence byte: the `Ref` takes none.
+  - A pointer that was set and whose cell is null is a pointer with no parts. One that wasn't set is a
+    field that isn't present.
+- **A field's `meta` is its def, as data** (§4.7). So a reader without the kit knows that a field is a color
+  and not three numbers, and so the schema of a type changes when a def's target or range does.
+
+**What a read forgives** stays what `docs/values.md` ("In files") says for entries:
+- a field the program has gained is at its default;
+- a field the program no longer has, or whose stored value the def wouldn't take as it is, goes to `unread`,
+  and is written back as it was;
+- an enum key is matched by name.
+
+**`unread` with a schema.** An unread field is kept as its field type's bytes, its body's bytes and its rows.
+`fields` writes it back with `RecordWriter::raw`. No index has to change, because a `Ref` holds none (§4.2).
+- The schema that is written is the unread fields and then the layout's, as entries are ordered today.
+- **A name can appear twice,** as it can among entries today. That happens when a newer build changed a
+  field's type: this build keeps the newer value unread, and the user then sets the field here. Both are
+  written. Each reader tries every field of a name against its def, the last one it takes wins, and the
+  others stay unread. So the newer build gets its value back, as it does today.
+- A payload of named entries that holds a name twice reads through `fields` by the same rule.
+
+**Reading fast.** When the payload's schema is the layout's own, fields are found by index. Otherwise
+`matchFields` gives the mapping. Each value is still coerced by its def in both cases.
+- The mapping is kept for the length of one load or one append, in the Library, by the two schemas, which it
+  holds. Nothing static caches it.
+- **A schema includes its defs' text,** so a file from a build whose UI names or ranges differ takes the
+  `matchFields` path for that type. §8 measures that path too.
+
+### 4.6 Migration
+
+The strategy's four levels, and where each lives:
+
+1. **By name, with no code.** §4.5.
+2. **Aliases for renamed fields.** A layout lists them: `layout.formerly("roughness", "rough")`. They apply
+   to top-level fields, and to both payload shapes. A renamed field inside a struct value needs a migrator.
+3. **Migrators, per type and version.** A Runtime extension, `PayloadMigrators`:
+   `add(kind, type, fromVersion, fn)`, where `kind` says block or attachment, as `TypeAliases` does.
+   - `fn` gets the fields as a struct value, and may add, remove, rename and change them. It makes no blocks.
+   - **The library tells the reader what it reads for:** the kind, the type and its registered version
+     (`fill.cc`, `assign.cc`). A reader made without that, as tests make one, runs no migrators.
+   - `BlockReader::fields` runs the chain from the payload's version to the registered one, before the bag
+     sees anything. It runs for a payload of named entries too, when `fields` reads it.
+   - `in.version()` answers the stored version until `fields` has run, and the registered one after. A type
+     that registers migrators doesn't branch on it.
+   - After the chain, the references are taken again from the pointers the value holds.
+   - A kit registers its own, and owns them as it does its other registrations (`docs/kits.md`).
+4. **A missing type** is a placeholder that keeps its payload and its schema (§4.4), and can be read (§4.7).
+
+Migrators reach only a payload that is read through `fields`. A type that writes anything else migrates by
+hand, as today.
+
+### 4.7 Definitions as data, and reading without the kit
+
+**`props/def_data.h`:**
+- `defToValue(def, names)` gives a struct value with everything §3.3 lists, the default and whether it was
+  given among them. `names` are the Runtime's and the Library's, for a pointer's target.
+- `defFromValue(value, names)` builds the def and validates it. A def's `dynamic` hook isn't data and isn't
+  written.
+- A target whose struct isn't registered keeps its name through the Library's names.
+- **A def from a newer build:** a part of the value this build doesn't know is ignored when the def is
+  built. The value it was read from is kept beside the def, and written back until the def is edited here.
+- A def nested more than 12 levels is refused by `FieldLayout`: its value would pass `kValueMaxDepth`.
+- A field's `meta` is at most 64 KiB. A custom definition's default is bounded by that.
+
+**Reading without the kit:**
+- `readFields(lib, block)` answers a placeholder's fields as a struct value, when its payload has a schema.
+  `readAttachmentFields(lib, block, typeName)` does the same for an opaque attachment.
+  - A pointer in it names the block that the payload's reference table names.
+  - Unsupported for a payload without a schema.
+- `fieldDefs(lib, block)` answers the defs, from the schema's `meta`. `BlockReader::fieldDefs()` gives a
+  provider the same for the payload it is reading, before it calls `fields`.
+- **From TypeScript,** on the Context's library functions (`bind/library_facades.h`, `bind/ts/library.ts`):
+  `listPlaceholders`, with each one's type and the kit it needs, and `readFields`.
+- The datapath is not changed for placeholders: a path still doesn't resolve to one.
+
+### 4.8 The datapath: a collection with an item per property
+
+Custom properties need members that code doesn't know. Draft 1 made them fields of one struct value whose def
+a hook filled per instance. Its pressure test broke that (§11): every write became a write of the whole set,
+a script couldn't write any of them once one held a pointer, and several readers saw a struct with no fields.
+
+The code already has what fits: **a collection, keyed by name, whose items are of a struct per kind.**
+
+- **`custom` is a collection member** of a block's struct. `addCustomProps(ApiStruct &)` adds it.
+  - `objects["Cube"].custom["radius"].value` reads and writes one property.
+  - coredcc calls it for `coredcc.SceneObject`, `coredcc.Scene` and `coredcc.ObjectData`. The first is the
+    base of `coredcc.Object` and of script-defined object types. A host calls it for its own block structs.
+- **The items' base struct, `coredcc.CustomProperty`,** has read-only members that show the definition:
+  `name`, `kind`, `uiName`, `description`.
+- **One struct per kind inherits from it** and adds `value`: `coredcc.CustomBool`, `CustomInt`,
+  `CustomFloat`, `CustomString`, `CustomVec2`, `CustomVec3`, `CustomVec4`, `CustomQuat`, `CustomMat4`,
+  `CustomEnum`, `CustomFlags`, `CustomBytes`, `CustomPointer`, and for lists `CustomBoolList`,
+  `CustomIntList`, `CustomFloatList`, `CustomStringList`, `CustomVec2List`, `CustomVec3List`,
+  `CustomVec4List` and `CustomPointerList`. They are registered once, by coredcc's `core` kit.
+- **`value`'s static def has the kind and is Optional.** Its `dynamic` hook gives the instance's range, step,
+  unit, subtype, items, default and UI name. Writes, coercion, undo, the text form, a script's metadata and
+  watchers all take the def from the hook (`effectiveDef`).
+  - **Optional is static** because a read tests it on the static def. A definition that isn't Optional always
+    holds a value, and its `set` refuses `Undefined`.
+  - **`CustomEnum.value` has no static items.** `validate` is changed to let an Enum def with a dynamic hook
+    have none; a static check of an enum key then answers "can't tell", as it does for a key a hook adds.
+  - The catalog shows the static def: the kind, and no range or items. A script reads a property's own
+    metadata by its path.
+- **A property that is unset and Optional reads as `Undefined`,** as any Optional member does.
+- **A write is `core.property.set`** of that one value: its own undo step, its own bytes in the history, its
+  own watchers.
+  - `value` has its own undo handler. Without it a block type's `setUndo` would take the write, and
+    UberTopo's complex has one that takes any member under its block.
+  - `set_property.cc` gets a public entry that runs `core.property.set` without asking for a handler, which
+    the handler calls.
+  - A write posts the block with `value`, as any member's does. The member's `update` function also posts
+    `custom`, so a listener of the collection hears it.
+- **Only `CustomPointerList.value` has `getStored`,** so a script's `writeValue` works for every other kind.
+  For a list of pointers it is refused, which is P1b's limit, unchanged. The list's item target comes from
+  the definition, through the hook.
+- **`CustomPointer.value` needs a kind of Pointer member the datapath doesn't have:** one that takes any
+  block's struct and checks the target against its effective def (§3.4). U3 adds it, in `api/struct.cc`,
+  `api/resolve.cc` and `api/static_resolve.cc`, and splits `api/resolve.cc` first.
+- **A static check** of `custom["x"].value` finds `value` in each of the 21 structs, with 21 kinds. So:
+  - a layout that names a custom property isn't checked for its kind until it is resolved;
+  - `fromContext` can't be bound to one (`bind/input_spec.cc:584`);
+  - the TS type of the path is the union of the kinds.
+
+### 4.9 Custom properties (`coredcc.CustomProps`)
+
+**The attachment's data:**
+- a shared, unchanging **set of definitions**. Attachments with the same definitions share one object, found
+  through a table of weak pointers in a Runtime extension. 100,000 objects with the same five definitions
+  hold one set;
+- per property, a slot at a stable address: the value, whether it is set, and the cells of its pointers;
+- the unread fields of a newer build.
+
+It doesn't keep a `PropertyBag`, which holds a def per entry. The cells of a list of pointers come from a
+helper taken out of `BagRefs` (`lib/ref_cells.h`), so both keep them the same way.
+
+**In a file** its payload has a schema: the definitions are the fields' `meta`, and the values are the
+fields. Blocks with the same definitions share one schema, so the definitions are written once.
+- `deserialize` and `assign` take the definitions from `BlockReader::fieldDefs()`.
+- It has `serialize`, `deserialize`, `assign`, `copy` (a duplicate copies it) and `forEachRef`.
+
+**Commands:**
+- `core.customProperty.add(block, name, kind, …)`: adds a definition, and attaches the attachment when the
+  block has none. Its other inputs are flat and aren't remembered: the UI name, the description, the
+  subtype, whether it is optional, the range, the step, the unit, the items of an enum or flags, a pointer's
+  target struct, a list's item kind, and the default as a literal (`command/literal.h`).
+- `core.customProperty.remove(block, name)`: removes a definition and its value. It detaches the attachment
+  when no definition and no unread field is left.
+- `core.customProperty.rename(block, name, to)`.
+- **Each is refused** for a block whose struct has no `custom` member, and for a block that holds an opaque
+  `coredcc.CustomProps` of a newer build.
+- **Undo keeps states, not data objects.** A state is the shared set of definitions, the values, and the
+  targets of the pointers. The command keeps the state before and the state after, with pins on the blocks
+  they name, and undo and redo write a state into the attachment in place.
+  - It needs no `assign` on the block's type or on its other attachments, so it works on a host's blocks.
+  - The data object is attached when the first definition is added and detached when the last goes, and
+    not swapped in between. So a change of definitions reports the block's references once.
+- **All three are `RerunSafe`.** They make no blocks and no ids, and since the record keeps states, the
+  discard of an undone run destroys no attachment data. `core.attribute.setActive`, which attaches too, is
+  `RerunSafe` the same way. A script command can call them. `tests/scene/test_scene_rerun.cc` gets their
+  decisions and a test.
+- **From C++:** `CustomProps::add(lib, block, def)` and the like, for a host that sets blocks up. They aren't
+  undoable, and like any edit outside the history they are for a library whose history is clear: an earlier
+  step's undo would otherwise meet definitions it wasn't made for.
+
+**Kinds in the first version:** the structs of §4.8. No struct values, no lists of lists, no lists of enums.
+
+**What a change tells listeners:** a write posts the block with `value` and with `custom` (§4.8); the three
+commands post `custom` and, when they attach or detach, `attachments`.
+
+## 5. Edge cases
+
+- **Two blocks of one type whose unread fields differ** (appended from files of two newer builds). Each
+  payload has its own schema, so the file holds two schemas with the type's name.
+- **A file with a schema that no payload names.** It loads. It isn't written again.
+- **A payload whose bytes don't fit its schema,** or a count past the bytes that remain, or fewer rows in its
+  table than its `Ref`s. The read fails, and the block stays a placeholder with an issue, as for any damaged
+  payload.
+- **A record's extension field with no `SCHM` chunk,** or naming a schema the file doesn't have. Damaged.
+- **A migrator that fails.** The block stays a placeholder that keeps the payload as it was read.
+- **A migrator that adds a field no def takes.** It goes to `unread` and is written back, with a type made
+  from the value.
+- **A type that moved to a schema, opened by a build from before its move** but after this plan. The payload
+  is of a newer version than that build's type, so the block stays a placeholder, as for any newer payload.
+  `in.bag` on a payload with a schema fails with Unsupported.
+- **A custom definition whose kind this build doesn't know.** `defFromValue` fails for that one field, which
+  goes to the unread fields and is written back.
+- **Two custom definitions with one name.** Refused by `add`. In a file, the first that builds a def is the
+  property and the other stays unread.
+- **Blocks whose custom definitions differ only in a default.** Each has its own set and its own schema.
+  §8 measures a library where every block's differ.
+- **A custom pointer whose target struct isn't registered.** The definition is kept with the target's name,
+  the value reads as absent, and a write is refused until the type is there.
+- **`remove` of a property that a driver, a layout or a watcher names.** The path stops resolving, as for any
+  item that leaves a collection. Nothing tracks who names a custom property.
+- **A `BlockSnapshot` taken by another command under one set of definitions and restored under another.**
+  `assign` puts back the definitions with the values, since the schema is part of the payload.
+- **A block of a host that is Transient or Detached.** Its attachments are saved with a record without data,
+  as today, so its custom properties survive.
+
+## 6. Stages
+
+| Stage | What | Needs |
+|---|---|---|
+| F0 | Measure today: a library of 100,000 blocks of a 12-field bag type, as named entries. File bytes raw and compressed, save and load times, a snapshot's bytes. Check in a version 1 file as a test fixture. | — |
+| L1 | litestl PR: record types and their bytes, `RecordWriter`, `RecordReader`, skip and `raw`, limits. | — |
+| L2 | litestl PR: `io::Value`, `matchFields` with aliases, `documentation/serialization.md`. | L1 |
+| F1 | The carrier: `PayloadSchema`, `BlockPayload::schema`, format version 2 with `SCHM`, and every carrier of a payload (§4.4). No provider writes fields yet; tests put a payload in by hand. | L1 |
+| F2 | `FieldLayout`, `field_map`, `BlockWriter::fields` and `BlockReader::fields` for a bag and for a view, `unread`, reading fast. **Then the sizes and times against F0 are reported.** | F1, L2 |
+| F3 | Migration: aliases, `PayloadMigrators`, the reader's subject, the version chain, for both shapes. | F2 |
+| F4 | `defToValue` and `defFromValue`; `meta`; `readFields`, `readAttachmentFields`, `fieldDefs`; the `KITS` chunk; the TS functions. | F2 |
+| U1 | Custom properties in memory: the attachment as Transient, shared definitions, the `custom` collection and its structs, the three commands and their undo, the public entry in `set_property.cc`, `validate`'s change for a dynamic Enum. Every kind but pointers. | — |
+| U2 | Custom properties in files: the payload with a schema, `assign`, `copy`; the type becomes persistent. | F4, U1 |
+| U3 | `CustomPointerList`, with `lib/ref_cells.h` taken out of `BagRefs`. Then `CustomPointer`: `api/resolve.cc` split along its parts, and a Pointer member that takes any block's struct (§4.8). | U2 |
+| F5 | Times, sizes and memory (§8); `docs/values.md`, `docs/embedding.md`, `docs/kits.md`, a new `docs/schemas.md`; the feature review; the hosts are told. | all |
+
+- **F0, L1 and U1 can start now,** side by side.
+- **Each coredcc stage ends** with the pre-commit gate, the MSVC release preset, and a pass of planted faults
+  over its new code, as P1b's stages did.
+- **New code goes in new files.** `lib/block_io.cc` is 21 KB, and `api/resolve.cc` is past the 35 KB rule
+  already. Only U3 touches `resolve.cc`, and it splits the file first.
+- **The litestl PRs** are made from coredcc's `extern/litestl` checkout. coredcc's pin moves to litestl master
+  after each merges.
+- **forgedcc builds UberTopo's litestl.** Before forgedcc can pin a coredcc with F1, in order: litestl has L2;
+  UberTopo's litestl pin passes it; forgedcc's UberTopo pin passes that; forgedcc pins coredcc. The session
+  that merges L2 tells both.
+- **Files this plan shares with work in progress:** `lib/block.h` with the relations index, and `scene/`
+  (U1 adds `custom` to three structs). Whoever merges second rebases.
+
+## 7. Tests
+
+Beyond each stage's own unit tests:
+
+- **L1:** every field type round-trips. A truncation at every byte, bit flips, counts past the end, a type
+  nested past the limit, an array whose item takes no bytes, a `Flags` without items, an array of absent
+  items with a count of eight times the bytes left and one more, a sink that refuses. A field of a type
+  "from a later version" is skipped, kept and written back, with its `Ref`s: alone, as an array's item, in a
+  `Struct`, and as an item that can be absent. Random bytes as a type and as a record never crash or pass a
+  budget.
+- **L2:** a random type and value round-trip through the tree. Every case of `matchFields`.
+- **F1:** the version 1 fixture loads, and saves as version 2 with the same blocks. A file without a schema
+  has `minReader` 1. Equal libraries give equal bytes. Hostile cases, in `tests/lib/test_library_hostile.cc`'s
+  manner: a damaged `SCHM`; the extension field with no `SCHM`; a schema index past the table. A duplicate
+  and an adopt of a loaded block don't carry the field in `fileExtension_`. A snapshot sees a change of
+  schema with equal bytes.
+- **F2:** a bag of every kind round-trips, with unset entries, absent list items, nested struct values, an
+  enum by number, flags with bits that have no item, a pointer with a Runtime owner and key segments, and a
+  pointer that was set to null. A payload of named entries reads through `fields`. Each line of "what a read
+  forgives". An unread field with references survives two saves, a duplicate and an append with new ids. A
+  field that a "newer build" changed from a Float to a struct, set here as a Float, is read back by that
+  build as its struct. A `Ref` whose row a save nulled. A list of 1,000 pointers keeps its targets.
+- **F3:** a renamed field loads by its alias from both shapes. A chain of two migrators, for a block type
+  and for an attachment type. A migrator that fails. A migrator that moves a pointer between fields. A
+  reader without a subject runs none.
+- **F4:** `defFromValue(defToValue(d))` gives back every part of `d` that §3.3 lists, checked part by part,
+  for a def of every kind. A file saved with a test kit loads without it; `listPlaceholders` names the kit;
+  `readFields` and `fieldDefs` give the fields, values and defs; registering the kit and
+  `resolvePlaceholders` then gives the blocks.
+- **U1:** add, set, undo and redo of each kind, from C++ and from TS. A block of a type without `assign`,
+  with another persistent attachment without it. A block type with `setUndo`. A script command that adds a
+  property to a block without the attachment, undone and redone. Remove, then undo, then undo of an earlier
+  write. Rename, undo, then undo of an earlier write. A watcher of one property isn't told of a write to
+  another, and a listener of `custom` is told of both. A definition that isn't Optional refuses `Undefined`.
+  An enum property with its items from the definition. A script-defined object type has `custom`. `add` on a
+  block that holds an opaque `coredcc.CustomProps`. Two blocks with the same definitions share one set, and
+  the set goes when both do.
+- **U2 and U3:** save and load; duplicate; append; a snapshot restored under other definitions; two blocks
+  with the same definitions share one schema in the file; every case of §5 that names custom properties; a
+  pointer whose target is deleted and restored; a property removed and added again as another kind.
+
+## 8. What to measure
+
+RelWithDebInfo, with `tools/bench.mjs`. F0 gives the numbers to compare with.
+
+| What | Bar |
+|---|---|
+| File bytes of 100,000 blocks of a 12-field type, raw and compressed | below named entries, both |
+| Save and load of the same | no slower than named entries |
+| A load of the same file by a build whose defs differ in a UI name | reported: the `matchFields` path |
+| A snapshot of one such block | no larger |
+| A save of 100,000 objects that each have the same 5 custom properties | the definitions are written once |
+| The same, with a default that differs in every object | reported: file bytes and memory |
+| A load of that file | reported, with the time to find the shared definitions |
+| Memory of one attachment with 5 scalar properties | under 512 bytes |
+| Live `PayloadSchema` objects after 10,000 edits of definitions, history cleared | as many as distinct sets in use |
+| A flush with 50 watchers of custom properties | reported, against 50 watchers of fixed members |
+| `coredcc.Object` with a schema, in a branch that isn't merged | reported, for the owner's decision (§2) |
+
+**The gate:** F2 reports the first three rows. If a payload with a schema is larger or slower than named
+entries, the owner decides whether F3 and after go on as planned or as the smaller change of §4.1.
+
+## 9. Claims this plan depends on
+
+Numbered as in draft 1 where they remain; §11 says what happened to each.
+
+1. Nothing outside `tests/test_binfile.cc` uses the schema half of `binfile.h`.
+2. The `io` target can take the new files, and everything that builds coredcc links it already.
+3. A build from before this plan refuses a file whose `minReader` is 2, drops a chunk it doesn't know, and
+   opens a version 2 file whose `minReader` is 1.
+4. `BlockPayload` is the only carrier of a block's or an attachment's stored data, and §3.2 lists every
+   place that holds or rebuilds one.
+5. A block's record can take a new extension field, read by a version 2 build.
+6. Schemas written in first-use order keep "equal libraries give equal bytes".
+7. Every def kind a bag can hold maps onto a field type (§4.5), and every value round-trips.
+8. Everything `BlockReader::bag` forgives and refuses can be kept by `fields`, in both shapes.
+9. A presence bit, with an empty pointer for "set to null", says what "the entry was set" says today.
+10. Positional `Ref`s, counted on read against the table, are enough for the collector, a remap and
+    `checkPayloadRefs`; and a kept field moves between payloads with its rows.
+11. A `PropertyDef` is data but for `dynamic_`, and each part of §3.3 can be written and read back.
+12. *(new)* A `dynamic` hook on `value` may set the range, step, unit, subtype, items, default and UI name,
+    and writes, undo, the text form, a script's metadata and watchers take them from the effective def.
+    Optional stays static.
+13. *(new)* The cells of a list of pointers can be taken out of `BagRefs` into a helper without changing what
+    `BagRefs` does.
+14. *(new)* Keeping the state before and after, and writing it into the attachment in place, undoes a change
+    of definitions on any block, and the three commands then meet `RerunSafe`'s contract.
+15. A payload with a schema is smaller and no slower than named entries (§8).
+16. forgedcc's render kit can move as §4.5 says.
+17. *(new)* A collection's items can be of a struct per kind, resolved per item, with a static check that
+    finds `value` in the family.
+19. *(new, U3)* A Pointer member that takes any block's struct and checks its target against the effective
+    def can be added to the datapath without changing what other pointer members do.
+18. *(new)* An unchanging set of definitions shared through weak pointers needs no lock: loads, edits and
+    reads of definitions happen on the thread that owns the document.
+
+## 10. Open questions
+
+- **OQ1. Go on with the serializer in litestl,** though a smaller change is now possible (§4.1).
+  Recommended: yes. Custom definitions shared by many blocks need a table in the file in either case, and
+  F2's gate reports the sizes before most of the work is done.
+- **OQ2. A build from before this plan refuses a file that has a schema.** Recommended: yes. The strategy
+  says files saved before milestone 2 are test data.
+- **OQ3. `BinFile`'s schema half.** Recommended: leave it, and say in its header that `io/record.h` replaces
+  it. Nothing uses it, but sculptcore can't be built from here to prove that deleting it is safe.
+- **OQ4. A provider changes two calls, keeps a layout and raises its version** to write fields (§4.5), where
+  the strategy said it would change nothing. Recommended: accept it.
+- **OQ5. The names:** the member `custom` and the commands `core.customProperty.add`, `.remove` and
+  `.rename`. Recommended as written.
+- **OQ6. Custom pointers in this plan** (U3), or tracked for later. A list of pointers fits what exists. A
+  single pointer needs a new kind of Pointer member in the datapath (§4.8), which is the one part of this
+  plan that changes `api/resolve.cc`. Recommended: keep U3 as the last stage, and let it be dropped without
+  loss to the rest if that change proves larger than it looks.
+- **OQ7. A field holds at most 64 MiB,** so UberTopo's complex keeps a payload of free bytes and stays opaque
+  without its kit. Recommended: accept it for now. A payload that is fields and then free bytes is the way
+  out if a type needs both.
+- **OQ8. Who builds it.** L1 and L2 are this session's by the standing rule for litestl PRs. The coredcc
+  stages can go to any coredcc session.
+
+## 11. Pressure test record
+
+### Test 1 (2026-12-11, of draft 1)
+
+Two fresh agents, each with the plan and the repositories and not the author's reasoning: one on litestl and
+files, one on the datapath and custom properties. Both read code and built nothing.
+
+**Survived:**
+- Claims 1, 2, 3, 5 and 6, as written. For 3 the reviewer also confirmed that today's reader opens a
+  version 2 file with `minReader` 1.
+- Claim 4, with two more holders (`Datablock::Missing::data`, the `OpaqueAttachment` of an undo step) and
+  two places that rebuild a payload from parts. §3.2 and §4.4 now list them.
+- Claim 9, but for a pointer set to null, which §4.5 now gives a form.
+- Claim 11 in the part that matters to files: a def's default can't hold a pointer into a block, so `meta`
+  needs no reference table.
+- The "who writes what" table. No forgedcc provider reads `in.version()` or uses a dynamic def, and forgedcc's
+  material writes a bag and nothing else.
+- `io` needs nothing from `attr` for a budget.
+- A command's undo and redo run its sub-commands in an order that keeps the attachments right at each
+  restore.
+- The relations index holds no addresses of cells, so data that is rebuilt stays right when the owner is
+  reported.
+- No host has a member named `custom`.
+
+**Broke, and what changed:**
+- **Undo of a change of definitions by `BlockSnapshot`.** It needs `assign` on the block's type and on every
+  persistent attachment, and no host type has it: adding a property to an object with a forgedcc material
+  would have failed. A snapshot also saw no change when only the schema changed. Draft 2 had the commands
+  keep the data itself, and test 2 changed that to states (§4.9). The snapshot compares schemas (§4.4).
+- **One struct-valued member for all properties** (draft 1's §4.8). Each write kept the whole set twice in
+  the history; a 100,000-pointer list made every write to another property cost 46 ms; `getStored` on the
+  member stopped scripts from writing any property; an unset Optional field read as an error; and
+  `bind/meta.cc`, `layout/validate.cc`, `bind/input_spec.cc` and `static_resolve.cc` read the static def.
+  Now a collection with an item per property (§4.8), which the reviewer found the code already supports.
+  Draft 1's claim 12 is gone with it.
+- **A block type's `setUndo` took the write.** `value` now has its own undo handler.
+- **A script command couldn't add a property to a block without the attachment,** since its attach
+  sub-command isn't `RerunSafe`. The commands no longer use it, and are `RerunSafe` themselves.
+- **`BagRefs` can't remove or rename an entry** (draft 1's claim 13). Custom properties no longer keep a bag.
+- **A schema kept as unreadable bytes held indices of its file,** which is what `format.h` forbids. A record
+  type is now self-contained, and a later field type is skippable (§4.2).
+- **An unread field with references couldn't be written back:** a `Ref` was an index into the table.
+  `Ref`s are now positional. The order of unread fields is settled in §4.5; draft 2's rule for a name
+  that appears twice was changed by test 2.
+- **Items of no bytes defeated the bound on counts.** §4.2 refuses such an array type.
+- **`ByteWriter` can't refuse a write.** The writer now takes a sink.
+- **A UTCX complex as a `Bytes` field** is false at size. Now a non-goal and OQ7.
+- **Schema identity left out `meta`,** and litestl's 128-bit hash isn't collision resistant. A schema is now
+  compared by its bytes.
+- **The reader didn't know the type or its registered version,** `PayloadMigrators` didn't say block or
+  attachment, and `in.version()` after a migration was unsaid. §4.6.
+- **Custom properties had no way to read their definitions** before the layout existed.
+  `BlockReader::fieldDefs()`.
+- **A schema store from which nothing was removed** would have grown by about 100 MB over 10,000 edits of 50
+  properties, and a save would have written to a `const Library`. A payload now shares its schema by
+  pointer, and nothing keeps a schema that nothing uses (§4.4).
+- **The extension field could reach `fileExtension_`,** which a duplicate copies. §4.3.
+- **Mapping gaps:** Collection, a dynamic def's enum, a raw id for an unknown name. §4.5.
+- **`defToValue` left out parts of a def,** and promised to keep unknown ones without a way to. §4.7.
+- **Naming:** "record" has a meaning already; `io/schema.h` would sit beside `attr/schema.h`; the commands
+  didn't follow `core.<noun>.<verb>`; placeholders belong on the Context's library functions.
+- **Omitted:** `docs/kits.md` gives this step "which kits a file's blocks came from" (the `KITS` chunk);
+  `api/resolve.cc` is past 35 KB; the C++ edits outside the history break earlier steps; `remove` would have
+  dropped unread fields; `add` on a block without `custom` would have made unreachable data; remembered
+  inputs of `add`; the order of pins from litestl to forgedcc.
+- **§1 overstated what only a schema gives.** §1 and §4.1 now say what a smaller change would also give, and
+  OQ1 asks.
+
+**Could not be checked by reading:** claim 15 (F0 and F2 measure it); whether the new `io` sources build
+under sculptcore's Emscripten flags.
+
+### Test 2 (2026-12-11, of draft 2)
+
+One fresh agent, on what draft 2 had added: the collection, the undo of definitions, positional references,
+the litestl rules and the shared schema. It read code and built nothing.
+
+**Survived:**
+- Claim 10. Rows are written and loaded by position, a save nulls a deleted target in place
+  (`lib/io/save.cc:333-357`), and nothing maps bytes to a row.
+- Claim 13. `compare` and `withCells` in `lib/bag_refs.cc:38-79` are free functions over a value and cells
+  already, and `api/` needs only `getStored` and a def.
+- Claim 17. Items of a struct per kind, keyed by a string, resolve as tool settings do
+  (`api/resolve.cc:418-433`); graph sockets already have a struct per type with a `value`.
+- Claim 18. The API is single-threaded and the task pool runs only BVH work. `std::weak_ptr` and
+  `std::shared_ptr` are in use.
+- The canonical address is the block, `custom`, the name, `value`. Undo keeps that and resolves it each
+  time, watchers keep paths, and nothing keeps a pointer to a slot between calls.
+- An item inherits its block as owner. A member's undo handler wins over a block type's.
+- §4.4: `BlockPayload` isn't bound to scripts, and a snapshot's chunk key is the bytes only, so a schema
+  pointer beside it is enough.
+- The skip rule for later field types holds on paper, inside an array, a `Struct` and an item that can be
+  absent. Only L1's fuzzing can settle it.
+
+**Broke, and what changed:**
+- **`CustomPointer.value` can't take its target per instance.** `setPointer` checks the accessor's static
+  target and never the def. A single custom pointer needs a new kind of Pointer member (§4.8, U3, claim 19,
+  OQ6). A list of pointers is unaffected.
+- **The undo handler had no way to run `core.property.set`.** Its command is private to its file. U1 adds a
+  public entry.
+- **Optional can't come from the hook,** since a read tests the static def, and **an Enum def needs an
+  item.** `value` is now statically Optional, and `validate` lets a dynamic Enum have no items (§4.8).
+- **Keeping the data object didn't meet `RerunSafe`** ("its discard of an undone run destroys nothing"), and
+  a swap is a detach and an attach, each moving the epoch. The commands now keep states and write them in
+  place (§4.9), as `core.attribute.setActive` does.
+- **A write posted `value`, not `custom`.** The member's `update` posts `custom` too.
+- **Dropping an unread field when the bag sets its name lost a newer build's value.** A name may now appear
+  twice, as among entries today (§4.2, §4.5).
+- **"A count never exceeds the bytes that remain"** was wrong for arrays of absent items. It is eight times
+  that; and `Enum` and `Flags` now have their encodings (§4.2).
+- **A schema includes its defs' text,** so files between builds take the slower path; the mapping needed a
+  home that isn't static; and a layout needs the Runtime. §4.5, and two rows in §8.
+- **Script-defined object types had no `custom`.** It goes on `coredcc.SceneObject`.
+- **`add` on a block with an opaque `coredcc.CustomProps`** is now refused (§4.9).
+
+**Limits it found, now stated:** a layout isn't checked for a custom property's kind until resolved,
+`fromContext` can't bind to one, and the TS type is a union (§4.8).
+
+**Not tested by a fresh agent:** what draft 3 changed in answer: undo by states written in place, the Pointer
+member of U3 (claim 19), `validate`'s change, and a name twice in a type. The flat inputs of
+`core.customProperty.add` have no defs yet to test. Claim 15 waits for F0 and F2.

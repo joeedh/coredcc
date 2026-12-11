@@ -49,6 +49,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   Built.
 - [A2 stage P1b: pointers that a block keeps](plans/2026-12-07-a2-p1b-kept-pointers.md): a List or Struct
   member that holds pointers into blocks, with cells, a file form and undo. Built.
+- [A5: schemas in files and custom properties](plans/2026-12-11-a5-schemas-and-custom-props.md): Track A's
+  step 5. A serializer in litestl, payloads with a schema that a file holds once, migrators, reading a block
+  without its kit, and properties the user defines. Planned; the owner's answers are open.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
