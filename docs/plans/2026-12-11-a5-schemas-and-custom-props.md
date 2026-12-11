@@ -1554,3 +1554,89 @@ before it.
 - Expectations that changed: `test_lib_read_fields`'s kept entry is `namedEntry`, not `laterType`;
   its `readFields` calls read `FieldValues`; `fields.test.ts` reads `{fields, typed}` and
   `{entries, truncated}`. `kit_fields_fixture.h` took `split` and `chunkOf` from `test_lib_kits_chunk`.
+
+## U2 results
+
+Branch `a5-u2`. Code in `scene/custom/` (`io.cc` is new; `defs.cc`, `data.cc`, `commands.cc` and
+`internal.h` changed); the guide's "In files" section in [custom-properties.md](../custom-properties.md).
+Tests: `test_scene_custom_io`, `test_scene_custom_newer`, `test_scene_custom_hostile` and a script test in
+`tests/wasm/custom.test.ts`.
+
+**Where U2 filled in or departed from §4.9:**
+- **Layout and schema live in the shared set.** A `DefSet` now owns a `FieldLayout`, which holds the
+  definitions (the slots point into it), so the set's schema is the layout's. A set also keeps a def-data
+  value per definition (empty when none has any) and the names table that data needs.
+- **Sharing:** sets are interned in `DefSets` (a Runtime extension) by a hash of the definitions and the
+  kept def data, compared with `sameAs` and `==`, and held weakly. A save's `SchemaTable` dedups by
+  pointer, so blocks that share a set write one schema.
+- **Reading** goes through a second weak table keyed by the payload's schema pointer (`forSchema`), so a
+  load reads the definitions from the meta once per schema in the file: 100,000 blocks of one set take one
+  read. An entry counts only while its schema is alive (the pointer can be reused).
+- **Unread versus opaque:**
+  - Kept unread, beside the properties read: a field with no meta, meta that isn't a def or doesn't fit
+    the field's type, a kind custom properties don't offer (a pointer, struct value, list of enums), a
+    later type, a named entry, a def that `add` would refuse (hook, ReadOnly, Optional with a default, a
+    name that isn't an identifier).
+  - Of two fields of one name, the last that gives a definition is the property; the others are unread.
+  - Opaque, with an issue: a later payload version, no schema, bytes that don't fit the schema, the load's
+    limit passed, or no field at all.
+  - An attachment with only unread fields stays when the last property is removed (`install`).
+- **A newer build's def data:** when `fieldDefs` says `ignored`, the meta is read again with
+  `defValueFromBytes` into the read's own `NameTable`, kept in the set, and handed to `FieldLayout::make`'s
+  `data` overload with that table. A rename drops that definition's data; add and remove keep the others'.
+  The names source is the read's table, not `Library::fileNames()`, since sets belong to the Runtime.
+- **The three commands and the C++ calls** build the new set before they act; `add` also checks that the
+  layout takes the def (`checkSaveable`: data past 64 KiB is refused), so a definition can't be added that
+  a save would refuse. `exec` keeps defs and parts on the heap.
+- **`assign`** reads into a new `Data` and moves it in, so a failed read changes nothing. A BlockSnapshot
+  restores under the snapshot's own set; with the same Runtime the set is the very one it had.
+- **Persistence:** the storage line was removed (the type is saved); payload version 1; no migrator (names
+  are the user's, so `formerly()` and migrators don't apply; a rename is just saved). Core kit, so no
+  KITS entry.
+- **A build before U2** (version 2 reader, type Transient): `test_before_u2` emulates it with a Transient
+  provider. The file loads, the attachment stays opaque with "isn't read from files", edits are refused,
+  and a save writes the same bytes.
+- **Load limits:** a new set is charged two definitions per field, and each block its `Data` and slots.
+
+**Measured** (`node tools/bench.mjs custom`, RelWithDebInfo, 100,000 objects with 5 definitions):
+
+| What | One default for all | A default per object |
+|---|---|---|
+| File bytes, more than without custom properties | 32.3 a object | 42.8 a object |
+| Schemas in the file | 1 | 100,000 |
+| Save | 810 ms | 1,346 ms |
+| Load (without custom properties) | 520 ms (400) | 2,960 ms (380) |
+| Time finding the sets in that load | 4 ms; 1 schema read | 2,264 ms; 100,000 read |
+| litestl heap a object, after the load | 480 bytes | 9,646 bytes |
+
+- One attachment with 5 scalar properties: 384 bytes by `byteSize` (U1: 376; the pointer to unread
+  fields); 480 a block as the allocator sees it. Bar: under 512, met. With a default per object each block
+  has its own set, about 9 KB: the layout's copy of 5 defs (680 bytes each), its two schemas (the layout
+  makes one for pointers too) and tables. §8 asks only to report it.
+- 10,000 definition edits through the commands on ten objects, history cleared: 1 set alive, 1 in use;
+  1 payload schema alive of the 9,170 written. The set's layout also holds its pointer-type schema, so
+  the PayloadSchema objects alive are two per set in use, not one.
+- 50 watchers of custom properties: 46.2 µs best, 49.6 median (U1: 45.5 and 67.5). An earlier run gave
+  75 µs on a busy machine.
+- 10,000 fields in one attachment: two loads and a save in 240 to 420 ms.
+
+**Tests that changed:** no U1 expectation changed. Every kind round-trips (set, unset, set to its
+default, optional, with and without defaults), in the same Runtime (same set pointer) and another.
+
+**Planted faults** (one at a time, reverted): a String's value on write, a Vec3's on read, the set flag
+(a value at its default written unset), a default dropped on read, the set lookup matching by kind with a
+weak hash, sets never shared, def data not handed back, the names source dropped, unread fields dropped on
+save, the opaque refusal removed, `assign` keeping the old set, a snapshot restored under the block's own
+set, a clone without its unread fields, `copy` dropping an attachment with only unread fields, and both
+tables never swept. Each was caught. Three needed a new test: the set flag, `copy`, and sets held while
+their schemas are gone.
+- **Not caught:** removing the check that a `forSchema` entry's schema is still alive. A stale entry hits
+  only when a new schema reuses a freed one's address, and on Windows the heap didn't reuse it in the test
+  that tries (`test_a_set_per_block`, a library holding 500 sets whose schemas are gone).
+
+**Not done:**
+- Pointer kinds (U3).
+- `forSchema` doesn't know a set's own layout schema, so the first restore of an in-memory snapshot reads
+  the definitions from the meta again. Seeding the table from `intern` would avoid that.
+- Per-object sets cost about 9 KB and 23 µs each to read; a cheaper set (no pointer-type schema, say) is
+  for later if per-object defaults matter.
