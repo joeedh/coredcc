@@ -400,11 +400,32 @@ bool cleanNames(const PayloadSchema &file)
 bool planFields(const PayloadSchema &file, const FieldLayout &layout, Vector<FieldPlan> &out)
 {
   const io::RecordType &t = file.type();
+  /* The layout's former names, grouped by def (FieldLayout::formerly). */
+  Vector<std::string_view> olds;
+  Vector<int> firsts; /* each def's first former name in `olds`, and one past the end */
+  for (int d = 0; d < layout.size(); d++) {
+    firsts.append(int(olds.size()));
+    for (const FieldLayout::Alias &a : layout.aliases()) {
+      if (a.field == layout.def(d).apiName()) {
+        olds.append(a.formerly.c_str());
+      }
+    }
+  }
+  firsts.append(int(olds.size()));
+  Vector<io::FieldAlias> aliases;
+  for (int d = 0; d < layout.size(); d++) { /* `olds` no longer moves */
+    if (firsts[d + 1] > firsts[d]) {
+      const size_t n = size_t(firsts[d + 1] - firsts[d]);
+      aliases.append(io::FieldAlias{
+          layout.def(d).apiName().c_str(),
+          std::span<const std::string_view>(olds.data() + firsts[d], n)});
+    }
+  }
   Vector<io::FieldMatch> m;
   m.resize(size_t(t.fieldCount()));
   if (!io::matchFields(t,
                        layout.schema()->type(),
-                       std::span<const io::FieldAlias>(),
+                       std::span<const io::FieldAlias>(aliases.data(), aliases.size()),
                        std::span<io::FieldMatch>(m.data(), m.size())))
   {
     return false;

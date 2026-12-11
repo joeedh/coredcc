@@ -87,6 +87,10 @@ public:
                                : f_.bag.set(def.apiName().c_str(), value))
         .ok();
   }
+  void unset(int i) override
+  {
+    f_.refs.reset(f_.bag, f_.bag.def(i).apiName().c_str()).ignore();
+  }
   int sets = 0;
 
 private:
@@ -100,6 +104,8 @@ struct FldHost {
   Shape write = Shape::Fields;
   Shape read = Shape::Fields;
   litestl::util::function<void(BlockReader &)> onDeserialize;
+  /** After the read, as deserialize returns. */
+  litestl::util::function<void(BlockReader &, Fld &)> afterRead;
   litestl::util::function<void(BlockWriter &)> onSerialize;
 };
 
@@ -170,6 +176,9 @@ struct FldProvider {
       break;
     }
     }
+    if (host->afterRead) {
+      host->afterRead(in, *f);
+    }
     return Status();
   }
   static lbt::Struct<FldProvider> *defineBindings()
@@ -187,7 +196,7 @@ struct FldProvider {
 inline const TypeId kFld = TypeId::of("test.Fld");
 inline const StructId kMesh = StructId::of("acme.Mesh");
 
-inline void registerFld(Runtime &rt, FldHost &host)
+inline void registerFld(Runtime &rt, FldHost &host, uint32_t version = 2)
 {
   host.rt = &rt;
   const char *impl = "test.Fld#provider";
@@ -198,7 +207,7 @@ inline void registerFld(Runtime &rt, FldHost &host)
   BlockTypeInfo info;
   info.name = "test.Fld";
   info.client = ClientId::of(kCoredccClient);
-  info.payloadVersion = 2;
+  info.payloadVersion = version;
   test_assert(owned.ok() &&
               rt.ext<BlockTypeRegistry>().add(info, std::move(owned).value()).ok());
 }
@@ -284,9 +293,9 @@ inline PropValue structOf(std::initializer_list<std::pair<const char *, PropValu
 struct FldWorld : IoWorld {
   FldHost fld;
 
-  explicit FldWorld(Vector<PropertyDef> defs = everyKind())
+  explicit FldWorld(Vector<PropertyDef> defs = everyKind(), uint32_t version = 2)
   {
-    registerFld(rt, fld);
+    registerFld(rt, fld, version);
     fld.layout = layoutOf(rt, std::move(defs));
   }
   BlockHandle make(const char *name)

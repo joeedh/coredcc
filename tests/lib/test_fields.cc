@@ -178,6 +178,10 @@ public:
     value = v;
     return true;
   }
+  void unset(int) override
+  {
+    value = PropValue();
+  }
 };
 
 Vector<PropertyDef> bitsDefs(bool newer)

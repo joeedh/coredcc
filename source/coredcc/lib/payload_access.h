@@ -22,6 +22,14 @@ struct PayloadAccess {
   {
     return in.data_;
   }
+  /** What the reader reads for (plan A5 §4.6): the kind and type, and the version the type
+   * registered. BlockReader::fields then runs the type's migrators. */
+  static void setSubject(BlockReader &in, TypeNameKind kind, TypeId type, uint32_t version)
+  {
+    in.subjectKind_ = kind;
+    in.subjectType_ = type;
+    in.subjectVersion_ = version;
+  }
   /** The reader's bytes, without BlockReader::bytes's check that fields() hasn't run. */
   static const BytesReader &bytes(const BlockReader &in)
   {

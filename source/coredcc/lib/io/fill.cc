@@ -235,6 +235,7 @@ Status LibraryFiller::read(Library &lib,
 {
   BlockReader in(lib, payload);
   PayloadAccess::setBudget(in, budget);
+  PayloadAccess::setSubject(in, TypeNameKind::Block, type.id, type.info.payloadVersion);
   lib.beginNoCollect(); /* nothing keeps a half-made block */
   BlockProvider provider = type.provider.get();
   Status s = readOutcome(lib.runtime(), provider.deserialize(*lib.get(h), in));
@@ -320,6 +321,7 @@ Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
   }
   BlockReader in(lib_, from.payload);
   PayloadAccess::setBudget(in, &budget_);
+  PayloadAccess::setSubject(in, TypeNameKind::Attachment, type, e->info.payloadVersion);
   Status s = readOutcome(lib_.runtime(), p.deserialize(b, in));
   if (s.ok()) {
     void *data = PayloadAccess::data(in);

@@ -298,6 +298,13 @@ public:
     w_.set |= 1u << i;
     return true;
   }
+  void unset(int i) override
+  {
+    if (i == 10) {
+      w_.link.target = BlockId();
+    }
+    w_.set &= ~(1u << i);
+  }
 
 private:
   PlainWidget &w_;

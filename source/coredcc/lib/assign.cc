@@ -151,6 +151,7 @@ Status assignPayload(Library &lib, BlockHandle h, const BlockPayload &payload)
     return newer(what);
   }
   BlockReader in(lib, payload);
+  detail::PayloadAccess::setSubject(in, TypeNameKind::Block, type.id, type.info.payloadVersion);
   lib.beginNoCollect();
   BlockProvider provider = type.provider.get();
   Status s = provider.assign(**b, in);
@@ -204,6 +205,7 @@ Status assignAttachmentPayload(Library &lib,
     return newer(what);
   }
   BlockReader in(lib, payload);
+  detail::PayloadAccess::setSubject(in, TypeNameKind::Attachment, type, e->info.payloadVersion);
   lib.beginNoCollect();
   Status s = p.assign(**b, data, in);
   lib.endNoCollect();

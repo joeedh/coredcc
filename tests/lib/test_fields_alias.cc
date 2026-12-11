@@ -1,0 +1,295 @@
+/* Former names of fields (plan A5 §4.6, level 2, stage F3): a field or named entry stored
+ * under a def's former name goes to that def, from both payload shapes and into both
+ * targets; a file that holds a name and its former name follows §4.5's rule for a name
+ * twice; a field renamed twice; what FieldLayout::formerly refuses; and a pointer set to
+ * null after an earlier field of its name leaves the def not set. */
+#include "coredcc/lib/block_io.h"
+#include "coredcc/lib/payload_access.h"
+
+#include "fields_fixture.h"
+
+#include <cstring>
+
+test_init;
+
+using namespace fields_test;
+
+namespace {
+
+const Shape kWrites[] = {Shape::Fields, Shape::Entries, Shape::View};
+const Shape kReads[] = {Shape::Fields, Shape::View};
+
+/* A world with `writeDefs` and a block of them, set by `fill`. */
+struct Pair {
+  FldWorld w;
+  BlockHandle a, h;
+  explicit Pair(Vector<PropertyDef> writeDefs) : w(std::move(writeDefs))
+  {
+    a = w.doc(1, "a");
+    h = w.make("h");
+  }
+  /* h's payload in `shape`, read into a new block under `layout`. */
+  BlockHandle readAs(Shape write, Shape read, const FieldLayout &layout)
+  {
+    w.fld.write = write;
+    Result<BlockPayload> p = writePayload(w.lib, h);
+    test_assert(p.ok());
+    w.fld.layout = layout;
+    w.fld.read = read;
+    Result<BlockHandle> t = w.lib.create(kFld, "t", nullptr);
+    test_assert(t.ok());
+    const Status s = readPayload(w.lib, *t, *p);
+    if (!s.ok()) {
+      fprintf(stderr, "read: %s\n", s.message());
+    }
+    test_assert(s.ok());
+    return *t;
+  }
+};
+
+bool hasField(const PayloadSchema &s, const char *name)
+{
+  for (int i = 0; i < s.type().fieldCount(); i++) {
+    if (s.type().field(i).name() == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+Vector<PropertyDef> oldDefs()
+{
+  Vector<PropertyDef> d;
+  d.append(PropertyDef::floatProp("rough"));
+  d.append(PropertyDef::stringProp("label"));
+  d.append(optPointer("tgt"));
+  return d;
+}
+
+FieldLayout newLayout(const Runtime &rt)
+{
+  Vector<PropertyDef> d;
+  d.append(PropertyDef::floatProp("roughness"));
+  d.append(PropertyDef::stringProp("label"));
+  d.append(optPointer("target"));
+  FieldLayout l = layoutOf(rt, std::move(d));
+  l.formerly("roughness", "rough").formerly("target", "tgt");
+  test_assert(l.status().ok() && l.aliases().size() == 2);
+  return l;
+}
+
+} // namespace
+
+/* Every shape written under the old names reads into the new ones; the pointer keeps its
+ * block, and a save writes the current names only. */
+static void test_alias_each_shape()
+{
+  for (const Shape write : kWrites) {
+    for (const Shape read : kReads) {
+      Pair x(oldDefs());
+      x.w.set(x.h, "rough", PropValue::ofFloat(0.25));
+      x.w.set(x.h, "label", PropValue::ofString("lamp"));
+      x.w.set(x.h, "tgt", pointerTo(x.w.id(x.a)));
+      const FieldLayout l = newLayout(x.w.rt);
+      const BlockHandle t = x.readAs(write, read, l);
+      test_assert(x.w.get(t, "roughness") == PropValue::ofFloat(0.25));
+      test_assert(x.w.get(t, "label") == PropValue::ofString("lamp"));
+      test_assert(x.w.get(t, "target") == pointerTo(x.w.id(x.a)));
+      test_assert(x.w.f(t).unread.size() == 0);
+      test_assert(x.w.lib.usersOf(x.a).size() == 2);
+      x.w.fld.write = Shape::Fields;
+      Result<BlockPayload> q = writePayload(x.w.lib, t);
+      test_assert(q.ok() && q->schema && q->schema->type().fieldCount() == 3);
+      test_assert(hasField(*q->schema, "roughness") && hasField(*q->schema, "target"));
+      test_assert(!hasField(*q->schema, "rough") && !hasField(*q->schema, "tgt"));
+      test_assert(q->schema == l.schema());
+    }
+  }
+}
+
+/* A file that holds a name and its former name: each is tried in the file's order, the
+ * last the def takes stands, and one it can't take stays unread and is written back. */
+static void test_both_names()
+{
+  const auto defsOf = [](bool currentFirst, bool roughIsText) {
+    Vector<PropertyDef> d;
+    const PropertyDef rough =
+        roughIsText ? PropertyDef::stringProp("rough") : PropertyDef::floatProp("rough");
+    if (currentFirst) {
+      d.append(PropertyDef::floatProp("roughness"));
+    }
+    d.append(rough);
+    if (!currentFirst) {
+      d.append(PropertyDef::floatProp("roughness"));
+    }
+    return d;
+  };
+  for (const Shape write : {Shape::Fields, Shape::Entries}) {
+    for (const Shape read : kReads) {
+      for (const bool currentFirst : {false, true}) {
+        Pair x(defsOf(currentFirst, false));
+        x.w.set(x.h, "rough", PropValue::ofFloat(1));
+        x.w.set(x.h, "roughness", PropValue::ofFloat(2));
+        const BlockHandle t = x.readAs(write, read, newLayout(x.w.rt));
+        test_assert(x.w.get(t, "roughness") == PropValue::ofFloat(currentFirst ? 1 : 2));
+        test_assert(x.w.f(t).unread.size() == 0);
+      }
+      /* The former name holds what the def can't take: unread, and written back. */
+      Pair x(defsOf(false, true));
+      x.w.set(x.h, "rough", PropValue::ofString("very"));
+      x.w.set(x.h, "roughness", PropValue::ofFloat(2));
+      const FieldLayout l = newLayout(x.w.rt);
+      const BlockHandle t = x.readAs(write, read, l);
+      test_assert(x.w.get(t, "roughness") == PropValue::ofFloat(2));
+      test_assert(x.w.f(t).unread.size() == 1 &&
+                  strcmp(x.w.f(t).unread[0].name.c_str(), "rough") == 0);
+      x.w.fld.write = Shape::Fields;
+      Result<BlockPayload> q = writePayload(x.w.lib, t);
+      test_assert(q.ok() && hasField(*q->schema, "rough") &&
+                  hasField(*q->schema, "roughness"));
+      Result<BlockHandle> again = x.w.lib.create(kFld, "again", nullptr);
+      test_assert(again.ok() && readPayload(x.w.lib, *again, *q).ok());
+      test_assert(x.w.get(*again, "roughness") == PropValue::ofFloat(2));
+      test_assert(x.w.f(*again).unread.size() == 1);
+    }
+  }
+}
+
+/* A field renamed twice, a to b to c: files of either former name, and of both. */
+static void test_renamed_twice()
+{
+  const auto layoutC = [](const Runtime &rt) {
+    Vector<PropertyDef> d;
+    d.append(PropertyDef::intProp("c"));
+    FieldLayout l = layoutOf(rt, std::move(d));
+    l.formerly("c", "b").formerly("c", "a");
+    test_assert(l.status().ok());
+    return l;
+  };
+  for (const Shape write : kWrites) {
+    for (const char *name : {"a", "b"}) {
+      Vector<PropertyDef> d;
+      d.append(PropertyDef::intProp(name));
+      Pair x(std::move(d));
+      x.w.set(x.h, name, PropValue::ofInt(name[0]));
+      const BlockHandle t = x.readAs(write, Shape::Fields, layoutC(x.w.rt));
+      test_assert(x.w.get(t, "c") == PropValue::ofInt(name[0]));
+    }
+    Vector<PropertyDef> both;
+    both.append(PropertyDef::intProp("b"));
+    both.append(PropertyDef::intProp("a"));
+    Pair x(std::move(both));
+    x.w.set(x.h, "a", PropValue::ofInt(1));
+    x.w.set(x.h, "b", PropValue::ofInt(2));
+    const BlockHandle t = x.readAs(write, Shape::View, layoutC(x.w.rt));
+    test_assert(x.w.get(t, "c") == PropValue::ofInt(1) && x.w.f(t).unread.size() == 0);
+  }
+}
+
+/* What formerly refuses, and that a layout holding a refusal can't read or write. */
+static void test_refused()
+{
+  FldWorld w;
+  const auto refused = [&](const char *field, std::string_view old, const char *why) {
+    FieldLayout l = layoutOf(w.rt, everyKind());
+    l.formerly("size", "scale");
+    l.formerly(field, old);
+    l.formerly("count", "number"); /* a later good one is kept; the first refusal stays */
+    const bool ok = l.status().code() == StatusCode::InvalidArgument &&
+                    hasMsg(l.status(), why) && l.aliases().size() == 2 &&
+                    l.takerOf("scale") == l.indexOf("size") &&
+                    l.takerOf("number") == l.indexOf("count");
+    if (!ok) {
+      fprintf(stderr,
+              "formerly(%s, %.*s): %s\n",
+              field,
+              int(old.size()),
+              old.data(),
+              l.status().message());
+    }
+    return ok;
+  };
+  test_assert(refused("nothing", "old", "no def has that name"));
+  test_assert(refused("size", "", "empty"));
+  test_assert(refused("size", std::string_view("a\0b", 3), "NUL"));
+  /* An alias that is another def's current name would take that def's own field. */
+  test_assert(refused("size", "count", "a def has that name"));
+  test_assert(refused("size", "size", "a def has that name"));
+  test_assert(refused("count", "scale", "already a former name"));
+
+  /* fields() with such a layout fails, both ways. */
+  FieldLayout bad = layoutOf(w.rt, everyKind());
+  bad.formerly("size", "label");
+  const BlockHandle h = w.make("h");
+  Result<BlockPayload> good = writePayload(w.lib, h);
+  test_assert(good.ok());
+  w.fld.layout = bad;
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.status().code() == StatusCode::Internal &&
+              hasMsg(p.status(), "formerly"));
+  Result<BlockHandle> t = w.lib.create(kFld, "t", nullptr);
+  test_assert(t.ok());
+  const Status s = readPayload(w.lib, *t, *good);
+  test_assert(s.code() == StatusCode::Internal && hasMsg(s, "formerly"));
+  w.fld.layout = layoutOf(w.rt, everyKind());
+}
+
+/* The last field of a name stands, also when it is a pointer set to null: a required
+ * pointer def is then not set, though an earlier field of its name (here a former name)
+ * pointed at a block. And the other way round, the block. Named entries too. */
+static void test_null_after_pointer()
+{
+  const auto readLayout = [](const Runtime &rt) {
+    Vector<PropertyDef> d;
+    d.append(PropertyDef::pointerProp("need", kMesh)); /* required */
+    FieldLayout l = layoutOf(rt, std::move(d));
+    l.formerly("need", "old");
+    return l;
+  };
+  for (const Shape write : kWrites) {
+    for (const Shape read : kReads) {
+      for (const bool nullLast : {true, false}) {
+        Vector<PropertyDef> d;
+        d.append(optPointer(nullLast ? "old" : "need"));
+        d.append(optPointer(nullLast ? "need" : "old"));
+        Pair x(std::move(d));
+        x.w.set(x.h, "old", pointerTo(x.w.id(x.a)));
+        x.w.set(x.h, "need", pointerTo(x.w.id(x.a))); /* set, then its cell nulled */
+        x.w.f(x.h).refs.cell("need").target = BlockId();
+        x.w.lib.noteRefsChanged();
+        test_assert(x.w.isSet(x.h, "need") && x.w.get(x.h, "need").isUndefined());
+        const BlockHandle t = x.readAs(write, read, readLayout(x.w.rt));
+        if (nullLast) {
+          test_assert(!x.w.isSet(t, "need") && x.w.lib.usersOf(x.a).size() == 1);
+        } else {
+          test_assert(x.w.get(t, "need") == pointerTo(x.w.id(x.a)));
+        }
+        test_assert(x.w.f(t).unread.size() == 0);
+      }
+    }
+  }
+  /* A name twice among named entries, without a former name. */
+  for (const Shape read : kReads) {
+    FldWorld w;
+    const BlockHandle a = w.doc(1, "a");
+    BlockWriter out(w.lib);
+    const BlockEntry twice[] = {entryOf("need", pointerTo(w.id(a))),
+                                entryOf("need", PropValue())};
+    out.entries(twice);
+    Result<BlockPayload> p = detail::PayloadAccess::take(out, 2);
+    w.fld.read = read;
+    Result<BlockHandle> t = w.lib.create(kFld, "t", nullptr);
+    test_assert(p.ok() && t.ok() && readPayload(w.lib, *t, *p).ok());
+    test_assert(!w.isSet(*t, "need") && w.f(*t).unread.size() == 0);
+  }
+}
+
+int main()
+{
+  test_alias_each_shape();
+  test_both_names();
+  test_renamed_twice();
+  test_refused();
+  test_null_after_pointer();
+  return test_end();
+}

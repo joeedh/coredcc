@@ -139,4 +139,32 @@ bool readRecord(FieldRead &c,
                 BlockReader::FieldTarget &target,
                 litestl::util::Vector<BlockEntry> &unread);
 
+/** A field a migrator sees (lib/payload_migrate.cc): by the name it was stored under. */
+struct Collected {
+  /** The field's index in the record's type, or the entry's in the payload. */
+  int field = -1;
+  /** The layout's def that takes it by name or former name, or -1. */
+  int def = -1;
+  litestl::util::string name;
+  /** Undefined: a pointer set to null, for a pointer def, which leaves it not set. It
+   * counts as the last field of its name, and a migrator doesn't see it. */
+  PropValue value;
+};
+
+/**
+ * Reads the record for migration: every field it can read as a value goes to `out`, also
+ * one no def has (read by the def that takes it, if one does, so a dynamic enum's number
+ * reads as one); of a name stored twice only the last such one, in the record's order.
+ * The rest (a type this build can't read, a value it can't make, an earlier field of a
+ * name) is kept in `unread`, as readRecord keeps it. `c.offerEntry` only answers whether an
+ * entry kept in a field is one a def could take. False, with `c.status`, when damaged.
+ */
+bool collectRecord(FieldRead &c,
+                   const FieldLayout &layout,
+                   const PayloadSchema &schema,
+                   const litestl::util::Vector<FieldPlan> *plans,
+                   std::span<const uint8_t> bytes,
+                   litestl::util::Vector<Collected> &out,
+                   litestl::util::Vector<BlockEntry> &unread);
+
 } // namespace coredcc::detail

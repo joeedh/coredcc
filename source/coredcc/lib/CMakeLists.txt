@@ -9,6 +9,7 @@ coredcc_library(coredcc_lib
     block_list.cc
     block_io.cc
     duplicate.cc
+    field_alias.cc
     field_map/read.cc
     field_map/types.cc
     field_map/write.cc
@@ -23,6 +24,8 @@ coredcc_library(coredcc_lib
     io/schemas.cc
     library.cc
     lifetime.cc
+    payload_migrate.cc
+    payload_migrators.cc
     payload_schema.cc
     placeholder.cc
     registry.cc

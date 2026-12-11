@@ -82,8 +82,15 @@ public:
   }
 
   /**
-   * Field `field` was once called `oldName`. Kept for stage F3 of the plan, which makes a
-   * read take a field by its former name; a read in this build ignores it.
+   * The def `field` was once called `oldName` (plan A5 §4.6, level 2): BlockReader::fields
+   * gives a top-level field or named entry stored as `oldName` to it, in both payload
+   * shapes, and BlockWriter::fields writes it by its current name. Call it before the
+   * layout is used; a def may have several former names (a field renamed twice).
+   *
+   * Refused, and not kept: a `field` that isn't one of the defs, an `oldName` that is empty,
+   * holds a NUL, is the name of a def (whose own field it would take), or is already a
+   * former name. The first refusal is kept in status(), and fields() then fails with
+   * Internal, so a provider's mistake shows at its first read or write.
    */
   FieldLayout &formerly(std::string_view field, std::string_view oldName);
   struct Alias {
@@ -94,6 +101,14 @@ public:
   {
     return {aliases_.data(), size_t(aliases_.size())};
   }
+  /** Ok, or the first former name formerly() refused. */
+  const Status &status() const
+  {
+    return status_;
+  }
+  /** The index of the def that takes a field stored as `name`: the def of that name, or
+   * the one that names it as a former name; -1 for none. */
+  int takerOf(std::string_view name) const;
 
   /** The schema of a record with one field, a pointer: how a reader tells a pointer's
    * Struct from a struct value's. Internal. */
@@ -109,6 +124,7 @@ private:
   SchemaPtr schema_;
   SchemaPtr pointer_;
   litestl::util::Vector<Alias> aliases_;
+  Status status_;
 };
 
 /**
@@ -139,6 +155,14 @@ public:
    * twice in a payload may set a field twice; the last one stands.
    */
   virtual bool set(int i, const PropValue &value) = 0;
+  /**
+   * A read leaves field i not set, as a fresh view has it. Called for a required pointer
+   * that the payload holds as set to null: a pointer with no parts, or one whose row a save
+   * nulled. It may follow a set() of the same field from an earlier field of its name (or
+   * of a former name), which it undoes, since the last one stands. (An Optional pointer
+   * gets set() with Undefined.)
+   */
+  virtual void unset(int i) = 0;
   /** What a dynamic def's hook gets as its owner. */
   virtual const void *owner() const
   {

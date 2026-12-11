@@ -6,11 +6,13 @@
 #include "coredcc/base/text.h"
 #include "coredcc/lib/field_map.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/payload_migrate.h"
 #include "coredcc/props/pointer_walk.h"
 
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace coredcc {
@@ -59,17 +61,12 @@ int FieldLayout::indexOf(std::string_view name) const
   return -1;
 }
 
-FieldLayout &FieldLayout::formerly(std::string_view field, std::string_view oldName)
-{
-  aliases_.append(Alias{lsString(field), lsString(oldName)});
-  return *this;
-}
-
 /* ---- the mapping, kept for a load ---- */
 
 namespace detail {
 
-/* Plans by the two schemas, each held while it is a key. Lives while a load's
+/* Plans by the two schemas, each held while it is a key, and the layout's former names
+ * (copies of a layout share its schema, not its aliases). Lives while a load's
  * LibraryFiller::Scope is open (Library::fieldMatches_); nothing static keeps one. */
 struct FieldMatches {
   struct Entry {
@@ -79,7 +76,7 @@ struct FieldMatches {
     bool clean = true; /* no NUL in a name (cleanNames) */
     Vector<FieldPlan> plans;
   };
-  std::map<std::pair<const void *, const void *>, Entry> byPair;
+  std::map<std::tuple<const void *, const void *, const void *>, Entry> byPair;
 
   /* The library's, while it loads; null otherwise. */
   static FieldMatches *of(Library &lib)
@@ -167,6 +164,9 @@ public:
   {
     return false; /* reads go through BagTarget */
   }
+  void unset(int) override
+  {
+  }
 
 private:
   const PropertyBag &bag_;
@@ -178,14 +178,16 @@ private:
 
 struct BagTarget final : BlockReader::FieldTarget {
   const Runtime &rt;
+  const FieldLayout &layout;
   PropertyBag &bag;
   BagRefs &refs;
-  BagTarget(const Runtime &r, PropertyBag &b, BagRefs &f) : rt(r), bag(b), refs(f)
+  BagTarget(const Runtime &r, const FieldLayout &l, PropertyBag &b, BagRefs &f)
+      : rt(r), layout(l), bag(b), refs(f)
   {
   }
   int indexOf(std::string_view name) const override
   {
-    return bag.indexOf(name);
+    return layout.takerOf(name); /* the bag holds the layout's defs in order */
   }
   bool take(int at, const PropValue &value) override
   {
@@ -202,7 +204,7 @@ struct ViewTarget final : BlockReader::FieldTarget {
   }
   int indexOf(std::string_view name) const override
   {
-    return layout.indexOf(name);
+    return layout.takerOf(name);
   }
   bool take(int at, const PropValue &value) override
   {
@@ -213,7 +215,8 @@ struct ViewTarget final : BlockReader::FieldTarget {
     }
     Result<PropValue> v = coerce(rt, resolved ? *resolved : def, value);
     if (!v.ok() && value.isUndefined() && def.kind() == PropKind::Pointer) {
-      return true; /* a required pointer set to null, or nulled by a save: not set */
+      view.unset(at); /* a required pointer set to null, or nulled by a save: not set */
+      return true;
     }
     return v.ok() && detail::keptValue(value, *v) && view.set(at, *v);
   }
@@ -255,6 +258,9 @@ Status checkLayout(const FieldLayout &layout, const Runtime &rt, const char *wha
 {
   if (!layout.valid()) {
     return internal(std::string(what) + ": an empty layout");
+  }
+  if (!layout.status().ok()) {
+    return internal(std::string(what) + ": " + layout.status().message());
   }
   return layout.runtime() == &rt ? Status()
                                  : internal(std::string(what) + ": a layout of another Runtime");
@@ -344,7 +350,7 @@ void BlockReader::fields(const FieldLayout &layout,
     bytes_.fail(std::move(s));
     return;
   }
-  BagTarget target(lib_.runtime(), bag, refs);
+  BagTarget target(lib_.runtime(), layout, bag, refs);
   readFields(layout, target, unread);
 }
 
@@ -377,8 +383,18 @@ void BlockReader::readFields(const FieldLayout &layout,
   if (!bytes_.ok()) {
     return;
   }
+  detail::MigrationChain chain; /* lib/payload_migrate.cc */
+  if (!chainOf(chain)) {
+    return;
+  }
+  const bool migrate = chain.steps.size() > 0;
   if (!payload_.schema) {
-    readEntriesInto(target, unread); /* a payload from before the provider's move */
+    /* A payload from before the provider's move. */
+    if (migrate) {
+      migrateEntries(chain, layout, target, unread);
+    } else {
+      readEntriesInto(target, unread);
+    }
     return;
   }
   const auto failPlan = [this](bool clean) {
@@ -393,8 +409,8 @@ void BlockReader::readFields(const FieldLayout &layout,
   Vector<FieldPlan> local;
   if (payload_.schema != layout.schema()) {
     if (detail::FieldMatches *cache = detail::FieldMatches::of(lib_)) {
-      const std::pair<const void *, const void *> key(payload_.schema.get(),
-                                                      layout.schema().get());
+      const std::tuple<const void *, const void *, const void *> key(
+          payload_.schema.get(), layout.schema().get(), layout.aliases().data());
       auto [at, fresh] = cache->byPair.try_emplace(key);
       if (fresh) {
         at->second.file = payload_.schema;
@@ -425,6 +441,10 @@ void BlockReader::readFields(const FieldLayout &layout,
       },
       [this, &target](BlockEntry &e, uint8_t tag) { return offer(target, e, tag); },
       Status()};
+  if (migrate) {
+    migrateRecord(chain, c, layout, plans, target, unread);
+    return;
+  }
   const std::span<const uint8_t> bytes(payload_.bytes.data(), payload_.bytes.size());
   if (!detail::readRecord(c, layout, *payload_.schema, plans, bytes, target, unread)) {
     bytes_.fail(c.status);

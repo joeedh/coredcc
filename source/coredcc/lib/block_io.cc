@@ -474,8 +474,13 @@ bool detail::setExactly(const Runtime &rt,
   const bool wasSet = refs.isSet(bag, at);
   const PropValue before = refs.value(bag, at);
   if (!refs.setAt(rt, bag, at, value).ok()) {
-    /* A required pointer set to null, or whose row a save nulled: not set, never unread. */
-    return value.isUndefined() && bag.def(at).kind() == PropKind::Pointer;
+    /* A required pointer set to null, or whose row a save nulled: not set, never unread.
+     * The last field of its name stands, so one set earlier in the read is undone. */
+    const bool nulled = value.isUndefined() && bag.def(at).kind() == PropKind::Pointer;
+    if (nulled && wasSet) {
+      refs.reset(bag, bag.def(at).apiName().c_str()).ignore();
+    }
+    return nulled;
   }
   if (keptValue(value, bag.value(at))) {
     return true;
@@ -507,16 +512,29 @@ struct BagByName final : BlockReader::FieldTarget {
 
 } // namespace
 
-bool BlockReader::offer(FieldTarget &target, BlockEntry &e, uint8_t tag)
+bool BlockReader::plainEntry(const BlockEntry &e, uint8_t tag) const
 {
   /* One ref for a pointer into a block, or a null one for a row a save nulled, and those a
    * list or struct read; else none. Anything more is a newer build's. */
   const bool nulled = tag == uint8_t(ValueTag::Pointer) && e.value.isUndefined() &&
                       e.refs.size() == 1 && e.refs[0].isNull();
-  const bool plain = !e.unknownTag && (hasRows(e, tag) || nulled ||
-                                       e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u));
-  const int at = plain ? target.indexOf(e.name.c_str()) : -1;
+  return !e.unknownTag && (hasRows(e, tag) || nulled ||
+                           e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u));
+}
+
+bool BlockReader::offer(FieldTarget &target, BlockEntry &e, uint8_t tag)
+{
+  const int at = plainEntry(e, tag) ? target.indexOf(e.name.c_str()) : -1;
   return at >= 0 && target.take(at, e.value);
+}
+
+bool BlockReader::keepAside(BlockEntry &e, const Body &body, Vector<BlockEntry> &unread)
+{
+  if (hasRows(e, body.tag) && !keepWhole(e, body)) {
+    return false;
+  }
+  unread.append(std::move(e));
+  return true;
 }
 
 void BlockReader::readEntriesInto(FieldTarget &target, Vector<BlockEntry> &unread)
@@ -528,11 +546,8 @@ void BlockReader::readEntriesInto(FieldTarget &target, Vector<BlockEntry> &unrea
     if (!readEntry(e, body)) {
       return;
     }
-    if (!offer(target, e, body.tag)) {
-      if (hasRows(e, body.tag) && !keepWhole(e, body)) {
-        return;
-      }
-      unread.append(std::move(e));
+    if (!offer(target, e, body.tag) && !keepAside(e, body, unread)) {
+      return;
     }
   }
 }

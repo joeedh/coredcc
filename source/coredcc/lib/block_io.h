@@ -12,6 +12,7 @@
 #include "coredcc/base/bytes.h"
 #include "coredcc/lib/bag_refs.h"
 #include "coredcc/lib/block.h"
+#include "coredcc/lib/type_names.h"
 #include "coredcc/props/bag.h"
 #include "coredcc/props/value_io.h"
 
@@ -84,6 +85,10 @@ public:
   uint64_t *budget = nullptr;
 };
 struct PayloadAccess;
+struct FieldPlan;
+struct FieldRead;
+struct Collected;
+struct MigrationChain;
 } // namespace detail
 
 /** What BlockProvider::serialize and AttachmentProvider::serialize write to. */
@@ -183,10 +188,16 @@ public:
   /** Reads `payload`, which must outlive the reader. */
   BlockReader(Library &lib, const BlockPayload &payload);
 
-  /** The payload version it was written with, at most the registered one. */
+  /**
+   * The payload version it was written with, at most the registered one. After fields(),
+   * when the library said what the reader reads for (a load, an append, readPayload, a
+   * snapshot's restore), the registered version instead: fields() has migrated the payload
+   * to it (lib/payload_migrators.h), so a provider that reads with fields() doesn't branch
+   * on the version.
+   */
   uint32_t version() const
   {
-    return payload_.version;
+    return fieldsRead_ && subjectVersion_ ? subjectVersion_ : payload_.version;
   }
   /** The payload's schema (BlockWriter::setSchema), or null for none. C++ only. */
   const std::shared_ptr<const PayloadSchema> &schema() const
@@ -223,6 +234,14 @@ public:
    * whose value its def wouldn't take as it is, and one of a type this build doesn't know.
    * Keep them, report their refs from forEachRef, and give them to BlockWriter::fields.
    * A name that appears twice is tried in order: the last that its def takes is the value.
+   * A field (or entry) stored under a former name of a def (FieldLayout::formerly) goes to
+   * that def, by the same rule: a name and its former name are two fields of one def.
+   *
+   * When the library said what the reader reads for, and the payload is of an older
+   * version than the type's, the type's migrators (lib/payload_migrators.h) run first, in
+   * order, on the payload's fields as a struct value; a gap in their chain, or a migrator
+   * that fails, fails the read.
+   *
    * It must be the only read of the payload: called after anything else read from it, or a
    * second time, it fails with Internal, and so does any read after it. C++ only.
    */
@@ -297,6 +316,30 @@ private:
   void readEntriesInto(FieldTarget &target, litestl::util::Vector<BlockEntry> &unread);
   /** Whether the target took `e`, an entry whose body had `tag`. */
   bool offer(FieldTarget &target, BlockEntry &e, uint8_t tag);
+  /** Whether `e` is an entry a def may take: one whose value this build read whole. */
+  bool plainEntry(const BlockEntry &e, uint8_t tag) const;
+  /** Appends `e`, which no def took, to `unread`; a List or Struct with refs whole. */
+  bool keepAside(BlockEntry &e, const Body &body, litestl::util::Vector<BlockEntry> &unread);
+
+  /* Migration (lib/payload_migrate.cc). */
+  /** The migrators to run, none when there is nothing to migrate; false, failing the
+   * reader, for a gap in the chain or a newer payload. */
+  bool chainOf(detail::MigrationChain &out);
+  void migrateEntries(const detail::MigrationChain &chain,
+                      const FieldLayout &layout,
+                      FieldTarget &target,
+                      litestl::util::Vector<BlockEntry> &unread);
+  void migrateRecord(const detail::MigrationChain &chain,
+                     detail::FieldRead &c,
+                     const FieldLayout &layout,
+                     const litestl::util::Vector<detail::FieldPlan> *plans,
+                     FieldTarget &target,
+                     litestl::util::Vector<BlockEntry> &unread);
+  /** Runs the chain on `shown`, then gives the result to the target. */
+  bool runChain(const detail::MigrationChain &chain,
+                litestl::util::Vector<detail::Collected> &shown,
+                FieldTarget &target,
+                litestl::util::Vector<BlockEntry> &unread);
 
   Library &lib_;
   const BlockPayload &payload_;
@@ -304,6 +347,10 @@ private:
   detail::EntryCodec codec_;
   void *data_ = nullptr;
   bool fieldsRead_ = false;
+  /** What the reader reads for (PayloadAccess::setSubject); version 0: not said. */
+  TypeNameKind subjectKind_ = TypeNameKind::Block;
+  uint32_t subjectVersion_ = 0;
+  TypeId subjectType_;
 };
 
 /** What BlockProvider::duplicate gives its copy to. */
