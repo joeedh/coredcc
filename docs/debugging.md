@@ -823,11 +823,23 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 ### A migrator doesn't see a field the payload has
 - **Symptom:** a migrator's `fields.field("x")` is empty, though the file has `x`.
 - **Cause:** a migrator sees only what this build can read as a value, by the name it was stored under. Not
-  shown, and kept unread as they were: a field of a later litestl type, a named entry kept whole (a list or
-  struct with an item of an unknown tag), a pointer set to null, a value nested 32 levels deep, and every
-  field of a name stored twice but the last. Former names (`FieldLayout::formerly`) are applied after the
-  chain, so a migrator sees `rough`, not `roughness`.
-- **Fix:** match the stored name. For a renamed field that a migrator also changes, handle both names.
+  shown: a field of a later litestl type, a named entry kept whole (a list or struct with an item of an
+  unknown tag), a pointer set to null, a value nested 32 levels deep, and the earlier fields of a name
+  stored twice. Those are read as without migration. Former names (`FieldLayout::formerly`) apply after
+  the whole chain, so a migrator sees `rough`, not `roughness`, even one of a version after the rename.
+- **Fix:** match the stored name. A type that has migrators renames fields in the migrator of the version
+  that renamed them (`renameField`), not with `formerly()`.
+
+### After a chain, a value is wrong but the same file reads right without migrators
+- **Symptom:** a field the migrators don't touch has another value, type or reference kind after a migrated
+  read than after one without migrators.
+- **Cause:** a bug: the rule (A5's "F3 results", "Review") is that a field the chain didn't change reads
+  exactly as without migration. The F3 review found three ways this broke: a later null dropped before the
+  chain, an earlier field of a name kept unread instead of offered, and unread fields rebuilt from their
+  values (which lost their stored types, and took reference kinds by target, swapping weak and strong).
+- **How to spot it next time:** `test_lib_fields_migrate_keep` reads one payload by hand with and without a
+  subject (`PayloadAccess::setSubject`) and an identity migrator, and compares the defs and the unread
+  entries byte for byte; add the failing payload to it.
 - **How to spot it next time:** `writePayload` the block in the old build and list its schema's field names;
   a hand-made reader with `PayloadAccess::setSubject` runs the chain in a test.
 

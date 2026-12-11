@@ -1301,16 +1301,23 @@ an existing test's expectation, and nothing kept per block beyond what a provide
   first, then a former name). `planFields` hands the former names to litestl's `matchFields` as
   `io::FieldAlias` groups, and the match cache is keyed by the layout's aliases as well.
 - `lib/payload_migrators.h/.cc`: `PayloadMigrators` (a Runtime extension, `add(kind, type, fromVersion,
-  fn)`), with `withField`, `withoutField` and `renamedField` for editing a struct value.
+  fn)`), with `setField`, `removeField` and `renameField` for editing a struct value in place (named
+  `withField`, `withoutField` and `renamedField`, returning values, before the review).
 - `lib/payload_migrate.cc`: `BlockReader`'s chain: which migrators run, the struct value they get from
   either shape, and how the result goes to the target and to unread.
 - `PayloadAccess::setSubject` tells a reader which type and registered version it reads for. `io/fill.cc`
   (blocks and attachments, so load, append and `resolvePlaceholders`) and `assign.cc` (both kinds) set it.
   A reader without a subject runs no migrator.
-- `BlockReader` grew from 112 to 128 bytes (x64 clang): the subject's kind, type and version.
+- `BlockReader` grew from 112 to 128 bytes (x64 clang): the subject's kind, type and version, and
+  whether a chain ran (in padding).
 
 **Decisions where the plan was silent or had to be read one way**
 - **Former names apply after the chain.** A migrator sees each field by the name it was stored under.
+  Since a former name has no version, a later migrator doesn't see a renamed field by its new name
+  either: if v2 renamed `a` to `b` with `formerly("b", "a")` and v3's migrator doubles `b`, a v1 payload
+  ends with `b` undoubled. So **a type that has migrators renames in a migrator** (`renameField`) at the
+  version of the rename, and `formerly()` is for a type without migrators (`docs/values.md`;
+  `test_former_name_and_chain` pins it).
 - **A name and its former name are two fields of one def,** under §4.5's rule for a name twice, in the
   payload's order. litestl's `matchFields` prefers a name to an alias, but a read never needs that
   preference: both fields are tried.
@@ -1327,14 +1334,16 @@ an existing test's expectation, and nothing kept per block beyond what a provide
 - **A migrator's error** fails the read with its own code and the message "migrating the block type 'T'
   from version v: ...". A migrator that leaves anything but a struct value fails with Internal. Both
   leave a placeholder (or an opaque attachment) with its payload, as §5 says.
-- **What a migrator isn't shown,** each kept unread as it was: a field of a type this build can't read,
-  an entry kept whole, a value nested 32 deep, a pointer set to null, and every field of a name stored
-  twice but the last. A null pointer of a pointer def leaves the def not set, as without migration.
-- **Values left unread after a chain** are kept as their value, so a save writes them with a type made
-  from the value (§5). Their references come from the value's pointers, with the kind of the payload's
-  row for that block if it had one, else OptStrong.
-- **Earlier fields of a name stored twice** stay unread as kept fields, unseen by the migrator. A def
-  could take one on a later read, as it could before F3.
+- **What a migrator isn't shown:** a field of a type this build can't read and an entry kept whole
+  (both kept unread as stored), and a value nested 32 deep, a pointer set to null and the earlier fields
+  of a name stored twice (offered to their def in their place, as without migration).
+- **A field the chain didn't change reads as it would without migration** (after the review): the same
+  value, order against its def, and, kept unread, the same bytes, field type and rows. A field the chain
+  changed or added that no def takes is kept as its value, so a save writes it with a type made from
+  the value (§5); its references keep the kinds of its field's rows by position, OptStrong past them.
+- **A null pointer stored under a name no def has** stays unread as stored. A migrator doesn't see it,
+  so one that renames that field can't rename the null; it is written back under its old name. Not
+  fixed: a struct value can't hold a null field, and the harm is a dead entry.
 - **Kit owner names** of migrators are `block:<type>:<v>` and `attachment:<type>:<v>`.
 - **`FieldView` gained a pure virtual `unset(i)`.** F4's views need it too.
 
@@ -1356,4 +1365,45 @@ chain through load and `assign`, and the registry's refusals and kit owners).
 **Planted faults,** each built and run alone, then reverted: 22, all caught. Three were caught only after
 a test was added: the first of two named entries winning in the migration path, the registry ignoring the
 kind, and a null of a pointer def kept unread. One planted fault (nulled pointer defs not unset after a
-chain) showed the code was dead: a fresh target already holds the def unset, so the code was removed.
+chain) seemed to show dead code, which was removed; the review showed it wasn't (below).
+
+**Review.** An independent review of the branch found five bugs, each confirmed by a scratch program,
+and four smaller faults. What changed:
+- **The principle,** now stated and tested: a field the chain didn't change comes out of a migrated read
+  exactly as from a read without migration. `test_lib_fields_migrate_keep` reads payloads of every kind,
+  in both shapes, into both targets, under three layouts, with and without an identity chain, and
+  compares each def and each unread entry byte for byte. The migration path was rebuilt on it: every
+  field is collected in the payload's order, the chain sees the last readable field of each name, and
+  the target then gets every field in the payload's order (shown ones with the chain's value of their
+  name), then what the chain added.
+- **1. A later null pointer was lost when a chain ran:** an earlier field under a former name set a
+  required pointer and the null after it was dropped before the chain. The code removed as dead was not
+  dead. A null is now offered in its place.
+- **2. An earlier field of a name was kept unread after a chain** and came back after one save. It is
+  now offered to its def in its place, as §4.5 says; one the def takes is dropped. **This narrows
+  §4.5's sentence** "the earlier ones stay beside the value as unread fields ... written back" to the
+  earlier ones the def can't take. `test_name_twice`'s expectation did not need to change: its earlier
+  `rough` has no def at version 2, so it stays unread; `test_earlier_dropped` covers a def that takes it.
+- **3. Weak and strong references were swapped,** and fields no def takes lost their stored type (I32
+  read back as I64): unread values were rebuilt from the value, with kinds looked up by target block. A
+  field the chain left as it was is now kept as stored; a changed one takes kinds by position.
+- **4. `in.version()` answered the registered version for a type without migrators.** It now does so
+  only when a chain ran and the read succeeded. **This narrows §4.6's sentence** "`in.version()`
+  answers the stored version until `fields` has run, and the registered one after" to reads that
+  migrated.
+- **5. A former name hid a field from later migrators.** Kept as designed, and made a stated rule (above,
+  "Former names apply after the chain"). A check is cheap (when a chain runs, refuse a layout with former
+  names for a type with migrators: one test per read, no allocation), but it would also refuse a harmless
+  setup, a former name for a field no migrator touches, so it wasn't added.
+- **Also:** migrators' input is untrusted, since a file states its own version (docs, the `Fn` doc
+  comment, `test_hostile_versions` re-commented, `test_wrong_shape`); the struct helpers became
+  `setField`, `removeField` and `renameField`, which answer an error for a bad name, too many fields or a
+  value that isn't a struct, where `lsString` and `ofStruct` asserted; the match cache is keyed by the
+  two schemas (which it holds) and the former names by content, where it used the aliases' address,
+  which a layout assigned over another of the same schema could reuse (`test_plans_by_former_names`);
+  and `test_negative_handle` tests the handle fix in each shape, with and without a chain.
+- **Planted faults** for the review: nine, one at a time, all caught (a null not offered, an earlier field
+  not offered, unchanged fields rebuilt from values, kinds by the first row, the old `version()`, former
+  names before the chain, the cache key without former names, the helpers without a name check, the
+  handle checked late). Kinds by position was caught only after `test_changed_keeps_kinds` gained a list
+  with a weak and a strong item.

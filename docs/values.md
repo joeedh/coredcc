@@ -161,28 +161,58 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   // acme.Light's payload version 1 had `power`; version 2 calls it `watts` and doubles it.
   rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1,
       [](PropValue &fields, const Library &) {
-        if (std::optional<PropValue> p = fields.field("power")) {
-          fields = withField(withoutField(fields, "power"), "watts",
-                             PropValue::ofFloat(*p->tryFloat() * 2));
+        const std::optional<PropValue> p = fields.field("power");
+        if (!p) {
+          return Status();
         }
-        return Status();
+        const std::optional<double> w = p->tryFloat();
+        if (!w) {
+          return Status::error(StatusCode::InvalidArgument, "power isn't a number");
+        }
+        CDCC_TRY(removeField(fields, "power"));
+        return setField(fields, "watts", PropValue::ofFloat(*w * 2));
       });
   ```
   - **When they run:** in `in.fields`, when the library reads a payload older than the type's
     registered `payloadVersion`: a load, an append, `resolvePlaceholders`, `readPayload`, and a
     snapshot's `assign`. Each from-version runs once, in order, up to the registered one. A reader made
-    by hand (as tests make one) runs none. `in.version()` answers the registered version after
-    `in.fields`, so a provider doesn't branch on it.
-  - **What a migrator sees:** a struct value of every field it can read, by the name it was stored
-    under (former names are applied after the chain). Not shown: a field of a type this build can't
-    read, an entry kept whole, a pointer set to null, and, of a name stored twice, all but the last.
-    Those are kept unread as they were.
+    by hand (as tests make one) runs none.
+  - **`in.version()`** answers the registered version after `in.fields` ran a chain and read its
+    result, so a provider doesn't branch on it. Without a chain (a type with no migrators, a payload
+    of the current version, a failed read) it answers the stored version, so a provider that fixes
+    old values by hand can still tell old from new.
+  - **A migrator's input is untrusted.** A file states its own payload version, and its checksum is
+    no secret, so a migrator can meet fields it wasn't written for: missing, of another kind, out of
+    range, a later version's. It checks what it reads and returns an error rather than assume a
+    shape. `setField`, `removeField` and `renameField` edit the struct in place and answer an error
+    (never an assertion) for a name that is empty or holds a NUL, too many fields, or a value that
+    isn't a struct.
+  - **What a migrator sees:** a struct value of the last field of each name that this build reads as a
+    value, by the name it was stored under. Not shown: a field of a type this build can't read, an
+    entry kept whole, a pointer set to null, a value nested 32 deep, and the earlier fields of a name
+    stored twice.
+  - **A migrator sees no former name.** `FieldLayout::formerly` applies only after the whole chain, and
+    a former name has no version. So a later migrator doesn't see a renamed field by its new name: if
+    version 2 renamed `a` to `b` with `formerly("b", "a")` and version 3's migrator doubles `b`, a
+    version 1 payload ends with `b` undoubled. **A type that has migrators renames a field in the
+    migrator of the version that renamed it** (`renameField(fields, "a", "b")`), and `formerly()` is
+    for a type without migrators.
   - **What it may do:** add, remove, rename and change fields, and leave a struct value. It makes no
-    blocks. `withField`, `withoutField` and `renamedField` edit one.
-  - **After the chain** each field goes to the def of its name or former name, as without migration.
-    A field no def takes is kept unread as its value, and a save writes it with a type made from the
-    value. Pointers name their blocks, so the bag, the view and the unread entries take their
-    references from the value: a migrator can move a pointer from one field to another.
+    blocks.
+  - **After the chain, a field the chain didn't change reads as it would without migration:** the
+    same value, in the same order against its def, and, kept unread, the same bytes, field type and
+    reference rows. Fields go to the target in the payload's order, each shown one with the chain's
+    value of its name, then the fields the chain added or renamed, in its order.
+    - **An earlier field of a name** is offered to its def in its place, as without migration. One
+      the def takes is dropped when a later one replaces it; one it can't take stays unread as stored.
+    - **A null pointer** of a pointer def unsets the def in its place, also after an earlier field
+      under a former name set it.
+    - **A field the chain changed or added** that no def takes is kept unread as its value, and a
+      save writes it with a type made from the value. Its references keep the kinds of the rows its
+      field had before the chain, by position, and are OptStrong past them. Pointers name their
+      blocks, so a migrator can move a pointer from one field to another.
+    - A null pointer stored under a name no def has stays unread as stored: a migrator doesn't see
+      it, so it can't rename it.
   - **Both payload shapes** migrate the same way, so a provider that moves from `bag` to `fields` and
     has migrators also migrates its files of named entries.
   - **A gap fails the read.** Once a type has a migrator, a payload needs one for every version from
