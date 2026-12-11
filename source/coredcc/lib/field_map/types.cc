@@ -3,6 +3,7 @@
  * that name a litestl field type. */
 #include "coredcc/lib/field_map/common.h"
 
+#include "coredcc/base/runtime.h"
 #include "coredcc/base/text.h"
 #include "coredcc/props/pointer_walk.h"
 #include "coredcc/props/value_io.h"
@@ -269,6 +270,15 @@ uint8_t entryTag(const BlockEntry &e)
   return e.unknownTag ? e.unknownTag : uint8_t(valueTag(e.value.type()));
 }
 
+/* The Runtime's schema of a record with one pointer (FieldLayout::pointerSchema). */
+struct PointerSchemaExt {
+  static constexpr const char *kExtName = "coredcc.FieldPointerSchema";
+  explicit PointerSchemaExt(Runtime *)
+  {
+  }
+  SchemaPtr schema;
+};
+
 } // namespace
 
 Status buildLayout(const Runtime &rt,
@@ -300,14 +310,23 @@ Status buildLayout(const Runtime &rt,
     return Status::error(StatusCode::InvalidArgument,
                          (std::string("FieldLayout: ") + (err ? err : "a bad type")).c_str());
   }
-  io::TypeBuilder p("pointer");
-  p.field("p");
-  addPointerType(p);
-  if (!p.finish(ptr, &err)) {
-    return Status::error(StatusCode::Internal, "FieldLayout: the pointer's type");
+  /* The pointer's schema is the same for every layout: one per Runtime, made on first use
+   * (on the thread that makes layouts, as every extension is). */
+  PointerSchemaExt *one = rt.findExt<PointerSchemaExt>();
+  if (!one) {
+    one = &const_cast<Runtime &>(rt).ext<PointerSchemaExt>();
+  }
+  if (!one->schema) {
+    io::TypeBuilder p("pointer");
+    p.field("p");
+    addPointerType(p);
+    if (!p.finish(ptr, &err)) {
+      return Status::error(StatusCode::Internal, "FieldLayout: the pointer's type");
+    }
+    one->schema = PayloadSchema::of(std::move(ptr));
   }
   schema = PayloadSchema::of(std::move(type));
-  pointer = PayloadSchema::of(std::move(ptr));
+  pointer = one->schema;
   return Status();
 }
 

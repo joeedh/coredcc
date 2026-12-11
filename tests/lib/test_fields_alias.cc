@@ -339,8 +339,42 @@ static void test_plans_by_former_names()
   test_assert(byTitleRead == 1 && byRoughRead == 2);
 }
 
+/* A layout of kIndexFrom defs or more finds names by its index: the same answers as a scan,
+ * former names included, in a copy made before formerly() (which keeps its own) and after;
+ * and two defs of one name are refused as in a small layout. */
+static void test_large_layout_index()
+{
+  FldWorld w;
+  for (const int n : {FieldLayout::kIndexFrom - 1, FieldLayout::kIndexFrom, 3000}) {
+    Vector<PropertyDef> defs;
+    for (int i = 0; i < n; i++) {
+      defs.append(PropertyDef::intProp("f" + std::to_string(i)));
+    }
+    Result<FieldLayout> made = FieldLayout::make(w.rt, "test.Large", defs);
+    test_assert(made.ok());
+    FieldLayout l = *made;
+    const FieldLayout before = l;
+    l.formerly("f3", "old3");
+    l.formerly("f" + std::to_string(n - 1), "oldLast");
+    const FieldLayout after = l;
+    bool same = true;
+    for (int i = 0; i < n; i++) {
+      const std::string name = "f" + std::to_string(i);
+      same = same && l.indexOf(name) == i && l.takerOf(name) == i && before.takerOf(name) == i;
+    }
+    same = same && l.takerOf("old3") == 3 && after.takerOf("oldLast") == n - 1 &&
+           l.indexOf("old3") == -1 && before.takerOf("old3") == -1 && l.takerOf("nothing") == -1 &&
+           l.takerOf("") == -1;
+    test_assert(same);
+    defs.append(PropertyDef::floatProp("f" + std::to_string(n / 2)));
+    Result<FieldLayout> twice = FieldLayout::make(w.rt, "test.Large", std::move(defs));
+    test_assert(twice.status().code() == StatusCode::InvalidArgument && hasMsg(twice.status(), "two defs"));
+  }
+}
+
 int main()
 {
+  test_large_layout_index();
   test_alias_each_shape();
   test_both_names();
   test_renamed_twice();

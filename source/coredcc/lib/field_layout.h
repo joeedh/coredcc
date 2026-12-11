@@ -25,6 +25,7 @@
 #include "litestl/util/string.h"
 #include "litestl/util/vector.h"
 
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -138,14 +139,27 @@ public:
     return pointer_;
   }
 
+  /** A layout of at least this many defs finds names through an index (a sorted table of
+   * name hashes, shared by copies); a smaller one scans its defs. */
+  static constexpr int kIndexFrom = 16;
+
 private:
+  struct NameIndex;
+  /* Builds index_ from the defs: -1, or the position of a def whose name an earlier has. */
+  int makeIndex();
+  /* The def that takes `name` by index_ (its own name or a former one), or -1. */
+  int indexed(std::string_view name) const;
+  const char *nameAt(int def, int alias) const;
+
   const Runtime *rt_ = nullptr;
   litestl::util::string typeName_;
   litestl::util::Vector<PropertyDef> defs_;
   SchemaPtr schema_;
-  SchemaPtr pointer_;
+  SchemaPtr pointer_; /* the Runtime's one (field_map/types.cc) */
   litestl::util::Vector<Alias> aliases_;
   Status status_;
+  /* Null below kIndexFrom defs. Copies share it; formerly() makes a new one. */
+  std::shared_ptr<const NameIndex> index_;
 };
 
 /**

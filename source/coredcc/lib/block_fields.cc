@@ -32,6 +32,12 @@ Result<FieldLayout> FieldLayout::make(const Runtime &rt,
                                       std::span<const PropValue> data,
                                       const NameTable *names)
 {
+  const auto twice = [](const PropertyDef &def) {
+    return Status::error(
+        StatusCode::InvalidArgument,
+        ("FieldLayout: two defs called '" + std::string(def.apiName().c_str()) + "'").c_str());
+  };
+  const bool indexed = int(defs.size()) >= kIndexFrom;
   for (int i = 0; i < int(defs.size()); i++) {
     const std::string name = defs[i].apiName().c_str();
     if (defs[i].kind() == PropKind::Collection) {
@@ -43,29 +49,37 @@ Result<FieldLayout> FieldLayout::make(const Runtime &rt,
       return Status::error(StatusCode::InvalidArgument,
                            ("FieldLayout: '" + name + "': " + s.message()).c_str());
     }
-    for (int k = 0; k < i; k++) {
+    for (int k = 0; !indexed && k < i; k++) {
       if (defs[k].apiName() == defs[i].apiName()) {
-        return Status::error(StatusCode::InvalidArgument,
-                             ("FieldLayout: two defs called '" + name + "'").c_str());
+        return twice(defs[i]);
       }
     }
   }
   FieldLayout l;
   l.rt_ = &rt;
   l.typeName_ = lsString(typeName);
+  l.defs_ = std::move(defs);
+  if (indexed) {
+    if (const int dup = l.makeIndex(); dup >= 0) {
+      return twice(l.defs_[dup]); /* a large layout finds them by its index */
+    }
+  }
   CDCC_TRY(detail::buildLayout(rt,
                                typeName,
-                               std::span<const PropertyDef>(defs.data(), defs.size()),
+                               std::span<const PropertyDef>(l.defs_.data(), l.defs_.size()),
                                data,
                                names,
                                l.schema_,
                                l.pointer_));
-  l.defs_ = std::move(defs);
   return l;
 }
 
 int FieldLayout::indexOf(std::string_view name) const
 {
+  if (index_) {
+    const int at = indexed(name);
+    return at >= 0 && name == defs_[at].apiName().c_str() ? at : -1;
+  }
   for (int i = 0; i < int(defs_.size()); i++) {
     if (name == defs_[i].apiName().c_str()) {
       return i;
