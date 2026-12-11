@@ -1001,7 +1001,9 @@ Branch `a5-u1`. Code in `scene/custom_properties.h` and `scene/custom/`; the gui
 **Where U1 filled in or departed from §4.8 and §4.9:**
 - **The flag** is `SetPropertyFlags::MemberMayBeMissing` on a new `runSetProperty` (the tail of
   `setValueUndo`). `api/resolve.cc` and the executor are unchanged.
-- **The mark for an Enum** is `EnumMeta::atRunTime`, set by `PropertyDef::itemsAtRunTime()`. A new
+- **The mark for an Enum** is a flag in `PropertyDef` (`itemsAtRunTime()`, `hasItemsAtRunTime()`), not in
+  `EnumMeta`: there it grew every def by 8 bytes, which was enough to crash `testapp_napi`'s nesting test in
+  Debug (`docs/debugging.md`, "Nested script commands"). A new
   `PropertyDef::apiName()` setter renames a def (rename, and the hook keeps the API name `value`).
 - **`kind`** takes `BOOL` … `BYTES`, or `LIST` with a separate `itemKind`. An Enum's or Flags' `items` are keys,
   valued by their order. The numeric inputs and the subtype of a list apply to its items.
@@ -1010,6 +1012,12 @@ Branch `a5-u1`. Code in `scene/custom_properties.h` and `scene/custom/`; the gui
   the block, as §4.9 warns; a test shows it.
 - **`value` has `save`,** so an undo restores "unset" and not the default.
 - **The attachment has no `dataStruct`,** so it isn't in a block's `attachments` collection.
+- **A default outside the hard range** is refused by `add`, not clamped. A rename to the same name is refused.
+- **`core.block.detach` posts `custom` too:** `AttachmentTypeInfo::affectsMembers` names the members of a
+  block's struct that depend on an attachment, and the attach and detach commands post them. Measured without it:
+  watchers of a custom value and of `custom.length` already heard a detach, its undo and redo (the bus
+  re-reads a dynamic member at every flush with changes; why it re-read `length` I didn't trace), but a
+  change listener of `custom` heard nothing.
 - **The refusal of an opaque attachment of a newer build** can't arise while the type is Transient; U2 tests it.
 
 **Measured:**
