@@ -912,3 +912,53 @@ One fresh agent, on what test 2's answers had changed and U1 builds on. It read 
 
 **Not tested by a fresh agent:** the flag on the write's entry and the delta form of undo, which answer this
 test; the Pointer member of U3 (claim 19). Claim 15 waits for F0 and F2.
+
+## F0 results
+
+Measured 2026-12-11 at `1111356` (branch `a5-f0`, on master `67d8678`; litestl `ffbdeb7`), native-clang
+RelWithDebInfo (clang-cl 22.1.3), 64-bit, Windows 11, other sessions' builds possibly running:
+`node tools/bench.mjs files` (`tests/bench/bench_files.cc`; defaults `--count 100000 --reps 7 --seed 20261211`).
+
+**The library:** 100,000 blocks of `bench.Widget`, each Root, whose payload is a `PropertyBag` of 12 fields
+written with `BlockWriter::bag`: four Floats, an Int, a Bool, an Enum of three items, a String, a Vec3, a
+color Vec4, a Pointer to another Widget, and a List of 2 to 5 Floats. All 12 set, from a seeded generator.
+Ids are random-looking but fixed by the seed.
+
+| What | Named entries (today) |
+|---|---|
+| File, as stored | 48,141,575 bytes |
+| File, with nothing compressed | 52,678,521 bytes |
+| Payloads (DATA), stored = raw | 41,789,482 bytes; 0 of 100,000 compressed |
+| Records (BLCK), stored / raw | 4,651,948 / 9,188,894 bytes |
+| One payload, mean | 418 bytes: names 117, entry framing 116, values 185 |
+| `saveLibrary`, median / best of 7 | 1,853 / 1,279 ms |
+| `loadLibrary` into a new library, median / best of 7 | 4,466 / 4,138 ms |
+| litestl heap a loaded library holds | 2,427,658,200 bytes, 24,277 per block |
+| of it, one bag of the 12 defs with nothing set | 16,792 bytes |
+| `BlockSnapshot::byteSize`, one block's before image | 6,135 bytes alone; 1,836 per block of 1,000 |
+| of it, the chunk (`SnapshotStore::sizeOf`) | 480 bytes: the 416-byte payload, uncompressed, and 64 |
+
+The byte counts don't depend on the machine; the times and the save's spread (1.3 to 1.9 s) do.
+
+**What dominates:**
+- **No payload is compressed.** A blob is compressed only from 512 bytes (`lib/io/pack.h`, `kCompressFrom`),
+  and each payload is about 418. So every block writes its 12 names in full: names and framing are 233 of
+  its 418 bytes (56%), and 23 MB of the 42 MB of payloads. Only BLCK, compressed as one chunk, shrinks
+  (to 51%).
+- **Inside the values,** the pointer is 26 of the 185 bytes, 17 of them the target's struct name, as §3.3
+  says; the enum is written as its key.
+- **Memory is the bag's defs, not the data.** A `PropertyBag` holds a `PropertyDef` per entry: 16.8 KB of
+  the 24.3 KB a loaded block takes. §4.5's "view" in place of a bag, and §4.9's shared definitions, address
+  this; F2 can report the same column for a provider that keeps a view.
+
+**Decisions where the plan was silent:**
+- **"Compression off"** isn't an option of the save. The benchmark takes the file apart (`lib/io/format.h`)
+  and adds the raw sizes of the chunks and blobs instead.
+- **A snapshot's bytes** are `BlockSnapshot::byteSize()` after `willChange` on one block, which counts the
+  snapshot's own structures, and the mean `SnapshotStore::sizeOf` of 1,000 blocks' chunks.
+- **Memory** is the change in `litestl::alloc::getMemorySize()` over a load. It leaves out what doesn't go
+  through litestl's allocator (`std::` containers); no benchmark reports peak memory today.
+- **The version 1 fixture** is `tests/fixtures/library_v1.cdcclib` (`tests/fixtures/README.md`), checked
+  by `tests/lib/test_library_v1.cc`. It is compiled in as bytes (`tests/CMakeLists.txt`), because the WASM
+  tests can't read the source tree and a path in a compile definition would differ between checkouts that
+  share the build cache. It holds everything F0 asked for, the unknown extension field included.
