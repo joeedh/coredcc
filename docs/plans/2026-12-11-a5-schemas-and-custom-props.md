@@ -2,7 +2,7 @@
 
 - **Status:** draft 4, after three pressure tests (§11). The owner answered every question of §10 on
   2026-12-11. F0, L1, U1 and F1 are done, each with a results section at the end, and L2 is merged in litestl (PR #47).
-  L3 is merged too (PR #49; "L3 results"). F2 is done and met §8's bar ("F2 results"). F3 is done ("F3 results"). F4 is built and in review.
+  L3 is merged too (PR #49; "L3 results"). F2 is done and met §8's bar ("F2 results"). F3 and F4 are done ("F3 results", "F4 results"). U2 is next.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
