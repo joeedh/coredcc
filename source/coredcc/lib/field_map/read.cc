@@ -155,9 +155,11 @@ PropValue readPointer(R &x)
             parts++;
             const int which = int(x.r.index());
             if (which == kHandle) {
-              s = KeySegment::ofHandle(x.r.readI64());
-              if (s.handle < 0) {
+              const int64_t handle = x.r.readI64(); /* ofHandle asserts on a negative one */
+              if (handle < 0) {
                 x.damaged("a negative handle in a pointer's key");
+              } else {
+                s = KeySegment::ofHandle(handle);
               }
               continue;
             }
