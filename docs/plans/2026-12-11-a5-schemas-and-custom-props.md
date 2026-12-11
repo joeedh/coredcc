@@ -695,8 +695,17 @@ Numbered as in draft 1 where they remain; §11 says what happened to each.
   F2's gate reports the sizes before most of the work is done.
 - **OQ2 (answered 2026-12-11: yes). A build from before this plan refuses a file that has a schema.** Recommended: yes. The strategy
   says files saved before milestone 2 are test data.
-- **OQ3 (open; the owner asked for a check of sculptcore's use first). `BinFile`'s schema half.** Recommended: leave it, and say in its header that `io/record.h` replaces
-  it. Nothing uses it, but sculptcore can't be built from here to prove that deleting it is safe.
+- **OQ3 (open; the owner asked for a check of sculptcore's use first). `BinFile`'s schema half.** Recommended
+  before the check: leave it, and say in its header that `io/record.h` replaces it.
+  - **The check (2026-12-11, by reading `C:\dev\webgl-app-framework`, nothing built):** sculptcore pins
+    litestl `ffbdeb7`, the same header. Its three users (`mesh/mesh_serialize.cc`, `subdiv/grids.cc`,
+    `vdm/vdm_store.cc`) call the header and primitive half only. No script, build file or saved format there
+    uses a schema written by `writeSchema`. The primitive half calls nothing of the schema half.
+  - **What deleting it takes:** trimming litestl's `tests/test_binfile.cc`; and one compile of sculptcore's
+    three files, native and WASM, since they may get `util/map.h`, `<functional>` or the binding headers
+    through `binfile.h` without including them.
+  - **Recommended now:** delete it, as a litestl PR of its own after L2, keeping the includes the header has
+    today so that no user's compile changes.
 - **OQ4. A provider changes two calls, keeps a layout and raises its version** to write fields (§4.5), where
   the strategy said it would change nothing. Recommended: accept it.
 - **OQ5. The names:** the member `custom` and the commands `core.customProperty.add`, `.remove` and
