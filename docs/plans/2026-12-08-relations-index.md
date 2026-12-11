@@ -795,3 +795,38 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 - **Bench** (`deleteone`, ms per delete; against S0's numbers, not a fresh master run): 0.117, 0.381 and 1.642 at
   400, 1600 and 6400 objects; 0.189, 0.763 and 3.691 evaluated under a budget. Still growing: the scene sets
   `full_` until S2b.
+
+### S2b (2026-12-10, `523e2a9`): the scene
+
+- **Built:** `Scene::add`, `addMany`, `putBack`, `remove`, `removeMany`, `prune`, `pruneRemoved` and `setSelection`
+  take the scene's `BlockHandle` after `Library &`. They write cells with `initRef` and report each cell with
+  `noteRefAdded` or `noteRefRemoved`. The active cell is written with `writeRef(scene, ...)` (SetActive,
+  `AddObject::chosen`, the datapath `activeObject` setter). No two-argument `writeRef` or no-argument
+  `noteRefsChanged()` is left in `scene/`; the only one left in `source/` is D4 (`snapshot_undo.cc`), by design.
+- **Tests:** new `test_scene_relations.cc`: each Scene method directly (deltas only, no rescan, `usersOf` current,
+  the epoch moves); a Scene in no block; the datapath setter; link, unlink (putBack through undo), setActive,
+  select and new object, each with undo and redo; a prune after `setMemoryBudget(1)` destroyed a deleted member.
+  `CommandDoc` now also fails on a full build after any command, undo or redo (`fullBuildsAllowed` opts out; no
+  test needed it). 13 deliberate faults were each caught.
+- **Gates:** pre-commit 212; native-msvc-debug 211; wasm-st-debug 208. After rebasing onto C2 and C3, pre-commit
+  ran again on the merged commit.
+- **Where building corrected the design:**
+  - **§4.10, no dirty marks:** every scene change names its cells, so none needed a rescan.
+  - **Owner guard:** the Scene methods are public and a Scene can be in no block, so the Scene checks that the
+    handle's `clientData()` is itself (`ownerOf`, like GraphDef's `refOwner`). A wrong handle is a null owner,
+    which the audit catches, instead of corrupting another block's entry.
+  - **Epoch:** `removeMany`, `prune` and `setSelection` now move it once per cell, not once per call. Replacing an
+    empty selection with an empty one no longer moves it. Nothing depends on either.
+  - **OQ2 still applies** to the datapath `activeObject` setter: `setValue`'s safety net rescans the scene after the
+    setter's delta. Commands don't go through it.
+  - **E** missed `bench_tool_drag.cc`, `test_scene_documents.cc` and local `Scene &` aliases in `test_scene_eval`
+    and `test_scene_mixed`. Benchmarks are `EXCLUDE_FROM_ALL`, so only the wasm gate (which builds them) caught
+    the first.
+  - **Prune** runs only from link, unlink and new object (`pruneRemoved`), so a prune after a budget drop is
+    reached through the next link.
+- **Breaking for hosts:** callers of these methods must pass the scene handle; old calls fail to compile. Known
+  outside coredcc: UberTopo's tests (`tests/dcc/pick_fixtures.h:96`, `test_dcc_spatial.cc:653`); none in forgedcc.
+- **Bench** (`deleteone`, ms per delete, at 6400): about 9% faster than S2a on the plain delete, the evaluated
+  case within noise. Measured under 100% CPU load from other processes (S2a and S2b alternated, three runs each),
+  so the absolute numbers aren't comparable with S0 and S2a. Growth is still about quadratic: the readers walk
+  the library until S3 and S4.
