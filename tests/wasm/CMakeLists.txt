@@ -19,7 +19,7 @@ add_test(NAME spike_ts
   COMMAND "${COREDCC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/run.mjs"
     --module $<TARGET_FILE:coredcc_testapp_node>
     --out "${CMAKE_CURRENT_BINARY_DIR}/spike")
-set_tests_properties(spike_ts PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(spike_ts PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 
 add_test(NAME testapp
   COMMAND "${COREDCC_NODE}" "${PROJECT_SOURCE_DIR}/apps/testapp/ctest.mjs"

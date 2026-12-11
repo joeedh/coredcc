@@ -48,8 +48,28 @@ const tools = {
   tsc: join(here, 'node_modules', 'typescript', 'bin', 'tsc'),
   esbuild: join(here, 'node_modules', 'esbuild-wasm', 'bin', 'esbuild'),
 }
-const run = (args, env = {}) =>
-  spawnSync(process.execPath, args, {stdio: 'inherit', env: {...process.env, ...env}}).status ?? 1
+/* A step that hangs is stopped here, with its name, well inside the 600 s ctest gives the run. */
+const stepSeconds = 120
+const suitesSeconds = 360
+const run = (args, env = {}, seconds = stepSeconds) => {
+  const r = spawnSync(process.execPath, args, {stdio: 'inherit', env: {...process.env, ...env}, timeout: seconds * 1000})
+  if (r.error?.code === 'ETIMEDOUT') {
+    console.error(`timed out after ${seconds} s: node ${args.slice(0, 2).join(' ')}`)
+    return 124
+  }
+  return r.status ?? 1
+}
+/* The suites still running under `out`, each named with its pid; it stops them, since
+ * killing `node --test` leaves the process of each suite file behind. Windows only. */
+const stopLeftSuites = () => {
+  if (process.platform !== 'win32') {
+    return
+  }
+  const dir = out.replaceAll("'", "''")
+  const ps = `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${dir}') -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { Write-Output ("still running: pid " + $_.ProcessId + ": " + $_.CommandLine); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {encoding: 'utf8', timeout: 60000})
+  console.error((r.stdout || '').trim() || 'no suite process was left running')
+}
 if (!existsSync(tools.tsc) || !existsSync(tools.esbuild)) {
   console.error(`skipped: missing dev dependencies; run "npm ci" in ${here}`)
   process.exit(77)
@@ -125,10 +145,19 @@ if ([...suites, ...helpers].some((s) => bundle(join(here, s), mjs(s)) !== 0)) {
   process.exit(1)
 }
 const tap = join(out, 'results.tap')
+rmSync(tap, {force: true})
 const status = run(
   ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=tap', `--test-reporter-destination=${tap}`, ...suites.map(mjs)],
-  {SPIKE_MODULE: modulePath, SPIKE_TEARDOWN: mjs('teardown.ts')}
+  {SPIKE_MODULE: modulePath, SPIKE_TEARDOWN: mjs('teardown.ts')},
+  suitesSeconds
 )
+if (status === 124) {
+  /* Which suite hung: the ones still running, and what the others had reported. */
+  stopLeftSuites()
+  console.error(`== ${tap}, as far as it got:`)
+  console.error(existsSync(tap) ? readFileSync(tap, 'utf8').split('\n').filter((l) => /^(not ok|ok|# Subtest)/.test(l)).slice(-60).join('\n') : '(not written)')
+  process.exit(1)
+}
 /* A todo is a skip that passes: both fail the run. */
 const summary = readFileSync(tap, 'utf8')
 for (const [kind, re] of [['skipped', /^# skipped (\d+)/m], ['todo', /^# todo (\d+)/m]]) {
