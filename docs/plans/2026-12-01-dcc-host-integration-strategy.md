@@ -785,8 +785,14 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
    (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
    and timings (`2026-12-03-a3-render-geometry.md`). Active attributes, which say what a bare `uv` means
    for a block, are done and reviewed beside it (2026-12-04, `2026-12-03-a3b-active-attributes.md`).
-4. What UberTopo's `datapath-undo` plan needs. Its stages D0 to D5b are merged; the re-run plan
-   (`2026-12-02-rerun-determinism.md`, stages C1 to C3) is what is left.
+4. What UberTopo's `datapath-undo` plan needs. **Done** (2026-12-10). Its stages D0 to D5b are merged, and
+   so is the re-run plan (`2026-12-02-rerun-determinism.md`): C1 `3ba5424`, C2 `58321d2`, C3 `e8fbb5a`.
+   - **What a host sees:** a redo runs in the scene it was recorded in. When the context a command read has
+     changed since its first run, the redo proceeds in the new context and warns.
+   - **Where the warning goes:** `Runtime::warn`, which a host redirects with `setWarningHandler` (stderr by
+     default), and the history's `lastNotice()` and the script `historyNotice`.
+   - **Left open:** nine built-ins are candidates for `RerunSafe` and are untested under a re-run parent
+     (that plan's §10). Flagging them is a separate task, and no milestone waits on it.
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
 6. What shading networks need of `graph/` (§8).
@@ -851,6 +857,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 
 Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
+- **The four coredcc steps, A1 to A4, are done** (2026-12-10). What milestone 1 still waits on is outside
+  coredcc.
 
 ## 15. Risks
 - **Two young kernels.** UberTopo's data model is a draft, its Boolean model is narrower than a general

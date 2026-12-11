@@ -75,7 +75,7 @@ the plans. Each plan's §6 has what a stage lands and its tests.
 |---|---|---|
 | 2, list, struct and bytes values | V0–V5 and V7 before O1 (owner, 2026-12-04; done); P1 and P2 after O2, pushed with O3 | Both rewrite `props/def.cc`, `props/value.h`, `props/bag.cc` and `props/value_io.h`. Plan 13's v5 §4.5 covers the three kinds. |
 | 3, render geometry | Any time | Shares no files with the four plans. It moves ahead of step 2. |
-| 4, what UberTopo's datapath-undo plan needs | D0 to D5b are merged; C1 to C3 are what is left | The re-run plan answers that plan's OQ-D10. |
+| 4, what UberTopo's datapath-undo plan needs | Done (2026-12-10): D0 to D5b and C1 to C3 are merged | The re-run plan answers that plan's OQ-D10. |
 | 5, the serializer and schemas in files | After O3 and S1 | O1 changes how an absent Pointer is written, and schemas record Optional. S1 adds the `assign` slot, which the new serializer has to fill. |
 | 6, what shading networks need of `graph/` | After S1 and step 2 | S1 changes how a graph definition is restored and invalidated. List-valued parameters need step 2. |
 | 7, aspects of a datapath write | After O2, and before shading networks are edited from a window | It adds a field to property defs, in the files O1 and O2 rewrite. |
