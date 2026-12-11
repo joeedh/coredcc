@@ -694,11 +694,13 @@ int nesting(const PropertyDef &def, int above)
     return above;
   }
   int deepest = above;
-  if (const ListMeta *m = def.listMeta(); m && m->item) {
-    deepest = nesting(*m->item, above + 1);
-  } else if (const StructMeta *m = def.structMeta()) {
-    for (int i = 0; i < m->count(); i++) {
-      deepest = std::max(deepest, nesting(m->at(i), above + 1));
+  const ListMeta *list = def.listMeta();
+  const StructMeta *fields = def.structMeta();
+  if (list && list->item) {
+    deepest = nesting(*list->item, above + 1);
+  } else if (fields) {
+    for (int i = 0; i < fields->count(); i++) {
+      deepest = std::max(deepest, nesting(fields->at(i), above + 1));
     }
   }
   return deepest;
