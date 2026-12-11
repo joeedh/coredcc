@@ -9,6 +9,7 @@
 #include "coredcc/base/name_table.h"
 #include "coredcc/base/runtime.h"
 #include "coredcc/lib/block.h"
+#include "coredcc/lib/file_kits.h"
 #include "coredcc/lib/id_key.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/lib/relations.h"
@@ -62,6 +63,16 @@ public:
   const NameTable &fileNames() const
   {
     return fileNames_;
+  }
+  /** Which kits the files it loaded said their types came from (lib/file_kits.h), so a
+   * placeholder says which kit it needs and a save writes that again. */
+  FileKits &fileKits()
+  {
+    return fileKits_;
+  }
+  const FileKits &fileKits() const
+  {
+    return fileKits_;
   }
 
   /* ---- creating ---- */
@@ -509,6 +520,7 @@ private:
   ClientRegistry &clients_;
   AttachmentTypeRegistry &attachmentTypes_;
   NameTable fileNames_;
+  FileKits fileKits_;
   HandlePool<Datablock> pool_;
   BlockIdHasher hasher_;
   litestl::util::Map<BlockIdKey, BlockHandle> byId_;

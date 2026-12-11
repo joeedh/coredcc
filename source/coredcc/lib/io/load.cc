@@ -1,5 +1,6 @@
 #include "coredcc/lib/io/load.h"
 #include "coredcc/lib/io/fill.h"
+#include "coredcc/lib/io/kits.h"
 #include "coredcc/lib/io/parse.h"
 #include "coredcc/lib/io/schemas.h"
 #include "coredcc/lib/type_names.h"
@@ -198,6 +199,7 @@ void fillFile(Library &lib,
               const FillOptions &options,
               LoadReport &report)
 {
+  applyKits(lib, file.kits); /* before the fill, whose messages name a missing kit */
   const uint64_t maxBlocks = uint64_t(options.limits.maxBlocks) + uint64_t(lib.size());
   LibraryFiller filler(
       lib, report, file.budget.left, uint32_t(std::min<uint64_t>(maxBlocks, UINT32_MAX)));

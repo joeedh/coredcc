@@ -3,6 +3,7 @@
 
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/io/fill.h"
+#include "coredcc/lib/io/kits.h"
 #include "coredcc/lib/io/schemas.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_access.h"
@@ -136,14 +137,19 @@ public:
       blocks.endSection(record);
     }
     CDCC_TRY(blocks.status());
-    BytesWriter names, schemas;
+    BytesWriter names, schemas, kits;
     names_.write(names);
     CDCC_TRY(names.status());
     schemas_.write(schemas);
     CDCC_TRY(schemas.status());
+    if (!kits_.empty()) {
+      kits_.write(kits);
+      CDCC_TRY(kits.status());
+    }
     const Stored packedNames = pack(view(names.data())),
                  packedBlocks = pack(view(blocks.data())),
                  packedSchemas = schemas_.size() > 0 ? pack(view(schemas.data())) : Stored();
+    packedKits_ = kits_.empty() ? Stored() : pack(view(kits.data()));
     countLoad(packedNames, packedBlocks, packedSchemas);
     return assemble(packedNames, packedBlocks, packedSchemas);
   }
@@ -453,6 +459,7 @@ private:
       }
       schemas.append(*schema);
       report_.loadBytes += kAttachmentCost + a.name.size();
+      kits_.note(FileTypeKind::Attachment, a.name);
       out.u32(names_.text(a.name));
       out.u32(payload.version);
       out.u32(*data);
@@ -507,6 +514,8 @@ private:
     out.u32(payload->version);
     const std::string_view source = b.sourceStored() ? b.sourceName().c_str() : "";
     const char *type = names_.nameOf(IdDomain::Type, b.type().value);
+    kits_.note(FileTypeKind::Block,
+               named ? std::string_view(b.placeholderType().c_str()) : (type ? type : ""));
     report_.loadBytes += kRecordCost + uint64_t(b.name().size()) + source.size() +
                          (named ? std::string_view(b.placeholderType().c_str())
                                 : std::string_view(type ? type : ""))
@@ -570,14 +579,19 @@ private:
                          (names.lz4 ? unpackCost(names.raw) : 0) +
                          (blocks.lz4 ? unpackCost(blocks.raw) : 0) +
                          (schemas.lz4 ? unpackCost(schemas.raw) : 0) +
-                         schemas_.loadCost();
+                         schemas_.loadCost() + (packedKits_.lz4 ? unpackCost(packedKits_.raw) : 0) +
+                         kits_.loadCost();
   }
 
-  static void
-  chunkHeader(BytesWriter &out, uint32_t tag, bool lz4, uint64_t raw, uint64_t stored)
+  static void chunkHeader(BytesWriter &out,
+                          uint32_t tag,
+                          bool lz4,
+                          uint64_t raw,
+                          uint64_t stored,
+                          bool critical = true)
   {
     out.u32(tag);
-    out.u32(kChunkCritical | (lz4 ? kChunkLz4 : 0));
+    out.u32((critical ? kChunkCritical : 0) | (lz4 ? kChunkLz4 : 0));
     out.u64(raw);
     out.u64(stored);
   }
@@ -588,12 +602,14 @@ private:
   {
     constexpr uint64_t kChunkHeaderBytes = 24;
     const bool withSchemas = schemas_.size() > 0;
+    const bool withKits = !kits_.empty(); /* not critical, so it changes no reader version */
+    const uint32_t chunks = 3 + (withSchemas ? 1 : 0) + (withKits ? 1 : 0);
     uint64_t data = 4;
     for (const Stored &s : blobs_) {
       data += kBlobBytes + uint64_t(s.bytes.size());
     }
     const uint64_t total =
-        kHeaderBytes + (withSchemas ? 4 : 3) * kChunkHeaderBytes +
+        kHeaderBytes + chunks * kChunkHeaderBytes + uint64_t(packedKits_.bytes.size()) +
         uint64_t(names.bytes.size()) + uint64_t(schemas.bytes.size()) +
         uint64_t(blocks.bytes.size()) + data + 8;
     if (total > SIZE_MAX / 4) {
@@ -605,13 +621,22 @@ private:
     out.u32(kVersion);
     out.u32(withSchemas ? kMinReaderSchemas : kMinReader);
     out.u64(total);
-    out.u32(withSchemas ? 4 : 3);
+    out.u32(chunks);
     chunkHeader(out, kTagName, names.lz4, names.raw, uint64_t(names.bytes.size()));
     put(out, names.bytes);
     if (withSchemas) {
       chunkHeader(
           out, kTagSchemas, schemas.lz4, schemas.raw, uint64_t(schemas.bytes.size()));
       put(out, schemas.bytes);
+    }
+    if (withKits) {
+      chunkHeader(out,
+                  kTagKits,
+                  packedKits_.lz4,
+                  packedKits_.raw,
+                  uint64_t(packedKits_.bytes.size()),
+                  false);
+      put(out, packedKits_.bytes);
     }
     chunkHeader(out, kTagBlocks, blocks.lz4, blocks.raw, uint64_t(blocks.bytes.size()));
     put(out, blocks.bytes);
@@ -641,6 +666,8 @@ private:
   Vector<Item> items_;
   Vector<Stored> blobs_;
   SchemaTable schemas_;
+  KitsWriter kits_{lib_};
+  Stored packedKits_;
   std::set<BlockId> strongTargets_;
 };
 

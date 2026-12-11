@@ -45,10 +45,24 @@ public:
    * Collection (a bag can't hold one), two defs of one name, a list of struct values
    * without fields (litestl refuses an array whose item takes no bytes), or a type name
    * litestl refuses (1 to 1,024 bytes).
+   *
+   * Each field's meta is its def as data (props/def_data.h), so two layouts whose defs differ
+   * in a UI name or a range have different schemas. Also InvalidArgument, naming the def, for
+   * one nested deeper than kDefMaxNesting, or whose data passes the 64 KiB a meta holds.
    */
   static Result<FieldLayout> make(const Runtime &rt,
                                   std::string_view typeName,
                                   litestl::util::Vector<PropertyDef> defs);
+  /**
+   * The same, with data[i], where it isn't Undefined, as field i's meta in place of defs[i]
+   * as data: for a def that defFromValue built from a newer build's data (its `ignored`),
+   * which keeps what this build doesn't know until it is edited here. Not checked against
+   * the def.
+   */
+  static Result<FieldLayout> make(const Runtime &rt,
+                                  std::string_view typeName,
+                                  litestl::util::Vector<PropertyDef> defs,
+                                  std::span<const PropValue> data);
 
   /** Empty: no defs and no schema. */
   FieldLayout() = default;

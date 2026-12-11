@@ -28,6 +28,7 @@ namespace coredcc {
 
 class FieldLayout;
 class FieldView;
+struct FieldDefInfo;
 class Library;
 
 /**
@@ -255,6 +256,10 @@ public:
   void fields(const FieldLayout &layout,
               FieldView &view,
               litestl::util::Vector<BlockEntry> &unread);
+  /** The defs the schema's fields carry as meta (lib/read_fields.h), in its order; empty
+   * for a payload without a schema. For a provider that reads an older or newer layout by
+   * what the writer's defs said, beside fields(). Doesn't read the payload. */
+  litestl::util::Vector<FieldDefInfo> fieldDefs() const;
   /** Ok when everything was read, without a failure: what an `assign` checks before it
    * moves what it read in. */
   Status finished() const;

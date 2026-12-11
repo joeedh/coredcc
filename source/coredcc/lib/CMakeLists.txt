@@ -10,12 +10,15 @@ coredcc_library(coredcc_lib
     block_io.cc
     duplicate.cc
     field_alias.cc
+    field_map/meta.cc
     field_map/read.cc
     field_map/types.cc
     field_map/write.cc
+    file_kits.cc
     gc.cc
     id_key.cc
     io/fill.cc
+    io/kits.cc
     io/load.cc
     io/pack.cc
     io/parse.cc
@@ -28,6 +31,7 @@ coredcc_library(coredcc_lib
     payload_migrators.cc
     payload_schema.cc
     placeholder.cc
+    read_fields.cc
     registry.cc
     relations.cc
     type_names.cc

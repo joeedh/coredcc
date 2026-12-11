@@ -273,13 +273,17 @@ uint8_t entryTag(const BlockEntry &e)
 Status buildLayout(const Runtime &rt,
                    std::string_view typeName,
                    std::span<const PropertyDef> defs,
+                   std::span<const PropValue> data,
                    SchemaPtr &schema,
                    SchemaPtr &pointer)
 {
   io::TypeBuilder b(typeName);
-  for (const PropertyDef &def : defs) {
+  for (size_t i = 0; i < defs.size(); i++) {
+    const PropertyDef &def = defs[i];
     std::string why;
-    b.field(def.apiName().c_str(), fieldMeta(def));
+    Vector<uint8_t> meta;
+    CDCC_TRY(fieldMeta(rt, def, i < data.size() ? data[i] : PropValue(), meta));
+    b.field(def.apiName().c_str(), view(meta));
     if (!addDefType(b, rt, def, why)) {
       return Status::error(StatusCode::InvalidArgument,
                            ("FieldLayout: '" + std::string(def.apiName().c_str()) +

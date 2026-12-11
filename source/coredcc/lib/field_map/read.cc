@@ -651,4 +651,45 @@ bool keepRecordField(FieldRead &c,
   return keepField(c, schema.type().field(i), span, unread);
 }
 
+bool readRecordValues(FieldRead &c,
+                      const FieldLayout &layout,
+                      const PayloadSchema &schema,
+                      std::span<const PropertyDef *const> defs,
+                      std::span<const uint8_t> bytes,
+                      Vector<PropValue> &out)
+{
+  const io::RecordType &type = schema.type();
+  out.clear();
+  out.resize(size_t(type.fieldCount()));
+  io::RecordReader *r = heapNew<io::RecordReader>(type, bytes);
+  R x{c, *r, layout};
+  while (r->next()) {
+    const int i = int(r->index());
+    if (formOf(type.field(i).type()) != 0) {
+      r->skip(); /* of a type this build can't read, or a named entry's bytes */
+      continue;
+    }
+    x.bad = false;
+    PropValue v = readValue(x, size_t(i) < defs.size() ? defs[size_t(i)] : nullptr, false);
+    if (r->failed() || !c.status.ok()) {
+      break;
+    }
+    if (!x.bad) {
+      out[i] = std::move(v);
+    }
+  }
+  bool ok = c.status.ok() && !r->failed() && r->finish();
+  if (ok && r->refCount() != c.rows.size()) {
+    c.status = Status::error(StatusCode::InvalidArgument,
+                             "the block's ref table doesn't have a row for each of its fields' Refs");
+    ok = false;
+  }
+  if (!ok && c.status.ok()) {
+    c.status = Status::error(StatusCode::InvalidArgument,
+                             r->error() ? r->error() : "a payload that doesn't fit its schema");
+  }
+  litestl::alloc::Delete(r);
+  return ok;
+}
+
 } // namespace coredcc::detail

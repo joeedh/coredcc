@@ -43,11 +43,11 @@ inline bool itemsAtRunTime(const PropertyDef &def)
   return def.isDynamic() || def.hasItemsAtRunTime();
 }
 
-/** A field's meta. Empty until stage F4 of the plan, which writes the def as data here. */
-inline std::span<const uint8_t> fieldMeta(const PropertyDef &)
-{
-  return {};
-}
+/** A top-level field's meta (meta.cc): `def` as data (props/def_data.h), or `data` when it
+ * isn't Undefined (a def read from a newer build's meta, written back as it was). A field of
+ * a struct value has none: its def is inside its struct's. InvalidArgument, naming the def,
+ * when it nests too deep or its bytes pass litestl's kMaxMetaBytes. */
+Status fieldMeta(const Runtime &rt, const PropertyDef &def, const PropValue &data, Vector<uint8_t> &out);
 
 inline void putVarint(Vector<uint8_t> &out, uint64_t v)
 {

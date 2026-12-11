@@ -23,6 +23,14 @@ using litestl::util::Vector;
 Result<FieldLayout>
 FieldLayout::make(const Runtime &rt, std::string_view typeName, Vector<PropertyDef> defs)
 {
+  return make(rt, typeName, std::move(defs), {});
+}
+
+Result<FieldLayout> FieldLayout::make(const Runtime &rt,
+                                      std::string_view typeName,
+                                      Vector<PropertyDef> defs,
+                                      std::span<const PropValue> data)
+{
   for (int i = 0; i < int(defs.size()); i++) {
     const std::string name = defs[i].apiName().c_str();
     if (defs[i].kind() == PropKind::Collection) {
@@ -44,8 +52,12 @@ FieldLayout::make(const Runtime &rt, std::string_view typeName, Vector<PropertyD
   FieldLayout l;
   l.rt_ = &rt;
   l.typeName_ = lsString(typeName);
-  CDCC_TRY(detail::buildLayout(
-      rt, typeName, std::span<const PropertyDef>(defs.data(), defs.size()), l.schema_, l.pointer_));
+  CDCC_TRY(detail::buildLayout(rt,
+                               typeName,
+                               std::span<const PropertyDef>(defs.data(), defs.size()),
+                               data,
+                               l.schema_,
+                               l.pointer_));
   l.defs_ = std::move(defs);
   return l;
 }

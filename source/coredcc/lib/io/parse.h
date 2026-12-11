@@ -5,6 +5,7 @@
  * Runtime is touched, so a damaged file changes nothing.
  */
 
+#include "coredcc/lib/io/kits.h"
 #include "coredcc/lib/id_map.h"
 #include "coredcc/lib/io/format.h"
 #include "coredcc/lib/io/library_io.h"
@@ -82,6 +83,7 @@ struct ParsedFile {
   litestl::util::Vector<uint8_t> nameBytes;
   litestl::util::Vector<uint8_t> schemaBytes;
   litestl::util::Vector<uint8_t> blockBytes;
+  litestl::util::Vector<uint8_t> kitBytes;
   litestl::util::Vector<FileName> names;
   /** SCHM, read: what the payloads that name one share. */
   litestl::util::Vector<SchemaPtr> schemas;
@@ -93,6 +95,8 @@ struct ParsedFile {
   /** Strong targets that aren't records, here or in the library: each becomes one.
    * Canonical, sorted, distinct. */
   litestl::util::Vector<BlockId> missing;
+  /** KITS, read (lib/io/kits.h): empty without one, or when it was damaged. */
+  litestl::util::Vector<ParsedKitType> kits;
   Budget budget;
 };
 

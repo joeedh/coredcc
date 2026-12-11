@@ -1,4 +1,5 @@
 #include "coredcc/lib/io/parse.h"
+#include "coredcc/lib/io/kits.h"
 #include "coredcc/lib/io/schemas.h"
 #include "coredcc/lib/type_names.h"
 
@@ -99,6 +100,7 @@ public:
     CDCC_TRY(section("BLCK", blocks, [this](BytesReader &in) { return readBlocks(in); }));
     CDCC_TRY(
         section("DATA", data_.stored, [this](BytesReader &in) { return readData(in); }));
+    CDCC_TRY(kits());
     return std::move(file_);
   }
 
@@ -164,6 +166,7 @@ private:
                   : tag == kTagBlocks  ? &blocks_
                   : tag == kTagData    ? &data_
                   : tag == kTagSchemas ? &schemas_
+                  : tag == kTagKits    ? &kits_
                                        : nullptr;
       if (!to) {
         if (c.flags & kChunkCritical) {
@@ -196,6 +199,35 @@ private:
     }
     if (!name_.found || !blocks_.found || !data_.found) {
       return damaged("a chunk is missing");
+    }
+    return Status();
+  }
+
+  /* KITS isn't critical: damaged, it is an issue and the file loads without it. Only a
+   * limit fails the load. */
+  Status kits()
+  {
+    if (!kits_.found) {
+      return Status();
+    }
+    std::span<const uint8_t> bytes;
+    Status s = open(kits_, "KITS", file_->kitBytes, bytes);
+    if (s.ok()) {
+      s = section("KITS", bytes, [this](BytesReader &in) {
+        return readKits(in, file_->budget, file_->kits);
+      });
+    }
+    if (s.code() == StatusCode::OutOfRange) {
+      return s;
+    }
+    if (!s.ok()) {
+      file_->kits.clear();
+      issues_.add(BlockId(),
+                  {},
+                  Status::error(s.code(),
+                                (std::string("the library section: ") + s.message() +
+                                 "; the file loads without saying which kits its types need")
+                                    .c_str()));
     }
     return Status();
   }
@@ -638,7 +670,7 @@ private:
   uint32_t chunkCount_ = 0;
   uint64_t rowRoom_ = 0, slotRoom_ = 0, attachmentRoom_ = 0;
   uint32_t minReader_ = 0;
-  Chunk name_, blocks_, data_, schemas_;
+  Chunk name_, blocks_, data_, schemas_, kits_;
 };
 
 } // namespace

@@ -1,4 +1,5 @@
 #include "coredcc/lib/io/fill.h"
+#include "coredcc/lib/file_kits.h"
 
 #include "coredcc/lib/io/format.h"
 #include "coredcc/lib/payload_access.h"
@@ -283,7 +284,7 @@ bool LibraryFiller::fill(BlockHandle h)
   {
     return true;
   }
-  Status s = why(b);
+  Status s = withKit(lib_, FileTypeKind::Block, b.placeholderType().c_str(), why(b));
   if (s.ok()) {
     BlockPayload payload = std::exchange(b.placeholderData_, BlockPayload());
     lib_.setState(h, BlockState::Live);
@@ -308,8 +309,10 @@ Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
   const AttachmentTypeRegistry::Entry *e = lib_.attachmentTypes_.find(type);
   const std::string what = "attachment '" + std::string(from.typeName.c_str()) + "'";
   if (!e) {
-    return Status::error(StatusCode::NotFound,
-                         (what + ": the type isn't registered").c_str());
+    return withKit(lib_,
+                   FileTypeKind::Attachment,
+                   from.typeName.c_str(),
+                   Status::error(StatusCode::NotFound, (what + ": the type isn't registered").c_str()));
   }
   AttachmentProvider p = e->provider.get();
   if (!p.hasDeserialize()) {
@@ -317,7 +320,7 @@ Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
                          (what + ": the type isn't read from files").c_str());
   }
   if (from.payload.version > e->info.payloadVersion) {
-    return newer(what.c_str());
+    return withKit(lib_, FileTypeKind::Attachment, from.typeName.c_str(), newer(what.c_str()));
   }
   BlockReader in(lib_, from.payload);
   PayloadAccess::setBudget(in, &budget_);

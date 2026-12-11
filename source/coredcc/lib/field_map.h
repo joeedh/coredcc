@@ -60,10 +60,12 @@ bool setExactly(const Runtime &rt,
  */
 inline constexpr uint8_t kEntryFieldTag = 0xfe;
 
-/** The layout's record type and the pointer's one-field type. */
+/** The layout's record type and the pointer's one-field type. Each field's meta is its def
+ * as data, or data[i] where that isn't Undefined (FieldLayout::make). */
 Status buildLayout(const Runtime &rt,
                    std::string_view typeName,
                    std::span<const PropertyDef> defs,
+                   std::span<const PropValue> data,
                    SchemaPtr &schema,
                    SchemaPtr &pointer);
 
@@ -181,5 +183,20 @@ bool keepRecordField(FieldRead &c,
                      int i,
                      const litestl::io::Skipped &span,
                      litestl::util::Vector<BlockEntry> &unread);
+
+/**
+ * Reads every present field of `schema`'s record with no layout's defs to fit (readFields,
+ * lib/read_fields.h): out[i] is field i's value, as readRecord would offer it to defs[i]
+ * (null: none), before coercion; Undefined for an absent field, one of a type this build
+ * can't read, or one whose value can't be made. A type is never trusted to be its def's.
+ * `layout` gives only the pointer's type. False, with `c.status`, when the payload is
+ * damaged, as for readRecord.
+ */
+bool readRecordValues(FieldRead &c,
+                      const FieldLayout &layout,
+                      const PayloadSchema &schema,
+                      std::span<const PropertyDef *const> defs,
+                      std::span<const uint8_t> bytes,
+                      litestl::util::Vector<PropValue> &out);
 
 } // namespace coredcc::detail
