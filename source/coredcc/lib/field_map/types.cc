@@ -23,7 +23,9 @@ namespace {
 
 /* ---- types ---- */
 
-void addPointerType(io::TypeBuilder &b)
+/* The pointer's Struct. `target` is the meta of its `type` part: the writer's target
+ * (targetMeta), which a pointer whose type is left out has. */
+void addPointerType(io::TypeBuilder &b, std::span<const uint8_t> target = {})
 {
   b.beginStruct();
   b.field("block").ref();
@@ -35,9 +37,30 @@ void addPointerType(io::TypeBuilder &b)
   b.field("key").scalar(io::FieldKind::String);
   b.field("handle").scalar(io::FieldKind::I64);
   b.endStruct();
-  b.field("type").scalar(io::FieldKind::String);
+  b.field("type", target).scalar(io::FieldKind::String);
   b.field("typeId").scalar(io::FieldKind::U64);
   b.endStruct();
+}
+
+/* A def's target as the meta of its pointer's `type` part: nothing for none; kTargetName
+ * and the name, when the Runtime knows one that hashes back to it; else kTargetId and the
+ * id, 8 bytes little-endian. Two targets give two field types. */
+Vector<uint8_t> targetMeta(const Runtime &rt, StructId target)
+{
+  Vector<uint8_t> out;
+  if (!target) {
+    return out;
+  }
+  if (const char *name = knownName(rt, nullptr, IdDomain::Struct, target.value)) {
+    out.append(kTargetName);
+    putBytes(out, std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(name), strlen(name)));
+    return out;
+  }
+  out.append(kTargetId);
+  for (int i = 0; i < 8; i++) {
+    out.append(uint8_t(target.value >> (8 * i)));
+  }
+  return out;
 }
 
 void addComponents(io::TypeBuilder &b, int n)
@@ -46,7 +69,7 @@ void addComponents(io::TypeBuilder &b, int n)
 }
 
 /* The field type of `def`, which holds no Collection. False, with `why`, if it can't be one. */
-bool addDefType(io::TypeBuilder &b, const PropertyDef &def, std::string &why)
+bool addDefType(io::TypeBuilder &b, const Runtime &rt, const PropertyDef &def, std::string &why)
 {
   switch (def.kind()) {
   case PropKind::Bool:
@@ -90,9 +113,11 @@ bool addDefType(io::TypeBuilder &b, const PropertyDef &def, std::string &why)
     def.kind() == PropKind::Enum ? b.enumOf(all) : b.flagsOf(all);
     return true;
   }
-  case PropKind::Pointer:
-    addPointerType(b);
+  case PropKind::Pointer: {
+    const Vector<uint8_t> target = targetMeta(rt, def.target() ? def.target()->target : StructId());
+    addPointerType(b, view(target));
     return true;
+  }
   case PropKind::List: {
     const PropertyDef &item = *def.listMeta()->item;
     if (item.kind() == PropKind::StructValue && item.structMeta()->count() == 0) {
@@ -100,14 +125,14 @@ bool addDefType(io::TypeBuilder &b, const PropertyDef &def, std::string &why)
       return false;
     }
     b.array(true);
-    return addDefType(b, item, why);
+    return addDefType(b, rt, item, why);
   }
   case PropKind::StructValue: {
     const StructMeta &m = *def.structMeta();
     b.beginStruct();
     for (int i = 0; i < m.count(); i++) {
       b.field(m.at(i).apiName().c_str());
-      if (!addDefType(b, m.at(i), why)) {
+      if (!addDefType(b, rt, m.at(i), why)) {
         return false;
       }
     }
@@ -245,7 +270,8 @@ uint8_t entryTag(const BlockEntry &e)
 
 } // namespace
 
-Status buildLayout(std::string_view typeName,
+Status buildLayout(const Runtime &rt,
+                   std::string_view typeName,
                    std::span<const PropertyDef> defs,
                    SchemaPtr &schema,
                    SchemaPtr &pointer)
@@ -254,7 +280,7 @@ Status buildLayout(std::string_view typeName,
   for (const PropertyDef &def : defs) {
     std::string why;
     b.field(def.apiName().c_str(), fieldMeta(def));
-    if (!addDefType(b, def, why)) {
+    if (!addDefType(b, rt, def, why)) {
       return Status::error(StatusCode::InvalidArgument,
                            ("FieldLayout: '" + std::string(def.apiName().c_str()) +
                             "' can't be a field: " + why)
@@ -283,13 +309,13 @@ Result<SchemaPtr> schemaWithUnread(const FieldLayout &layout,
 {
   io::TypeBuilder b(layout.typeName().c_str());
   for (const BlockEntry &e : unread) {
-    if (e.unknownTag == kKeptFieldTag) {
+    if (isKeptField(e)) {
       std::span<const uint8_t> typeBytes, value;
       io::RecordType kept;
       if (!splitKept(view(e.raw), typeBytes, value) || !io::RecordType::read(typeBytes, kept) ||
           kept.fieldCount() != 1)
       {
-        return Status::error(StatusCode::Internal,
+        return Status::error(StatusCode::InvalidArgument,
                              ("an unread field '" + std::string(e.name.c_str()) +
                               "' whose kept bytes aren't a field")
                                  .c_str());

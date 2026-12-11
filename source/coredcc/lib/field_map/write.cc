@@ -375,12 +375,17 @@ void appendRows(W &x, const BlockEntry &e)
 
 bool writeUnread(W &x, const BlockEntry &e, io::FieldType type)
 {
-  if (e.unknownTag == kKeptFieldTag) {
+  if (isKeptField(e)) {
     std::span<const uint8_t> typeBytes, value;
     splitKept(view(e.raw), typeBytes, value); /* schemaWithUnread checked it */
-    x.w.raw(value, uint64_t(e.refs.size()));
+    x.w.raw(value, uint64_t(e.refs.size())); /* which checks the bytes against the type */
+    if (x.w.failed()) {
+      return x.fail(StatusCode::InvalidArgument,
+                    "an unread field '" + std::string(e.name.c_str()) +
+                        "' whose kept bytes aren't a value of its type with its refs");
+    }
     appendRows(x, e);
-    return !x.w.failed();
+    return true;
   }
   if (type.kind() == io::FieldKind::Unknown) {
     if (e.unknownTag) {

@@ -44,7 +44,7 @@ FieldLayout::make(const Runtime &rt, std::string_view typeName, Vector<PropertyD
   l.rt_ = &rt;
   l.typeName_ = lsString(typeName);
   CDCC_TRY(detail::buildLayout(
-      typeName, std::span<const PropertyDef>(defs.data(), defs.size()), l.schema_, l.pointer_));
+      rt, typeName, std::span<const PropertyDef>(defs.data(), defs.size()), l.schema_, l.pointer_));
   l.defs_ = std::move(defs);
   return l;
 }
@@ -212,6 +212,9 @@ struct ViewTarget final : BlockReader::FieldTarget {
       resolved = std::make_unique<PropertyDef>(def.resolved(view.owner()));
     }
     Result<PropValue> v = coerce(rt, resolved ? *resolved : def, value);
+    if (!v.ok() && value.isUndefined() && def.kind() == PropKind::Pointer) {
+      return true; /* a required pointer set to null, or nulled by a save: not set */
+    }
     return v.ok() && detail::keptValue(value, *v) && view.set(at, *v);
   }
 };
@@ -359,6 +362,14 @@ void BlockReader::readFields(const FieldLayout &layout,
                              FieldTarget &target,
                              Vector<BlockEntry> &unread)
 {
+  if (afterFields("fields")) {
+    return;
+  }
+  fieldsRead_ = true;
+  if (bytes_.remaining() != payload_.bytes.size()) {
+    bytes_.fail(StatusCode::Internal, "fields: called after something else read the payload");
+    return;
+  }
   if (Status s = checkLayout(layout, lib_.runtime(), "fields"); !s.ok()) {
     bytes_.fail(std::move(s));
     return;

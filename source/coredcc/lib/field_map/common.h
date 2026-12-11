@@ -21,6 +21,11 @@ using litestl::util::Vector;
 enum PointerPart { kBlock, kOwner, kOwnerId, kKey, kType, kTypeId, kPointerParts };
 enum SegmentPart { kMember, kStringKey, kHandle, kSegmentParts };
 
+/* The first byte of a pointer's `type` meta (field_map.h): the writer's target by name, or
+ * by raw id. */
+inline constexpr uint8_t kTargetName = 1;
+inline constexpr uint8_t kTargetId = 2;
+
 /* alloc::New, with its arguments by reference (a sink is abstract). */
 template <class T, class... A> T *heapNew(A &&...args)
 {
@@ -100,6 +105,12 @@ inline bool splitKept(std::span<const uint8_t> raw,
   type = raw.subspan(4, n);
   value = raw.subspan(4 + n);
   return true;
+}
+
+/* An unread field that BlockReader::fields kept (kKeptFieldTag, marked by its value). */
+inline bool isKeptField(const BlockEntry &e)
+{
+  return e.unknownTag == kKeptFieldTag && e.value.type() == PropValue::Type::Bool;
 }
 
 /* The name of `id` that hashes back to it, or null: then a raw id is written. */

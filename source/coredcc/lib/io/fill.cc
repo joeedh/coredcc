@@ -243,7 +243,7 @@ Status LibraryFiller::read(Library &lib,
     return s; /* the provider freed what it made */
   }
   void *data = PayloadAccess::data(in);
-  s = readComplete(in.bytes(), data);
+  s = readComplete(PayloadAccess::bytes(in), data);
   if (data) {
     lib.adoptData(h, data, s.ok());
   }
@@ -323,7 +323,7 @@ Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
   Status s = readOutcome(lib_.runtime(), p.deserialize(b, in));
   if (s.ok()) {
     void *data = PayloadAccess::data(in);
-    s = readComplete(in.bytes(), data);
+    s = readComplete(PayloadAccess::bytes(in), data);
     if (s.ok()) {
       b.attachments_.append(Datablock::Attachment{type, data});
       lib_.epoch_++;

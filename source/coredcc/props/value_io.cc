@@ -254,8 +254,14 @@ uint64_t ValueCodec::readName(BytesReader &in, IdDomain domain)
       return 0;
     }
     const char *known = rt_.nameOf(domain, id);
-    if (!known && names_ && !names_->add(domain, name)) {
-      known = names_->nameOf(domain, id); /* null when the table is full */
+    if (!known && names_ && !(known = names_->nameOf(domain, id))) {
+      charge(in, name.size() + NameTable::kEntryBytes); /* the load's memory too */
+      if (!in.ok()) {
+        return 0;
+      }
+      if (!names_->add(domain, name)) {
+        known = names_->nameOf(domain, id); /* null when the table is full */
+      }
     }
     if (known && name != known) {
       in.fail(StatusCode::InvalidArgument,

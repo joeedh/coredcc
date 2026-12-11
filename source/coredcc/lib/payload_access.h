@@ -22,6 +22,11 @@ struct PayloadAccess {
   {
     return in.data_;
   }
+  /** The reader's bytes, without BlockReader::bytes's check that fields() hasn't run. */
+  static const BytesReader &bytes(const BlockReader &in)
+  {
+    return in.bytes_;
+  }
   static void *data(const BlockCopy &copy)
   {
     return copy.data_;

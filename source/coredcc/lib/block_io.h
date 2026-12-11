@@ -32,8 +32,12 @@ class Library;
  * BlockEntry::unknownTag of an unread field of a payload with a schema (BlockReader::fields):
  * `raw` is the field's type, as the bytes of a record type of that one field after a u32
  * length, then the field's value as RecordReader::skip answered it. `refs` are its rows.
- * Never a value's tag (props/value_io.h); BlockWriter::bag writes such an entry as one of
- * an unknown tag, and BlockWriter::fields writes it back as the field it was.
+ * Its `value` is Bool true, which marks it as BlockReader::fields's: an entry of this tag
+ * read from named entries has no value, and is one of a tag this build doesn't know like
+ * any other, so no file can make an entry that BlockWriter::fields would take for a kept
+ * field. Never a value's tag (props/value_io.h); BlockWriter::bag writes such an entry as
+ * one of an unknown tag, and BlockWriter::fields writes it back as the field it was. One
+ * whose bytes aren't a field of that type and those refs fails it with InvalidArgument.
  */
 inline constexpr uint8_t kKeptFieldTag = 0xff;
 
@@ -189,8 +193,10 @@ public:
   {
     return payload_.schema;
   }
+  /** After fields(), fails the reader with Internal: fields() reads the whole payload. */
   BytesReader &bytes()
   {
+    afterFields("bytes");
     return bytes_;
   }
   /** Sets the cell's target. The cell keeps its own kind. */
@@ -217,7 +223,8 @@ public:
    * whose value its def wouldn't take as it is, and one of a type this build doesn't know.
    * Keep them, report their refs from forEachRef, and give them to BlockWriter::fields.
    * A name that appears twice is tried in order: the last that its def takes is the value.
-   * C++ only.
+   * It must be the only read of the payload: called after anything else read from it, or a
+   * second time, it fails with Internal, and so does any read after it. C++ only.
    */
   void fields(const FieldLayout &layout,
               PropertyBag &bag,
@@ -263,8 +270,11 @@ private:
   /** Makes `e` an entry kept whole: its value's bytes, and no value. */
   bool keepWhole(BlockEntry &e, const Body &body);
   uint32_t entryCount();
-  /** Unsupported, and true, when the payload has a schema: bag() and entries() can't. */
+  /** True, failing the reader, when bag() and entries() can't read: Unsupported when the
+   * payload has a schema, Internal after fields(). */
   bool refuseSchema(const char *what);
+  /** Internal, and true, after fields(), which reads the whole payload. */
+  bool afterFields(const char *what);
 
 public:
   /** What fields() sets values into: a bag and its refs, or a view (lib/block_fields.cc).
@@ -293,6 +303,7 @@ private:
   BytesReader bytes_;
   detail::EntryCodec codec_;
   void *data_ = nullptr;
+  bool fieldsRead_ = false;
 };
 
 /** What BlockProvider::duplicate gives its copy to. */

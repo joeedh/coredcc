@@ -238,7 +238,7 @@ const RefCell *BlockReader::row()
 
 void BlockReader::ref(RefCell &cell)
 {
-  const RefCell *from = row();
+  const RefCell *from = afterFields("ref") ? nullptr : row();
   cell.target = from ? from->target : BlockId();
   cell.cache = BlockHandle();
 }
@@ -335,8 +335,22 @@ bool BlockReader::readEntryBody(BlockEntry &e, uint8_t tag, std::span<const uint
   return bytes_.ok();
 }
 
+bool BlockReader::afterFields(const char *what)
+{
+  if (!fieldsRead_) {
+    return false;
+  }
+  bytes_.fail(StatusCode::Internal,
+              (std::string(what) + ": fields() read the whole payload; nothing comes after it")
+                  .c_str());
+  return true;
+}
+
 bool BlockReader::refuseSchema(const char *what)
 {
+  if (afterFields(what)) {
+    return true;
+  }
   if (!payload_.schema) {
     return false;
   }
@@ -460,7 +474,8 @@ bool detail::setExactly(const Runtime &rt,
   const bool wasSet = refs.isSet(bag, at);
   const PropValue before = refs.value(bag, at);
   if (!refs.setAt(rt, bag, at, value).ok()) {
-    return false;
+    /* A required pointer set to null, or whose row a save nulled: not set, never unread. */
+    return value.isUndefined() && bag.def(at).kind() == PropKind::Pointer;
   }
   if (keptValue(value, bag.value(at))) {
     return true;
@@ -494,10 +509,12 @@ struct BagByName final : BlockReader::FieldTarget {
 
 bool BlockReader::offer(FieldTarget &target, BlockEntry &e, uint8_t tag)
 {
-  /* One ref for a pointer into a block, and those a list or struct read; else none.
-   * Anything more is a newer build's. */
-  const bool plain = !e.unknownTag &&
-                     (hasRows(e, tag) || e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u));
+  /* One ref for a pointer into a block, or a null one for a row a save nulled, and those a
+   * list or struct read; else none. Anything more is a newer build's. */
+  const bool nulled = tag == uint8_t(ValueTag::Pointer) && e.value.isUndefined() &&
+                      e.refs.size() == 1 && e.refs[0].isNull();
+  const bool plain = !e.unknownTag && (hasRows(e, tag) || nulled ||
+                                       e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u));
   const int at = plain ? target.indexOf(e.name.c_str()) : -1;
   return at >= 0 && target.take(at, e.value);
 }

@@ -18,11 +18,15 @@
  * | StructValue | a Struct of the fields' types |
  * | Pointer | the pointer's Struct, below |
  *
- * The pointer's Struct, the same for every pointer, has six fields, each present only when
+ * The pointer's Struct has six fields, each present only when
  * it has something: `block` (a Ref), `owner` (a Runtime owner's name) or `ownerId` (its raw
  * id, when no name is known), `key` (an Array of Structs of `member`, `key` or `handle`, one
  * of the three present), `type` (the struct's name) or `typeId` (its raw id; 0 for none).
- * The type is left out when it is the def's target. A pointer set to null has no parts.
+ * The type is left out when it is the writer's target, which the 	ype field's meta holds
+ * (kTargetName and the name, or kTargetId and 8 bytes of id; empty for no target), so two
+ * targets give two field types and a reader resolves a left-out type against the file's
+ * target, never its own def's. A pointer set to null has no parts; any pointer def reads
+ * one as not set.
  */
 
 #include "coredcc/base/name_table.h"
@@ -57,7 +61,8 @@ bool setExactly(const Runtime &rt,
 inline constexpr uint8_t kEntryFieldTag = 0xfe;
 
 /** The layout's record type and the pointer's one-field type. */
-Status buildLayout(std::string_view typeName,
+Status buildLayout(const Runtime &rt,
+                   std::string_view typeName,
                    std::span<const PropertyDef> defs,
                    SchemaPtr &schema,
                    SchemaPtr &pointer);

@@ -59,8 +59,14 @@ struct R {
       return 0;
     }
     const char *known = c.rt.nameOf(domain, id);
-    if (!known && c.names && !c.names->add(domain, name)) {
-      known = c.names->nameOf(domain, id);
+    if (!known && c.names && !(known = c.names->nameOf(domain, id))) {
+      /* A name new to the Library's table is the load's memory too. */
+      if (!charge(name.size() + NameTable::kEntryBytes)) {
+        return 0;
+      }
+      if (!c.names->add(domain, name)) {
+        known = c.names->nameOf(domain, id);
+      }
     }
     if (known && name != known) {
       damaged("a name in a pointer with the same id as another");
@@ -70,18 +76,50 @@ struct R {
   }
 };
 
-StructId targetOf(const PropertyDef *def)
-{
-  return def && def->target() ? def->target()->target : StructId();
-}
-
+/* Whether `t` is the pointer's Struct, whatever target its `type` part's meta names. */
 bool isPointer(R &x, io::FieldType t)
 {
-  return io::sameType(t, x.layout.pointerSchema()->type().field(0).type());
+  const io::FieldType p = x.layout.pointerSchema()->type().field(0).type();
+  if (t.kind() != io::FieldKind::Struct || t.fieldCount() != p.fieldCount()) {
+    return false;
+  }
+  for (int i = 0; i < p.fieldCount(); i++) {
+    if (t.field(i).name() != p.field(i).name() ||
+        !io::sameType(t.field(i).type(), p.field(i).type()))
+    {
+      return false;
+    }
+  }
+  return true;
 }
 
-PropValue readPointer(R &x, const PropertyDef *def)
+/* The writer's target, from the meta of the pointer type's `type` part (targetMeta). */
+StructId fileTarget(R &x, io::FieldType t)
 {
+  const std::span<const uint8_t> m = t.field(kType).meta();
+  if (m.empty()) {
+    return StructId();
+  }
+  if (m[0] == kTargetName && m.size() > 1) {
+    const std::string_view name(reinterpret_cast<const char *>(m.data() + 1), m.size() - 1);
+    return StructId{x.nameId(IdDomain::Struct, name)};
+  }
+  if (m[0] == kTargetId && m.size() == 9) {
+    uint64_t id = 0;
+    for (int i = 0; i < 8; i++) {
+      id |= uint64_t(m[size_t(1 + i)]) << (8 * i);
+    }
+    if (id != 0) {
+      return StructId{id};
+    }
+  }
+  x.damaged("a pointer type whose target can't be read");
+  return StructId();
+}
+
+PropValue readPointer(R &x)
+{
+  const io::FieldType pointerType = x.r.type();
   bool has[kPointerParts] = {};
   StableRef ref;
   const RefCell *row = nullptr;
@@ -162,7 +200,7 @@ PropValue readPointer(R &x, const PropertyDef *def)
     ref.owner = OwnerKey::ofBlock(row ? row->target : BlockId());
   }
   if (!has[kType] && !has[kTypeId]) {
-    ref.type = targetOf(def);
+    ref.type = fileTarget(x, pointerType); /* never the reader's own def's */
   }
   return PropValue::ofPointer(std::move(ref)); /* a row a save nulled: Undefined */
 }
@@ -365,8 +403,7 @@ PropValue readValue(R &x, const PropertyDef *def, bool trusted)
     const RefCell *row = x.row(x.r.readRef());
     StableRef ref;
     ref.owner = OwnerKey::ofBlock(row ? row->target : BlockId());
-    ref.type = targetOf(def);
-    return PropValue::ofPointer(std::move(ref));
+    return PropValue::ofPointer(std::move(ref)); /* no type: the def's isn't the writer's */
   }
   case io::FieldKind::Enum:
     return readEnum(x, t, def);
@@ -376,7 +413,7 @@ PropValue readValue(R &x, const PropertyDef *def, bool trusted)
     return readArray(x, t, def, trusted);
   case io::FieldKind::Struct:
     if (trusted ? def && def->kind() == PropKind::Pointer : isPointer(x, t)) {
-      return readPointer(x, def);
+      return readPointer(x);
     }
     return readStruct(x, def, trusted);
   case io::FieldKind::Unknown:
@@ -412,6 +449,7 @@ bool keepField(FieldRead &c, io::Field f, const io::Skipped &s, Vector<BlockEntr
   BlockEntry e;
   e.name = lsString(f.name());
   e.unknownTag = kKeptFieldTag;
+  e.value = PropValue::ofBool(true); /* isKeptField: no file's entry has a value and a tag */
   putU32(e.raw, uint32_t(tb.size()));
   putBytes(e.raw, tb);
   putBytes(e.raw, s.bytes);
