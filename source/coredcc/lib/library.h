@@ -27,7 +27,8 @@ class AttachmentTypeRegistry;
 class LibraryRef;
 namespace detail {
 struct LibraryToken;
-}
+struct FieldMatches;
+} // namespace detail
 
 /**
  * The block records of one document. The host creates Libraries (a Runtime may have
@@ -423,6 +424,7 @@ public:
 private:
   friend class detail::LibraryFiller;
   friend class detail::RelationsIndex;
+  friend struct detail::FieldMatches;
 
   Datablock *rec(BlockHandle h)
   {
@@ -530,6 +532,9 @@ private:
   bool releasing_ = false;
   /** A load, a save or a duplication is calling providers. */
   bool loading_ = false;
+  /** While loading_: how the fields of each file schema map onto a layout's, kept for one
+   * load or append (lib/block_fields.cc). The outermost LibraryFiller::Scope drops it. */
+  std::shared_ptr<detail::FieldMatches> fieldMatches_;
   /** Doomed blocks without Host pins, waiting for releaseDoomed. */
   litestl::util::Vector<BlockHandle> released_;
   /** Errors of deferred destructions: the first few, and how many there were. */

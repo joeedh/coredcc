@@ -68,6 +68,7 @@ LibraryFiller::Scope::~Scope()
 {
   lib_.loading_ = before_;
   if (!before_) {
+    lib_.fieldMatches_.reset(); /* kept for one load, one append (block_fields.cc) */
     lib_.runDeferred();
     lib_.releaseDoomed();
   }

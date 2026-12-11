@@ -1,0 +1,425 @@
+/* Fields of a schema in a payload (plan A5 §4.5): FieldLayout, BlockWriter::fields and
+ * BlockReader::fields, and the mapping of a file's schema onto a layout's, kept for a load.
+ * The litestl side is lib/field_map/'s. */
+#include "coredcc/lib/field_layout.h"
+
+#include "coredcc/base/text.h"
+#include "coredcc/lib/field_map.h"
+#include "coredcc/lib/library.h"
+#include "coredcc/props/pointer_walk.h"
+
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace coredcc {
+
+using litestl::util::Vector;
+
+/* ---- FieldLayout ---- */
+
+Result<FieldLayout>
+FieldLayout::make(const Runtime &rt, std::string_view typeName, Vector<PropertyDef> defs)
+{
+  for (int i = 0; i < int(defs.size()); i++) {
+    const std::string name = defs[i].apiName().c_str();
+    if (defs[i].kind() == PropKind::Collection) {
+      return Status::error(StatusCode::InvalidArgument,
+                           ("FieldLayout: '" + name + "' is a Collection, which a bag can't hold")
+                               .c_str());
+    }
+    if (Status s = defs[i].validate(); !s.ok()) {
+      return Status::error(StatusCode::InvalidArgument,
+                           ("FieldLayout: '" + name + "': " + s.message()).c_str());
+    }
+    for (int k = 0; k < i; k++) {
+      if (defs[k].apiName() == defs[i].apiName()) {
+        return Status::error(StatusCode::InvalidArgument,
+                             ("FieldLayout: two defs called '" + name + "'").c_str());
+      }
+    }
+  }
+  FieldLayout l;
+  l.rt_ = &rt;
+  l.typeName_ = lsString(typeName);
+  CDCC_TRY(detail::buildLayout(
+      typeName, std::span<const PropertyDef>(defs.data(), defs.size()), l.schema_, l.pointer_));
+  l.defs_ = std::move(defs);
+  return l;
+}
+
+int FieldLayout::indexOf(std::string_view name) const
+{
+  for (int i = 0; i < int(defs_.size()); i++) {
+    if (name == defs_[i].apiName().c_str()) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+FieldLayout &FieldLayout::formerly(std::string_view field, std::string_view oldName)
+{
+  aliases_.append(Alias{lsString(field), lsString(oldName)});
+  return *this;
+}
+
+/* ---- the mapping, kept for a load ---- */
+
+namespace detail {
+
+/* Plans by the two schemas, each held while it is a key. Lives while a load's
+ * LibraryFiller::Scope is open (Library::fieldMatches_); nothing static keeps one. */
+struct FieldMatches {
+  struct Entry {
+    SchemaPtr file, layout;
+    bool same = false;
+    bool ok = true;
+    bool clean = true; /* no NUL in a name (cleanNames) */
+    Vector<FieldPlan> plans;
+  };
+  std::map<std::pair<const void *, const void *>, Entry> byPair;
+
+  /* The library's, while it loads; null otherwise. */
+  static FieldMatches *of(Library &lib)
+  {
+    if (!lib.loading_) {
+      return nullptr;
+    }
+    if (!lib.fieldMatches_) {
+      lib.fieldMatches_ = std::make_shared<FieldMatches>();
+    }
+    return lib.fieldMatches_.get();
+  }
+
+  static void plan(Entry &e, const FieldLayout &layout)
+  {
+    e.same = sameSchema(e.file, e.layout);
+    e.clean = e.same || cleanNames(*e.file);
+    e.ok = e.same || planFields(*e.file, layout, e.plans);
+  }
+};
+
+} // namespace detail
+
+namespace {
+
+using detail::FieldPlan;
+
+/* ---- what a write reads from ---- */
+
+bool dynamicEnum(const PropertyDef &def)
+{
+  return (def.kind() == PropKind::Enum || def.kind() == PropKind::Flags) &&
+         (def.isDynamic() || def.hasItemsAtRunTime());
+}
+
+/* A bag and its refs as a view: what BlockWriter::bag writes, but values as they are. */
+class BagView final : public FieldView {
+public:
+  BagView(const PropertyBag &bag, const BagRefs &refs) : bag_(bag), refs_(refs)
+  {
+  }
+  int count() const override
+  {
+    return bag_.size();
+  }
+  bool isSet(int i) const override
+  {
+    return refs_.isSet(bag_, i);
+  }
+  PropValue stored(int i) const override
+  {
+    const PropertyDef &def = bag_.def(i);
+    if (def.holdsPointer()) {
+      return refs_.value(bag_, i);
+    }
+    return dynamicEnum(def) ? storedValue(bag_.resolvedDef(i), bag_.value(i)) : bag_.value(i);
+  }
+  std::span<const RefCell> cells(int i) const override
+  {
+    cells_.clear();
+    const PropertyDef &def = bag_.def(i);
+    if (!def.holdsPointer()) {
+      return {};
+    }
+    const PropValue v = refs_.value(bag_, i);
+    if (def.kind() == PropKind::Pointer) {
+      const StableRef *ref = v.tryPointer();
+      const RefCell *cell = refs_.find(def.apiName().c_str());
+      if (ref && ref->owner.kind == OwnerKey::Kind::Block && cell) {
+        cells_.append(*cell);
+      }
+    } else {
+      visitPointers(v, [&](const StableRef &ref) {
+        if (ref.owner.kind == OwnerKey::Kind::Block) {
+          RefCell cell(refs_.kind());
+          cell.target = ref.owner.block;
+          cells_.append(cell);
+        }
+        return true;
+      });
+    }
+    return {cells_.data(), cells_.size()};
+  }
+  bool set(int, const PropValue &) override
+  {
+    return false; /* reads go through BagTarget */
+  }
+
+private:
+  const PropertyBag &bag_;
+  const BagRefs &refs_;
+  mutable Vector<RefCell> cells_;
+};
+
+/* ---- what a read sets into ---- */
+
+struct BagTarget final : BlockReader::FieldTarget {
+  const Runtime &rt;
+  PropertyBag &bag;
+  BagRefs &refs;
+  BagTarget(const Runtime &r, PropertyBag &b, BagRefs &f) : rt(r), bag(b), refs(f)
+  {
+  }
+  int indexOf(std::string_view name) const override
+  {
+    return bag.indexOf(name);
+  }
+  bool take(int at, const PropValue &value) override
+  {
+    return detail::setExactly(rt, bag, refs, at, value);
+  }
+};
+
+struct ViewTarget final : BlockReader::FieldTarget {
+  const Runtime &rt;
+  const FieldLayout &layout;
+  FieldView &view;
+  ViewTarget(const Runtime &r, const FieldLayout &l, FieldView &v) : rt(r), layout(l), view(v)
+  {
+  }
+  int indexOf(std::string_view name) const override
+  {
+    return layout.indexOf(name);
+  }
+  bool take(int at, const PropValue &value) override
+  {
+    const PropertyDef &def = layout.def(at);
+    std::unique_ptr<PropertyDef> resolved; /* a def is 680 bytes: off the stack */
+    if (def.isDynamic()) {
+      resolved = std::make_unique<PropertyDef>(def.resolved(view.owner()));
+    }
+    Result<PropValue> v = coerce(rt, resolved ? *resolved : def, value);
+    return v.ok() && detail::keptValue(value, *v) && view.set(at, *v);
+  }
+};
+
+/* The record's bytes go straight into the payload's writer. */
+class BytesSink final : public litestl::io::RecordSink {
+public:
+  explicit BytesSink(BytesWriter &out) : out_(out)
+  {
+  }
+  bool write(const uint8_t *data, size_t size) override
+  {
+    out_.raw(std::span<const uint8_t>(data, size));
+    return out_.status().ok();
+  }
+
+private:
+  BytesWriter &out_;
+};
+
+Status internal(const std::string &why)
+{
+  return Status::error(StatusCode::Internal, why.c_str());
+}
+
+/* Whether the bag holds the layout's defs in its order. */
+Status checkBag(const FieldLayout &layout, const PropertyBag &bag, const char *what)
+{
+  bool same = bag.size() == layout.size();
+  for (int i = 0; same && i < bag.size(); i++) {
+    same = bag.def(i).apiName() == layout.def(i).apiName();
+  }
+  return same ? Status()
+              : internal(std::string(what) + ": the bag doesn't hold the layout's defs, in order");
+}
+
+Status checkLayout(const FieldLayout &layout, const Runtime &rt, const char *what)
+{
+  if (!layout.valid()) {
+    return internal(std::string(what) + ": an empty layout");
+  }
+  return layout.runtime() == &rt ? Status()
+                                 : internal(std::string(what) + ": a layout of another Runtime");
+}
+
+} // namespace
+
+/* ---- BlockWriter ---- */
+
+void BlockWriter::fields(const FieldLayout &layout,
+                         const PropertyBag &bag,
+                         const BagRefs &refs,
+                         std::span<const BlockEntry> unread)
+{
+  if (Status s = checkBag(layout, bag, "fields"); !s.ok()) {
+    bytes_.fail(std::move(s));
+    return;
+  }
+  for (int i = 0; i < bag.size(); i++) {
+    const PropertyDef &def = bag.def(i);
+    if (def.kind() != PropKind::Pointer && def.holdsPointer() && refs.isSet(bag, i) &&
+        !refs.inStep(bag, i))
+    {
+      bytes_.fail(internal(std::string("a bag's '") + def.apiName().c_str() +
+                           "' holds pointers that its BagRefs has no cells for: it was set "
+                           "without it"));
+      return;
+    }
+  }
+  const BagView view(bag, refs);
+  writeFields(layout, view, &bag, unread);
+}
+
+void BlockWriter::fields(const FieldLayout &layout,
+                         const FieldView &view,
+                         std::span<const BlockEntry> unread)
+{
+  writeFields(layout, view, nullptr, unread);
+}
+
+void BlockWriter::writeFields(const FieldLayout &layout,
+                              const FieldView &view,
+                              const PropertyBag *,
+                              std::span<const BlockEntry> unread)
+{
+  if (!bytes_.status().ok()) {
+    return;
+  }
+  if (fieldsBytes_ >= 0 || bytes_.data().size() > 0 || refs_.size() > 0 || schema_) {
+    bytes_.fail(internal("fields: a payload of fields holds nothing else, and fields comes once"));
+    return;
+  }
+  Status s = checkLayout(layout, lib_.runtime(), "fields");
+  if (s.ok() && view.count() != layout.size()) {
+    s = internal("fields: the view's count isn't the layout's");
+  }
+  Result<SchemaPtr> schema =
+      unread.empty() ? Result<SchemaPtr>(layout.schema()) : detail::schemaWithUnread(layout, unread);
+  if (s.ok() && !schema.ok()) {
+    s = schema.status();
+  }
+  if (!s.ok()) {
+    bytes_.fail(std::move(s));
+    return;
+  }
+  BytesSink sink(bytes_);
+  /* Writing only looks names up, so a const Library's table is safe here. */
+  detail::FieldWrite c{
+      lib_.runtime(), &const_cast<Library &>(lib_).fileNames(), refs_, Status()};
+  if (!detail::writeRecord(c, layout, *schema, view, unread, sink)) {
+    bytes_.fail(c.status);
+    return;
+  }
+  schema_ = std::move(*schema);
+  fieldsBytes_ = int64_t(bytes_.data().size());
+  fieldsRows_ = int64_t(refs_.size());
+}
+
+/* ---- BlockReader ---- */
+
+void BlockReader::fields(const FieldLayout &layout,
+                         PropertyBag &bag,
+                         BagRefs &refs,
+                         Vector<BlockEntry> &unread)
+{
+  if (Status s = checkBag(layout, bag, "fields"); !s.ok()) {
+    bytes_.fail(std::move(s));
+    return;
+  }
+  BagTarget target(lib_.runtime(), bag, refs);
+  readFields(layout, target, unread);
+}
+
+void BlockReader::fields(const FieldLayout &layout, FieldView &view, Vector<BlockEntry> &unread)
+{
+  if (view.count() != layout.size()) {
+    bytes_.fail(internal("fields: the view's count isn't the layout's"));
+    return;
+  }
+  ViewTarget target(lib_.runtime(), layout, view);
+  readFields(layout, target, unread);
+}
+
+void BlockReader::readFields(const FieldLayout &layout,
+                             FieldTarget &target,
+                             Vector<BlockEntry> &unread)
+{
+  if (Status s = checkLayout(layout, lib_.runtime(), "fields"); !s.ok()) {
+    bytes_.fail(std::move(s));
+    return;
+  }
+  if (!bytes_.ok()) {
+    return;
+  }
+  if (!payload_.schema) {
+    readEntriesInto(target, unread); /* a payload from before the provider's move */
+    return;
+  }
+  const auto failPlan = [this](bool clean) {
+    if (clean) {
+      bytes_.fail(StatusCode::OutOfRange, "fields: out of memory matching a schema");
+    } else {
+      bytes_.fail(StatusCode::InvalidArgument, "fields: a schema with a NUL in a name");
+    }
+  };
+  /* The layout's own schema reads by index; any other through matchFields. */
+  const Vector<FieldPlan> *plans = nullptr;
+  Vector<FieldPlan> local;
+  if (payload_.schema != layout.schema()) {
+    if (detail::FieldMatches *cache = detail::FieldMatches::of(lib_)) {
+      const std::pair<const void *, const void *> key(payload_.schema.get(),
+                                                      layout.schema().get());
+      auto [at, fresh] = cache->byPair.try_emplace(key);
+      if (fresh) {
+        at->second.file = payload_.schema;
+        at->second.layout = layout.schema();
+        detail::FieldMatches::plan(at->second, layout);
+      }
+      if (!at->second.ok || !at->second.clean) {
+        failPlan(at->second.clean);
+        return;
+      }
+      plans = at->second.same ? nullptr : &at->second.plans;
+    } else if (!sameSchema(payload_.schema, layout.schema())) {
+      const bool clean = detail::cleanNames(*payload_.schema);
+      if (!clean || !detail::planFields(*payload_.schema, layout, local)) {
+        failPlan(clean);
+        return;
+      }
+      plans = &local;
+    }
+  }
+  detail::FieldRead c{
+      lib_.runtime(),
+      &lib_.fileNames(),
+      std::span<const RefCell>(payload_.refs.data(), payload_.refs.size()),
+      [this](uint64_t n) { return charge(n); },
+      [this](BlockEntry &e, uint8_t tag, std::span<const uint8_t> raw) {
+        return readEntryBody(e, tag, raw);
+      },
+      [this, &target](BlockEntry &e, uint8_t tag) { return offer(target, e, tag); },
+      Status()};
+  const std::span<const uint8_t> bytes(payload_.bytes.data(), payload_.bytes.size());
+  if (!detail::readRecord(c, layout, *payload_.schema, plans, bytes, target, unread)) {
+    bytes_.fail(c.status);
+    return;
+  }
+  bytes_.raw(bytes_.remaining()); /* all of it was the record */
+}
+
+} // namespace coredcc

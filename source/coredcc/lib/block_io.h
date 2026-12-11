@@ -20,10 +20,22 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace coredcc {
 
+class FieldLayout;
+class FieldView;
 class Library;
+
+/**
+ * BlockEntry::unknownTag of an unread field of a payload with a schema (BlockReader::fields):
+ * `raw` is the field's type, as the bytes of a record type of that one field after a u32
+ * length, then the field's value as RecordReader::skip answered it. `refs` are its rows.
+ * Never a value's tag (props/value_io.h); BlockWriter::bag writes such an entry as one of
+ * an unknown tag, and BlockWriter::fields writes it back as the field it was.
+ */
+inline constexpr uint8_t kKeptFieldTag = 0xff;
 
 /** A named value in a payload. */
 struct BlockEntry {
@@ -104,13 +116,37 @@ public:
            std::span<const BlockEntry> unread = {});
 
   /**
+   * The bag's set entries as fields of `layout`'s schema (lib/field_layout.h), with `unread`
+   * (what BlockReader::fields or bag gave) before them. The bag holds the layout's defs, in
+   * its order. The payload then has a schema: the layout's, or, with unread fields, one of
+   * those fields and then the layout's.
+   *
+   * It is the payload's only content: Internal if the provider also calls bytes(), ref(),
+   * entries(), bag(), setSchema() or fields() again. Which block a pointer is into comes from
+   * `refs`, as for bag(). C++ only.
+   */
+  void fields(const FieldLayout &layout,
+              const PropertyBag &bag,
+              const BagRefs &refs,
+              std::span<const BlockEntry> unread = {});
+  /** The same from a view in place of a bag and its refs (lib/field_layout.h). */
+  void fields(const FieldLayout &layout,
+              const FieldView &view,
+              std::span<const BlockEntry> unread = {});
+
+  /**
    * Gives the payload a schema (lib/payload_schema.h); null, the default, for none. The
    * library keeps it with the payload and stores it in files. Nothing checks the bytes
-   * against it yet: until fields are written through a layout (plan A5, stage F2), the
-   * bytes are what the provider writes. C++ only.
+   * against it: fields() is how a provider writes a payload that matches its schema.
+   * C++ only.
    */
   void setSchema(std::shared_ptr<const PayloadSchema> schema)
   {
+    if (fieldsBytes_ >= 0) {
+      bytes_.fail(Status::error(StatusCode::Internal,
+                                "setSchema after fields: fields gives the payload its schema"));
+      return;
+    }
     schema_ = std::move(schema);
   }
 
@@ -121,11 +157,20 @@ private:
   friend struct detail::PayloadAccess;
   Result<BlockPayload> take(uint32_t version);
   void writeEntry(const BlockEntry &e);
+  /** fields() of either form; `bag` is null for a view. */
+  void writeFields(const FieldLayout &layout,
+                   const FieldView &view,
+                   const PropertyBag *bag,
+                   std::span<const BlockEntry> unread);
 
+  const Library &lib_;
   BytesWriter bytes_;
   litestl::util::Vector<RefCell> refs_;
   std::shared_ptr<const PayloadSchema> schema_;
   detail::EntryCodec codec_;
+  /** After fields(): the bytes and rows it wrote, which must be all there is. -1 before. */
+  int64_t fieldsBytes_ = -1;
+  int64_t fieldsRows_ = 0;
 };
 
 /** What BlockProvider::deserialize and AttachmentProvider::deserialize read from. */
@@ -162,6 +207,27 @@ public:
    * `unread`: keep them, report their refs from forEachRef, and write them again, so a
    * file survives a build that doesn't know them. */
   void bag(PropertyBag &bag, BagRefs &refs, litestl::util::Vector<BlockEntry> &unread);
+  /**
+   * Reads what BlockWriter::fields wrote into the bag, which holds `layout`'s defs in its
+   * order, and the cells of its pointers into blocks. A payload without a schema is read as
+   * bag() reads it, so a provider that moved from bag() to fields() reads its older files
+   * with no branch. bag() and entries() on a payload with a schema fail with Unsupported.
+   *
+   * What isn't taken lands in `unread`, as for bag(): a field no def has (by name), one
+   * whose value its def wouldn't take as it is, and one of a type this build doesn't know.
+   * Keep them, report their refs from forEachRef, and give them to BlockWriter::fields.
+   * A name that appears twice is tried in order: the last that its def takes is the value.
+   * C++ only.
+   */
+  void fields(const FieldLayout &layout,
+              PropertyBag &bag,
+              BagRefs &refs,
+              litestl::util::Vector<BlockEntry> &unread);
+  /** The same into a view (lib/field_layout.h). Each value is coerced by the layout's def
+   * before FieldView::set gets it. */
+  void fields(const FieldLayout &layout,
+              FieldView &view,
+              litestl::util::Vector<BlockEntry> &unread);
   /** Ok when everything was read, without a failure: what an `assign` checks before it
    * moves what it read in. */
   Status finished() const;
@@ -192,9 +258,35 @@ private:
     std::span<const uint8_t> bytes;
   };
   bool readEntry(BlockEntry &e, Body &out);
+  /** readEntry's second half: `e` has its name and refs, and `raw` is its body. */
+  bool readEntryBody(BlockEntry &e, uint8_t tag, std::span<const uint8_t> raw);
   /** Makes `e` an entry kept whole: its value's bytes, and no value. */
   bool keepWhole(BlockEntry &e, const Body &body);
   uint32_t entryCount();
+  /** Unsupported, and true, when the payload has a schema: bag() and entries() can't. */
+  bool refuseSchema(const char *what);
+
+public:
+  /** What fields() sets values into: a bag and its refs, or a view (lib/block_fields.cc).
+   * Internal. */
+  struct FieldTarget {
+    /** The index of the def called `name`, or -1. */
+    virtual int indexOf(std::string_view name) const = 0;
+    /** Sets entry `at` to `value` unless its def would change it. */
+    virtual bool take(int at, const PropValue &value) = 0;
+
+  protected:
+    ~FieldTarget() = default;
+  };
+
+private:
+  void readFields(const FieldLayout &layout,
+                  FieldTarget &target,
+                  litestl::util::Vector<BlockEntry> &unread);
+  /** A payload of named entries into the target, as bag() reads one into a bag. */
+  void readEntriesInto(FieldTarget &target, litestl::util::Vector<BlockEntry> &unread);
+  /** Whether the target took `e`, an entry whose body had `tag`. */
+  bool offer(FieldTarget &target, BlockEntry &e, uint8_t tag);
 
   Library &lib_;
   const BlockPayload &payload_;

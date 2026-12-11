@@ -1,5 +1,6 @@
 #include "coredcc/lib/block_io.h"
 
+#include "coredcc/lib/field_map.h"
 #include "coredcc/lib/io/fill.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_access.h"
@@ -96,7 +97,7 @@ static bool holdsParts(uint8_t tag)
 
 /* ---- BlockWriter ---- */
 
-BlockWriter::BlockWriter(const Library &lib) : codec_(lib.runtime(), tableOf(lib))
+BlockWriter::BlockWriter(const Library &lib) : lib_(lib), codec_(lib.runtime(), tableOf(lib))
 {
 }
 
@@ -198,6 +199,13 @@ Result<BlockPayload> BlockWriter::take(uint32_t version)
   if (!bytes_.status().ok()) {
     return bytes_.status();
   }
+  if (fieldsBytes_ >= 0 && (int64_t(bytes_.data().size()) != fieldsBytes_ ||
+                            int64_t(refs_.size()) != fieldsRows_))
+  {
+    return Status::error(StatusCode::Internal,
+                         "a payload of fields holds nothing else: serialize also wrote bytes, "
+                         "refs or entries");
+  }
   BlockPayload p;
   p.version = version;
   p.bytes = bytes_.take();
@@ -289,6 +297,11 @@ bool BlockReader::readEntry(BlockEntry &e, Body &out)
   }
   out.tag = tag;
   out.bytes = raw;
+  return readEntryBody(e, tag, raw);
+}
+
+bool BlockReader::readEntryBody(BlockEntry &e, uint8_t tag, std::span<const uint8_t> raw)
+{
   const auto keepRaw = [&]() {
     e.unknownTag = tag;
     e.value = PropValue();
@@ -322,8 +335,21 @@ bool BlockReader::readEntry(BlockEntry &e, Body &out)
   return bytes_.ok();
 }
 
+bool BlockReader::refuseSchema(const char *what)
+{
+  if (!payload_.schema) {
+    return false;
+  }
+  bytes_.fail(StatusCode::Unsupported,
+              (std::string(what) + ": the payload has a schema; read it with fields").c_str());
+  return true;
+}
+
 void BlockReader::entries(Vector<BlockEntry> &out)
 {
+  if (refuseSchema("entries")) {
+    return;
+  }
   const uint32_t n = entryCount();
   for (uint32_t i = 0; i < n; i++) {
     BlockEntry e;
@@ -337,6 +363,9 @@ void BlockReader::entries(Vector<BlockEntry> &out)
 
 void BlockReader::entries(litestl::util::function<bool(BlockEntry &)> fn)
 {
+  if (refuseSchema("entries")) {
+    return;
+  }
   const uint32_t n = bytes_.count(kMinEntryBytes);
   for (uint32_t i = 0; i < n; i++) {
     const uint64_t left = codec_.budget ? *codec_.budget : 0;
@@ -357,7 +386,7 @@ void BlockReader::entries(litestl::util::function<bool(BlockEntry &)> fn)
  * is as good, a clamped number isn't. In a list each item is asked; in a struct value
  * each field `from` has, so that a field the def has gained, which `to` has at its
  * default, is no loss. */
-static bool keptValue(const PropValue &from, const PropValue &to)
+bool detail::keptValue(const PropValue &from, const PropValue &to)
 {
   if (from.type() == PropValue::Type::List && to.type() == PropValue::Type::List) {
     if (from.sharesPayload(to)) {
@@ -422,11 +451,11 @@ static bool keptValue(const PropValue &from, const PropValue &to)
 }
 
 /* Sets the entry, unless the value would change. */
-static bool setExactly(const Runtime &rt,
-                       PropertyBag &bag,
-                       BagRefs &refs,
-                       int at,
-                       const PropValue &value)
+bool detail::setExactly(const Runtime &rt,
+                        PropertyBag &bag,
+                        BagRefs &refs,
+                        int at,
+                        const PropValue &value)
 {
   const bool wasSet = refs.isSet(bag, at);
   const PropValue before = refs.value(bag, at);
@@ -441,7 +470,39 @@ static bool setExactly(const Runtime &rt,
   return false;
 }
 
-void BlockReader::bag(PropertyBag &bag, BagRefs &refs, Vector<BlockEntry> &unread)
+namespace {
+
+/* BlockReader::bag's target: the bag's entries by name. */
+struct BagByName final : BlockReader::FieldTarget {
+  const Runtime &rt;
+  PropertyBag &bag;
+  BagRefs &refs;
+  BagByName(const Runtime &r, PropertyBag &b, BagRefs &f) : rt(r), bag(b), refs(f)
+  {
+  }
+  int indexOf(std::string_view name) const override
+  {
+    return bag.indexOf(name);
+  }
+  bool take(int at, const PropValue &value) override
+  {
+    return detail::setExactly(rt, bag, refs, at, value);
+  }
+};
+
+} // namespace
+
+bool BlockReader::offer(FieldTarget &target, BlockEntry &e, uint8_t tag)
+{
+  /* One ref for a pointer into a block, and those a list or struct read; else none.
+   * Anything more is a newer build's. */
+  const bool plain = !e.unknownTag &&
+                     (hasRows(e, tag) || e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u));
+  const int at = plain ? target.indexOf(e.name.c_str()) : -1;
+  return at >= 0 && target.take(at, e.value);
+}
+
+void BlockReader::readEntriesInto(FieldTarget &target, Vector<BlockEntry> &unread)
 {
   const uint32_t n = entryCount();
   for (uint32_t i = 0; i < n; i++) {
@@ -450,19 +511,22 @@ void BlockReader::bag(PropertyBag &bag, BagRefs &refs, Vector<BlockEntry> &unrea
     if (!readEntry(e, body)) {
       return;
     }
-    /* One ref for a pointer into a block, and those a list or struct read; else none.
-     * Anything more is a newer build's. */
-    const bool rows = hasRows(e, body.tag);
-    const bool plain =
-        !e.unknownTag && (rows || e.refs.size() <= (isBlockPointer(e.value) ? 1u : 0u));
-    const int at = plain ? bag.indexOf(e.name.c_str()) : -1;
-    if (at < 0 || !setExactly(lib_.runtime(), bag, refs, at, e.value)) {
-      if (rows && !keepWhole(e, body)) {
+    if (!offer(target, e, body.tag)) {
+      if (hasRows(e, body.tag) && !keepWhole(e, body)) {
         return;
       }
       unread.append(std::move(e));
     }
   }
+}
+
+void BlockReader::bag(PropertyBag &bag, BagRefs &refs, Vector<BlockEntry> &unread)
+{
+  if (refuseSchema("bag")) {
+    return;
+  }
+  BagByName target(lib_.runtime(), bag, refs);
+  readEntriesInto(target, unread);
 }
 
 /* ---- whole payloads ---- */

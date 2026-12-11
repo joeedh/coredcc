@@ -5,9 +5,13 @@ coredcc_library(coredcc_lib
     attachment.cc
     bag_refs.cc
     bindings.cc
+    block_fields.cc
     block_list.cc
     block_io.cc
     duplicate.cc
+    field_map/read.cc
+    field_map/types.cc
+    field_map/write.cc
     gc.cc
     id_key.cc
     io/fill.cc
