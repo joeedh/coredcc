@@ -81,11 +81,14 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
 
 ## In files
 - A save records which kit each block and attachment type came from, and that kit's version, in the
-  file's KITS chunk (`embedding.md`, "Files"). Types of `core`, and types no kit registered, aren't
-  listed.
+  file's `KITS` chunk. Types of `core`, and types no kit registered, aren't listed, so a file of those
+  alone has no `KITS`.
 - A load without the kit keeps its blocks as placeholders, and their messages name the kit. A script
-  lists them with `listPlaceholders`, and reads their fields with `readFields` and `fieldDefs`.
+  lists them with `listPlaceholders`, and reads their fields with `readFields` and `fieldDefs` when their
+  payloads have schemas.
 - Adding the kit and calling `resolvePlaceholders` then reads them.
+- [schemas.md](schemas.md) has the chunk's rules: what a build that doesn't know it does, a damaged one,
+  and why a file can't relabel a registered type.
 
 ## Not there yet
 - A load doesn't compare a kit's version with the one a file names (KITS, above): a block of a type
