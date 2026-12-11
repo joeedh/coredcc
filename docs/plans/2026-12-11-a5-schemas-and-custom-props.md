@@ -2,7 +2,7 @@
 
 - **Status:** draft 4, after three pressure tests (§11). The owner answered every question of §10 on
   2026-12-11. F0, L1, U1 and F1 are done, each with a results section at the end, and L2 is merged in litestl (PR #47).
-  F2 and L3 are next.
+  L3 is merged too (PR #49; "L3 results"). F2 is being built.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
@@ -1138,3 +1138,17 @@ in a hostile type's fields. All were fixed with tests before the merge.
 **Also merged, litestl PR #48:** `Vector::contract()` assigned into memory that held no objects, and copy
 assignment destroyed its elements twice when it had to grow. U1 met the first in a release build and works
 around it (`docs/debugging.md`); the workaround can go once the pin has the fix.
+
+## L3 results
+
+litestl PR #49, merged 2026-12-11 as `1e467a4`; coredcc pins it.
+
+- **Deleted:** `io/binfile.h`'s schema layer, 1,481 lines down to 320, and its tests. Nothing used it: not
+  litestl, not coredcc, not sculptcore, not the faberforge tree around sculptcore.
+- **Kept:** the primitives, `writeUint32Array`, the header, and every `#include`. A diff shows the kept code
+  unchanged. `tests/test_binfile.cc` now pins the bytes of both byte orders, which no test did before.
+- **sculptcore** (`mesh_serialize.cc`, `grids.cc`, `vdm_store.cc`): each compiles to an object file against
+  the change, native and with em++, with sculptcore's own compile commands and only the litestl root
+  swapped. They compile against litestl master without the change as well, so sculptcore's older pin
+  (`ffbdeb7`) can move to today's litestl as far as these three files go. Not linked, not run.
+- **Not verified:** litestl's `wasm` preset with a WASI sysroot.
