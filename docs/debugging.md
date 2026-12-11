@@ -806,3 +806,35 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   - A debug build adds the first step that differs, such as "(first at step 3, an .active step)".
   - To see what is read, break on `DriftHash::read` (`command/record.h`) while the exec runs.
   - In a test, `rt.setWarningHandler` collects the warnings.
+
+### A block stays a placeholder: "has no migrator from version N"
+- **Symptom:** a load, an append or `resolvePlaceholders` leaves a block (or an attachment, as opaque) with
+  the issue "fields: the block type 'T' has no migrator from version N, so its payload of version M can't be
+  read as version V". It loaded before the type registered migrators.
+- **Cause:** once a type has any `PayloadMigrators` entry, `in.fields` needs one for every version from the
+  payload's to the registered one, and checks the whole chain before it runs any. A provider that raised
+  `payloadVersion` without a migrator for the step (the move from `bag` to `fields`, say), and later added
+  one for a later step, has a gap. Version 0 always is one: no migrator starts there.
+- **Fix:** register a migrator for each missing version, one that returns ok if the step changed nothing a
+  migrator sees. A kit registers them with its types.
+- **How to spot it next time:** `rt.ext<PayloadMigrators>().find(kind, type, v)` for each v from the
+  payload's version (`placeholderData().version`) up.
+
+### A migrator doesn't see a field the payload has
+- **Symptom:** a migrator's `fields.field("x")` is empty, though the file has `x`.
+- **Cause:** a migrator sees only what this build can read as a value, by the name it was stored under. Not
+  shown, and kept unread as they were: a field of a later litestl type, a named entry kept whole (a list or
+  struct with an item of an unknown tag), a pointer set to null, a value nested 32 levels deep, and every
+  field of a name stored twice but the last. Former names (`FieldLayout::formerly`) are applied after the
+  chain, so a migrator sees `rough`, not `roughness`.
+- **Fix:** match the stored name. For a renamed field that a migrator also changes, handle both names.
+- **How to spot it next time:** `writePayload` the block in the old build and list its schema's field names;
+  a hand-made reader with `PayloadAccess::setSubject` runs the chain in a test.
+
+### Reading fields asserts "handles are non-negative"
+- **Symptom:** a damaged payload of fields trips `KeySegment::ofHandle`'s assertion in a debug build.
+- **Cause:** the pointer reader made the key segment before it checked the handle read from the file. Found
+  by F3's damage test, which flips each bit of a payload that has pointers with key segments.
+- **Fix:** `lib/field_map/read.cc` checks the handle first and reports the payload as damaged.
+- **How to spot it next time:** a value read from a file goes through the same check the entries reader
+  (`props/value_io.cc`) makes before it reaches an asserting constructor.

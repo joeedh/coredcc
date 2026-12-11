@@ -57,6 +57,9 @@ A module uses those above it, and no others.
 - `attachment.h`: data that other modules hang on blocks.
 - `type_names.h`: `TypeAliases`, so that a renamed block, attachment, slot, transform, node or socket type
   loads from files that have its old name.
+- `field_layout.h`: payloads written as fields of a schema, and a field's former names.
+  `payload_migrators.h`: `PayloadMigrators`, which rewrite an older payload's fields before a provider
+  reads them ("In files" in [values.md](values.md#in-files)).
 - Saving and loading: `api/library_io.h`, and "Files" in [embedding.md](embedding.md#files).
 
 ### `api/`

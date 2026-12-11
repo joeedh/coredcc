@@ -51,6 +51,8 @@ is [A1: kits](plans/2026-12-01-a1-kits.md).
 - **What coredcc derives from an entry belongs to that entry's owner:** a command's
   `coredcc.CommandDefaults:<id>` struct, a tool's `coredcc.ToolSettings:<id>` struct, and the
   `scene.transform.<type>` node type of a transform type, with its structs.
+- **Payload migrators** (`lib/payload_migrators.h`) are recorded as `<kind>:<type>:<fromVersion>`, such as
+  `block:acme.Light:1`, under `coredcc.PayloadMigrators`.
 - **Not recorded:** interface implementations, names, clients, aliases, snapshot providers, runtime owners
   and socket conversions.
 - **Only a Runtime's registries are covered.** A registry that a library keeps for the whole process is

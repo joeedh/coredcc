@@ -99,6 +99,17 @@ coredcc adds one global of its own, in N-API addons only:
   - Files of fields are about half the size of named entries, save faster and load as fast. A provider
     with C++ members and a view loads several times faster than one with a bag per block. A5's
     "F2 results" has the numbers.
+  - **A renamed field:** `layout.formerly("roughness", "rough")`, after `FieldLayout::make`. Files
+    that say `rough` then load into `roughness`, from either payload shape, and the next save writes
+    `roughness`. Check `layout.status()` once: a refused former name makes `fields()` fail.
+  - **Changes a rename can't say** (a field split, a unit changed, a field inside a struct value
+    renamed) go in a migrator: raise `payloadVersion`, and register one function per older version
+    with `rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1, fn)` (an attachment
+    type's with `TypeNameKind::Attachment`), in the kit's registration function. The library runs
+    them in order on each older payload that `in.fields` reads. `docs/values.md` ("In files") says
+    what a migrator sees and may do.
+  - Once a type has migrators, every older version it should still read needs one, even one that
+    changes nothing: a payload whose chain has a gap stays a placeholder with an issue.
 - A load isn't undoable and needs a library without records: clear the history first.
   `resolvePlaceholders` isn't undoable either: clear the history before it too.
 - `appendLibrary` adds a file's blocks to a library that has some, with new ids. `appendUndo` is the

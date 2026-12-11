@@ -1289,3 +1289,71 @@ a second `fields` call) were caught only after a test was added for them.
 **Found by the hostile test:** a pointer's key segment with a NUL was built after the read had noted the
 damage, which tripped coredcc's string assertion. Fixed, and schemas with NUL names are refused
 (`docs/debugging.md`).
+
+## F3 results
+
+F3 built §4.6's levels 2 and 3: former names (`FieldLayout::formerly`) and `PayloadMigrators`, for both
+payload shapes and for attachments as well as blocks. It needed no change to the file format, no change to
+an existing test's expectation, and nothing kept per block beyond what a provider already keeps.
+
+**What was built**
+- `lib/field_alias.cc`: `formerly`, now checked, and `FieldLayout::takerOf(name)` (a def's own name
+  first, then a former name). `planFields` hands the former names to litestl's `matchFields` as
+  `io::FieldAlias` groups, and the match cache is keyed by the layout's aliases as well.
+- `lib/payload_migrators.h/.cc`: `PayloadMigrators` (a Runtime extension, `add(kind, type, fromVersion,
+  fn)`), with `withField`, `withoutField` and `renamedField` for editing a struct value.
+- `lib/payload_migrate.cc`: `BlockReader`'s chain: which migrators run, the struct value they get from
+  either shape, and how the result goes to the target and to unread.
+- `PayloadAccess::setSubject` tells a reader which type and registered version it reads for. `io/fill.cc`
+  (blocks and attachments, so load, append and `resolvePlaceholders`) and `assign.cc` (both kinds) set it.
+  A reader without a subject runs no migrator.
+- `BlockReader` grew from 112 to 128 bytes (x64 clang): the subject's kind, type and version.
+
+**Decisions where the plan was silent or had to be read one way**
+- **Former names apply after the chain.** A migrator sees each field by the name it was stored under.
+- **A name and its former name are two fields of one def,** under §4.5's rule for a name twice, in the
+  payload's order. litestl's `matchFields` prefers a name to an alias, but a read never needs that
+  preference: both fields are tried.
+- **`formerly` keeps its chaining signature** (an F2 test calls it as a statement). It refuses an unknown
+  def, an empty name or one with a NUL, a former name already given, and the name of another def. A
+  refusal isn't added; the first is kept in `layout.status()`, and `fields()` with the layout fails with
+  Internal, so a provider that ignores it finds out on its first read.
+- **The gap rule:** a type without migrators reads every older version by names and former names only.
+  Once it has one, every step from the payload's version to the registered one needs a migrator, or the
+  read fails with FailedPrecondition before any migrator runs. Version 0 is always a gap then: `add`
+  refuses 0 and UINT32_MAX.
+- **A newer payload than the subject's version** fails with Unsupported. The library's callers already
+  refuse it before the read; the check is for a hand-made subject.
+- **A migrator's error** fails the read with its own code and the message "migrating the block type 'T'
+  from version v: ...". A migrator that leaves anything but a struct value fails with Internal. Both
+  leave a placeholder (or an opaque attachment) with its payload, as §5 says.
+- **What a migrator isn't shown,** each kept unread as it was: a field of a type this build can't read,
+  an entry kept whole, a value nested 32 deep, a pointer set to null, and every field of a name stored
+  twice but the last. A null pointer of a pointer def leaves the def not set, as without migration.
+- **Values left unread after a chain** are kept as their value, so a save writes them with a type made
+  from the value (§5). Their references come from the value's pointers, with the kind of the payload's
+  row for that block if it had one, else OptStrong.
+- **Earlier fields of a name stored twice** stay unread as kept fields, unseen by the migrator. A def
+  could take one on a later read, as it could before F3.
+- **Kit owner names** of migrators are `block:<type>:<v>` and `attachment:<type>:<v>`.
+- **`FieldView` gained a pure virtual `unset(i)`.** F4's views need it too.
+
+**The name-twice loose end** (from F2's results): a later pointer with no parts now unsets an earlier
+value of its name. `setExactly` resets the bag's cell when a required pointer is nulled after it was
+set in the same read, and `ViewTarget` calls `view.unset`. An Optional pointer already read it as a null
+entry. Tested with an alias and its def's name in both orders.
+
+**Found on the way:** `readPointer` (`field_map/read.cc`) made a key segment from a handle before it
+checked the sign, so a damaged payload of fields tripped `KeySegment::ofHandle`'s assertion. F3's damage
+test, which runs each payload at both versions, found it. Fixed; `docs/debugging.md` has it.
+
+**Tests:** `test_lib_fields_alias` (each shape, both names in each order, a field renamed twice, every
+refusal, a null after a pointer) and `test_lib_fields_migrate` (a chain of two, its start, a gap, a
+failing migrator, an added field, no subject, names twice in both shapes, hostile versions, a damaged
+payload cut and bit-flipped through a migrator, nulled pointers with and without a chain, an attachment's
+chain through load and `assign`, and the registry's refusals and kit owners).
+
+**Planted faults,** each built and run alone, then reverted: 22, all caught. Three were caught only after
+a test was added: the first of two named entries winning in the migration path, the registry ignoring the
+kind, and a null of a pointer def kept unread. One planted fault (nulled pointer defs not unset after a
+chain) showed the code was dead: a fresh target already holds the def unset, so the code was removed.

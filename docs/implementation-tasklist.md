@@ -127,11 +127,10 @@ then.
   `SCCACHE_SERVER_PIPE`.
 
 ## Tracked, without a plan yet
-- **Two loose ends of payloads of fields** (A5's F2, 2026-12-11). When a schema holds a name twice and the
-  later field is a pointer with no parts, the earlier value stays, though the rule is that the last one
-  wins. And an entry that `fields` didn't take from a payload of named entries is wrapped as a kept field,
-  so a provider that went back to `bag()` would find it nested. Neither has a test; F3 meets the first when
-  it applies aliases.
+- **A loose end of payloads of fields** (A5's F2, 2026-12-11). An entry that `fields` didn't take from a
+  payload of named entries is wrapped as a kept field, so a provider that went back to `bag()` would find
+  it nested. It has no test. (The other loose end, a later pointer with no parts leaving an earlier value
+  of its name, was settled in F3: the null now unsets it; A5's "F3 results".)
 - **The nested-command test has almost no stack to spare in a Debug build** (found 2026-12-11 building A5's
   U1). `testapp_napi`'s "a command that runs itself fails at the nesting cap" relies on V8 reporting
   "Maximum call stack size exceeded" before the C++ frames between script levels overflow the stack. Eight

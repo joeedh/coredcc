@@ -143,6 +143,58 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - A name of a Runtime owner or a struct that a pointer gives, and that neither the Runtime nor the
   Library's table of file names has, is charged to the load's budget as it is added to the table, in
   both forms.
+- **A renamed field** (A5 stage F3): `layout.formerly("roughness", "rough")` makes `in.fields` give a
+  top-level field or named entry stored as `rough` to the def `roughness`, from either payload shape.
+  A save then writes `roughness` only. A field renamed twice gets both former names. A field inside a
+  struct value needs a migrator.
+  - **A name and its former name are two fields of one def,** under the rule for a name twice: each is
+    tried in the payload's order, the last the def takes is the value, and one it can't take stays
+    unread and is written back under its own name.
+  - **`formerly` refuses** a field that isn't a def, an empty name or one with a NUL, a name that is
+    already a former name, and the name of another def (that def's own field would go elsewhere). The
+    first refusal is kept in `layout.status()`, and `fields()` with the layout fails with Internal.
+  - **A pointer set to null after an earlier field of its name** leaves a required pointer def not
+    set (Optional ones read it as a null entry, as before). A `FieldView` gets `unset(i)` for it.
+- **Migrators** (`lib/payload_migrators.h`, A5 stage F3) rewrite a payload's fields between versions of
+  a type, before the provider's bag or view sees them:
+  ```cpp
+  // acme.Light's payload version 1 had `power`; version 2 calls it `watts` and doubles it.
+  rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1,
+      [](PropValue &fields, const Library &) {
+        if (std::optional<PropValue> p = fields.field("power")) {
+          fields = withField(withoutField(fields, "power"), "watts",
+                             PropValue::ofFloat(*p->tryFloat() * 2));
+        }
+        return Status();
+      });
+  ```
+  - **When they run:** in `in.fields`, when the library reads a payload older than the type's
+    registered `payloadVersion`: a load, an append, `resolvePlaceholders`, `readPayload`, and a
+    snapshot's `assign`. Each from-version runs once, in order, up to the registered one. A reader made
+    by hand (as tests make one) runs none. `in.version()` answers the registered version after
+    `in.fields`, so a provider doesn't branch on it.
+  - **What a migrator sees:** a struct value of every field it can read, by the name it was stored
+    under (former names are applied after the chain). Not shown: a field of a type this build can't
+    read, an entry kept whole, a pointer set to null, and, of a name stored twice, all but the last.
+    Those are kept unread as they were.
+  - **What it may do:** add, remove, rename and change fields, and leave a struct value. It makes no
+    blocks. `withField`, `withoutField` and `renamedField` edit one.
+  - **After the chain** each field goes to the def of its name or former name, as without migration.
+    A field no def takes is kept unread as its value, and a save writes it with a type made from the
+    value. Pointers name their blocks, so the bag, the view and the unread entries take their
+    references from the value: a migrator can move a pointer from one field to another.
+  - **Both payload shapes** migrate the same way, so a provider that moves from `bag` to `fields` and
+    has migrators also migrates its files of named entries.
+  - **A gap fails the read.** Once a type has a migrator, a payload needs one for every version from
+    its own to the registered one. A version that changed nothing a migrator sees needs one that
+    returns ok. A type without migrators reads every version by name and former names only.
+  - **A failed read** (a gap, a migrator's error, a migrator that leaves something other than a struct
+    value) leaves the block a placeholder, or the attachment opaque, with the error as its issue and
+    its payload as it was. No migrator runs before the whole chain is known to exist.
+  - `kind` is Block or Attachment; an attachment type's migrators are its own. A migrator belongs to the
+    kit in scope when it is added (`docs/kits.md`).
+  - Migrators reach only payloads read with `in.fields`. A provider that reads anything else branches
+    on `in.version()` as before.
 
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`
