@@ -7,6 +7,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/static_resolve.h"
+#include "coredcc/command/block_snapshot.h"
 #include "coredcc/lib/duplicate.h"
 #include "coredcc/lib/pin.h"
 #include "coredcc/layout/validate.h"
@@ -108,6 +109,13 @@ static void test_add_refusals()
   test_assert(CustomProperties::add(*d.lib, d.o, PropertyDef::pointerProp("a", StructId())
                                                      .access(PropAccess::Optional))
                   .code() == StatusCode::InvalidArgument);
+  /* A registered struct that is no block's. */
+  Result<PropertyBag> r = d.tryAddPointer(d.o, "a", "coredcc.CustomProperty");
+  test_assert(r.status().code() == StatusCode::InvalidArgument &&
+              strstr(r.status().message(), "names a block"));
+  test_assert(CustomProperties::add(*d.lib, d.o, PropertyDef::pointerProp("a", StructId::of("coredcc.CustomProperty"))
+                                                     .access(PropAccess::Optional))
+                  .code() == StatusCode::InvalidArgument);
 }
 
 /* A target of the wrong struct; a struct that isn't a block's root; a block of no Library
@@ -126,12 +134,10 @@ static void test_wrong_target()
   far.type = StructId::of(kObjectStruct);
   test_assert(d.refused(kX, PropValue::ofPointer(far)) != StatusCode::Ok);
   test_assert(d.read(kX).isUndefined());
-  /* A target struct that isn't a block's (a custom property item): of that struct, and
-   * still refused, since it isn't a block's root. */
-  d.addPointer(d.o, "item", "coredcc.CustomProperty");
+  /* A struct inside a block (a custom property item) isn't its root: refused. */
   const PropValue item = d.read("scene.objects[\"O\"].custom[\"x\"]");
   test_assert(item.tryPointer() != nullptr);
-  test_assert(d.refused(customAt("O", "item"), item) == StatusCode::TypeMismatch);
+  test_assert(d.refused(kX, item) == StatusCode::TypeMismatch);
 }
 
 /* A path through the pointer: read, written with undo, watched; checked statically, as "can't
@@ -269,6 +275,55 @@ static void test_duplicate()
   test_assert(target(copy, "x") == d.t && d.lib->auditRelations().ok());
 }
 
+/* A watcher of a path through the pointer whose holder is deleted: it hears a failure, not a
+ * value, and the delete's undo brings the value back. */
+static void test_holder_deleted()
+{
+  PointerDoc d;
+  d.addPointer(d.o, "x");
+  d.write(kX, d.ptr(d.t));
+  ChangeBus &bus = d.rt.ext<ChangeBus>();
+  bus.flush();
+  int values = 0, failures = 0;
+  Result<ScopedConnection> w = bus.watch(*d.ctx, kXAt, [&](const PropValue &, const Status &s) {
+    (s.ok() ? values : failures)++;
+  });
+  must(w.status());
+  d.deleteBlock(d.o);
+  bus.flush();
+  test_assert(d.readError(kXAt) != StatusCode::Ok && values == 0);
+  fprintf(stderr, "holder deleted: %d failures heard\n", failures);
+  d.undo();
+  bus.flush();
+  test_assert(d.read(kXAt) == d.read("scene.objects[\"T\"].transform.location"));
+  test_assert(!d.rt.hasStickyError() && d.lib->auditRelations().ok());
+}
+
+/* A snapshot of O restored across a swap of its definition set (a rename), for a single
+ * pointer: the cell and its user come back, and the swap's redo. */
+static void test_snapshot_swap()
+{
+  PointerDoc d;
+  d.addPointer(d.o, "x");
+  must(setValue(*d.ctx, kX, d.ptr(d.t)));
+  Context ctx(&d.rt, d.lib.get(), d.ctx->root());
+  ctx.setScene(d.scene);
+  BlockSnapshot snap;
+  must(snap.willChange(ctx, d.o));
+  must(setValue(*d.ctx, kX, d.ptr(d.u)));
+  must(CustomProperties::rename(*d.lib, d.o, "x", "y"));
+  must(snap.end(ctx));
+  snap.undo(ctx);
+  const PropValue x = CustomProperties::stored(*d.lib, d.o, "x");
+  test_assert(x.tryPointer() && d.lib->find(x.tryPointer()->owner.block) == d.t);
+  test_assert(users(d, d.t, d.o) == 1 && users(d, d.u, d.o) == 0 && d.lib->auditRelations().ok());
+  must(snap.redo(ctx));
+  const PropValue y = CustomProperties::stored(*d.lib, d.o, "y");
+  test_assert(y.tryPointer() && d.lib->find(y.tryPointer()->owner.block) == d.u);
+  test_assert(!CustomProperties::find(*d.lib, d.o, "x") && users(d, d.u, d.o) == 1);
+  snap.discard();
+}
+
 int main()
 {
   test_add_set_undo();
@@ -279,5 +334,7 @@ int main()
   test_remove_pins();
   test_self_and_cycle();
   test_duplicate();
+  test_holder_deleted();
+  test_snapshot_swap();
   return test_end();
 }

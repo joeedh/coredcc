@@ -11,6 +11,13 @@
 
 #include <string>
 
+/* For a function that must not add to the frame of the walk that calls it. */
+#if defined(_MSC_VER)
+#  define CDCC_RESOLVE_NOINLINE __declspec(noinline)
+#else
+#  define CDCC_RESOLVE_NOINLINE __attribute__((noinline))
+#endif
+
 namespace coredcc::detail::resolver {
 
 /** A Status of `code` with `msg`. */

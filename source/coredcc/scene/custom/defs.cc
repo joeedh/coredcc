@@ -7,6 +7,7 @@
 #include "coredcc/base/runtime.h"
 #include "coredcc/base/text.h"
 #include "coredcc/lib/payload_migrators.h"
+#include "coredcc/lib/registry.h"
 #include "coredcc/lib/payload_schema.h"
 #include "coredcc/lib/read_fields.h"
 #include "coredcc/props/def_data.h"
@@ -168,16 +169,37 @@ StructId pointerTarget(const PropertyDef &def)
   return t ? t->target : StructId();
 }
 
+static bool isBlockStruct(Runtime &rt, StructId target)
+{
+  const ApiRegistry &api = rt.ext<ApiRegistry>();
+  bool found = false;
+  rt.ext<BlockTypeRegistry>().forEach([&](const BlockTypeRegistry::Entry &e) {
+    found = found || (e.info.dataStruct && api.isA(e.info.dataStruct, target));
+  });
+  return found;
+}
+
 Status checkTarget(Runtime &rt, const PropertyDef &def, const char *who)
 {
   const std::optional<Kind> kind = kindOf(def);
-  if (!kind || !holdsPointers(*kind) || rt.ext<ApiRegistry>().find(pointerTarget(def))) {
+  if (!kind || !holdsPointers(*kind)) {
     return Status();
   }
-  return Status::error(StatusCode::NotFound,
-                       (std::string(who) + ": '" + def.apiName().c_str() +
-                        "': its target struct isn't registered")
-                           .c_str());
+  const StructId target = pointerTarget(def);
+  if (!rt.ext<ApiRegistry>().find(target)) {
+    return Status::error(StatusCode::NotFound,
+                         (std::string(who) + ": '" + def.apiName().c_str() +
+                          "': its target struct isn't registered")
+                             .c_str());
+  }
+  if (!isBlockStruct(rt, target)) {
+    return Status::error(StatusCode::InvalidArgument,
+                         (std::string(who) + ": '" + def.apiName().c_str() +
+                          "': a custom pointer names a block, and no block type's struct is, or "
+                          "inherits from, its target struct")
+                             .c_str());
+  }
+  return Status();
 }
 
 int DefSet::indexOf(std::string_view name) const

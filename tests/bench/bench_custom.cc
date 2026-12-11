@@ -430,6 +430,26 @@ void pointers(int reps)
   }
   printf("one resolve, us, median of %d: %s %.2f, %s %.2f\n", reps, "custom[\"p\"].value.transform.location",
          medianUs(c), "parent.transform.location", medianUs(f));
+  /* One item and the length of a list of 100,000 pointers. */
+  must(CustomProperties::add(*d.lib, o0, PropertyDef::listProp("xs", PropertyDef::pointerProp("item", object)
+                                                                  .access(PropAccess::Optional))));
+  litestl::util::Vector<PropValue> items;
+  for (int i = 0; i < 100000; i++) {
+    items.append(targets[i % 2]);
+  }
+  must(setValue(*d.ctx, at(0) + ".custom[\"xs\"].value", PropValue::ofList(std::move(items))));
+  c.clear();
+  f.clear();
+  const std::string item = at(0) + ".custom[\"xs\"].value[0]", length = at(0) + ".custom[\"xs\"].value.length";
+  for (int r = 0; r < std::min(reps, 200); r++) {
+    for (int k = 0; k < 2; k++) {
+      const auto from = std::chrono::steady_clock::now();
+      must(getValue(*d.ctx, k ? length : item).status());
+      (k ? f : c).push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count());
+    }
+  }
+  printf("a list of 100,000 pointers, us, median of %d: xs[0] %.2f, xs.length %.2f\n",
+         std::min(reps, 200), medianUs(c), medianUs(f));
 }
 
 } // namespace

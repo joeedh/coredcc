@@ -8,6 +8,8 @@
 #include "custom_pointer_doc.h"
 
 #include "coredcc/command/block_snapshot.h"
+#include "coredcc/command/executor.h"
+#include "coredcc/command/history.h"
 #include "coredcc/lib/payload_access.h"
 
 #include "litestl/util/alloc.h"
@@ -176,6 +178,13 @@ int usersFrom(const Library &lib, BlockHandle target, BlockHandle user)
   return n;
 }
 
+/* The block a single pointer's stored view names, in `lib`. */
+BlockHandle storedTarget(const Library &lib, BlockHandle h, const char *name)
+{
+  const PropValue v = CustomProperties::stored(lib, h, name);
+  return v.tryPointer() ? lib.find(v.tryPointer()->owner.block) : BlockHandle();
+}
+
 int unreadCount(const Library &lib, BlockHandle h)
 {
   const custom::Data *d = customData(lib, h);
@@ -325,6 +334,58 @@ static void test_unknown_target()
   must(again.status);
   const PropertyDef *back = CustomProperties::find(again.lib, again.byName("O"), "xs");
   test_assert(back && custom::pointerTarget(*back) == StructId::of("acme.Thing"));
+  test_assert(same(save(again.lib), save(l.lib)));
+  /* The definition commands work beside it, and its cell stays a reference. */
+  PointerDoc e;
+  Loaded m(e, save(l.lib));
+  const BlockHandle o2 = m.byName("O"), t2 = m.byName("T");
+  const auto run = [&](const char *command, Inputs in) {
+    const CommandDef *def = e.rt.ext<CommandRegistry>().find(command);
+    PropertyBag bag = def->newInputs();
+    for (auto &[k, v] : in) {
+      must(bag.set(k, v));
+    }
+    LinearHistory history;
+    CommandExecutor ex(&e.rt, &history);
+    m.ctx.setExecutor(&ex);
+    must(ex.run(m.ctx, *def, std::move(bag)).status());
+    m.ctx.setExecutor(nullptr);
+  };
+  const PropValue at = detail::pointerTo(m.lib, o2);
+  run(kRenameCustomPropertyCommand, {{"block", at}, {"name", text("xs")}, {"to", text("ys")}});
+  run(kAddCustomPropertyCommand, {{"block", at}, {"name", text("k")}, {"kind", text("INT")}});
+  run(kRemoveCustomPropertyCommand, {{"block", at}, {"name", text("n")}});
+  test_assert(CustomProperties::find(m.lib, o2, "ys") && CustomProperties::find(m.lib, o2, "k") &&
+              !CustomProperties::find(m.lib, o2, "n"));
+  test_assert(usersFrom(m.lib, t2, o2) == 1 && m.lib.auditRelations().ok());
+}
+
+/* A definition from a file whose target is registered but no block's struct (`add` refuses
+ * it): kept, its pointers read absent, and every write refused, a list's and a single
+ * pointer's alike. */
+static void test_non_block_target()
+{
+  PointerDoc d;
+  const BlockId tId = d.idOf(d.t);
+  attachOpaque(*d.lib, d.o, listPayload(d, PropValue::ofList({pointer(tId, "coredcc.CustomProperty")}),
+                                        {cellTo(tId)}, "coredcc.CustomProperty"));
+  attachOpaque(*d.lib, d.u, pointerPayload(d, pointer(tId, "coredcc.CustomProperty"), {cellTo(tId)},
+                                           "coredcc.CustomProperty"));
+  Any l(d, save(*d.lib));
+  must(l.status);
+  const BlockHandle o = l.byName("O"), u = l.byName("U");
+  test_assert(CustomProperties::find(l.lib, o, "xs") && CustomProperties::find(l.lib, u, "x"));
+  test_assert(getValue(l.ctx, kXs).value() == PropValue::ofList({PropValue()}));
+  test_assert(getValue(l.ctx, customAt("U", "x")).value().isUndefined());
+  /* A custom property item is of that struct, but no block's root. */
+  const PropValue item = getValue(l.ctx, "scene.objects[\"O\"].custom[\"n\"]").value();
+  test_assert(item.tryPointer() != nullptr);
+  test_assert(setValue(l.ctx, kXs, PropValue::ofList({item})).code() == StatusCode::TypeMismatch);
+  test_assert(setValue(l.ctx, customAt("U", "x"), item).code() == StatusCode::TypeMismatch);
+  test_assert(!setValue(l.ctx, kXs, PropValue::ofList({detail::pointerTo(l.lib, l.byName("T"))})).ok());
+  test_assert(CustomProperties::stored(l.lib, o, "xs") ==
+              PropValue::ofList({pointer(l.lib.get(l.byName("T"))->id(), "coredcc.CustomProperty")}));
+  test_assert(l.lib.auditRelations().ok());
 }
 
 /* Hostile rows and pointers: each loads, the property read or kept unread, and nothing
@@ -417,6 +478,8 @@ static void test_payload_damage()
     n++;
     const Status s = assignAttachmentPayload(*d.lib, d.o, kCustomType, p);
     failed += s.ok() ? 0 : 1;
+    /* What a snapshot's restore does after an assign: the cells may have changed. */
+    d.lib->noteRefsChanged(d.o);
     (void)getValue(*d.ctx, kXs);
     test_assert(d.lib->auditRelations().ok());
     d.rt.takeStickyError().ignore();
@@ -434,9 +497,67 @@ static void test_payload_damage()
       tryRead(p);
     }
   }
+  /* A damaged payload that reads, and names another block: its row says U, not T. */
+  BlockPayload other = *good;
+  for (RefCell &c : other.refs) {
+    c.target = c.target == d.idOf(d.t) ? d.idOf(d.u) : c.target;
+  }
+  must(assignAttachmentPayload(*d.lib, d.o, kCustomType, other));
+  d.lib->noteRefsChanged(d.o);
+  test_assert(CustomProperties::stored(*d.lib, d.o, "xs") == d.list({d.u, d.u, d.o}));
+  test_assert(usersFrom(*d.lib, d.t, d.o) == 0 && d.lib->auditRelations().ok());
   must(assignAttachmentPayload(*d.lib, d.o, kCustomType, *good));
+  d.lib->noteRefsChanged(d.o);
   test_assert(CustomProperties::stored(*d.lib, d.o, "xs") == d.list({d.t, d.u, d.o}));
+  test_assert(d.lib->auditRelations().ok());
   fprintf(stderr, "%d payloads: %d failed\n", n, failed);
+}
+
+/* The same for two single pointers. */
+static void test_pointer_damage()
+{
+  PointerDoc d;
+  d.addPointer(d.o, "x");
+  d.addPointer(d.o, "me");
+  d.write(customAt("O", "x"), d.ptr(d.t));
+  d.write(customAt("O", "me"), d.ptr(d.o));
+  Result<BlockPayload> good = writeAttachmentPayload(*d.lib, d.o, kCustomType);
+  must(good.status());
+  int n = 0, failed = 0;
+  const auto tryRead = [&](const BlockPayload &p) {
+    n++;
+    failed += assignAttachmentPayload(*d.lib, d.o, kCustomType, p).ok() ? 0 : 1;
+    d.lib->noteRefsChanged(d.o);
+    (void)getValue(*d.ctx, customAt("O", "x"));
+    (void)getValue(*d.ctx, customAt("O", "x") + ".transform.location");
+    test_assert(d.lib->auditRelations().ok());
+    d.rt.takeStickyError().ignore();
+  };
+  const size_t size = size_t(good->bytes.size());
+  for (size_t cut = 0; cut < size; cut++) {
+    BlockPayload p = *good;
+    p.bytes.resize(cut);
+    tryRead(p);
+  }
+  for (size_t at = 0; at < size; at++) {
+    for (int bit = 0; bit < 8; bit++) {
+      BlockPayload p = *good;
+      p.bytes[int(at)] ^= uint8_t(1 << bit);
+      tryRead(p);
+    }
+  }
+  BlockPayload other = *good;
+  for (RefCell &c : other.refs) {
+    c.target = c.target == d.idOf(d.t) ? d.idOf(d.u) : c.target;
+  }
+  must(assignAttachmentPayload(*d.lib, d.o, kCustomType, other));
+  d.lib->noteRefsChanged(d.o);
+  test_assert(storedTarget(*d.lib, d.o, "x") == d.u && usersFrom(*d.lib, d.t, d.o) == 0);
+  test_assert(d.lib->auditRelations().ok());
+  must(assignAttachmentPayload(*d.lib, d.o, kCustomType, *good));
+  d.lib->noteRefsChanged(d.o);
+  test_assert(storedTarget(*d.lib, d.o, "x") == d.t && d.lib->auditRelations().ok());
+  fprintf(stderr, "%d single-pointer payloads: %d failed\n", n, failed);
 }
 
 /* 100,000 items in one list: written, undone, saved and loaded, removed and put back, in
@@ -465,18 +586,11 @@ static void test_many_items()
   d.undo();
   test_assert(CustomProperties::stored(*d.lib, d.o, "xs") == big);
   d.undo();
-  test_assert(CustomProperties::stored(*d.lib, d.o, "xs") == PropValue::ofList({}));
+  test_assert(CustomProperties::stored(*d.lib, d.o, "xs").isUndefined()); /* unset again */
   const double secs =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   fprintf(stderr, "100,000 items: %.2f s\n", secs);
   test_assert(secs < 60);
-}
-
-/* The block a single pointer's stored view names, in `lib`. */
-BlockHandle storedTarget(const Library &lib, BlockHandle h, const char *name)
-{
-  const PropValue v = CustomProperties::stored(lib, h, name);
-  return v.tryPointer() ? lib.find(v.tryPointer()->owner.block) : BlockHandle();
 }
 
 /* A single pointer: saved and loaded, in this Runtime and another; unset, and its target
@@ -601,11 +715,11 @@ static void test_pointer_hostile()
   }
 }
 
-/* 100,000 writes of one pointer, and 100,000 undo steps of it undone: bounded time, and the
- * cell's users are right throughout. */
+/* 100,000 writes of one pointer outside the history, then 10,000 undoable ones undone: bounded
+ * time, and the cell's users right after each. */
 static void test_pointer_many()
 {
-  constexpr int kWrites = 100000;
+  constexpr int kWrites = 100000, kUndone = 10000;
   PointerDoc d;
   d.addPointer(d.o, "x");
   const PropValue t = d.ptr(d.t), u = d.ptr(d.u);
@@ -618,6 +732,15 @@ static void test_pointer_many()
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   fprintf(stderr, "100,000 pointer writes: %.2f s\n", secs);
   test_assert(secs < 60 && d.lib->auditRelations().ok());
+  for (int i = 0; i < kUndone; i++) {
+    must(setValueUndo(*d.ctx, customAt("O", "x"), i % 2 ? u : t));
+  }
+  test_assert(usersFrom(*d.lib, d.u, d.o) == 1);
+  for (int i = 0; i < kUndone; i++) {
+    must(d.ex->undo(*d.ctx));
+  }
+  test_assert(usersFrom(*d.lib, d.t, d.o) == 1 && usersFrom(*d.lib, d.u, d.o) == 0);
+  test_assert(d.lib->auditRelations().ok() && d.history->validate().ok());
 }
 
 int main()
@@ -629,6 +752,8 @@ int main()
   test_unknown_target();
   test_hostile_rows();
   test_payload_damage();
+  test_pointer_damage();
+  test_non_block_target();
   test_many_items();
   test_pointer_files();
   test_pointer_hostile();

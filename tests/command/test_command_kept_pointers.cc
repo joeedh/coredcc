@@ -17,7 +17,8 @@ static void test_registry()
   ValueAccessor two = kept("materials");
   two.save = [](const PointerRef &, Context &) { return ValueAccessor::Stored(); };
   both.add(materialsDef(), std::move(two));
-  test_assert(hasMsg(reg.add(std::move(both)).status(), "a getStored and a save"));
+  /* Both: undo uses `save` (A5 U3, for a member that can be unset). */
+  test_assert(reg.add(std::move(both)).ok());
   ApiStruct fine("KeptFine");
   fine.add(materialsDef(), kept("materials"));
   test_assert(reg.add(std::move(fine)).ok());

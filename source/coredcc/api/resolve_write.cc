@@ -26,6 +26,25 @@ void noteOwnerRefs(Context &ctx, const OwnerKey &owner)
   }
 }
 
+/* setPointer's write of an any-block pointer: a block's root, of the struct the effective
+ * def names. Not inlined, so that setPointer's frame doesn't grow. */
+CDCC_RESOLVE_NOINLINE Status setBlockPointer(Context &ctx,
+                                             const ResolvedPath &rp,
+                                             const PointerRef &target)
+{
+  const ApiMember &m = *rp.member;
+  if (target.owner.kind != OwnerKey::Kind::Block ||
+      ownerRoot(ctx, ctx.runtime().ext<ApiRegistry>(), target.owner).data != target.data)
+  {
+    return err(StatusCode::TypeMismatch,
+               std::string(m.name()) + ": the target isn't a block's root struct");
+  }
+  CDCC_TRY(checkAnyBlock(ctx, m, rp.ptr, target.type));
+  CDCC_TRY(m.pointer().set(rp.ptr, ctx, target));
+  noteOwnerRefs(ctx, rp.canonical.owner);
+  return Status();
+}
+
 Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 {
   const ApiMember &m = *rp.member;
@@ -53,14 +72,9 @@ Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
     target = t->ptr;
   }
   if (!target.isNull() && m.pointer().anyBlock) {
-    if (target.owner.kind != OwnerKey::Kind::Block ||
-        ownerRoot(ctx, ctx.runtime().ext<ApiRegistry>(), target.owner).data != target.data)
-    {
-      return err(StatusCode::TypeMismatch,
-                 std::string(m.name()) + ": the target isn't a block's root struct");
-    }
-    CDCC_TRY(checkAnyBlock(ctx, m, rp.ptr, target.type));
-  } else if (!target.isNull()) {
+    return setBlockPointer(ctx, rp, target);
+  }
+  if (!target.isNull()) {
     const PointerAccessor &pa = m.pointer();
     const ApiRegistry &reg = ctx.runtime().ext<ApiRegistry>();
     bool ok = pa.target && reg.isA(target.type, pa.target);

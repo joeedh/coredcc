@@ -6,6 +6,7 @@
 #include "coredcc/api/struct.h"
 #include "coredcc/command/set_property.h"
 #include "coredcc/lib/registry.h"
+#include "coredcc/props/pointer_walk.h"
 
 #include <string>
 
@@ -121,8 +122,8 @@ ApiStruct kindStruct(Kind k)
   ValueAccessor value;
   if (holdsPointers(k)) {
     /* Pointers kept in a list, with their cells (Data::cells): `get` the live view,
-     * `getStored` every link, also to a block that isn't Live (bag_refs.h). Undo keeps the
-     * stored view, so an unset list that it puts back reads, and is, its default. */
+     * `getStored` every link, also to a block that isn't Live (bag_refs.h). Undo uses `save`,
+     * which keeps the stored view or "unset". */
     value.get = [](const PointerRef &self, Context &ctx) {
       const Slot &s = slotOf(self);
       const Data *d = dataAt(self, ctx);
@@ -144,8 +145,39 @@ ApiStruct kindStruct(Kind k)
       if (!d) {
         return Status::error(StatusCode::Internal, "custom property: its block isn't found");
       }
+      /* Each item a block's root, as a single pointer's write asks (checkKeptTargets
+       * checks only the struct). */
+      Status s;
+      visitPointers(v, [&](const StableRef &r) {
+        if (r.owner.kind != OwnerKey::Kind::Block || r.key.size() > 0) {
+          s = Status::error(StatusCode::TypeMismatch,
+                            "custom property: an item isn't a block's root struct");
+        }
+        return s.ok();
+      });
+      CDCC_TRY(s);
       d->put(*static_cast<Slot *>(self.data), v); /* coerced by the definition */
       return Status();
+    };
+    value.save = [](const PointerRef &self, Context &ctx) {
+      const Slot &s = slotOf(self);
+      const Data *d = dataAt(self, ctx);
+      const std::optional<Kind> kind = kindOf(*s.def);
+      const PropValue was = d && !s.value.isUndefined() ? d->stored(s) : PropValue();
+      ValueAccessor::Stored out;
+      out.bytes = sizeof(PropValue) + uint64_t(was.deepBytes());
+      out.restore = [kind, was](const PointerRef &at, Context &c) {
+        Data *now = dataAt(at, c);
+        Slot &slot = *static_cast<Slot *>(at.data);
+        if (!now || kindOf(*slot.def) != kind) {
+          return Status::error(StatusCode::FailedPrecondition,
+                               "custom property: it is of another kind than the value kept");
+        }
+        now->put(slot, was); /* the stored view, or unset */
+        c.library()->noteRefsChanged(c.library()->find(at.owner.block));
+        return Status();
+      };
+      return out;
     };
     decorate(st.add(staticValueDef(k), std::move(value)));
     return st;

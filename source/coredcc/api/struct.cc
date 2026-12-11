@@ -185,10 +185,6 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
         return fail("member '" + mname +
                     "' holds pointers in a list or struct: a settable one needs a getStored");
       }
-      if (m.value().getStored && m.value().save) {
-        /* Undo would use `save`, and the checks of a stored write would be skipped. */
-        return fail("member '" + mname + "' has a getStored and a save: it takes one");
-      }
       break;
     case MemberKind::Pointer:
       if (!m.pointer().get) {

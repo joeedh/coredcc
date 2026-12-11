@@ -16,17 +16,36 @@ using namespace detail::resolver;
 
 namespace {
 
+/* addressOf for an any-block pointer: its target's struct checked; a block's root, also the
+ * holder's own. Not inlined, so that valueAt's frame doesn't grow. */
+CDCC_RESOLVE_NOINLINE Result<StableRef>
+addressOfBlock(Context &ctx, const ResolvedPath &rp, const PointerRef &target)
+{
+  const ApiMember &m = *rp.member;
+  CDCC_TRY(checkAnyBlock(ctx, m, rp.ptr, target.type));
+  const PointerRef root = ownerRoot(ctx, ctx.runtime().ext<ApiRegistry>(), target.owner);
+  if (target.owner.kind != OwnerKey::Kind::Block || root.isNull() || root.data != target.data) {
+    return err(StatusCode::Unsupported,
+               std::string("pointer '") + m.name() + "' targets a struct that isn't a block's root");
+  }
+  StableRef r;
+  r.owner = target.owner;
+  r.type = target.type ? target.type : root.type;
+  return r;
+}
+
 /* The address a Pointer value stores for `target`: never a hop that can be reassigned
  * (see Walk::enter). */
 Result<StableRef>
 addressOf(Context &ctx, const ResolvedPath &rp, const PointerRef &target)
 {
   const ApiMember &m = *rp.member;
+  if (m.pointer().anyBlock) {
+    return addressOfBlock(ctx, rp, target);
+  }
   const ApiRegistry &reg = ctx.runtime().ext<ApiRegistry>();
   StableRef r;
-  /* An any-block pointer's target is a block's root, also the holder's own. */
-  const bool anyBlock = m.pointer().anyBlock;
-  if (!target.owner.isNull() && (anyBlock || !(target.owner == rp.canonical.owner))) {
+  if (!target.owner.isNull() && !(target.owner == rp.canonical.owner)) {
     const PointerRef root = ownerRoot(ctx, reg, target.owner);
     if (root.isNull() || root.data != target.data) {
       return err(StatusCode::Unsupported,
@@ -108,9 +127,6 @@ Result<PropValue> valueAt(Context &ctx, const ResolvedPath &rp, bool stored)
                        "' returned no target, and it isn't Optional");
       }
       return PropValue();
-    }
-    if (m.pointer().anyBlock) {
-      CDCC_TRY(checkAnyBlock(ctx, m, rp.ptr, target.type));
     }
     Result<StableRef> addr = addressOf(ctx, rp, target);
     if (!addr.ok()) {

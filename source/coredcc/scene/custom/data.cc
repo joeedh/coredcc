@@ -66,6 +66,7 @@ struct Provider {
     d.slots = std::move((*made)->slots);
     d.unread = std::move((*made)->unread);
     d.cells = std::move((*made)->cells);
+    d.forgetLiveViews();
     litestl::alloc::Delete(*made);
     return Status();
   }
@@ -199,6 +200,7 @@ RefCells *Data::cellsOf(const Slot &s) const
 
 void Data::makeCells()
 {
+  forgetLiveViews();
   cells.reset();
   for (int i = 0; i < int(slots.size()); i++) {
     if (SlotCells c = newCells(*slots[i].def)) {
@@ -212,6 +214,7 @@ void Data::makeCells()
 
 void Data::put(Slot &s, const PropValue &v)
 {
+  forgetLiveViews();
   RefCells *c = cellsOf(s);
   if (s.def->kind() == PropKind::Pointer) {
     /* The cell alone: `value` stays Undefined. */
@@ -269,7 +272,26 @@ PropValue Data::live(const Library &lib, const Slot &s) const
   if (!c || s.value.isUndefined()) {
     return s.value;
   }
-  PropValue v = c->liveValue(lib, s.value);
+  const size_t at = size_t(&s - slots.data());
+  if (liveViews && at < liveViews->size()) {
+    const LiveView &kept = (*liveViews)[at];
+    if (kept.lib == &lib && kept.epoch == lib.epoch()) {
+      return kept.value;
+    }
+  }
+  PropValue v = liveOfList(lib, s, *c);
+  if (!liveViews) {
+    liveViews = std::make_unique<std::vector<LiveView>>(size_t(slots.size()));
+  }
+  if (at < liveViews->size()) {
+    (*liveViews)[at] = LiveView{&lib, lib.epoch(), v};
+  }
+  return v;
+}
+
+PropValue Data::liveOfList(const Library &lib, const Slot &s, const RefCells &c) const
+{
+  PropValue v = c.liveValue(lib, s.value);
   /* A file may name a block of another struct (plan §5): it reads as absent, as a block
    * that isn't Live does, and the stored view keeps it. */
   const StructId target = pointerTarget(*s.def);
@@ -439,6 +461,7 @@ Status install(Library &lib,
     cur->defs = target;
     cur->slots = std::move(next);
     cur->cells = std::move(nextCells);
+    cur->forgetLiveViews();
   }
   if (keptIn) {
     moves.kept->reset();
@@ -610,6 +633,10 @@ uint64_t CustomProperties::byteSize(const Library &lib, BlockHandle block)
   }
   if (d->cells) {
     n += sizeof(std::vector<SlotCells>) + uint64_t(d->cells->size()) * sizeof(SlotCells);
+  }
+  if (d->liveViews) {
+    /* A kept view shares its list with the stored value unless some item reads absent. */
+    n += sizeof(std::vector<Data::LiveView>) + uint64_t(d->liveViews->size()) * sizeof(Data::LiveView);
   }
   return n;
 }

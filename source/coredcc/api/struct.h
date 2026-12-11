@@ -56,8 +56,12 @@ struct ValueAccessor {
    * must have it. Undo keeps this view and puts it back with setStoredValue, and a write
    * of one part starts from it, so the links `get` doesn't show aren't lost.
    *
-   * A block's bag gives it with BagRefs::value, and `get` with BagRefs::liveValue. Not
-   * together with `save`.
+   * A block's bag gives it with BagRefs::value, and `get` with BagRefs::liveValue.
+   *
+   * With `save` too, undo puts back what `save` kept (its restore, unchecked) and not this
+   * view; this view still names the blocks undo pins, and a write of one part starts from
+   * it. A member that can be unset needs that: this view of an unset member is its default,
+   * which setStoredValue would make set (custom properties' lists of pointers).
    */
   litestl::util::function<PropValue(const PointerRef &self, Context &ctx)> getStored = {};
 };

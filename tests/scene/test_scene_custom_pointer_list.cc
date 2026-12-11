@@ -64,9 +64,10 @@ static void test_add_set_undo()
     d.undo();
     test_assert(d.read(kXs) == d.list({d.t, d.u, d.t}) && d.describe() == written);
     d.undo();
-    /* Set to its default, not unset: undo keeps the stored view (§4.8, U3 results). */
+    /* Unset again, as a list of Floats is: it reads its default, and isn't written. */
     test_assert(d.read(kXs) == PropValue::ofList({}) &&
-                CustomProperties::stored(*d.lib, d.o, "xs") == PropValue::ofList({}));
+                CustomProperties::stored(*d.lib, d.o, "xs").isUndefined());
+    test_assert(!d.data(d.o)->isSet(*d.data(d.o)->find("xs")));
     test_assert(users(d, d.t, d.o) == 0);
     d.undo();
     test_assert(d.readError(kXs) == StatusCode::NotFound && d.describe() == before);
@@ -121,6 +122,45 @@ static void test_add_refusals()
               StatusCode::NotFound);
   test_assert(add(PropertyDef::listProp("a", PropertyDef::pointerProp("item", StructId::of(kObjectStruct))
                                                  .access(PropAccess::Optional))) == StatusCode::Ok);
+  /* A registered struct that is no block's: a custom pointer names a block. */
+  says({{"block", d.ptr(d.o)},
+        {"name", text("b")},
+        {"kind", text("LIST")},
+        {"itemKind", text("POINTER")},
+        {"target", text("coredcc.CustomProperty")}},
+       "names a block");
+  test_assert(add(PropertyDef::listProp("b", PropertyDef::pointerProp("item", StructId::of("coredcc.CustomProperty"))
+                                                 .access(PropAccess::Optional))) ==
+              StatusCode::InvalidArgument);
+  /* A parent struct of a block's struct is one. */
+  test_assert(add(PropertyDef::listProp("c", PropertyDef::pointerProp("item", StructId::of("coredcc.SceneObject"))
+                                                 .access(PropAccess::Optional))) == StatusCode::Ok);
+}
+
+/* Undone, a first write leaves the list unset, as other lists; so does a write of one item,
+ * and a write to an empty list. The file then has no value for it. */
+static void test_undo_unsets()
+{
+  PointerDoc d;
+  d.addList(d.o, "xs");
+  d.add(d.o, PropertyDef::listProp("fs", PropertyDef::floatProp("item")));
+  const Bytes before = save(*d.lib);
+  d.write(kXs, d.list({d.t}));
+  d.write(customAt("O", "fs"), PropValue::ofList({PropValue::ofFloat(1)}));
+  d.undo();
+  d.undo();
+  custom::Data *data = d.data(d.o);
+  test_assert(!data->isSet(*data->find("xs")) && !data->isSet(*data->find("fs")));
+  test_assert(same(save(*d.lib), before));
+  d.redo();
+  test_assert(CustomProperties::stored(*d.lib, d.o, "xs") == d.list({d.t}));
+  /* An item's write, undone, keeps the rest; a removed target's link comes back. */
+  d.write(kXs + "[0]", d.ptr(d.u));
+  d.deleteBlock(d.t);
+  d.undo();
+  d.undo();
+  test_assert(CustomProperties::stored(*d.lib, d.o, "xs") == d.list({d.t}) && users(d, d.t, d.o) == 1);
+  test_assert(d.lib->auditRelations().ok() && d.history->validate().ok());
 }
 
 /* A target of the wrong struct, and a pointer that isn't into a block of this Library, are
@@ -290,6 +330,7 @@ int main()
 {
   test_add_set_undo();
   test_add_refusals();
+  test_undo_unsets();
   test_wrong_target();
   test_target_deleted();
   test_remove_pins();

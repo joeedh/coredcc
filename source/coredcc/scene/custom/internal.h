@@ -251,6 +251,16 @@ struct Data {
    * null when the set has no such kind. Beside the slots, not in them, so a property of
    * another kind costs nothing for it (plan §8: 5 scalars under 512 bytes). */
   std::unique_ptr<std::vector<SlotCells>> cells;
+  /** A list of pointers' live view, kept from one read to the next while the Library's
+   * epoch doesn't move (a block deleted or brought back, a reference written: each moves it)
+   * and its slot isn't written. Without it, each read of `xs[0]` or `xs.length` would check
+   * the struct of every item. By slot index; null until a list is read. */
+  struct LiveView {
+    const Library *lib = nullptr;
+    uint64_t epoch = 0;
+    PropValue value;
+  };
+  mutable std::unique_ptr<std::vector<LiveView>> liveViews;
 
   /** The slot of the property named `name`, or null. */
   Slot *find(std::string_view name);
@@ -273,8 +283,16 @@ struct Data {
   /** The stored view of `s`: every link, also to a block that isn't Live; Undefined while
    * it is unset. */
   PropValue stored(const Slot &s) const;
-  /** The live view: a link to a block that isn't Live is absent. */
+  /** The live view: a link to a block that isn't Live, or of another struct than the
+   * definition's target, is absent. A list's is kept (`liveViews`). */
   PropValue live(const Library &lib, const Slot &s) const;
+  /** A list's live view, made (live() keeps it). */
+  PropValue liveOfList(const Library &lib, const Slot &s, const RefCells &c) const;
+  /** Forgets the kept live views: the slots or their cells changed wholesale. */
+  void forgetLiveViews() const
+  {
+    liveViews.reset();
+  }
 };
 
 /** A slot an undo step holds while the property isn't on the block: a removed one, with the

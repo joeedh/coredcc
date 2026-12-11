@@ -136,6 +136,13 @@ public:
   const Entry *find(TypeId type) const;
   /** The provider of `type`, or a null interface. */
   BlockProvider provider(TypeId type) const;
+  /** Calls `f(const Entry &)` for each registered block type, in the order they were added. */
+  template <typename F> void forEach(F &&f) const
+  {
+    for (const Entry *e : entries_) {
+      f(*e);
+    }
+  }
 
   Status validate() const;
 
