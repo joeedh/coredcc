@@ -1,7 +1,7 @@
 # A5: the serializer in litestl, schemas in library files, and custom properties (2026-12-11)
 
-- **Status:** draft 3, after two pressure tests (§11). Nothing is built. Open questions for the owner are in
-  §10.
+- **Status:** draft 3, after two pressure tests (§11). The owner answered OQ1, OQ2, OQ6 and OQ8 on 2026-12-11
+  (§10); OQ3 waits on a check of sculptcore, and OQ4, OQ5 and OQ7 are open. L1 and F0 are being built.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
@@ -690,26 +690,26 @@ Numbered as in draft 1 where they remain; §11 says what happened to each.
 
 ## 10. Open questions
 
-- **OQ1. Go on with the serializer in litestl,** though a smaller change is now possible (§4.1).
+- **OQ1 (answered 2026-12-11: yes). Go on with the serializer in litestl,** though a smaller change is now possible (§4.1).
   Recommended: yes. Custom definitions shared by many blocks need a table in the file in either case, and
   F2's gate reports the sizes before most of the work is done.
-- **OQ2. A build from before this plan refuses a file that has a schema.** Recommended: yes. The strategy
+- **OQ2 (answered 2026-12-11: yes). A build from before this plan refuses a file that has a schema.** Recommended: yes. The strategy
   says files saved before milestone 2 are test data.
-- **OQ3. `BinFile`'s schema half.** Recommended: leave it, and say in its header that `io/record.h` replaces
+- **OQ3 (open; the owner asked for a check of sculptcore's use first). `BinFile`'s schema half.** Recommended: leave it, and say in its header that `io/record.h` replaces
   it. Nothing uses it, but sculptcore can't be built from here to prove that deleting it is safe.
 - **OQ4. A provider changes two calls, keeps a layout and raises its version** to write fields (§4.5), where
   the strategy said it would change nothing. Recommended: accept it.
 - **OQ5. The names:** the member `custom` and the commands `core.customProperty.add`, `.remove` and
   `.rename`. Recommended as written.
-- **OQ6. Custom pointers in this plan** (U3), or tracked for later. A list of pointers fits what exists. A
+- **OQ6 (answered 2026-12-11: yes, in this plan). Custom pointers in this plan** (U3), or tracked for later. A list of pointers fits what exists. A
   single pointer needs a new kind of Pointer member in the datapath (§4.8), which is the one part of this
   plan that changes `api/resolve.cc`. Recommended: keep U3 as the last stage, and let it be dropped without
   loss to the rest if that change proves larger than it looks.
 - **OQ7. A field holds at most 64 MiB,** so UberTopo's complex keeps a payload of free bytes and stays opaque
   without its kit. Recommended: accept it for now. A payload that is fields and then free bytes is the way
   out if a type needs both.
-- **OQ8. Who builds it.** L1 and L2 are this session's by the standing rule for litestl PRs. The coredcc
-  stages can go to any coredcc session.
+- **OQ8 (answered 2026-12-11). Who builds it.** Opus agents that the forge-planner session starts, which
+  reads their work, merges it and moves the litestl pin. L1 and F0 started on 2026-12-11.
 
 ## 11. Pressure test record
 
