@@ -3,7 +3,9 @@
 
 #include "coredcc/base/kit.h"
 #include "coredcc/lib/attachment.h"
+#include "coredcc/lib/registry.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/type_names.h"
 
 #include <string>
 
@@ -28,13 +30,43 @@ void FileKits::note(FileTypeKind kind,
   n.version = version;
 }
 
+static bool typeRegistered(const Runtime &rt, FileTypeKind kind, std::string_view type)
+{
+  const TypeId id = detail::typeNamed(type);
+  if (kind == FileTypeKind::Block) {
+    const BlockTypeRegistry *types = rt.findExt<BlockTypeRegistry>();
+    return types && types->find(id);
+  }
+  const AttachmentTypeRegistry *types = rt.findExt<AttachmentTypeRegistry>();
+  return types && types->find(id);
+}
+
+/* The kit that registered `type` here, or null for none or core. */
+static const Kit *ownerOf(const Runtime &rt, FileTypeKind kind, std::string_view type)
+{
+  const KitRegistry &kits = rt.kits();
+  const Kit *owner = kind == FileTypeKind::Block ? kits.ownerOf<BlockTypeRegistry>(type)
+                                                 : kits.ownerOf<AttachmentTypeRegistry>(type);
+  return owner == kits.core() ? nullptr : owner;
+}
+
+const KitNeed *fileKitOf(const Library &lib, FileTypeKind kind, std::string_view type)
+{
+  const KitNeed *need = lib.fileKits().find(kind, type);
+  if (!need || !typeRegistered(lib.runtime(), kind, type)) {
+    return need;
+  }
+  const Kit *owner = ownerOf(lib.runtime(), kind, type);
+  return owner && std::string_view(owner->name().c_str()) == need->kit.c_str() ? need : nullptr;
+}
+
 bool kitOfType(const Library &lib, FileTypeKind kind, std::string_view type, KitNeed &out)
 {
-  const KitRegistry &kits = lib.runtime().kits();
-  const Kit *owner = kind == FileTypeKind::Block
-                         ? kits.ownerOf<BlockTypeRegistry>(type)
-                         : kits.ownerOf<AttachmentTypeRegistry>(type);
-  if (owner && owner != kits.core()) {
+  if (typeRegistered(lib.runtime(), kind, type)) {
+    const Kit *owner = ownerOf(lib.runtime(), kind, type);
+    if (!owner) {
+      return false;
+    }
     out.kit = owner->name();
     out.version = owner->def().versionNumber();
     return true;
@@ -48,7 +80,7 @@ bool kitOfType(const Library &lib, FileTypeKind kind, std::string_view type, Kit
 
 Status withKit(const Library &lib, FileTypeKind kind, std::string_view type, Status why)
 {
-  const KitNeed *need = lib.fileKits().find(kind, type);
+  const KitNeed *need = fileKitOf(lib, kind, type);
   if (!need || why.ok()) {
     return why;
   }

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -203,8 +204,9 @@ private:
     return Status();
   }
 
-  /* KITS isn't critical: damaged, it is an issue and the file loads without it. Only a
-   * limit fails the load. */
+  /* KITS isn't critical: damaged, even in its chunk header or its compression, it is an
+   * issue and the file loads without it. Only readKits's refusal of more entries than the
+   * load allows fails the load. */
   Status kits()
   {
     if (!kits_.found) {
@@ -212,16 +214,23 @@ private:
     }
     std::span<const uint8_t> bytes;
     Status s = open(kits_, "KITS", file_->kitBytes, bytes);
+    bool overBudget = false;
     if (s.ok()) {
-      s = section("KITS", bytes, [this](BytesReader &in) {
-        return readKits(in, file_->budget, file_->kits);
+      s = section("KITS", bytes, [&](BytesReader &in) {
+        Status r = readKits(in, file_->budget, file_->kits);
+        overBudget = r.code() == StatusCode::OutOfRange;
+        return r;
       });
     }
-    if (s.code() == StatusCode::OutOfRange) {
+    if (overBudget) {
       return s;
+    }
+    if (s.ok()) {
+      keepFirstKit();
     }
     if (!s.ok()) {
       file_->kits.clear();
+      file_->kitBytes.clear_and_contract();
       issues_.add(BlockId(),
                   {},
                   Status::error(s.code(),
@@ -230,6 +239,37 @@ private:
                                     .c_str()));
     }
     return Status();
+  }
+
+  /* A type under two kits: an issue, and the first kit's entry kept. */
+  void keepFirstKit()
+  {
+    std::set<std::pair<uint8_t, std::string_view>> seen;
+    Vector<ParsedKitType> kept;
+    for (const ParsedKitType &k : file_->kits) {
+      if (seen.emplace(uint8_t(k.kind), k.type).second) {
+        kept.append(k);
+        continue;
+      }
+      issues_.add(BlockId(),
+                  {},
+                  Status::error(StatusCode::InvalidArgument,
+                                ("the library section: KITS: the type '" + std::string(k.type) +
+                                 "' is under two kits; the first, '" +
+                                 std::string(kitOf(kept, k)) + "', is kept")
+                                    .c_str()));
+    }
+    file_->kits = std::move(kept);
+  }
+
+  static std::string_view kitOf(const Vector<ParsedKitType> &kits, const ParsedKitType &type)
+  {
+    for (const ParsedKitType &k : kits) {
+      if (k.kind == type.kind && k.type == type.type) {
+        return k.kit;
+      }
+    }
+    return {};
   }
 
   Status open(const Chunk &c,

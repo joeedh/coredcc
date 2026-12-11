@@ -3,6 +3,7 @@
  * an issue that the load survives. */
 #include "coredcc/lib/io/kits.h"
 #include "coredcc/lib/io/load.h"
+#include "coredcc/lib/io/pack.h"
 
 #include "kit_fields_fixture.h"
 
@@ -14,40 +15,6 @@ using namespace fields_test;
 using namespace coredcc::detail::libio;
 
 namespace {
-
-/* A saved file's header and chunks, to change one and build it again. */
-FileBuilder split(const Bytes &file)
-{
-  FileBuilder out;
-  BytesReader in(view(file).subspan(sizeof(kMagic)));
-  out.version = in.u32();
-  out.minReader = in.u32();
-  in.u64();
-  const uint32_t n = in.u32();
-  for (uint32_t i = 0; i < n; i++) {
-    FileBuilder::Chunk c;
-    c.tag = in.u32();
-    c.flags = in.u32();
-    c.raw = in.u64();
-    const uint64_t stored = in.u64();
-    const std::span<const uint8_t> b = in.raw(size_t(stored));
-    c.bytes.resize(b.size());
-    memcpy(c.bytes.data(), b.data(), b.size());
-    out.chunks.push_back(std::move(c));
-  }
-  test_assert(in.ok());
-  return out;
-}
-
-FileBuilder::Chunk *chunkOf(FileBuilder &f, uint32_t tag)
-{
-  for (FileBuilder::Chunk &c : f.chunks) {
-    if (c.tag == tag) {
-      return &c;
-    }
-  }
-  return nullptr;
-}
 
 Bytes savedWithKit()
 {
@@ -246,6 +213,183 @@ void test_kept_through_a_save()
   test_assert(readKits(in2, tiny, none).code() == StatusCode::OutOfRange);
 }
 
+
+/* test.Doc registered by core, test.Note (an attachment) and test.Thing by the host with no
+ * kit, test.Fld not at all. */
+struct CoreWorld : IoWorld {
+  CoreWorld() : IoWorld(Knows{.doc = false})
+  {
+    KitScope scope(rt, rt.kits().core());
+    registerDoc(rt, docs, 3);
+  }
+};
+
+Bytes savedByCore()
+{
+  CoreWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  w.root(a);
+  w.note(a, 4, BlockId());
+  return w.save();
+}
+
+/* `file` with a KITS chunk of `body` in place of its own, or added. */
+Bytes withKits(const Bytes &file, Bytes body, uint32_t flags = 0, uint64_t raw = UINT64_MAX)
+{
+  FileBuilder f = split(file);
+  FileBuilder::Chunk *k = chunkOf(f, kTagKits);
+  if (!k) {
+    f.chunks.push_back(FileBuilder::Chunk{});
+    k = &f.chunks.back();
+    k->tag = kTagKits;
+  }
+  k->flags = flags;
+  k->raw = raw == UINT64_MAX ? uint64_t(body.size()) : raw;
+  k->bytes = std::move(body);
+  return f.build();
+}
+
+Bytes evilKits()
+{
+  BytesWriter w;
+  w.u32(1);
+  w.str("evil");
+  w.u32(9);
+  w.u32(3);
+  w.u8(0);
+  w.str("test.Doc"); /* core's */
+  w.u8(0);
+  w.str("test.Fld"); /* nobody's here */
+  w.u8(1);
+  w.str("test.Note"); /* the host's */
+  return w.take();
+}
+
+/* A file can't say which kit a type comes from when the Runtime registers it, by core, by
+ * a host with no kit, or by a kit: only for a type it doesn't have. */
+void test_registered_types_keep_their_kit()
+{
+  const Bytes plain = savedByCore();
+  FileBuilder plainSplit = split(plain);
+  test_assert(!chunkOf(plainSplit, kTagKits));
+  const Bytes evil = withKits(plain, evilKits());
+  CoreWorld w;
+  LoadReport report;
+  test_assert(w.load(evil, &report).ok());
+  /* What the file said is kept, but used only for test.Fld. */
+  test_assert(w.lib.fileKits().find(FileTypeKind::Block, "test.Doc"));
+  test_assert(!fileKitOf(w.lib, FileTypeKind::Block, "test.Doc"));
+  test_assert(!fileKitOf(w.lib, FileTypeKind::Attachment, "test.Note"));
+  test_assert(fileKitOf(w.lib, FileTypeKind::Block, "test.Fld"));
+  KitNeed need;
+  test_assert(!kitOfType(w.lib, FileTypeKind::Block, "test.Doc", need));
+  test_assert(!kitOfType(w.lib, FileTypeKind::Attachment, "test.Note", need));
+  test_assert(kitOfType(w.lib, FileTypeKind::Block, "test.Fld", need) && std::string_view(need.kit.c_str()) == "evil");
+  const Status why = Status::error(StatusCode::NotFound, "x");
+  test_assert(strcmp(withKit(w.lib, FileTypeKind::Block, "test.Doc", why).message(), "x") == 0);
+  test_assert(strcmp(withKit(w.lib, FileTypeKind::Attachment, "test.Note", why).message(), "x") == 0);
+  test_assert(has(withKit(w.lib, FileTypeKind::Block, "test.Fld", why).message(), "'evil'"));
+  /* Saved again: no KITS, the same bytes as the file without it saved again. */
+  CoreWorld v;
+  test_assert(v.load(plain).ok());
+  const Bytes again = w.save();
+  FileBuilder againSplit = split(again);
+  test_assert(!chunkOf(againSplit, kTagKits));
+  test_assert(sameBytes(again, v.save()));
+  /* A type a kit registers: that kit, whatever the file says. */
+  KitWorld k;
+  test_assert(k.load(withKits(plain, evilKits())).ok());
+  test_assert(kitOfType(k.lib, FileTypeKind::Block, "test.Fld", need) && std::string_view(need.kit.c_str()) == "acme" &&
+              need.version == kAcmeVersion);
+  test_assert(!fileKitOf(k.lib, FileTypeKind::Block, "test.Fld"));
+}
+
+/* A type under two kits in one file: an issue, and the first kit kept. */
+void test_type_under_two_kits()
+{
+  const Loaded l = loadWithout(withKits(
+      savedWithKit(), kitsBody({{"acme", 3, 0, "test.Fld"}, {"zeta", 5, 0, "test.Fld"}})));
+  test_assert(l.ok && l.noted && has(l.issues, "'test.Fld' is under two kits; the first, 'acme'"));
+  KitWorld w(false);
+  test_assert(w.load(withKits(savedWithKit(),
+                              kitsBody({{"acme", 3, 0, "test.Fld"}, {"zeta", 5, 0, "test.Fld"}})))
+                  .ok());
+  test_assert(w.lib.fileKits().find(FileTypeKind::Block, "test.Fld")->kit.c_str() == std::string_view("acme"));
+}
+
+/* A reused library: an earlier file's kits don't stay. */
+void test_cleared_on_load()
+{
+  KitWorld w(false);
+  test_assert(w.load(savedWithKit()).ok());
+  test_assert(w.lib.fileKits().size() == 1);
+  Vector<BlockHandle> all;
+  w.lib.forEach([&](BlockHandle h, const Datablock &) { all.append(h); });
+  for (BlockHandle h : all) {
+    test_assert(w.lib.markDeleted(h).ok());
+  }
+  test_assert(w.lib.destroyFromHistory(std::span<const BlockHandle>(all.data(), all.size())).ok());
+  test_assert(w.lib.size() == 0);
+  test_assert(w.load(savedByCore()).ok());
+  test_assert(w.lib.fileKits().size() == 0);
+  test_assert(!fileKitOf(w.lib, FileTypeKind::Block, "test.Fld"));
+}
+
+/* A KITS chunk big enough to be compressed, with test.Fld among its types. */
+Bytes bigKits()
+{
+  BytesWriter w;
+  w.u32(1);
+  w.str("acme");
+  w.u32(kAcmeVersion);
+  w.u32(81);
+  for (int i = 0; i < 80; i++) {
+    char name[32];
+    snprintf(name, sizeof(name), "acme.Type%02d", i);
+    w.u8(0);
+    w.str(name);
+  }
+  w.u8(0);
+  w.str("test.Fld");
+  return w.take();
+}
+
+/* Damage to a compressed KITS, in its chunk header or its body, is an issue: the file
+ * loads. */
+void test_damaged_compressed()
+{
+  const Bytes file = savedWithKit();
+  const Bytes body = bigKits();
+  test_assert(size_t(body.size()) >= kCompressFrom);
+  const Stored packed = pack(view(body));
+  test_assert(packed.lz4);
+  const auto load = [&](const Bytes &bytes, uint64_t raw) {
+    return loadWithout(withKits(file, bytes, kChunkLz4, raw));
+  };
+  test_assert(load(packed.bytes, packed.raw).noted);
+  /* The size it says, each bit flipped: the high ones past any limit. */
+  for (int bit = 0; bit < 64; bit++) {
+    const Loaded l = load(packed.bytes, packed.raw ^ (uint64_t(1) << bit));
+    test_assert(l.ok && has(l.issues, "loads without saying which kits"));
+  }
+  test_assert(load(packed.bytes, 0).ok);
+  /* The body truncated, and each bit of it flipped. */
+  for (int n = 0; n < int(packed.bytes.size()); n++) {
+    Bytes cut;
+    for (int i = 0; i < n; i++) {
+      cut.append(packed.bytes[i]);
+    }
+    test_assert(load(cut, packed.raw).ok);
+  }
+  for (int i = 0; i < int(packed.bytes.size()); i++) {
+    for (int bit = 0; bit < 8; bit++) {
+      Bytes b = packed.bytes;
+      b[i] ^= uint8_t(1 << bit);
+      test_assert(load(b, packed.raw).ok);
+    }
+  }
+}
+
 } // namespace
 
 int main()
@@ -255,5 +399,9 @@ int main()
   test_damaged();
   test_messages();
   test_kept_through_a_save();
+  test_registered_types_keep_their_kit();
+  test_type_under_two_kits();
+  test_cleared_on_load();
+  test_damaged_compressed();
   return test_end();
 }

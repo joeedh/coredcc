@@ -253,6 +253,7 @@ loadLibrary(Library &lib, std::span<const uint8_t> bytes, const LoadOptions &opt
     return Status::error(StatusCode::FailedPrecondition,
                          "loadLibrary: the library already has records");
   }
+  lib.fileKits().clear(); /* an earlier file's, in a reused library */
   LoadReport report;
   Result<std::unique_ptr<ParsedFile>> file =
       parseLibrary(bytes, options.limits, report.issues);

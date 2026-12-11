@@ -32,8 +32,9 @@ enum class FileTypeKind : uint8_t { Block = 0, Attachment = 1 };
 
 /**
  * What the files a Library loaded or appended said of their types' kits, by type name. It
- * only grows, by a few entries a type, and a later file's entry for a type replaces an
- * earlier one's unless that named a higher version of the same kit.
+ * grows by a few entries a type, and a later file's entry for a type replaces an earlier
+ * one's unless that named a higher version of the same kit. loadLibrary, which needs an
+ * empty library, clears it first, so a reused Library doesn't keep an earlier file's.
  */
 class FileKits {
 public:
@@ -43,15 +44,27 @@ public:
   {
     return byType_.size();
   }
+  void clear()
+  {
+    byType_.clear();
+  }
 
 private:
   std::map<std::pair<uint8_t, std::string>, KitNeed> byType_;
 };
 
 /**
- * Which kit `type` needs, into `out`: the kit that registered it in the library's Runtime,
- * unless that is `core` (which every Runtime has) or nobody; else what a file said
- * (Library::fileKits). False for none.
+ * What a file said `type` needs (Library::fileKits). For a type the library's Runtime
+ * registers, the Runtime's answer stands: only when the kit that registered it is the one
+ * the file names (whose version the file may say is newer), so a file can't relabel a core
+ * or host type, or a kit's. Null for none.
+ */
+const KitNeed *fileKitOf(const Library &lib, FileTypeKind kind, std::string_view type);
+
+/**
+ * Which kit `type` needs, into `out`. For a type the library's Runtime registers, the kit
+ * that registered it, and false when that is `core` (which every Runtime has) or nobody.
+ * For one it doesn't, what a file said (fileKitOf). False for none.
  */
 bool kitOfType(const Library &lib, FileTypeKind kind, std::string_view type, KitNeed &out);
 

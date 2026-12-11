@@ -7,6 +7,8 @@
 #include "coredcc/base/kit.h"
 #include "coredcc/lib/read_fields.h"
 
+#include <cstring>
+
 #include "fields_fixture.h"
 
 namespace fields_test {
@@ -126,6 +128,40 @@ inline BlockHandle fillEveryKind(KitWorld &w, BlockHandle a, BlockHandle b)
   w.set(h, "need", pointerTo(w.id(b)));
   w.root(h);
   return h;
+}
+
+/* A saved file's header and chunks, to change one and build it again. */
+inline FileBuilder split(const Bytes &file)
+{
+  FileBuilder out;
+  BytesReader in(view(file).subspan(sizeof(detail::libio::kMagic)));
+  out.version = in.u32();
+  out.minReader = in.u32();
+  in.u64();
+  const uint32_t n = in.u32();
+  for (uint32_t i = 0; i < n; i++) {
+    FileBuilder::Chunk c;
+    c.tag = in.u32();
+    c.flags = in.u32();
+    c.raw = in.u64();
+    const uint64_t stored = in.u64();
+    const std::span<const uint8_t> b = in.raw(size_t(stored));
+    c.bytes.resize(b.size());
+    memcpy(c.bytes.data(), b.data(), b.size());
+    out.chunks.push_back(std::move(c));
+  }
+  test_assert(in.ok());
+  return out;
+}
+
+inline FileBuilder::Chunk *chunkOf(FileBuilder &f, uint32_t tag)
+{
+  for (FileBuilder::Chunk &c : f.chunks) {
+    if (c.tag == tag) {
+      return &c;
+    }
+  }
+  return nullptr;
 }
 
 } // namespace fields_test
