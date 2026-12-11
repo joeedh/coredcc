@@ -139,25 +139,32 @@ bool readRecord(FieldRead &c,
                 BlockReader::FieldTarget &target,
                 litestl::util::Vector<BlockEntry> &unread);
 
-/** A field a migrator sees (lib/payload_migrate.cc): by the name it was stored under. */
+/** A field of a payload being migrated (lib/payload_migrate.cc), in payload order. */
 struct Collected {
-  /** The field's index in the record's type, or the entry's in the payload. */
+  /** What the read does with it. Kept: it is kept unread as stored, never offered (a type
+   * this build can't read, an entry kept whole). Offered: given to its def in its place,
+   * as without migration, and kept as stored if not taken (an earlier field of a name, a
+   * null pointer, a value nested too deep). Shown: the last of its name, given to the
+   * chain. */
+  enum class Role : uint8_t { Kept, Offered, Shown };
+  Role role = Role::Kept;
+  /** Its index in the record's type (a record's only). */
   int field = -1;
   /** The layout's def that takes it by name or former name, or -1. */
   int def = -1;
   litestl::util::string name;
-  /** Undefined: a pointer set to null, for a pointer def, which leaves it not set. It
-   * counts as the last field of its name, and a migrator doesn't see it. */
+  /** Read by its def, if one takes it, so a dynamic enum's number reads as one. */
   PropValue value;
+  /** Its rows, in order: the kinds a changed value's references keep by position. */
+  litestl::util::Vector<RefCell> rows;
 };
 
 /**
- * Reads the record for migration: every field it can read as a value goes to `out`, also
- * one no def has (read by the def that takes it, if one does, so a dynamic enum's number
- * reads as one); of a name stored twice only the last such one, in the record's order.
- * The rest (a type this build can't read, a value it can't make, an earlier field of a
- * name) is kept in `unread`, as readRecord keeps it. `c.offerEntry` only answers whether an
- * entry kept in a field is one a def could take. False, with `c.status`, when damaged.
+ * Reads the record for migration: one Collected per field of the record's type, in order,
+ * with its value if this build can read it as one, and `spans[i]`, field i's bytes and
+ * rows, for keepRecordField. Roles are Kept or Offered; the caller picks those it shows.
+ * `c.offerEntry` only answers whether an entry kept in a field is one a def could take.
+ * False, with `c.status`, when damaged.
  */
 bool collectRecord(FieldRead &c,
                    const FieldLayout &layout,
@@ -165,6 +172,14 @@ bool collectRecord(FieldRead &c,
                    const litestl::util::Vector<FieldPlan> *plans,
                    std::span<const uint8_t> bytes,
                    litestl::util::Vector<Collected> &out,
-                   litestl::util::Vector<BlockEntry> &unread);
+                   litestl::util::Vector<litestl::io::Skipped> &spans);
+
+/** Keeps field `i` of the record unread as it was stored, as readRecord keeps a field no
+ * def took: its type, bytes and rows, under kKeptFieldTag. False, with `c.status`. */
+bool keepRecordField(FieldRead &c,
+                     const PayloadSchema &schema,
+                     int i,
+                     const litestl::io::Skipped &span,
+                     litestl::util::Vector<BlockEntry> &unread);
 
 } // namespace coredcc::detail

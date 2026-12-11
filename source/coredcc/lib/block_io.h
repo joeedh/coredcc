@@ -16,6 +16,7 @@
 #include "coredcc/props/bag.h"
 #include "coredcc/props/value_io.h"
 
+#include "litestl/util/function.h"
 #include "litestl/util/string.h"
 #include "litestl/util/vector.h"
 
@@ -189,15 +190,15 @@ public:
   BlockReader(Library &lib, const BlockPayload &payload);
 
   /**
-   * The payload version it was written with, at most the registered one. After fields(),
-   * when the library said what the reader reads for (a load, an append, readPayload, a
-   * snapshot's restore), the registered version instead: fields() has migrated the payload
-   * to it (lib/payload_migrators.h), so a provider that reads with fields() doesn't branch
-   * on the version.
+   * The payload version it was written with, at most the registered one. After fields()
+   * ran the type's migrators on it (lib/payload_migrators.h) and read the result, the
+   * registered version instead, so a provider that reads with fields() doesn't branch on
+   * the version. A type without migrators gets the stored version: nothing migrated the
+   * payload, and a provider that fixes old values by hand can tell old from new.
    */
   uint32_t version() const
   {
-    return fieldsRead_ && subjectVersion_ ? subjectVersion_ : payload_.version;
+    return migrated_ ? subjectVersion_ : payload_.version;
   }
   /** The payload's schema (BlockWriter::setSchema), or null for none. C++ only. */
   const std::shared_ptr<const PayloadSchema> &schema() const
@@ -326,7 +327,6 @@ private:
    * reader, for a gap in the chain or a newer payload. */
   bool chainOf(detail::MigrationChain &out);
   void migrateEntries(const detail::MigrationChain &chain,
-                      const FieldLayout &layout,
                       FieldTarget &target,
                       litestl::util::Vector<BlockEntry> &unread);
   void migrateRecord(const detail::MigrationChain &chain,
@@ -335,11 +335,13 @@ private:
                      const litestl::util::Vector<detail::FieldPlan> *plans,
                      FieldTarget &target,
                      litestl::util::Vector<BlockEntry> &unread);
-  /** Runs the chain on `shown`, then gives the result to the target. */
+  /** Runs the chain on the payload's fields, `items` in the payload's order, then gives
+   * the result to the target; `keepStored(k, value)` keeps item k unread as stored. */
   bool runChain(const detail::MigrationChain &chain,
-                litestl::util::Vector<detail::Collected> &shown,
+                litestl::util::Vector<detail::Collected> &items,
                 FieldTarget &target,
-                litestl::util::Vector<BlockEntry> &unread);
+                litestl::util::Vector<BlockEntry> &unread,
+                const litestl::util::function<bool(int, PropValue &&)> &keepStored);
 
   Library &lib_;
   const BlockPayload &payload_;
@@ -347,6 +349,7 @@ private:
   detail::EntryCodec codec_;
   void *data_ = nullptr;
   bool fieldsRead_ = false;
+  bool migrated_ = false; /* fields() ran a chain of migrators and read its result */
   /** What the reader reads for (PayloadAccess::setSubject); version 0: not said. */
   TypeNameKind subjectKind_ = TypeNameKind::Block;
   uint32_t subjectVersion_ = 0;

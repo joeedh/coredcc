@@ -403,7 +403,7 @@ void BlockReader::readFields(const FieldLayout &layout,
   if (!payload_.schema) {
     /* A payload from before the provider's move. */
     if (migrate) {
-      migrateEntries(chain, layout, target, unread);
+      migrateEntries(chain, target, unread);
     } else {
       readEntriesInto(target, unread);
     }

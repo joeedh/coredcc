@@ -8,7 +8,6 @@
 #include "litestl/io/record_value.h"
 
 #include <charconv>
-#include <map>
 #include <optional>
 #include <string>
 
@@ -568,53 +567,47 @@ bool collectRecord(FieldRead &c,
                    const Vector<FieldPlan> *plans,
                    std::span<const uint8_t> bytes,
                    Vector<Collected> &out,
-                   Vector<BlockEntry> &unread)
+                   Vector<io::Skipped> &spans)
 {
   const io::RecordType &type = schema.type();
   io::RecordReader *r = heapNew<io::RecordReader>(type, bytes);
   R x{c, *r, layout};
-  Vector<bool> keep; /* by the file's field index */
-  keep.resize(size_t(type.fieldCount()));
-  const auto nullable = [&](int def) {
-    return def >= 0 && layout.def(def).kind() == PropKind::Pointer;
-  };
-  /* A value a migrator can see, in a struct value: a null pointer only for a pointer def,
-   * which it unsets. */
-  const auto shown = [&](int def, std::string_view name, const PropValue &v) {
-    return !name.empty() && (v.isUndefined() ? nullable(def) : v.depth() < kValueMaxDepth);
-  };
   bool ok = true;
   while (ok && r->next()) {
     const int i = int(r->index());
     const FieldPlan p = plans ? (*plans)[i] : FieldPlan{i, true, 0};
+    Collected got;
+    got.field = i;
+    got.def = p.def;
+    got.name = lsString(type.field(i).name());
     if (p.form != 0) {
       const io::Skipped s = r->skip();
       bool taken = false;
-      Collected got;
       litestl::util::function<bool(BlockEntry &, uint8_t)> plain = c.offerEntry;
       c.offerEntry = [&](BlockEntry &e, uint8_t tag) {
-        got = Collected{i, p.def, e.name, e.value};
-        return plain(e, tag) && shown(p.def, e.name.c_str(), e.value);
+        got.value = e.value;
+        return plain(e, tag);
       };
       ok = !r->failed() && (p.form != 2 || takeEntry(c, type.field(i), s, taken));
       c.offerEntry = std::move(plain);
-      if (taken) {
-        out.append(std::move(got));
-      } else {
-        keep[i] = true;
+      got.role = taken ? Collected::Role::Offered : Collected::Role::Kept;
+      if (!taken) {
+        got.value = PropValue();
       }
+      out.append(std::move(got));
       continue;
     }
     x.bad = false;
-    PropValue v = readValue(x, p.def >= 0 ? &layout.def(p.def) : nullptr, p.def >= 0 && p.sameType);
+    got.value =
+        readValue(x, p.def >= 0 ? &layout.def(p.def) : nullptr, p.def >= 0 && p.sameType);
     if (r->failed() || !c.status.ok()) {
       break;
     }
-    if (x.bad || !shown(p.def, type.field(i).name(), v)) {
-      keep[i] = true;
-    } else {
-      out.append(Collected{i, p.def, lsString(type.field(i).name()), std::move(v)});
+    got.role = x.bad ? Collected::Role::Kept : Collected::Role::Offered;
+    if (x.bad) {
+      got.value = PropValue();
     }
+    out.append(std::move(got));
   }
   ok = ok && c.status.ok() && !r->failed() && r->finish();
   if (ok && r->refCount() != c.rows.size()) {
@@ -630,34 +623,32 @@ bool collectRecord(FieldRead &c,
   if (!ok) {
     return false;
   }
-  /* Of a name stored twice, the last that was read stands; the earlier ones are kept. */
-  std::map<std::string_view, int> last;
-  for (int k = 0; k < int(out.size()); k++) {
-    last[std::string_view(out[k].name.c_str())] = k;
-  }
-  Vector<bool> stands; /* decided before any name moves: `last` views them */
-  for (int k = 0; k < int(out.size()); k++) {
-    stands.append(last[std::string_view(out[k].name.c_str())] == k);
-  }
-  last.clear();
-  Vector<Collected> standing;
-  for (int k = 0; k < int(out.size()); k++) {
-    if (stands[k]) {
-      standing.append(std::move(out[k]));
-    } else {
-      keep[out[k].field] = true;
-    }
-  }
-  out = std::move(standing);
-  /* Kept in the record's order, with their bytes and rows. */
+  /* Each field's bytes and rows, now that the record is known to be whole. */
+  spans.resize(size_t(type.fieldCount()));
   io::RecordReader *again = heapNew<io::RecordReader>(type, bytes);
-  while (ok && again->next()) {
+  int k = 0;
+  while (again->next()) {
     const int i = int(again->index());
-    const io::Skipped s = again->skip();
-    ok = !keep[i] || keepField(c, type.field(i), s, unread);
+    spans[i] = again->skip();
+    for (uint64_t j = 0; j < spans[i].refs; j++) {
+      const RefCell &from = c.rows[size_t(spans[i].firstRef + j)];
+      RefCell cell(from.kind);
+      cell.target = from.target;
+      out[k].rows.append(cell);
+    }
+    k++;
   }
   litestl::alloc::Delete(again);
-  return ok;
+  return true;
+}
+
+bool keepRecordField(FieldRead &c,
+                     const PayloadSchema &schema,
+                     int i,
+                     const io::Skipped &span,
+                     Vector<BlockEntry> &unread)
+{
+  return keepField(c, schema.type().field(i), span, unread);
 }
 
 } // namespace coredcc::detail

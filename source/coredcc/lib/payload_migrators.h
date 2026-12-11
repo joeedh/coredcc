@@ -9,8 +9,7 @@
  *
  *     rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1,
  *         [](PropValue &fields, const Library &) {
- *           fields = renamedField(fields, "power", "watts");
- *           return Status();
+ *           return renameField(fields, "power", "watts");
  *         });
  *
  * migrates a version 1 payload of the block type acme.Light to version 2. When a library
@@ -59,6 +58,17 @@ public:
    * taken from again afterwards. It makes no blocks and changes nothing in the library.
    * An error fails the read: the block stays a placeholder (an attachment stays opaque)
    * with the error as its issue, and keeps its payload as it was.
+   *
+   * **The input is untrusted.** A file states its own payload version, and its checksum
+   * is no secret, so a migrator can meet fields it wasn't written for: missing, of
+   * another kind, out of range, or a later version's. It checks what it reads (tryFloat
+   * and the like) and returns an error rather than assume a shape; the helpers below
+   * answer one too, never asserting.
+   *
+   * It sees each field under the name it was stored with: FieldLayout::formerly applies
+   * only after the whole chain. So a type that has migrators renames a field in the
+   * migrator of the version that renamed it (renameField), and formerly() is for a type
+   * without migrators.
    */
   using Fn = litestl::util::function<Status(PropValue &fields, const Library &lib)>;
 
@@ -101,18 +111,20 @@ private:
   litestl::util::Vector<Entry *> entries_;
 };
 
-/* ---- editing a struct value, for migrators ---- */
+/* ---- editing a struct value, for migrators ----
+ *
+ * Each edits `fields` in place and answers a Status a migrator can return as it is. They
+ * take file data, so they never assert: `fields` that aren't a struct value, a name that
+ * is empty or holds a NUL, and a result makeStruct refuses (more than kStructMaxFields
+ * fields, nested too deep) answer an error and leave `fields` unchanged. */
 
-/** `fields` with the field `name` set to `value`: replaced where it is, or added at the
- * end. An Undefined `value` removes it. `fields` is a struct value, or Undefined for
- * none. */
-PropValue
-withField(const PropValue &fields, std::string_view name, const PropValue &value);
-/** `fields` without the field `name`. */
-PropValue withoutField(const PropValue &fields, std::string_view name);
-/** `fields` with the field `from` called `to`, in its place; one called `to` already is
- * replaced. Unchanged when it has no `from`. */
-PropValue
-renamedField(const PropValue &fields, std::string_view from, std::string_view to);
+/** Sets the field `name` to `value`: replaced where it is, or added at the end. An
+ * Undefined `value` removes it. An Undefined `fields` is an empty struct. */
+Status setField(PropValue &fields, std::string_view name, const PropValue &value);
+/** Removes the field `name`, if there is one. */
+Status removeField(PropValue &fields, std::string_view name);
+/** Calls the field `from` `to`, in its place; one called `to` already is replaced.
+ * Nothing changes when there is no `from`. */
+Status renameField(PropValue &fields, std::string_view from, std::string_view to);
 
 } // namespace coredcc

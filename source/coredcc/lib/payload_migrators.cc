@@ -88,23 +88,53 @@ PayloadMigrators::find(TypeNameKind kind, TypeId type, uint32_t fromVersion) con
 
 namespace {
 
-Vector<PropValue::Field> fieldsOf(const PropValue &s)
+Status refuse(const char *why)
 {
-  Vector<PropValue::Field> out;
-  for (size_t i = 0; s.type() == PropValue::Type::Struct && i < s.structSize(); i++) {
+  return Status::error(StatusCode::InvalidArgument, why);
+}
+
+/* lsString checks for a NUL: a name from file data must be checked first. */
+bool badName(std::string_view name)
+{
+  return name.empty() || name.find(char(0)) != std::string_view::npos;
+}
+
+/* The fields of `s`, a struct value or Undefined; false for anything else. */
+bool fieldsOf(const PropValue &s, Vector<PropValue::Field> &out)
+{
+  if (!s.isUndefined() && s.type() != PropValue::Type::Struct) {
+    return false;
+  }
+  for (size_t i = 0; !s.isUndefined() && i < s.structSize(); i++) {
     out.append(PropValue::Field{s.structName(i), s.structValue(i)});
   }
-  return out;
+  return true;
+}
+
+/* makeStruct checks names and the count, so a migrator's edit never asserts. */
+Status store(PropValue &fields, Vector<PropValue::Field> f)
+{
+  Result<PropValue> made = PropValue::makeStruct(std::move(f));
+  if (!made.ok()) {
+    return made.status();
+  }
+  fields = std::move(made).value();
+  return Status();
 }
 
 } // namespace
 
-PropValue
-withField(const PropValue &fields, std::string_view name, const PropValue &value)
+Status setField(PropValue &fields, std::string_view name, const PropValue &value)
 {
-  Vector<PropValue::Field> f = fieldsOf(fields);
-  Vector<PropValue::Field> out;
+  Vector<PropValue::Field> f;
+  if (!fieldsOf(fields, f)) {
+    return refuse("setField: the fields aren't a struct value");
+  }
+  if (badName(name)) {
+    return refuse("setField: a name that is empty or holds a NUL");
+  }
   bool placed = false;
+  Vector<PropValue::Field> out;
   for (PropValue::Field &x : f) {
     if (name == x.name.c_str()) {
       placed = true;
@@ -118,31 +148,39 @@ withField(const PropValue &fields, std::string_view name, const PropValue &value
   if (!placed && !value.isUndefined()) {
     out.append(PropValue::Field{lsString(name), value});
   }
-  return PropValue::ofStruct(std::move(out));
+  return store(fields, std::move(out));
 }
 
-PropValue withoutField(const PropValue &fields, std::string_view name)
+Status removeField(PropValue &fields, std::string_view name)
 {
-  return withField(fields, name, PropValue());
+  return setField(fields, name, PropValue());
 }
 
-PropValue
-renamedField(const PropValue &fields, std::string_view from, std::string_view to)
+Status renameField(PropValue &fields, std::string_view from, std::string_view to)
 {
-  const std::optional<PropValue> v =
-      fields.type() == PropValue::Type::Struct ? fields.field(from) : std::nullopt;
-  if (!v || from == to) {
-    return fields;
+  Vector<PropValue::Field> f;
+  if (!fieldsOf(fields, f)) {
+    return refuse("renameField: the fields aren't a struct value");
+  }
+  if (badName(from) || badName(to)) {
+    return refuse("renameField: a name that is empty or holds a NUL");
+  }
+  bool has = false;
+  for (const PropValue::Field &x : f) {
+    has = has || from == x.name.c_str();
+  }
+  if (!has || from == to) {
+    return Status();
   }
   Vector<PropValue::Field> out;
-  for (PropValue::Field &x : fieldsOf(fields)) {
+  for (PropValue::Field &x : f) {
     if (to == x.name.c_str()) {
       continue;
     }
     out.append(from == x.name.c_str() ? PropValue::Field{lsString(to), std::move(x.value)}
                                       : std::move(x));
   }
-  return PropValue::ofStruct(std::move(out));
+  return store(fields, std::move(out));
 }
 
 } // namespace coredcc

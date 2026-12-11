@@ -2,14 +2,17 @@
  * chain of PayloadMigrators from the payload's version to the type's, run on the
  * payload's fields as a struct value before the provider's bag or view sees any of them.
  *
- * Both payload shapes are read the same way: every field (or named entry) this build can
- * read as a value goes into the struct by the name it was stored under; of a name stored
- * twice, only the last, the earlier ones being kept unread as they were (§4.5). What
- * can't be read (a later type, an entry kept whole) is kept unread too and isn't shown.
- * After the chain, each field of the result goes to the def of its name or former name,
- * by the rules of a read without migration; what no def takes is kept unread as a value,
- * and a save writes it with a type made from the value. Pointers name their blocks, so
- * the target and the unread entries take their references from the value again. */
+ * Both payload shapes are read the same way, and the rule is that a field the chain
+ * didn't change comes out as it would from a read without migration. Every field is
+ * collected in the payload's order. The last field of each name that this build reads as
+ * a value is shown to the chain, by the name it was stored under. The others are not
+ * shown: an earlier field of a name, a null pointer and a value nested too deep are
+ * offered to their def in their place, as without migration; a type this build can't read
+ * and an entry kept whole are kept unread as stored. After the chain, the fields are
+ * given to the target in the payload's order, each shown one with the chain's value of
+ * its name, then the fields the chain added. One no def takes is kept as stored if the
+ * chain left it as it was, else as its value, whose references keep the kinds of the
+ * field's rows. */
 #include "coredcc/lib/payload_migrate.h"
 
 #include "coredcc/lib/field_map.h"
@@ -17,6 +20,7 @@
 #include "coredcc/props/pointer_walk.h"
 
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -32,8 +36,9 @@ const char *kindName(TypeNameKind kind)
 }
 
 /* A value no def took after the chain, kept as an entry with a row per pointer into a
- * block: the kind the payload's row for that block had, or OptStrong for a block the
- * payload didn't name. */
+ * block. The n-th pointer keeps the kind of the field's n-th row that isn't null (null
+ * rows are pointers that read as null, which the value doesn't hold); OptStrong past
+ * them. */
 BlockEntry asUnread(const litestl::util::string &name,
                     const PropValue &value,
                     const Vector<RefCell> &rows)
@@ -41,23 +46,39 @@ BlockEntry asUnread(const litestl::util::string &name,
   BlockEntry e;
   e.name = name;
   e.value = value;
+  int next = 0;
   visitPointers(value, [&](const StableRef &ref) {
     if (ref.owner.kind != OwnerKey::Kind::Block) {
       return true;
     }
-    RefKind kind = RefKind::OptStrong;
-    for (const RefCell &row : rows) {
-      if (row.target == ref.owner.block) {
-        kind = row.kind;
-        break;
-      }
+    while (next < int(rows.size()) && rows[next].isNull()) {
+      next++;
     }
-    RefCell cell(kind);
+    RefCell cell(next < int(rows.size()) ? rows[next].kind : RefKind::OptStrong);
+    next++;
     cell.target = ref.owner.block;
     e.refs.append(cell);
     return true;
   });
   return e;
+}
+
+/* Picks the fields the chain sees: of those offered (read whole as a value), the last of
+ * each name, unless it is a null pointer or nested too deep to go in a struct value. */
+void pickShown(Vector<detail::Collected> &items)
+{
+  std::map<std::string_view, int> last;
+  for (int k = 0; k < int(items.size()); k++) {
+    if (items[k].role == detail::Collected::Role::Offered) {
+      last[std::string_view(items[k].name.c_str())] = k;
+    }
+  }
+  for (const auto &[name, k] : last) {
+    const PropValue &v = items[k].value;
+    if (!name.empty() && !v.isUndefined() && v.depth() < kValueMaxDepth) {
+      items[k].role = detail::Collected::Role::Shown;
+    }
+  }
 }
 
 } // namespace
@@ -98,17 +119,21 @@ bool BlockReader::chainOf(detail::MigrationChain &out)
   return true;
 }
 
-bool BlockReader::runChain(const detail::MigrationChain &chain,
-                           Vector<detail::Collected> &shown,
-                           FieldTarget &target,
-                           Vector<BlockEntry> &unread)
+bool BlockReader::runChain(
+    const detail::MigrationChain &chain,
+    Vector<detail::Collected> &items,
+    FieldTarget &target,
+    Vector<BlockEntry> &unread,
+    const litestl::util::function<bool(int, PropValue &&)> &keepStored)
 {
-  /* A pointer set to null, of a pointer def, leaves the def not set, as it is in a fresh
-   * target: it isn't shown, and nothing is given to the target for it. */
+  using Role = detail::Collected::Role;
+  pickShown(items);
+  /* A copy: a field the chain leaves as it was is kept as stored, which takes comparing.
+   */
   Vector<PropValue::Field> fields;
-  for (detail::Collected &c : shown) {
-    if (!c.value.isUndefined()) {
-      fields.append(PropValue::Field{std::move(c.name), std::move(c.value)});
+  for (const detail::Collected &c : items) {
+    if (c.role == Role::Shown) {
+      fields.append(PropValue::Field{c.name, c.value});
     }
   }
   Result<PropValue> made = PropValue::makeStruct(std::move(fields));
@@ -137,70 +162,87 @@ bool BlockReader::runChain(const detail::MigrationChain &chain,
       return false;
     }
   }
-  for (size_t i = 0; !value.isUndefined() && i < value.structSize(); i++) {
-    const litestl::util::string &name = value.structName(i);
-    const PropValue v = value.structValue(i);
+  const size_t n = value.isUndefined() ? 0 : value.structSize();
+  std::map<std::string_view, size_t> byName;
+  for (size_t i = 0; i < n; i++) {
+    byName[std::string_view(value.structName(i).c_str())] = i;
+  }
+  Vector<bool> given;
+  given.resize(n);
+  const auto give = [&](const litestl::util::string &name, const PropValue &v) {
     const int at = target.indexOf(name.c_str());
-    if (at < 0 || !target.take(at, v)) {
-      unread.append(asUnread(name, v, payload_.refs));
+    return at >= 0 && target.take(at, v);
+  };
+  /* In the payload's order, as a read without migration gives them. */
+  for (int k = 0; k < int(items.size()); k++) {
+    detail::Collected &c = items[k];
+    bool ok = true;
+    if (c.role == Role::Kept) {
+      ok = keepStored(k, std::move(c.value));
+    } else if (c.role == Role::Offered) {
+      if (c.def < 0 || !target.take(c.def, c.value)) {
+        ok = keepStored(k, std::move(c.value));
+      }
+    } else if (const auto at = byName.find(std::string_view(c.name.c_str()));
+               at != byName.end())
+    {
+      given[at->second] = true;
+      const PropValue v = value.structValue(at->second);
+      if (!give(c.name, v)) {
+        ok = v == c.value ? keepStored(k, std::move(c.value))
+                          : (unread.append(asUnread(c.name, v, c.rows)), true);
+      }
+    } /* else the chain removed it, or renamed it: the new name comes below */
+    if (!ok) {
+      return false;
     }
   }
+  /* What the chain added or renamed, in its order. */
+  const Vector<RefCell> none;
+  for (size_t i = 0; i < n; i++) {
+    if (!given[i] && !give(value.structName(i), value.structValue(i))) {
+      unread.append(asUnread(value.structName(i), value.structValue(i), none));
+    }
+  }
+  migrated_ = true;
   return true;
 }
 
 void BlockReader::migrateEntries(const detail::MigrationChain &chain,
-                                 const FieldLayout &layout,
                                  FieldTarget &target,
                                  Vector<BlockEntry> &unread)
 {
   struct Item {
     BlockEntry e;
     Body body;
-    bool plain = false;
   };
-  Vector<Item> items;
+  Vector<Item> stored;
+  Vector<detail::Collected> items;
   const uint32_t n = entryCount();
   for (uint32_t i = 0; i < n; i++) {
     Item it;
     if (!readEntry(it.e, it.body)) {
       return;
     }
-    it.plain = plainEntry(it.e, it.body.tag);
-    items.append(std::move(it));
-  }
-  /* Of a name stored twice, the last plain one stands. Decided before any entry moves. */
-  std::map<std::string_view, int> last;
-  for (int k = 0; k < int(items.size()); k++) {
-    if (items[k].plain) {
-      last[std::string_view(items[k].e.name.c_str())] = k;
+    detail::Collected c;
+    const bool plain = plainEntry(it.e, it.body.tag);
+    c.role = plain ? detail::Collected::Role::Offered : detail::Collected::Role::Kept;
+    c.def = plain ? target.indexOf(it.e.name.c_str()) : -1;
+    c.name = it.e.name;
+    c.value = std::move(it.e.value); /* given back to the entry if it is kept as stored */
+    for (const RefCell &from : it.e.refs) {
+      RefCell cell(
+          from.kind); /* a RefCell isn't copied: it may be linked to its target */
+      cell.target = from.target;
+      c.rows.append(cell);
     }
+    items.append(std::move(c));
+    stored.append(std::move(it));
   }
-  Vector<int> defs;
-  Vector<bool> stands;
-  for (int k = 0; k < int(items.size()); k++) {
-    const Item &it = items[k];
-    const std::string_view name = it.e.name.c_str();
-    const int def = target.indexOf(name);
-    const bool nullable = def >= 0 && layout.def(def).kind() == PropKind::Pointer;
-    defs.append(def);
-    stands.append(
-        it.plain && last[name] == k && !name.empty() &&
-        (it.e.value.isUndefined() ? nullable : it.e.value.depth() < kValueMaxDepth));
-  }
-  last.clear();
-  Vector<detail::Collected> shown;
-  for (int k = 0; k < int(items.size()); k++) {
-    Item &it = items[k];
-    if (!stands[k]) {
-      if (!keepAside(it.e, it.body, unread)) {
-        return;
-      }
-      continue;
-    }
-    shown.append(
-        detail::Collected{k, defs[k], std::move(it.e.name), std::move(it.e.value)});
-  }
-  runChain(chain, shown, target, unread);
+  runChain(chain, items, target, unread, [&](int k, PropValue &&v) {
+    stored[k].e.value = std::move(v);
+    return keepAside(stored[k].e, stored[k].body, unread);
+  });
 }
 
 void BlockReader::migrateRecord(const detail::MigrationChain &chain,
@@ -212,13 +254,22 @@ void BlockReader::migrateRecord(const detail::MigrationChain &chain,
 {
   /* collectRecord asks only whether an entry kept in a field is one a def could take. */
   c.offerEntry = [this](BlockEntry &e, uint8_t tag) { return plainEntry(e, tag); };
-  Vector<detail::Collected> shown;
+  Vector<detail::Collected> items;
+  Vector<litestl::io::Skipped> spans;
   const std::span<const uint8_t> bytes(payload_.bytes.data(), payload_.bytes.size());
-  if (!detail::collectRecord(c, layout, *payload_.schema, plans, bytes, shown, unread)) {
+  if (!detail::collectRecord(c, layout, *payload_.schema, plans, bytes, items, spans)) {
     bytes_.fail(c.status);
     return;
   }
-  if (runChain(chain, shown, target, unread)) {
+  const bool ran = runChain(chain, items, target, unread, [&](int k, PropValue &&) {
+    const int i = items[k].field;
+    if (!detail::keepRecordField(c, *payload_.schema, i, spans[i], unread)) {
+      bytes_.fail(c.status);
+      return false;
+    }
+    return true;
+  });
+  if (ran) {
     bytes_.raw(bytes_.remaining()); /* all of it was the record */
   }
 }
