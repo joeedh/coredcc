@@ -1,6 +1,7 @@
 #pragma once
 
 #include "coredcc/lib/block.h"
+#include "coredcc/lib/ref_cells.h"
 #include "coredcc/props/bag.h"
 
 #include "litestl/util/vector.h"
@@ -82,13 +83,10 @@ private:
     litestl::util::string name;
     RefCell cell;
   };
-  /* A List or StructValue property's cells, and its stored view when the cells have
-   * other ids than the bag's value, with the ids it was built for. */
+  /* A List or StructValue property's cells (lib/ref_cells.h). */
   struct Kept {
     litestl::util::string name;
-    litestl::util::Vector<RefCell> cells;
-    mutable litestl::util::Vector<BlockId> builtFor;
-    mutable PropValue built;
+    RefCells cells;
   };
 
   Status store(PropertyBag &bag, int index, const PropValue &value, const Runtime *rt);

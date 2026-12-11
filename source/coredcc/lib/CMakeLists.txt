@@ -32,6 +32,7 @@ coredcc_library(coredcc_lib
     payload_schema.cc
     placeholder.cc
     read_fields.cc
+    ref_cells.cc
     registry.cc
     relations.cc
     type_names.cc
