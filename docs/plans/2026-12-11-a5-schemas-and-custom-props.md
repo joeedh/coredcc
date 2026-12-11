@@ -1677,8 +1677,8 @@ their schemas are gone.
 
 - **Done:** both parts. `coredcc.CustomPointerList` (a list of pointers) and `coredcc.CustomPointer` (one
   pointer), with `add`'s `target` input; the any-block Pointer member on the datapath; `api/resolve.cc`
-  split. Commits on `a5-u3`: `6dc599f` (RefCells), `4a3f38e` (lists of pointers), `b5eba27` (the resolve
-  split), `f4a2ac1` (one pointer, the any-block member), then the tests, bench and docs.
+  split. Commits on `a5-u3`: `c9bbc21` (RefCells), `7e728e7` (lists of pointers), `e9a5fed` (the resolve
+  split), `d5418fa` (one pointer, the any-block member), `1849f52` (tests, bench), `d169d27` (docs).
 - **Decisions:**
   - The cells sit beside the slots (`Data::cells`, one `unique_ptr<RefCells>` per slot that holds
     pointers), not in `Slot`: a slot stays 56 bytes and U1's memory test (5 scalars) is unchanged.
