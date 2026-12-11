@@ -2,3 +2,5 @@
 # preprocessed text, which the build cache (tools/cache.mjs) doesn't find. sh needs it too.
 * text=auto eol=lf
 *.cmd text eol=crlf
+# Library files: bytes, never line endings.
+*.cdcclib binary

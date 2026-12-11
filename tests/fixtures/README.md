@@ -1,0 +1,27 @@
+# Test fixtures
+
+Files that the tests read, compiled into the test that reads them (`tests/CMakeLists.txt`), so the
+WASM presets have them too.
+
+## library_v1.cdcclib
+
+A library file of format version 1 (`CDCCLIB`, `lib/io/format.h`), from before schemas
+(`docs/plans/2026-12-11-a5-schemas-and-custom-props.md`, stage F0). `tests/lib/test_library_v1.cc`
+loads it, checks every block, saves it again and loads that.
+
+- **Made by** that test's own generator, in the commit that added this file, on master `67d8678`
+  (litestl `ffbdeb7`), native-clang RelWithDebInfo:
+  `build/native-clang/tests/RelWithDebInfo/test_lib_library_v1.exe --write tests/fixtures/library_v1.cdcclib`
+- **Don't make it again** once the build writes version 2: it is checked in because later builds can't
+  produce it. The generator refuses then. Ids are random, so a new one would differ in its bytes anyway.
+- **What it holds,** 10 records:
+  - `Scene`, with the objects `Root`, `Child` (parent `Root`) and `Grandchild` (parent `Child`), and
+    `Loose`, an object in no scene with a fake user. All are `core.transform.trs`, with channels changed.
+  - `PropsA`, `PropsB`, `PropsEmpty` and `Extended`, of the test's `fixture.Props`: a bag of every kind a
+    bag can hold. `PropsA` sets all 17, with pointers to `PropsB` and to itself, a list with an absent
+    item, and struct values; `PropsB` sets six and points back; `PropsEmpty` sets none.
+  - An attachment `fixture.Tag` on `Child`, with a number and a reference to `PropsA`.
+  - Two types the test doesn't register: the block `Lost` (`fixture.Lost`, which references `Root`)
+    loads as a placeholder, and the attachment `fixture.LostTag` on `PropsA` as an opaque one.
+  - `Extended`'s record has an extension field that no build knows: tag 7, not critical, "F0ex".
+    The generator made it by appending a file built by hand (`io_fixture.h`'s `RawFile`).

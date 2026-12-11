@@ -107,6 +107,25 @@ coredcc_test(test_lib_io_review_save SOURCES lib/test_io_review_save.cc DEPS cor
 coredcc_test(test_lib_adopt SOURCES lib/test_adopt.cc DEPS coredcc_lib)
 coredcc_test(test_lib_library_hostile SOURCES lib/test_library_hostile.cc DEPS coredcc_lib)
 coredcc_test(test_lib_relations_index SOURCES lib/test_relations_index.cc DEPS coredcc_lib)
+# The version 1 fixture (tests/fixtures/README.md) is compiled in as bytes: the WASM tests
+# can't read the source tree, and a path in a compile definition would differ between the
+# checkouts that share the build cache.
+set(_v1 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/library_v1.cdcclib")
+file(READ "${_v1}" _hex HEX)
+string(LENGTH "${_hex}" _n)
+set(_inc "")
+set(_at 0)
+while(_at LESS _n)
+  string(SUBSTRING "${_hex}" ${_at} 64 _line)
+  string(REGEX REPLACE "(..)" "0x\\1," _line "${_line}")
+  string(APPEND _inc "${_line}\n")
+  math(EXPR _at "${_at} + 64")
+endwhile()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fixtures/library_v1.inc" CONTENT "${_inc}"
+  @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_v1}")
+coredcc_test(test_lib_library_v1 SOURCES lib/test_library_v1.cc DEPS coredcc_scene)
+target_include_directories(test_lib_library_v1 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 coredcc_test(test_api_ref_text SOURCES api/test_ref_text.cc DEPS coredcc_api)
 coredcc_test(test_api_library_io SOURCES api/test_library_io.cc DEPS coredcc_api)
 coredcc_test(test_api_resolve SOURCES api/test_resolve.cc DEPS coredcc_api)

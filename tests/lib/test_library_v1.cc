@@ -1,0 +1,741 @@
+/* The version 1 fixture (tests/fixtures/library_v1.cdcclib): a library file of the format
+ * before schemas, checked in because later builds write version 2 and can't make it again
+ * (docs/plans/2026-12-11-a5-schemas-and-custom-props.md, stage F0).
+ *
+ * The test loads it, checks every block, saves it again and checks that loading the
+ * result gives the same blocks. The fixture is compiled in (tests/CMakeLists.txt), so the
+ * WASM presets read it too.
+ *
+ *   test_lib_library_v1 --write PATH     writes a new fixture, as long as this build
+ * writes version 1; see tests/fixtures/README.md */
+#define _CRT_SECURE_NO_WARNINGS /* fopen */
+
+#include "io_fixture.h"
+
+#include "coredcc/api/library_io.h"
+#include "coredcc/lib/block_io.h"
+#include "coredcc/scene/builtins.h"
+#include "coredcc/scene/object.h"
+#include "coredcc/scene/scene.h"
+
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <string>
+
+test_init;
+
+using namespace coredcc;
+using namespace coredcc_test;
+
+namespace {
+
+const uint8_t kFixture[] = {
+#include "library_v1.inc"
+};
+
+constexpr const char *kProps = "fixture.Props";
+constexpr const char *kTag = "fixture.Tag";
+/* Registered only by the generator: they load as a placeholder and an opaque attachment.
+ */
+constexpr const char *kLost = "fixture.Lost";
+constexpr const char *kLostTag = "fixture.LostTag";
+
+/* ---- fixture.Props: a bag of every kind a bag can hold ---- */
+
+PropertyBag propsBag()
+{
+  Vector<PropertyDef> stop;
+  stop.append(PropertyDef::floatProp("position").range(0, 1));
+  stop.append(PropertyDef::enumProp("mode").item("KEEP", 0).item("NEGATE", 1));
+  const PropertyDef stopDef = PropertyDef::structProp("stop", stop);
+  const PropertyDef ptr =
+      PropertyDef::pointerProp("p", StructId::of(kProps)).access(PropAccess::Optional);
+  PropertyBag bag;
+  const PropertyDef defs[] = {
+      PropertyDef::boolProp("on"),
+      PropertyDef::intProp("count").range(-1000, 1000),
+      PropertyDef::floatProp("scale"),
+      PropertyDef::stringProp("label"),
+      PropertyDef::enumProp("interp").item("LINEAR", 0).item("SMOOTH", 1).item("STEP", 7),
+      PropertyDef::flagsProp("bits").item("X", 1).item("Y", 2).item("Z", 4),
+      PropertyDef::vecProp("uv", 2),
+      PropertyDef::vecProp("offset", 3),
+      PropertyDef::vecProp("tint", 4).subtype(PropSubtype::Color),
+      PropertyDef::mat4Prop("matrix"),
+      PropertyDef::quatProp("turn"),
+      PropertyDef::pointerProp("next", StructId::of(kProps)).access(PropAccess::Optional),
+      PropertyDef::listProp("weights", PropertyDef::floatProp("w")),
+      PropertyDef::listProp("others", ptr),
+      stopDef,
+      PropertyDef::listProp("stops", stopDef),
+      PropertyDef::bytesProp("blob"),
+  };
+  for (const PropertyDef &d : defs) {
+    test_assert(bag.add(d).ok());
+  }
+  return bag;
+}
+
+PropValue ptrTo(const BlockId &id)
+{
+  StableRef r;
+  r.owner = OwnerKey::ofBlock(id);
+  r.type = StructId::of(kProps);
+  return PropValue::ofPointer(r);
+}
+
+PropValue stopOf(double position, int64_t mode)
+{
+  Vector<PropValue::Field> f;
+  f.append({litestl::util::string("position"), PropValue::ofFloat(position)});
+  f.append({litestl::util::string("mode"), PropValue::ofEnum(mode)});
+  return PropValue::ofStruct(std::move(f));
+}
+
+template <size_t N>
+PropValue pick(const std::pair<const char *, PropValue> (&values)[N],
+               const std::string &field)
+{
+  for (const auto &[name, value] : values) {
+    if (field == name) {
+      return value;
+    }
+  }
+  return PropValue();
+}
+
+/* What a block named `block` holds in `field`; Undefined for a field it leaves unset.
+ * `a` and `b` are the ids of PropsA and PropsB. */
+PropValue
+expected(const std::string &block, const std::string &field, BlockId a, BlockId b)
+{
+  if (block == "PropsA") {
+    double m[16];
+    for (int i = 0; i < 16; i++) {
+      m[i] = i % 5 == 0 ? 1.0 : 0.125 * i;
+    }
+    const uint8_t blob[] = {0, 1, 2, 0xfe, 0xff};
+    const double weights[] = {0.25, 0.5, -1.5};
+    Vector<PropValue> others;
+    others.append(ptrTo(b));
+    others.append(PropValue());
+    others.append(ptrTo(a));
+    Vector<PropValue> stops;
+    stops.append(stopOf(0.0, 0));
+    stops.append(stopOf(0.75, 1));
+    const std::pair<const char *, PropValue> all[] = {
+        {"on", PropValue::ofBool(true)},
+        {"count", PropValue::ofInt(-42)},
+        {"scale", PropValue::ofFloat(2.5)},
+        {"label", PropValue::ofString("A \xc3\xa9t\xc3\xa9")},
+        {"interp", PropValue::ofEnum(7)},
+        {"bits", PropValue::ofFlags(5)},
+        {"uv", PropValue::ofVec2(0.5, -0.5)},
+        {"offset", PropValue::ofVec3(1, 2, 3)},
+        {"tint", PropValue::ofVec4(0.25, 0.5, 0.75, 1)},
+        {"matrix", PropValue::ofComponents(PropValue::Type::Mat4, m)},
+        {"turn", PropValue::ofQuat(0, 0, 0.6, 0.8)},
+        {"next", ptrTo(b)},
+        {"weights", PropValue::ofNumbers(weights)},
+        {"others", PropValue::ofList(std::move(others))},
+        {"stop", stopOf(0.5, 1)},
+        {"stops", PropValue::ofList(std::move(stops))},
+        {"blob", PropValue::ofBytes(blob)},
+    };
+    return pick(all, field);
+  }
+  if (block == "PropsB") {
+    /* Six of them, four set to their defaults; the others are unset. */
+    const std::pair<const char *, PropValue> some[] = {
+        {"count", PropValue::ofInt(0)},
+        {"label", PropValue::ofString("")},
+        {"bits", PropValue::ofFlags(0)},
+        {"offset", PropValue::ofVec3(-1, 0, 1e-300)},
+        {"next", ptrTo(a)},
+        {"weights", PropValue::ofList({})},
+    };
+    return pick(some, field);
+  }
+  if (block == "Extended") {
+    const std::pair<const char *, PropValue> two[] = {
+        {"label", PropValue::ofString("extended")},
+        {"on", PropValue::ofBool(false)},
+    };
+    return pick(two, field);
+  }
+  return PropValue();
+}
+
+const char *const kPropsBlocks[] = {"PropsA", "PropsB", "PropsEmpty", "Extended"};
+
+struct Props {
+  PropertyBag bag = propsBag();
+  BagRefs refs;
+  Vector<BlockEntry> unread;
+};
+
+struct PropsProvider {
+  void *data(const Datablock &b) const
+  {
+    return b.clientData();
+  }
+  void forEachRef(const Datablock &b, RefVisitor &v) const
+  {
+    Props *p = static_cast<Props *>(b.clientData());
+    p->refs.forEachRef(v);
+    for (BlockEntry &e : p->unread) {
+      for (RefCell &c : e.refs) {
+        v.visit(c);
+      }
+    }
+  }
+  void destroy(const Datablock &b)
+  {
+    litestl::alloc::Delete(static_cast<Props *>(b.clientData()));
+  }
+  Status serialize(const Datablock &b, BlockWriter &out) const
+  {
+    const Props *p = static_cast<const Props *>(b.clientData());
+    out.bag(p->bag, p->refs, {p->unread.data(), size_t(p->unread.size())});
+    return Status();
+  }
+  Status deserialize(const Datablock &, BlockReader &in)
+  {
+    Props *p = litestl::alloc::New<Props>("fixture Props");
+    in.setData(p);
+    in.bag(p->bag, p->refs, p->unread);
+    return Status();
+  }
+  static lbt::Struct<PropsProvider> *defineBindings()
+  {
+    auto *st =
+        new lbt::Struct<PropsProvider>("fixture::PropsProvider", sizeof(PropsProvider));
+    BIND_STRUCT_METHOD(st, data, MARGS("block"));
+    BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "visitor"));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
+    BIND_STRUCT_METHOD(st, serialize, MARGS("block", "out"));
+    BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+    return st;
+  }
+};
+
+/* ---- fixture.Lost: a block of bytes and a reference ---- */
+
+struct Lost {
+  RefCell about{RefKind::Strong};
+};
+constexpr uint8_t kLostBytes[] = {'l', 'o', 's', 't', 0, 9};
+
+struct LostProvider {
+  void *data(const Datablock &b) const
+  {
+    return b.clientData();
+  }
+  void forEachRef(const Datablock &b, RefVisitor &v) const
+  {
+    v.visit(static_cast<Lost *>(b.clientData())->about);
+  }
+  void destroy(const Datablock &b)
+  {
+    litestl::alloc::Delete(static_cast<Lost *>(b.clientData()));
+  }
+  Status serialize(const Datablock &b, BlockWriter &out) const
+  {
+    out.bytes().raw(kLostBytes);
+    out.ref(static_cast<const Lost *>(b.clientData())->about);
+    return Status();
+  }
+  Status deserialize(const Datablock &, BlockReader &)
+  {
+    return Status::error(StatusCode::Unsupported, "the generator doesn't load");
+  }
+  static lbt::Struct<LostProvider> *defineBindings()
+  {
+    auto *st =
+        new lbt::Struct<LostProvider>("fixture::LostProvider", sizeof(LostProvider));
+    BIND_STRUCT_METHOD(st, data, MARGS("block"));
+    BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "visitor"));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
+    BIND_STRUCT_METHOD(st, serialize, MARGS("block", "out"));
+    BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+    return st;
+  }
+};
+
+/* ---- attachments: fixture.Tag (a number and a reference), and fixture.LostTag ---- */
+
+struct Tag {
+  int32_t value = 0;
+  RefCell about{RefKind::OptStrong};
+};
+
+/* `Known` is fixture.Tag, which loads; the other is fixture.LostTag, which only saves. */
+template <bool Known> struct TagProvider {
+  void destroy(void *data)
+  {
+    litestl::alloc::Delete(static_cast<Tag *>(data));
+  }
+  Status serialize(const Datablock &, const void *data, BlockWriter &out) const
+  {
+    const Tag *t = static_cast<const Tag *>(data);
+    out.bytes().i32(t->value);
+    out.bytes().str(Known ? "tag" : "lost tag");
+    out.ref(t->about);
+    return Status();
+  }
+  Status deserialize(const Datablock &, BlockReader &in)
+  {
+    if (!Known) {
+      return Status::error(StatusCode::Unsupported, "the generator doesn't load");
+    }
+    Tag *t = litestl::alloc::New<Tag>("fixture Tag");
+    in.setData(t);
+    t->value = in.bytes().i32();
+    test_assert(in.bytes().str() == "tag");
+    in.ref(t->about);
+    return Status();
+  }
+  void forEachRef(const Datablock &, const void *data, RefVisitor &v) const
+  {
+    v.visit(const_cast<Tag *>(static_cast<const Tag *>(data))->about);
+  }
+  static lbt::Struct<TagProvider> *defineBindings()
+  {
+    auto *st = new lbt::Struct<TagProvider>(
+        Known ? "fixture::TagProvider" : "fixture::LostTagProvider", sizeof(TagProvider));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("data"));
+    BIND_STRUCT_METHOD(st, serialize, MARGS("block", "data", "out"));
+    BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+    BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "data", "visitor"));
+    return st;
+  }
+};
+
+template <class P> void addBlockType(Runtime &rt, const char *name)
+{
+  const std::string impl = std::string(name) + "#provider";
+  test_assert((registerImpl<BlockProvider, P>(rt, impl).ok()));
+  Result<Owned<BlockProvider>> owned =
+      own<BlockProvider>(rt, impl, litestl::alloc::New<P>("fixture provider"));
+  BlockTypeInfo info;
+  info.name = name;
+  info.client = ClientId::of(kCoredccClient);
+  info.dataStruct = StructId::of(name);
+  test_assert(owned.ok() &&
+              rt.ext<BlockTypeRegistry>().add(info, std::move(owned).value()).ok());
+}
+
+template <class P> void addAttachmentType(Runtime &rt, const char *name)
+{
+  const std::string impl = std::string(name) + "#provider";
+  test_assert((registerImpl<AttachmentProvider, P>(rt, impl).ok()));
+  Result<Owned<AttachmentProvider>> owned =
+      own<AttachmentProvider>(rt, impl, litestl::alloc::New<P>("fixture provider"));
+  AttachmentTypeInfo info;
+  info.name = name;
+  info.payloadVersion = 3;
+  test_assert(owned.ok() &&
+              rt.ext<AttachmentTypeRegistry>().add(info, std::move(owned).value()).ok());
+}
+
+/* What the loading test knows: coredcc's scene types, fixture.Props and fixture.Tag. */
+struct World {
+  Runtime rt;
+  Library lib{&rt};
+  Context ctx{&rt, &lib, PointerRef()};
+
+  explicit World(bool generator = false)
+  {
+    test_assert(registerSceneTypes(rt).ok());
+    test_assert(rt.ext<ApiRegistry>().add(ApiStruct(kProps)).ok());
+    addBlockType<PropsProvider>(rt, kProps);
+    addAttachmentType<TagProvider<true>>(rt, kTag);
+    if (generator) {
+      addBlockType<LostProvider>(rt, kLost);
+      addAttachmentType<TagProvider<false>>(rt, kLostTag);
+    }
+    lib.setAuditRelations(true);
+  }
+  ~World()
+  {
+    test_assert(lib.validate().ok() && !rt.hasStickyError());
+  }
+  BlockHandle named(const char *name) const
+  {
+    BlockHandle found;
+    int n = 0;
+    lib.forEach([&](BlockHandle h, const Datablock &b) {
+      if (strcmp(b.name().c_str(), name) == 0) {
+        found = h;
+        n++;
+      }
+    });
+    test_assert(n == 1);
+    return found;
+  }
+  BlockId id(const char *name) const
+  {
+    const BlockHandle h = named(name);
+    return h ? lib.get(h)->id() : BlockId();
+  }
+  Object &object(const char *name) const
+  {
+    return *static_cast<Object *>(lib.get(named(name))->clientData());
+  }
+  Props &props(const char *name) const
+  {
+    return *static_cast<Props *>(lib.get(named(name))->clientData());
+  }
+  Bytes save() const
+  {
+    SaveReport report;
+    Result<Bytes> b = saveLibrary(lib, &report);
+    test_assert(b.ok() && report.issues.total == 0);
+    return b.ok() ? std::move(b).value() : Bytes();
+  }
+  LoadReport load(std::span<const uint8_t> bytes)
+  {
+    Result<LoadReport> r = loadLibrary(ctx, bytes);
+    if (!r.ok()) {
+      fprintf(stderr, "load: %s\n", r.status().message());
+    }
+    test_assert(r.ok());
+    return r.ok() ? std::move(r).value() : LoadReport();
+  }
+};
+
+bool sameSpan(std::span<const uint8_t> a, std::span<const uint8_t> b)
+{
+  return a.size() == b.size() && (a.empty() || memcmp(a.data(), b.data(), a.size()) == 0);
+}
+bool sameSpan(std::span<const uint8_t> a, const Bytes &b)
+{
+  return sameSpan(a, view(b));
+}
+
+/* The unknown extension field of `Extended`'s record: tag 7, not critical. */
+Bytes extensionField()
+{
+  BytesWriter w;
+  w.u32(7);
+  w.u32(4);
+  w.raw(std::span<const uint8_t>(reinterpret_cast<const uint8_t *>("F0ex"), 4));
+  return w.take();
+}
+
+/* ---- the generator ---- */
+
+void setProps(World &w, const char *name)
+{
+  Props &p = w.props(name);
+  const BlockId a = w.id("PropsA"), b = w.id("PropsB");
+  for (int i = 0; i < p.bag.size(); i++) {
+    const PropValue v = expected(name, p.bag.def(i).apiName().c_str(), a, b);
+    if (v.type() != PropValue::Type::Undefined) {
+      test_assert(p.refs.setAt(w.rt, p.bag, i, v).ok());
+    }
+  }
+}
+
+Bytes makeFixture()
+{
+  World w(true);
+  /* coredcc's own: a scene with three objects in a chain of parents, and one in no
+   * scene. */
+  Result<BlockHandle> scene = newScene(w.lib, "Scene");
+  test_assert(scene.ok());
+  BlockHandle prev;
+  for (const char *name : {"Root", "Child", "Grandchild", "Loose"}) {
+    Result<BlockHandle> o = newObject(w.lib, name, kTrsTransform);
+    test_assert(o.ok());
+    Object &obj = w.object(name);
+    for (int c = 0; c < obj.channels.size(); c++) {
+      obj.channels.set(c, obj.channels.get(c) + 0.5 * c + (prev ? 1 : 0));
+    }
+    if (strcmp(name, "Loose") == 0) {
+      w.lib.setFlag(*o, BlockFlags::FakeUser, true);
+      break;
+    }
+    if (prev) {
+      test_assert(w.lib.writeRef(obj.parent.cell(), w.lib.get(prev)->id()).ok());
+    }
+    test_assert(Scene::of(w.lib, *scene)->add(w.lib, *scene, *o).ok());
+    prev = *o;
+  }
+  /* fixture.Props, pointing at each other. */
+  for (const char *name : {"PropsA", "PropsB", "PropsEmpty"}) {
+    Result<BlockHandle> h = w.lib.create(
+        TypeId::of(kProps), name, litestl::alloc::New<Props>("fixture Props"));
+    test_assert(h.ok());
+    w.lib.setFlag(*h, BlockFlags::Root, true);
+  }
+  setProps(w, "PropsA");
+  setProps(w, "PropsB");
+  w.lib.noteRefsChanged();
+  /* Attachments: one of each kind. */
+  Tag *tag = litestl::alloc::New<Tag>("fixture Tag");
+  tag->value = 42;
+  tag->about.target = w.id("PropsA");
+  test_assert(w.lib.attach(w.named("Child"), TypeId::of(kTag), tag).ok());
+  Tag *lostTag = litestl::alloc::New<Tag>("fixture Tag");
+  lostTag->value = -7;
+  lostTag->about.target = w.id("Loose");
+  test_assert(w.lib.attach(w.named("PropsA"), TypeId::of(kLostTag), lostTag).ok());
+  /* A block whose type the loading test doesn't register. */
+  Lost *lost = litestl::alloc::New<Lost>("fixture Lost");
+  lost->about.target = w.id("Root");
+  Result<BlockHandle> lh = w.lib.create(TypeId::of(kLost), "Lost", lost);
+  test_assert(lh.ok());
+  w.lib.setFlag(*lh, BlockFlags::Root, true);
+  w.lib.noteRefsChanged();
+
+  /* A record with an extension field this build doesn't know, as a later build would
+   * write it: appended from a file made by hand, with a payload this build wrote. */
+  Library scratch(&w.rt);
+  Props *ext = litestl::alloc::New<Props>("fixture Props");
+  Result<BlockHandle> eh = scratch.create(TypeId::of(kProps), "x", ext);
+  test_assert(eh.ok());
+  test_assert(ext->bag.set("label", expected("Extended", "label", {}, {})).ok());
+  test_assert(ext->bag.set("on", expected("Extended", "on", {}, {})).ok());
+  Result<BlockPayload> payload = writePayload(scratch, *eh);
+  test_assert(payload.ok() && payload->refs.size() == 0);
+  RawFile raw;
+  raw.names = {"coredcc", kProps};
+  RawRecord rec;
+  rec.name = "Extended";
+  rec.blob = 1;
+  const Bytes field = extensionField();
+  rec.extension.assign(reinterpret_cast<const char *>(field.data()),
+                       size_t(field.size()));
+  raw.records.push_back(rec);
+  raw.blobs.push_back(payload->bytes);
+  Result<AppendResult> appended = detail::appendLibrary(w.lib, view(raw.file()), {});
+  test_assert(appended.ok() && appended->report.issues.total == 0);
+  return w.save();
+}
+
+/* ---- checking ---- */
+
+bool sameValue(const PropValue &got,
+               const PropValue &want,
+               const char *block,
+               const char *field)
+{
+  if (got == want) {
+    return true;
+  }
+  fprintf(stderr, "%s.%s isn't what the fixture holds\n", block, field);
+  return false;
+}
+
+/* Every block of the fixture, as `w` loaded it. */
+void checkFixture(World &w, const LoadReport &report)
+{
+  test_assert(report.records == 10 && w.lib.size() == 10);
+  test_assert(report.missingType == 1 && report.missingBlock == 0);
+  /* The two types the test doesn't register, and nothing else. */
+  const std::string issues = issueText(report.issues);
+  test_assert(report.issues.total == 2 &&
+              has(issues, "Lost: no block type 'fixture.Lost'") &&
+              has(issues, "PropsA: attachment 'fixture.LostTag'"));
+  const std::pair<const char *, const char *> blocks[] = {
+      {"Scene", kSceneType},
+      {"Root", kObjectType},
+      {"Child", kObjectType},
+      {"Grandchild", kObjectType},
+      {"Loose", kObjectType},
+      {"PropsA", kProps},
+      {"PropsB", kProps},
+      {"PropsEmpty", kProps},
+      {"Extended", kProps},
+  };
+  test_assert(std::size(blocks) + 1 == size_t(w.lib.size())); /* and the placeholder */
+  for (const auto &[name, type] : blocks) {
+    const Datablock *b = w.lib.get(w.named(name));
+    test_assert(b && b->state() == BlockState::Live && b->type() == TypeId::of(type));
+  }
+
+  /* The scene and its objects. */
+  const Scene *scene = Scene::of(w.lib, w.named("Scene"));
+  test_assert(scene && w.lib.get(w.named("Scene"))->hasFlag(BlockFlags::Root));
+  const char *const inScene[] = {"Root", "Child", "Grandchild"};
+  test_assert(scene->cells().size() == 3);
+  for (int i = 0; i < 3 && i < int(scene->cells().size()); i++) {
+    test_assert(scene->cells()[i].target == w.id(inScene[i]));
+  }
+  test_assert(w.object("Root").parent.target().isNull());
+  test_assert(w.object("Child").parent.target() == w.id("Root"));
+  test_assert(w.object("Grandchild").parent.target() == w.id("Child"));
+  test_assert(w.object("Loose").parent.target().isNull());
+  test_assert(w.lib.get(w.named("Loose"))->hasFlag(BlockFlags::FakeUser));
+  for (const char *name : {"Root", "Child", "Grandchild", "Loose"}) {
+    const Object &o = w.object(name);
+    test_assert(strcmp(o.transformType().c_str(), kTrsTransform) == 0);
+    test_assert(o.channels.size() > 0 && o.unreadFields().empty() && o.unread().empty());
+  }
+  /* Channel 1 is a location's y, made 0.5 + 1 for all but the first object. */
+  test_assert(w.object("Root").channels.get(1) == 0.5);
+  test_assert(w.object("Child").channels.get(1) == 1.5);
+
+  /* The bags: every value, and which are unset. */
+  const BlockId a = w.id("PropsA"), b = w.id("PropsB");
+  for (const char *name : kPropsBlocks) {
+    const Props &p = w.props(name);
+    test_assert(p.bag.size() == 17 && p.unread.size() == 0);
+    for (int i = 0; i < p.bag.size(); i++) {
+      const char *field = p.bag.def(i).apiName().c_str();
+      const PropValue want = expected(name, field, a, b);
+      const bool set = want.type() != PropValue::Type::Undefined;
+      test_assert(p.refs.isSet(p.bag, i) == set);
+      test_assert(!set || sameValue(p.refs.value(p.bag, i), want, name, field));
+    }
+  }
+  test_assert(w.props("PropsA").refs.find("next")->target == b);
+  test_assert(w.props("PropsB").refs.find("next")->target == a);
+  test_assert(w.props("PropsA").refs.cellCount("others") == 2);
+
+  /* The attachment that loads, and the one that stays opaque. */
+  const Tag *tag =
+      static_cast<const Tag *>(w.lib.attachment(w.named("Child"), TypeId::of(kTag)));
+  test_assert(tag && tag->value == 42 && tag->about.target == a);
+  int opaque = 0;
+  w.lib.forEachOpaqueAttachment(w.named("PropsA"), [&](const OpaqueAttachment &o) {
+    opaque++;
+    test_assert(strcmp(o.typeName.c_str(), kLostTag) == 0 && o.payload.version == 3);
+    BytesReader in({o.payload.bytes.data(), size_t(o.payload.bytes.size())});
+    test_assert(in.i32() == -7 && in.str() == "lost tag" && in.u32() == 0 && in.atEnd());
+    test_assert(o.payload.refs.size() == 1 && o.payload.refs[0].target == w.id("Loose"));
+  });
+  test_assert(opaque == 1);
+
+  /* The placeholder. */
+  const Datablock *lost = w.lib.get(w.named("Lost"));
+  test_assert(lost->state() == BlockState::Placeholder &&
+              lost->placeholderReason() == PlaceholderReason::MissingType);
+  test_assert(strcmp(lost->placeholderType().c_str(), kLost) == 0);
+  const BlockPayload &lp = lost->placeholderData();
+  test_assert(lp.version == 1 && lp.bytes.size() == sizeof(kLostBytes) + 4);
+  test_assert(memcmp(lp.bytes.data(), kLostBytes, sizeof(kLostBytes)) == 0);
+  test_assert(lp.refs.size() == 1 && lp.refs[0].target == w.id("Root") &&
+              lp.refs[0].kind == RefKind::Strong);
+
+  /* The extension field, kept. */
+  test_assert(
+      sameSpan(w.lib.get(w.named("Extended"))->fileExtension(), extensionField()));
+}
+
+/* The same blocks in both, compared field by field, without the writer. */
+void checkSame(const World &x, const World &y)
+{
+  test_assert(x.lib.size() == y.lib.size());
+  x.lib.forEach([&](BlockHandle hx, const Datablock &a) {
+    const BlockHandle hy = y.lib.find(a.id());
+    test_assert(hy);
+    if (!hy) {
+      return;
+    }
+    const Datablock &b = *y.lib.get(hy);
+    test_assert(strcmp(a.name().c_str(), b.name().c_str()) == 0 && a.type() == b.type() &&
+                a.flags() == b.flags() && a.state() == b.state());
+    test_assert(sameSpan(a.fileExtension(), b.fileExtension()) &&
+                sameSpan(a.fileExtension(), extensionField()) ==
+                    (strcmp(a.name().c_str(), "Extended") == 0));
+    if (a.state() == BlockState::Placeholder) {
+      test_assert(strcmp(a.placeholderType().c_str(), b.placeholderType().c_str()) == 0 &&
+                  samePayload(a.placeholderData(), b.placeholderData()));
+    } else if (a.type() == TypeId::of(kProps)) {
+      const Props &p = *static_cast<const Props *>(a.clientData());
+      const Props &q = *static_cast<const Props *>(b.clientData());
+      for (int i = 0; i < p.bag.size(); i++) {
+        test_assert(p.refs.isSet(p.bag, i) == q.refs.isSet(q.bag, i) &&
+                    p.refs.value(p.bag, i) == q.refs.value(q.bag, i));
+      }
+    } else if (a.type() == TypeId::of(kObjectType)) {
+      const Object &p = *static_cast<const Object *>(a.clientData());
+      const Object &q = *static_cast<const Object *>(b.clientData());
+      test_assert(p.parent.target() == q.parent.target() &&
+                  p.channels.size() == q.channels.size());
+      for (int c = 0; c < p.channels.size(); c++) {
+        test_assert(p.channels.get(c) == q.channels.get(c));
+      }
+    } else if (a.type() == TypeId::of(kSceneType)) {
+      const Scene &p = *Scene::of(x.lib, hx);
+      const Scene &q = *Scene::of(y.lib, hy);
+      test_assert(sameCells(p.cells(), q.cells()));
+    }
+    const Tag *t = static_cast<const Tag *>(x.lib.attachment(hx, TypeId::of(kTag)));
+    const Tag *u = static_cast<const Tag *>(y.lib.attachment(hy, TypeId::of(kTag)));
+    test_assert(!t == !u &&
+                (!t || (t->value == u->value && sameCell(t->about, u->about))));
+    int opaque = 0;
+    x.lib.forEachOpaqueAttachment(hx, [&](const OpaqueAttachment &o) {
+      y.lib.forEachOpaqueAttachment(hy, [&](const OpaqueAttachment &p) {
+        opaque += strcmp(o.typeName.c_str(), p.typeName.c_str()) == 0 &&
+                  samePayload(o.payload, p.payload);
+      });
+      opaque--;
+    });
+    test_assert(opaque == 0);
+  });
+}
+
+void test_fixture_is_version_1()
+{
+  BytesReader in({kFixture, sizeof(kFixture)});
+  for (uint8_t m : detail::libio::kMagic) {
+    test_assert(in.u8() == m);
+  }
+  test_assert(in.u32() == 1 && in.u32() == 1);
+}
+
+void test_load_fixture()
+{
+  World w;
+  checkFixture(w, w.load({kFixture, sizeof(kFixture)}));
+}
+
+void test_save_and_load_again()
+{
+  World first;
+  first.load({kFixture, sizeof(kFixture)});
+  const Bytes saved = first.save();
+  World second;
+  checkFixture(second, second.load(view(saved)));
+  checkSame(first, second);
+  test_assert(sameBytes(saved, second.save()));
+}
+
+/* The generator: makes the fixture, checks it as the test does, and writes it. */
+bool writeFixture(const char *path)
+{
+  const Bytes bytes = makeFixture();
+  if (bytes.size() < 12 || bytes[8] != 1 || bytes[9] || bytes[10] || bytes[11]) {
+    fprintf(stderr, "this build doesn't write version 1, which the fixture must be\n");
+    return false;
+  }
+  World check;
+  checkFixture(check, check.load(view(bytes)));
+  FILE *f = fopen(path, "wb");
+  bool ok = f && fwrite(bytes.data(), 1, size_t(bytes.size()), f) == size_t(bytes.size());
+  ok = f && fclose(f) == 0 && ok;
+  printf("%s %zu bytes to %s\n",
+         ok ? "wrote" : "couldn't write",
+         size_t(bytes.size()),
+         path);
+  return ok;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+  if (argc == 3 && strcmp(argv[1], "--write") == 0) {
+    const bool ok = writeFixture(argv[2]);
+    return test_end() == 0 && ok ? 0 : 1;
+  }
+  test_fixture_is_version_1();
+  test_load_fixture();
+  test_save_and_load_again();
+  return test_end();
+}
