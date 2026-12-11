@@ -82,41 +82,21 @@ coredcc adds one global of its own, in N-API addons only:
   decompressed payloads, and the entries that providers read through `BlockReader`. Other memory
   that providers allocate in `deserialize` is theirs to bound.
 - **File format version 2** (`lib/io/format.h`): a block's or an attachment's payload may carry a
-  schema, the litestl record type of its bytes (`BlockPayload::schema`). A file keeps each distinct
-  schema once, in its `SCHM` chunk.
-  - A file without a schema can still be read by a build that knows only version 1. A file with one
-    can't: such a build refuses it as Unsupported.
-  - **A provider writes one with `BlockWriter::fields`** (`lib/field_layout.h`). It keeps a
-    `FieldLayout`, made once from its Runtime and its defs, changes `out.bag` and `in.bag` to
-    `out.fields` and `in.fields`, and raises its `payloadVersion`. `in.fields` still reads the
-    payloads of named entries it wrote before. Fields are then the payload's only content, and
-    `in.fields` its only read.
-  - **A provider without a bag per block** (a table of C++ fields) gives a `FieldView` in place of the
-    bag and its `BagRefs`.
-  - A load reads a payload whose schema is the layout's own by index. Any other (a file of a build
-    whose defs differ) takes litestl's `matchFields`, whose answer the Library keeps for the rest of
-    that load or append.
-  - Files of fields are about half the size of named entries, save faster and load as fast. A provider
-    with C++ members and a view loads several times faster than one with a bag per block. A5's
-    "F2 results" has the numbers.
-  - **A renamed field, for a type without migrators:** `layout.formerly("roughness", "rough")`, after
-    `FieldLayout::make`. Files that say `rough` then load into `roughness`, from either payload shape,
-    and the next save writes `roughness`. Check `layout.status()` once: a refused former name makes
-    `fields()` fail.
-  - **A type that has migrators renames in a migrator** (`renameField`) of the version that renamed
-    the field. Former names apply only after the whole chain, so a later migrator wouldn't see the
-    field by its new name.
-  - **Changes a rename can't say** (a field split, a unit changed, a field inside a struct value
-    renamed) go in a migrator: raise `payloadVersion`, and register one function per older version
-    with `rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1, fn)` (an attachment
-    type's with `TypeNameKind::Attachment`), in the kit's registration function. The library runs
-    them in order on each older payload that `in.fields` reads. `docs/values.md` ("In files") says
-    what a migrator sees and may do.
-  - **A migrator's input is untrusted:** a file can state an older version than its fields are. A
-    migrator checks what it reads and returns an error rather than assume a shape; `setField`,
-    `removeField` and `renameField` answer an error, never assert.
-  - Once a type has migrators, every older version it should still read needs one, even one that
-    changes nothing: a payload whose chain has a gap stays a placeholder with an issue.
+  schema, and a file keeps each distinct schema once. A file without one is still read by a build that
+  knows only version 1; a file with one isn't (Unsupported, "needs a newer build").
+  [schemas.md](schemas.md) has the format, what each build reads, and the detail of the next three points.
+  - **To write a type's payloads as fields of a schema** (names once per file, migrators, readable without
+    the kit): keep a `FieldLayout`, change `out.bag` and `in.bag` to `out.fields` and `in.fields` (or give
+    a `FieldView` when there is no bag per block), and raise the type's `payloadVersion`. `in.fields`
+    still reads the named entries the type wrote before. Fields are then the payload's only content.
+  - **A renamed field:** a type without migrators calls `layout.formerly("roughness", "rough")` after
+    `FieldLayout::make` and checks `layout.status()`. A type that has migrators renames in the migrator of
+    the version that renamed the field (`renameField`): former names apply only after the whole chain.
+  - **Changes a rename can't say** (a split field, a new unit, a field inside a struct value) go in a
+    migrator, one per older version, registered with
+    `rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1, fn)` in the kit's registration
+    function. Its input is untrusted. Once a type has one, every older version it should still read needs
+    one, even one that changes nothing.
 - A load isn't undoable and needs a library without records: clear the history first.
   `resolvePlaceholders` isn't undoable either: clear the history before it too.
 - `appendLibrary` adds a file's blocks to a library that has some, with new ids. `appendUndo` is the
@@ -128,34 +108,19 @@ coredcc adds one global of its own, in N-API addons only:
   data, which keeps them until then. A command that does it uses `CreatedBlocks`, whose undo
   makes the record a missing one again.
 - A type that was registered after a load reads its blocks with `resolvePlaceholders`.
-- **Custom properties are saved** (A5 stage U2), on any block whose struct has `custom`, a Transient
-  block's record included. A host that registers its own `coredcc.CustomProperties` provider no longer
-  can: the type is coredcc's. Fields a newer build wrote and this one can't read are kept and written back;
-  `docs/custom-properties.md` ("In files") says what stays unread and what stays opaque. A build from
-  before U2 keeps the attachment of such a file opaque, with an issue, and writes it back unchanged.
-  - **Data that differs per block goes in a property's value, never in its default.** A definition is
-    shared by every block whose set is the same, and the default is part of it: a default of each block's
-    own makes a set and a file schema per block (about 8.5 KB each for 5 definitions, and a load about
-    five times slower).
-- **Which kit a type comes from** (A5 stage F4): a save writes a `KITS` chunk naming, for each block
-  and attachment type it writes whose owner isn't `core`, that kit's id and version. A type of no kit,
-  or of `core`, is left out, and a file of only those has no KITS, byte for byte as before.
-  - It isn't critical: a version 2 build from before it loads the file with an issue ("a chunk 'KITS'
-    this build doesn't know"). A damaged one is an issue too, and the file loads without it.
-  - A load keeps what it says in `Library::fileKits()`, and a save writes it again for placeholders,
-    so a file passed through a build without the kit still names it.
-  - The message of a block or attachment left unread names the kit: "(from the kit 'acme', version 3,
-    which isn't loaded)", or "..., of which version 1 is loaded".
-  - `lib/read_fields.h` reads such a placeholder's fields and their defs (`values.md`, "Defs as
-    data").
+- **Custom properties are saved,** on any block whose struct has `custom`, a Transient block's record
+  included. `coredcc.CustomProperties` is coredcc's type, so a host can't register a provider for it.
+  - **Data that differs per block goes in a property's value, never in its default.** A default is part of
+    the definition, and blocks share definitions: a default of each block's own makes a set and a file
+    schema per block (about 8.5 KB each for 5 definitions, and a load about five times slower).
+    [custom-properties.md](custom-properties.md), "In files", has the rest.
+- **Kits in files:** a save names in a `KITS` chunk the kit and version of each block and attachment type
+  it writes whose owner isn't `core`. A load without that kit keeps its blocks as placeholders whose
+  messages name it; their fields can be read without the kit (`lib/read_fields.h`), and adding the kit and
+  calling `resolvePlaceholders` reads them for real ([schemas.md](schemas.md)).
 - **From TypeScript:** `saveLibrary`, `loadLibrary` and `appendLibrary` (`bind/ts/library.ts`). Block and
-  attachment providers can't be written in TS.
-  - `listPlaceholders(ctx)` lists the blocks whose type, or an attachment's, isn't registered, with the
-    kit each needs: the first 10,000, with `truncated` true when there were more.
-  - `readFields(ctx, block)` and `fieldDefs(ctx, block)` read a payload's fields and defs without its
-    provider. `readFields` gives `{fields, typed}`: `typed[name]` is false for a value as stored (an
-    Int, Float, String, array or object), not as its def takes it. A static Enum arrives as its number,
-    a dynamic one (items a hook adds) as its key.
+  attachment providers can't be written in TS. `listPlaceholders`, `readFields` and `fieldDefs` list and
+  read placeholders ([schemas.md](schemas.md), "Reading without the kit").
 - **Several libraries** can share an executor and a history. A command is undone through a Context of
   the library it was done in; through another one, or when its library is gone, the undo fails.
 
