@@ -151,23 +151,73 @@ static void test_every_kind()
   }
 }
 
-/* Flags with bits no item names, and an enum value with no item: written beside the items
- * and kept, through a view, which writes what it is given. */
+namespace {
+
+/* A view of one field, `bits`, holding what it is given: the layout is {X 1, Y 4}. */
+class BitsView final : public FieldView {
+public:
+  PropValue value;
+  int count() const override
+  {
+    return 1;
+  }
+  bool isSet(int) const override
+  {
+    return !value.isUndefined();
+  }
+  PropValue stored(int) const override
+  {
+    return value;
+  }
+  std::span<const RefCell> cells(int) const override
+  {
+    return {};
+  }
+  bool set(int, const PropValue &v) override
+  {
+    value = v;
+    return true;
+  }
+};
+
+Vector<PropertyDef> bitsDefs(bool newer)
+{
+  PropertyDef bits = PropertyDef::flagsProp("bits").item("X", 1).item("Y", 4);
+  if (newer) {
+    bits.item("Z", 2).item("W", 64);
+  }
+  Vector<PropertyDef> d;
+  d.append(bits);
+  return d;
+}
+
+} // namespace
+
+/* Flags with bits no item names: a view writes what it is given, and the bits are written
+ * beside the items, so a build whose def names them reads them all. */
 static void test_itemless_values()
 {
   FldWorld w;
-  const BlockHandle h = w.make("h");
-  Fld &f = w.f(h);
-  f.bag.set("bits", PropValue::ofFlags(1 | 2 | 64)).ignore();
-  w.fld.write = Shape::View;
-  w.fld.read = Shape::View;
-  Result<BlockHandle> back = w.through(h, "back");
-  test_assert(back.ok());
-  const PropValue bits = w.get(*back, "bits");
-  /* The bag keeps flags whose bits have no item, or it refused them both times. */
-  test_assert(bits == w.get(h, "bits"));
-  if (w.isSet(h, "bits")) {
-    test_assert(bits.asFlags() == (1 | 2 | 64));
+  const FieldLayout older = layoutOf(w.rt, bitsDefs(false));
+  const FieldLayout newer = layoutOf(w.rt, bitsDefs(true));
+  BitsView out;
+  out.value = PropValue::ofFlags(1 | 2 | 64);
+  BlockWriter writer(w.lib);
+  writer.fields(older, out);
+  Result<BlockPayload> p = detail::PayloadAccess::take(writer, 2);
+  test_assert(p.ok());
+  for (const FieldLayout *l : {&older, &newer}) {
+    BlockReader reader(w.lib, *p);
+    BitsView in;
+    Vector<BlockEntry> unread;
+    reader.fields(*l, in, unread);
+    test_assert(reader.finished().ok());
+    if (l == &newer) {
+      test_assert(in.value == PropValue::ofFlags(1 | 2 | 64) && unread.size() == 0);
+    } else {
+      /* This def wouldn't take them: unread, whole. */
+      test_assert(in.value.isUndefined() && unread.size() == 1);
+    }
   }
 }
 
@@ -194,6 +244,15 @@ static void test_entries_through_fields()
     Result<BlockHandle> again = w.through(*back, "again", &q);
     test_assert(again.ok() && q.schema && sameFields(w, h, *again));
     test_assert(w.f(*again).unread.size() == 1 && w.f(*again).unread[0].refs[0].target == w.id(a));
+    /* A build with a def for it, of no target, gets the pointer with its type. */
+    const FieldLayout before = w.fld.layout;
+    Vector<PropertyDef> withGone = everyKind();
+    withGone.append(PropertyDef::pointerProp("gone", StructId()).access(PropAccess::Optional));
+    w.fld.layout = layoutOf(w.rt, std::move(withGone));
+    Result<BlockHandle> typed = w.lib.create(kFld, "typed", nullptr);
+    test_assert(typed.ok() && readPayload(w.lib, *typed, q).ok());
+    test_assert(w.get(*typed, "gone") == pointerTo(w.id(a)) && w.f(*typed).unread.size() == 0);
+    w.fld.layout = before;
     w.fld.write = Shape::Entries;
   }
   /* A name twice among entries: the last the def takes stands. */
@@ -281,6 +340,14 @@ static void test_forgives()
   Result<BlockHandle> rn = w.lib.create(kFld, "rn", nullptr);
   test_assert(readPayload(w.lib, *rn, *p).ok());
   test_assert(w.get(*rn, "mode") == PropValue::ofEnum(2) && w.f(*rn).unread.size() == 0);
+  /* A dynamic def's value is stored as its key: an item renumbered at run time still loads. */
+  Vector<PropertyDef> moved = without("kind");
+  moved.append(PropertyDef::enumProp("kind").item("BASE", 0).dynamic(
+      [](PropertyDef &def, const void *) { def.item("RUN", 8); }));
+  w.fld.layout = layoutOf(w.rt, std::move(moved));
+  Result<BlockHandle> mv = w.lib.create(kFld, "mv", nullptr);
+  test_assert(readPayload(w.lib, *mv, *p).ok());
+  test_assert(w.get(*mv, "kind") == PropValue::ofEnum(8) && w.f(*mv).unread.size() == 0);
   /* A key the program no longer has: unread. */
   Vector<PropertyDef> fewer = without("mode");
   fewer.append(PropertyDef::enumProp("mode").item("A", 0).item("B", 1));

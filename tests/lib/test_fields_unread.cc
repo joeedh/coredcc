@@ -217,7 +217,13 @@ static void test_two_schemas()
   w.root(y);
   w.f(x).unread.append(entryOf("old", pointerTo(w.id(a))));
   w.f(y).unread.append(entryOf("older", PropValue::ofInt(3)));
+  w.f(y).unread.append(entryOf("oldest", PropValue::ofString("s")));
   w.lib.noteRefsChanged();
+  /* Their fields sit at other indices in the two schemas: each needs its own mapping. */
+  w.set(x, "count", PropValue::ofInt(10));
+  w.set(x, "label", PropValue::ofString("x"));
+  w.set(y, "count", PropValue::ofInt(20));
+  w.set(y, "label", PropValue::ofString("y"));
   Result<BlockPayload> px = writePayload(w.lib, x), py = writePayload(w.lib, y);
   test_assert(px.ok() && py.ok() && !sameSchema(px->schema, py->schema));
   test_assert(!sameSchema(px->schema, w.fld.layout.schema()));
@@ -225,6 +231,11 @@ static void test_two_schemas()
   test_assert(unreadOf(*r, r->lib.find(w.id(x)), "old")->refs[0].target == w.id(a));
   /* Read from a schema, an unread field is kept as its bytes, not as a value. */
   test_assert(unreadOf(*r, r->lib.find(w.id(y)), "older")->unknownTag == kKeptFieldTag);
+  for (const BlockHandle h : {x, y}) {
+    const BlockHandle rh = r->lib.find(w.id(h));
+    test_assert(r->get(rh, "count") == w.get(h, "count") &&
+                r->get(rh, "label") == w.get(h, "label"));
+  }
   /* Saved again, the same bytes. */
   test_assert(sameBytes(w.save(), r->save()));
 }
