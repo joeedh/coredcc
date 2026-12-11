@@ -31,7 +31,8 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
 - **Commands** (all three undoable and `RerunSafe`, so a script command may run them):
   - `core.customProperty.add(block, name, kind, …)`. `kind` is `BOOL` … `BYTES`, `LIST` with `itemKind`, or
     `POINTER`. A `POINTER`, or a `LIST` whose `itemKind` is `POINTER`, needs `target`, the name of a
-    registered struct (`"coredcc.Object"`), and takes no `default`.
+    registered struct that a block type's data struct is or inherits from (`"coredcc.Object"`,
+    `"coredcc.SceneObject"`), and takes no `default`.
     The rest is optional: `uiName`, `description`, `subtype`, `optional`, `min`, `max`, `softMin`, `softMax`,
     `step`, `unit`, `items` (the keys of an ENUM or FLAGS, valued 0, 1, 2 … or 1, 2, 4 …) and `default`, a
     literal of the property as text (`0.5`, `(1, 0, 0)`, `HIGH`, `"A|B"`, `[1, 2]`). None of these inputs is
@@ -69,7 +70,7 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
 - A set owns its `FieldLayout` (`lib/field_layout.h`), so its payload schema too. Blocks that share a set
   share the schema, and a save writes it once.
 - Per block: the attachment (a pointer to the set, one slot of 56 bytes per property, and a pointer to the
-  fields kept unread). One with 5 scalar properties is 384 bytes (`test_scene_custom`, "test_memory").
+  fields kept unread). One with 5 scalar properties is 400 bytes (`test_scene_custom`, "test_memory").
 - Per set: the layout's definitions (680 bytes each), its schema, and its table entries; the pointer-type
   schema a layout keeps is one per Runtime. With 5 definitions a set costs about 8.5 KB.
 - **A definition is shared by every block that has the same set, and a default is part of the
@@ -130,8 +131,12 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
 - **Two views.** `value` reads the live view: a pointer to a block that isn't Live, or that isn't of the
   target struct (a file can name one), reads null (an absent item in a list). The stored view
   (`CustomProperties::stored`, `getStoredValue`) keeps every link, and a file writes it.
-- **Writes** refuse a block of another struct (TypeMismatch), a block this Library doesn't have, and for a
-  single pointer a struct that isn't a block's root.
+- **A list's live view is kept** (`Data::liveViews`) until the Library's epoch moves or the slot is
+  written, so a read of `xs[0]` or `xs.length` doesn't check all 100,000 items each time (0.8 us against
+  6.3 ms). The first read after any change to the Library's blocks or references makes it again, in
+  O(items). A target that reads absent keeps its place: `length` counts it.
+- **Writes** refuse a block of another struct (TypeMismatch), a block this Library doesn't have, and a
+  struct that isn't a block's root (a custom property item), a list's item as a single pointer.
 - **A path through a single pointer** works: `custom["x"].value.transform.location` is read, written with
   undo, watched and used in a layout. `value` is a Pointer member to any block
   (`PointerAccessor::anyBlock`, see [embedding.md](embedding.md)); a static check of a path through it says
@@ -139,19 +144,20 @@ Since stage U2 the attachment is saved with its block, so custom properties surv
 - **A path doesn't continue past a pointer in a list** (`value[0].name` is InvalidArgument): that is the
   datapath's rule for any value. `value[0]` reads and writes the item.
 - **Undo of a single pointer** goes through the cell (`PointerAccessor::cell`), so it puts back a link to a
-  block deleted since. A list's undo keeps the stored view, so its first write's undo leaves the list set to
-  `[]`, not unset (they read the same).
+  block deleted since. A list's goes through `save`, which keeps its stored view, or that it was unset: a
+  first write undone leaves it unset, as other lists, and puts back links to blocks deleted since.
 - **`remove`** keeps the removed slot's cells in its undo step and pins the blocks they name, so a target
   deleted after the remove comes back with both undos.
 - **Files:** each pointer has its row in the payload's ref table. A load checks that the rows are in step
   with the pointers; out of step, the attachment stays opaque. A row naming no block reads null. A pointer
   whose type disagrees with the definition's target leaves that field unread. A target struct this Runtime
   doesn't register is kept: the property reads null and refuses writes until it is registered, and a save
-  writes its name back. A build before U3 keeps a pointer field unread, with its rows as references, and
+  writes its name back. So is a registered target that no block type's struct is (`add` refuses one): it
+  reads null and refuses writes. A build before U3 keeps a pointer field unread, with its rows as references, and
   writes it back.
 - **Memory** (`node tools/bench.mjs custom -- --only pointers`): `CustomProperties::byteSize` of an
-  attachment with one pointer set is 496 bytes (one Float: 112); with a list of 8 set, 3352 bytes (8 Floats:
-  728).
+  attachment with one pointer set is 504 bytes (one Float: 120); with a list of 8 set, 3360 bytes (8 Floats:
+  736).
 
 ## What listeners hear
 

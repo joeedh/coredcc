@@ -1693,7 +1693,9 @@ their schemas are gone.
     Catalog: `targets: []`; TS: target `unknown`. `fromContext`: an input can't be derived from it
     (refused with a message of its own).
   - Pointer definitions are always Optional and take no default. `add` refuses a target that isn't
-    registered (NotFound); a file may keep one, which reads null and refuses writes.
+    registered (NotFound), and one that no block type's data struct is or inherits from
+    (InvalidArgument, "a custom pointer names a block"). A file may keep either: the property reads
+    null and refuses writes.
   - `kind` keys: LIST 12, POINTER 13 (`kPointerKindKey`); `itemKind` POINTER 7.
   - The live view drops a target that isn't Live or isn't of the target struct (checked lazily, so a file
     naming a wrong struct loads and reads null); the stored view keeps it, and a save writes it.
@@ -1701,25 +1703,41 @@ their schemas are gone.
     the Library doesn't have (refused).
   - A path doesn't continue past a pointer inside a list (`value[0].name`, InvalidArgument): the
     datapath's existing rule for values. Only the single pointer is walked through.
-  - A list's first write, undone, leaves it set to `[]`, not unset: its undo keeps the stored view (the
-    registry takes `getStored` or `save`, not both). They read the same.
+  - A list's undo goes through `save`, which keeps the stored view or "unset", so a first write undone
+    leaves the list unset, as other lists. The registry now takes `getStored` and `save` together (it
+    refused both before; see "Review" below).
   - `remove` keeps the slot's cells in the step and pins the blocks they name (`DefsCommand::pins`).
 - **Sizes (clang Debug):** `PointerAccessor` 360 → 368 and `ApiMember` 2000 → 2008 (heap, one per
-  member). Unchanged: `PropertyDef` 680, `PropertyBag` 3200, `ResolvedPath` 936, `Context` 496; no
-  resolver or executor frame grew.
+  member); `custom::Data` 8 bytes more (`liveViews`, after the review). Unchanged: `PropertyDef` 680,
+  `PropertyBag` 3200, `ResolvedPath` 936, `Context` 496.
+- **Frames** (bytes; clang-cl `/Od` with `/clang:-fstack-usage`, the Debug flags, see `docs/debugging.md`).
+  The first version of U3 grew five of them, which the review found; the any-block work now sits in
+  helpers that are never inlined (`Walk::enterBlock` 488, `addressOfBlock` 776, `setBlockPointer` 280,
+  `checkAnyBlock` 280), called only for an any-block pointer:
+
+  | Function | master `ed46752` | U3 before the review | now |
+  |---|---|---|---|
+  | `walkPath` | 13,144 | 13,160 | 13,144 |
+  | `resolve(Context&, const StableRef&)` | 4,760 | 4,776 | 4,760 |
+  | `Walk::enter` | 920 | 1,096 | 920 |
+  | `setPointer` | 1,624 | 1,784 | 1,624 |
+  | `valueAt` | 1,752 | 1,784 | 1,752 |
 - **Numbers** (`node tools/bench.mjs custom -- --only pointers`, 10,000 objects, 2,000 reps, release):
   - heap a object (litestl heap; `CustomProperties::byteSize` in brackets): one pointer 311 (496), a list
     of 8 pointers 3,679 (3,352); for scale one Float 311 (112), a list of 8 Floats 1,119 (728). The
     litestl heap doesn't count the std-heap parts (`Data::cells`, the `RefCells` object).
-  - a write: custom pointer 1.8 us, `parent` 1.2-1.3 us (median).
-  - a resolve: `custom["p"].value.transform.location` 1.1 us, `parent.transform.location` 0.5 us.
+  - a write: custom pointer 1.8-1.9 us, `parent` 1.2-1.3 us (median).
+  - a resolve: `custom["p"].value.transform.location` 1.1-1.2 us, `parent.transform.location` 0.5-0.6 us.
+  - a read of `xs[0]` and of `xs.length` on a list of 100,000 pointers: 6,350 us each before the
+    review, 0.8 and 0.7 us after (the kept live view). The heap figures above are from before; after,
+    each attachment is 8 bytes more (one pointer 319 (504), a list of 8 3,687 (3,360)).
   - 100,000 items in a list written, saved, loaded, removed and put back: about 0.47 s (Debug); 100,000
     writes of one pointer: about 1.5 s (Debug).
 - **Tests changed:** `test_scene_custom` (a pointer was Unsupported; now a pointer that isn't Optional is
   refused); `test_scene_custom_newer` (its unread pointer now names no target struct: one that does is a
   property since U3); `optional_inventory.txt` regenerated (the new input, item and member).
-- **Not done:** the payload damage test runs for the list only; the any-block member has one user
-  (`CustomPointer`); a list's items can't be walked through.
+- **Not done:** the any-block member has one user (`CustomPointer`); a list's items can't be walked
+  through.
 - **Planted (19, one at a time, each reverted):** each caught by `test_scene_custom_pointer` (P),
   `_pointer_io` (IO), `_pointer_list` (L) or `test_scene_custom` (C): a self-pointer path not restarting
   (P); `checkAnyBlock` accepting any struct (P, IO); the live view keeping a wrong-struct target (IO); `set`
@@ -1730,3 +1748,40 @@ their schemas are gone.
   IO); a list's live view keeping wrong-struct items (IO); `remove` pinning nothing (P, L); a write taking a
   struct that isn't a block's root (P, after a test was added for it). A live view keeping a deleted
   single target isn't observable: the getter's `blockRootOf` also needs the block Live.
+- **Review.** An independent review found a bug, a false claim and a regression. Each fix's test was
+  written first and seen to fail against the code before it.
+  - A list of pointers took a target that no block's struct is (`coredcc.CustomProperty`), took items that
+    weren't a block's root, and read them back as absent. Now `checkTarget` (`add`, C++ and command)
+    refuses such a target for both kinds, and a list's write refuses an item that isn't a block's root,
+    as the single pointer does. Such a definition from a file stays a property: it reads absent and
+    refuses every write (`test_non_block_target`).
+  - "No resolver frame grew" was false; the table above replaces it. Not checked by a test: measuring
+    needs clang's `-fstack-usage`; `docs/debugging.md` says how.
+  - A list's first write, undone, left it set to `[]`. Now the member gives `save` beside `getStored`,
+    and the registry takes both: undo uses `save`'s restore (the stored view, or unset), and
+    `getStored` still names the blocks undo pins. No other member had both, so no other undo changed.
+    `test_command_kept_pointers` expected "both" refused and now expects it taken.
+  - Design point: `Data::live` checked every item's struct on each read. A list's live view is now
+    kept (`Data::liveViews`, 8 bytes an attachment) until the Library's epoch moves or the slot is
+    written. `xs[0]` and `xs.length` on 100,000 items took 6.3 ms; now 0.8 and 0.7 us. The first read
+    after any change to the Library is still O(items). An absent item keeps its place, so `length`
+    counts it and an index reads it as absent. Truly per-item reads would need an item accessor on
+    `ValueAccessor`; not done.
+  - Tests the review asked for:
+    - single pointers' payload damage (27 payloads, all refused cleanly);
+    - both damage tests now call `noteRefsChanged` after an assign, and include a payload that reads
+      and changes a cell;
+    - `rename`, `add` and `remove` beside a definition whose target is unknown;
+    - 10,000 undo steps undone (`test_pointer_many`'s comment had promised 100,000 without a history);
+    - a watcher through a pointer whose holder is deleted: it hears one failure and no value, and reads
+      again after the undo;
+    - a snapshot across a swap of the definition set, for a single pointer.
+  - Expectation changed: `test_many_items` and the list's undo test now expect "unset" after the first
+    write's undo, not `[]`.
+  - Planted, each caught then reverted:
+    - `checkTarget` taking a non-block struct (P, L);
+    - a list taking a non-root item (IO);
+    - a list's undo putting back `[]` (IO, L);
+    - a kept live view ignoring the epoch (L);
+    - a write keeping the kept view (L, after `test_kept_live_view` was added);
+    - `setBlockPointer` inlined back into `setPointer`: the frame measurement shows 1,624 → 1,784.

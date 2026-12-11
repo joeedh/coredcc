@@ -23,6 +23,18 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   for each way a file can disagree with the definition. A test target that loads as a Placeholder (an
   unregistered block type) doesn't test the wrong-struct case: use a Live block of another struct.
 
+### Measuring a function's stack frame
+- **When:** a change touches a function on the nested-command stack (`walkPath`,
+  `resolve(StableRef)`, `Walk::enter`, `setPointer`, `valueAt`), whose margin is thin.
+- **How:** compile the file with its Debug command from `build/native-clang/compile_commands.json`, with
+  `/clang:-fstack-usage` added, `/Fo` pointed at a scratch directory outside the tree and `/WX` dropped.
+  clang-cl writes a `.su` beside the object: one line a function, its mangled name and its frame in
+  bytes. For a baseline, `git archive <commit> source | tar -x -C <scratch>` and compile that tree with
+  `-I<scratch>\source` in place of the worktree's. No test checks frames: `-fstack-usage` is clang only.
+- **Fix:** move what grew (an error message built inline, a def, a Status from an extra check) into a
+  function marked `CDCC_RESOLVE_NOINLINE` (`api/resolve_parts.h`), called only on the path that needs it.
+  `/Od` gives each local its own slot, so even a `Status` temporary in a branch adds to the frame.
+
 ### A planted fault doesn't build under `/WX`
 - **Symptom:** a fault that replaces a condition with `false` fails to build: an unused variable or
   parameter.
