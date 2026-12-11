@@ -18,6 +18,7 @@ coredcc_library(coredcc_lib
     io/save.cc
     library.cc
     lifetime.cc
+    payload_schema.cc
     placeholder.cc
     registry.cc
     relations.cc

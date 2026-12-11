@@ -103,6 +103,17 @@ public:
            const BagRefs &refs,
            std::span<const BlockEntry> unread = {});
 
+  /**
+   * Gives the payload a schema (lib/payload_schema.h); null, the default, for none. The
+   * library keeps it with the payload and stores it in files. Nothing checks the bytes
+   * against it yet: until fields are written through a layout (plan A5, stage F2), the
+   * bytes are what the provider writes. C++ only.
+   */
+  void setSchema(std::shared_ptr<const PayloadSchema> schema)
+  {
+    schema_ = std::move(schema);
+  }
+
   /** Opaque. */
   static const litestl::binding::types::Struct<BlockWriter> *defineBindings();
 
@@ -113,6 +124,7 @@ private:
 
   BytesWriter bytes_;
   litestl::util::Vector<RefCell> refs_;
+  std::shared_ptr<const PayloadSchema> schema_;
   detail::EntryCodec codec_;
 };
 
@@ -126,6 +138,11 @@ public:
   uint32_t version() const
   {
     return payload_.version;
+  }
+  /** The payload's schema (BlockWriter::setSchema), or null for none. C++ only. */
+  const std::shared_ptr<const PayloadSchema> &schema() const
+  {
+    return payload_.schema;
   }
   BytesReader &bytes()
   {

@@ -23,6 +23,7 @@ namespace coredcc {
 
 class Datablock;
 class Library;
+class PayloadSchema; /* lib/payload_schema.h */
 namespace detail {
 class LibraryFiller;
 }
@@ -111,7 +112,9 @@ struct RefCell {
   static const litestl::binding::types::Struct<RefCell> *defineBindings();
 };
 
-/** The library's form of one block's data (written and read through lib/block_io.h). */
+/** The library's form of one block's data (written and read through lib/block_io.h).
+ * Whatever keeps one keeps all four members together: a copy, a move, or a rebuild from
+ * parts that sets each. */
 struct BlockPayload {
   /** The block type's payloadVersion when it was written. */
   uint32_t version = 1;
@@ -119,6 +122,9 @@ struct BlockPayload {
   /** The ref table: rows in the order they were written, null ones and repeats included.
    */
   litestl::util::Vector<RefCell> refs;
+  /** The fields the bytes hold (lib/payload_schema.h), shared and never changed; null
+   * for a payload without a schema. The one thing that says a payload has one. */
+  std::shared_ptr<const PayloadSchema> schema;
 };
 
 /** An attachment from a file that this build can't read. It is kept, its references

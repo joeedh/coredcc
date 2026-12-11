@@ -203,6 +203,7 @@ Result<BlockPayload> BlockWriter::take(uint32_t version)
   p.bytes = bytes_.take();
   p.refs = std::move(refs_);
   refs_ = Vector<RefCell>();
+  p.schema = std::move(schema_);
   return p;
 }
 
