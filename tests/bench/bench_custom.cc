@@ -2,17 +2,33 @@
  * against 50 watchers of a fixed member. Not a test: run it on an idle machine, with the
  * tool, which builds it first.
  *
- *   node tools/bench.mjs custom [-- [--reps N]]
+ *   node tools/bench.mjs custom [-- [--reps N] [--objects N] [--edits N] [--only watchers|files|edits]]
  *
  * Each case writes one watched value outside the history and flushes, N times; it prints the
- * best and the median of one write and flush, in microseconds. */
+ * best and the median of one write and flush, in microseconds.
+ *
+ * Files (stage U2): `--objects` objects (100,000) with the same five definitions, once with
+ * one default for all and once with a default of each object's own: the file's bytes and its
+ * schemas, the save, the load and the time the load spent finding the sets, and the litestl
+ * heap the properties take before the save and after the load. Edits: `--edits` (10,000)
+ * definition edits by the three commands on ten objects, the history cleared, then the sets
+ * alive and the payload schemas alive. */
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/resolve.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/scene/builtins.h"
 #include "coredcc/scene/commands.h"
+#include "coredcc/scene/custom/internal.h"
 #include "coredcc/scene/custom_properties.h"
 #include "coredcc/scene/scene.h"
+#include "coredcc/command/history.h"
+#include "coredcc/lib/io/format.h"
+#include "coredcc/lib/io/library_io.h"
+#include "coredcc/lib/io/load.h"
+#include "coredcc/lib/io/pack.h"
+#include "coredcc/scene/object.h"
+
+#include "litestl/util/alloc.h"
 
 #include <algorithm>
 #include <chrono>
@@ -111,18 +127,223 @@ void run(bool custom, int reps)
   fflush(stdout);
 }
 
+double msSince(std::chrono::steady_clock::time_point from)
+{
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from)
+      .count();
+}
+
+/* A scene of `n` objects, each with five definitions when `custom`; `ownDefault`: the first
+ * one's default is the object's own. */
+struct FileDoc {
+  Runtime rt;
+  std::unique_ptr<Library> lib;
+  BlockHandle scene;
+
+  FileDoc(int n, bool custom, bool ownDefault, size_t *propsHeap)
+  {
+    must(registerSceneTypes(rt));
+    lib = std::make_unique<Library>(&rt);
+    lib->setQuarantine(false);
+    Result<BlockHandle> s = newScene(*lib, "Scene");
+    must(s.status());
+    scene = *s;
+    std::vector<BlockHandle> objects;
+    for (int i = 0; i < n; i++) {
+      Result<BlockHandle> h = newObject(*lib, ("o" + std::to_string(i)).c_str(), kTrsTransform);
+      must(h.status());
+      must(Scene::of(*lib, scene)->add(*lib, scene, *h));
+      objects.push_back(*h);
+    }
+    const size_t before = litestl::alloc::getMemorySize();
+    for (int i = 0; custom && i < n; i++) {
+      const BlockHandle h = objects[size_t(i)];
+      const double first = ownDefault ? double(i) : 1.0;
+      must(CustomProperties::add(
+          *lib, h, PropertyDef::floatProp("weight").defaultValue(PropValue::ofFloat(first))));
+      must(CustomProperties::add(*lib, h, PropertyDef::intProp("count").range(0, 1000)));
+      must(CustomProperties::add(*lib, h, PropertyDef::stringProp("note")));
+      must(CustomProperties::add(*lib, h, PropertyDef::vecProp("tint", 3).subtype(PropSubtype::Color)));
+      must(CustomProperties::add(*lib, h, PropertyDef::boolProp("flag")));
+      custom::Data *d = custom::dataOf(*lib, h);
+      d->find("count")->value = PropValue::ofInt(i % 1000);
+      d->find("flag")->value = PropValue::ofBool(i % 2 == 0);
+    }
+    if (propsHeap) {
+      *propsHeap = litestl::alloc::getMemorySize() - before;
+    }
+  }
+};
+
+/* SCHM's schema count, from the file's chunk table. */
+int schemasIn(const litestl::util::Vector<uint8_t> &file)
+{
+  BytesReader in(std::span<const uint8_t>(file.data(), size_t(file.size()))
+                     .subspan(sizeof(detail::libio::kMagic) + 16));
+  const uint32_t n = in.u32();
+  for (uint32_t i = 0; i < n && in.ok(); i++) {
+    const uint32_t tag = in.u32(), flags = in.u32();
+    const uint64_t raw = in.u64(), stored = in.u64();
+    const std::span<const uint8_t> b = in.raw(size_t(stored));
+    if (tag == detail::libio::kTagSchemas) {
+      detail::libio::Budget budget{uint64_t(1) << 32};
+      litestl::util::Vector<uint8_t> out;
+      must(detail::libio::unpack(b, (flags & detail::libio::kChunkLz4) != 0, raw, budget, out));
+      return int(BytesReader(std::span<const uint8_t>(out.data(), size_t(out.size()))).u32());
+    }
+  }
+  return 0;
+}
+
+void files(int n, bool ownDefault)
+{
+  printf("\n%d objects with 5 definitions, %s\n", n,
+         ownDefault ? "a default of each object's own" : "one default for all");
+  size_t propsHeap = 0;
+  FileDoc with(n, true, ownDefault, &propsHeap);
+  FileDoc without(n, false, false, nullptr);
+  SaveReport report;
+  auto from = std::chrono::steady_clock::now();
+  Result<litestl::util::Vector<uint8_t>> file = saveLibrary(*with.lib, &report);
+  const double saveMs = msSince(from);
+  must(file.status());
+  Result<litestl::util::Vector<uint8_t>> plain = saveLibrary(*without.lib);
+  must(plain.status());
+  printf("  file: %lld bytes, %lld without custom properties (%.1f a object more); %d schemas\n",
+         (long long)file->size(), (long long)plain->size(),
+         double(file->size() - plain->size()) / n, schemasIn(*file));
+  printf("  heap the properties took as made: %.1f bytes a object (the shared sets' std heap "
+         "aside)\n", double(propsHeap) / n);
+  printf("  save: %.0f ms\n", saveMs);
+  LoadOptions options;
+  options.limits.maxBytes = std::max<uint64_t>(options.limits.maxBytes, report.loadBytes * 4);
+  for (int round = 0; round < 3; round++) {
+    FileDoc fresh(0, false, false, nullptr); /* a Runtime that hasn't seen the sets */
+    const custom::DefSets::Stats before = fresh.rt.ext<custom::DefSets>().stats();
+    Library loaded(&fresh.rt), bare(&fresh.rt);
+    size_t heap = litestl::alloc::getMemorySize();
+    from = std::chrono::steady_clock::now();
+    must(detail::loadLibrary(loaded, {file->data(), size_t(file->size())}, options).status());
+    const double loadMs = msSince(from);
+    heap = litestl::alloc::getMemorySize() - heap;
+    const custom::DefSets::Stats after = fresh.rt.ext<custom::DefSets>().stats();
+    size_t bareHeap = litestl::alloc::getMemorySize();
+    from = std::chrono::steady_clock::now();
+    must(detail::loadLibrary(bare, {plain->data(), size_t(plain->size())}, options).status());
+    const double bareMs = msSince(from);
+    bareHeap = litestl::alloc::getMemorySize() - bareHeap;
+    printf("  load %d: %.0f ms (%.0f without custom properties); finding the sets %.1f ms over "
+           "%llu lookups, %llu read from a schema; heap %.1f bytes a object more\n",
+           round + 1, loadMs, bareMs, double(after.nanos - before.nanos) / 1e6,
+           (unsigned long long)(after.lookups - before.lookups),
+           (unsigned long long)(after.misses - before.misses),
+           (double(heap) - double(bareHeap)) / n);
+  }
+}
+
+/* `edits` changes of definitions on ten objects, through the commands and the history. */
+void edits(int count)
+{
+  printf("\n%d edits of definitions, then the history cleared\n", count);
+  Runtime rt;
+  must(registerSceneCommands(rt));
+  Library lib(&rt);
+  lib.setQuarantine(false);
+  Result<BlockHandle> s = newScene(lib, "Scene");
+  must(s.status());
+  LinearHistory history;
+  CommandExecutor ex(&rt, &history);
+  Context bare(&rt, &lib, PointerRef());
+  Context ctx(&rt, &lib, detail::blockRoot(bare, *s));
+  ctx.setScene(*s);
+  ctx.setExecutor(&ex);
+  std::vector<BlockHandle> objects;
+  for (int i = 0; i < 10; i++) {
+    Result<BlockHandle> h = newObject(lib, ("o" + std::to_string(i)).c_str(), kTrsTransform);
+    must(h.status());
+    objects.push_back(*h);
+  }
+  const auto run = [&](const char *command, const char *block, std::initializer_list<std::pair<const char *, const char *>> more) {
+    const CommandDef *def = rt.ext<CommandRegistry>().find(command);
+    PropertyBag in = def->newInputs();
+    must(in.set("block", detail::pointerTo(lib, objects[size_t(block[0] - '0')])));
+    for (const auto &[k, v] : more) {
+      must(in.set(k, PropValue::ofString(v)));
+    }
+    must(ex.run(ctx, *def, std::move(in)).status());
+  };
+  std::vector<std::weak_ptr<const PayloadSchema>> seen;
+  for (int i = 0; i < count; i++) {
+    const std::string block = std::to_string(i % 10);
+    const std::string name = "p" + std::to_string((i / 10) % 6);
+    const BlockHandle h = objects[size_t(i % 10)];
+    if (!CustomProperties::find(lib, h, name)) {
+      run(kAddCustomPropertyCommand, block.c_str(),
+          {{"name", name.c_str()}, {"kind", (i / 60) % 2 ? "FLOAT" : "INT"}});
+    } else if ((i / 10) % 4 == 0) {
+      run(kRenameCustomPropertyCommand, block.c_str(), {{"name", name.c_str()}, {"to", "q"}});
+      run(kRemoveCustomPropertyCommand, block.c_str(), {{"name", "q"}});
+    } else {
+      run(kRemoveCustomPropertyCommand, block.c_str(), {{"name", name.c_str()}});
+    }
+    if (lib.hasAttachment(h, custom::attachmentType())) {
+      Result<BlockPayload> p = writeAttachmentPayload(lib, h, custom::attachmentType());
+      must(p.status());
+      seen.push_back(p->schema);
+    }
+  }
+  const int setsBefore = CustomProperties::liveDefinitionSets(rt);
+  history.clear();
+  std::vector<const PayloadSchema *> alive;
+  for (const std::weak_ptr<const PayloadSchema> &w : seen) {
+    if (const std::shared_ptr<const PayloadSchema> p = w.lock()) {
+      if (std::find(alive.begin(), alive.end(), p.get()) == alive.end()) {
+        alive.push_back(p.get());
+      }
+    }
+  }
+  std::vector<custom::DefSetPtr> inUse;
+  for (const BlockHandle h : objects) {
+    const custom::DefSetPtr set = custom::setOf(lib, h);
+    if (set && std::find(inUse.begin(), inUse.end(), set) == inUse.end()) {
+      inUse.push_back(set);
+    }
+  }
+  printf("  sets alive: %d with the history, %d after clearing it; %d in use\n", setsBefore,
+         CustomProperties::liveDefinitionSets(rt), int(inUse.size()));
+  printf("  payload schemas alive after clearing it: %d (of %d payloads written); each set's "
+         "layout also holds its pointer type's schema\n", int(alive.size()), int(seen.size()));
+  ctx.setExecutor(nullptr);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
-  int reps = 2000;
+  int reps = 2000, objects = 100000, editCount = 10000;
+  const char *only = "";
   for (int i = 1; i + 1 < argc; i++) {
     if (strcmp(argv[i], "--reps") == 0) {
       reps = atoi(argv[i + 1]);
+    } else if (strcmp(argv[i], "--objects") == 0) {
+      objects = atoi(argv[i + 1]);
+    } else if (strcmp(argv[i], "--edits") == 0) {
+      editCount = atoi(argv[i + 1]);
+    } else if (strcmp(argv[i], "--only") == 0) {
+      only = argv[i + 1];
     }
   }
-  printf("one write and flush, us: best, median of %d\n", reps);
-  run(false, reps);
-  run(true, reps);
+  if (!*only || strcmp(only, "watchers") == 0) {
+    printf("one write and flush, us: best, median of %d\n", reps);
+    run(false, reps);
+    run(true, reps);
+  }
+  if (!*only || strcmp(only, "files") == 0) {
+    files(objects, false);
+    files(objects, true);
+  }
+  if (!*only || strcmp(only, "edits") == 0) {
+    edits(editCount);
+  }
   return 0;
 }
