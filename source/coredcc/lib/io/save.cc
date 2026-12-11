@@ -444,7 +444,14 @@ private:
       if (!data.ok()) {
         return data.status();
       }
-      schemas.append(schemas_.index(payload.schema));
+      Result<uint32_t> schema = schemas_.index(payload.schema);
+      if (!schema.ok()) {
+        return Status::error(schema.status().code(),
+                             ("attachment '" + a.name +
+                              "': " + std::string(schema.status().message()))
+                                 .c_str());
+      }
+      schemas.append(*schema);
       report_.loadBytes += kAttachmentCost + a.name.size();
       out.u32(names_.text(a.name));
       out.u32(payload.version);
@@ -509,7 +516,15 @@ private:
     writeRows(out, payload->refs);
     CDCC_TRY(writeSlots(out, item));
     Vector<uint32_t> schemas;
-    schemas.append(as == StoredAs::NoPayload ? 0 : schemas_.index(payload->schema));
+    Result<uint32_t> schema =
+        as == StoredAs::NoPayload ? Result<uint32_t>(uint32_t(0)) : schemas_.index(payload->schema);
+    if (!schema.ok()) {
+      return Status::error(schema.status().code(),
+                           (std::string("block '") + b.name().c_str() +
+                            "': " + std::string(schema.status().message()))
+                               .c_str());
+    }
+    schemas.append(*schema);
     CDCC_TRY(writeAttachments(out, item, schemas));
     Result<uint32_t> data =
         as == StoredAs::NoPayload ? Result<uint32_t>(uint32_t(0)) : blob(payload->bytes);

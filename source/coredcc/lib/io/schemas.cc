@@ -1,6 +1,7 @@
 #include "coredcc/lib/io/schemas.h"
 
 #include <cstring>
+#include <string>
 
 namespace coredcc::detail::libio {
 
@@ -63,10 +64,10 @@ Vector<uint8_t> withoutBytes(std::span<const uint8_t> extension, size_t begin, s
   return out;
 }
 
-uint32_t SchemaTable::index(const SchemaPtr &schema)
+Result<uint32_t> SchemaTable::index(const SchemaPtr &schema)
 {
   if (!schema) {
-    return 0;
+    return uint32_t(0);
   }
   const auto known = byPointer_.find(schema.get());
   if (known != byPointer_.end()) {
@@ -74,7 +75,25 @@ uint32_t SchemaTable::index(const SchemaPtr &schema)
   }
   const std::span<const uint8_t> bytes = schema->bytes();
   const std::string_view key(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-  const auto [it, fresh] = byBytes_.emplace(key, uint32_t(order_.size()) + 1);
+  const auto found = byBytes_.find(key);
+  const bool fresh = found == byBytes_.end();
+  if (fresh) {
+    /* Read it back as a load would, and keep what that load charges. */
+    uint64_t charged = 0;
+    const litestl::io::ChargeFn count = [&charged](uint64_t n) {
+      charged += n;
+      return true;
+    };
+    const Result<SchemaPtr> again = PayloadSchema::read(bytes, &count);
+    if (!again.ok()) {
+      return Status::error(StatusCode::InvalidArgument,
+                           ("a payload's schema doesn't read back: " +
+                            std::string(again.status().message()))
+                               .c_str());
+    }
+    loadCost_ += kSchemaCost + charged;
+  }
+  const auto it = fresh ? byBytes_.emplace(key, uint32_t(order_.size()) + 1).first : found;
   if (fresh) {
     order_.append(schema);
   }
@@ -91,22 +110,6 @@ void SchemaTable::write(BytesWriter &out) const
   for (const SchemaPtr &s : order_) {
     out.blob(s->bytes());
   }
-}
-
-uint64_t SchemaTable::loadCost() const
-{
-  uint64_t n = 0;
-  for (const SchemaPtr &s : order_) {
-    uint64_t charged = 0;
-    const litestl::io::ChargeFn count = [&charged](uint64_t bytes) {
-      charged += bytes;
-      return true;
-    };
-    const Result<SchemaPtr> again = PayloadSchema::read(s->bytes(), &count);
-    (void)again;
-    n += kSchemaCost + charged;
-  }
-  return n;
 }
 
 } // namespace coredcc::detail::libio

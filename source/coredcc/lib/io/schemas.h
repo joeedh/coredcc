@@ -43,8 +43,12 @@ withoutBytes(std::span<const uint8_t> extension, size_t begin, size_t size);
 /** The schemas a save writes: each once, by its bytes, in the order of first use. */
 class SchemaTable {
 public:
-  /** 0 for none, else its index plus 1; a schema not seen yet is added. */
-  uint32_t index(const SchemaPtr &schema);
+  /**
+   * 0 for none, else its index plus 1. A schema not seen yet is added once it reads back as a
+   * load would read it: InvalidArgument otherwise, so a save never writes a file this build
+   * refuses.
+   */
+  Result<uint32_t> index(const SchemaPtr &schema);
   int size() const
   {
     return int(order_.size());
@@ -52,9 +56,13 @@ public:
   /** SCHM's contents. */
   void write(BytesWriter &out) const;
   /** What a load of them charges against LoadLimits::maxBytes, SCHM's bytes aside. */
-  uint64_t loadCost() const;
+  uint64_t loadCost() const
+  {
+    return loadCost_;
+  }
 
 private:
+  uint64_t loadCost_ = 0;
   litestl::util::Vector<SchemaPtr> order_;
   /* The views are into the schemas order_ holds. Ordered: a file chooses the bytes. */
   std::map<std::string_view, uint32_t> byBytes_;

@@ -10,7 +10,7 @@ SchemaPtr PayloadSchema::of(litestl::io::RecordType type)
   if (!type.valid()) {
     return nullptr;
   }
-  return std::make_shared<const PayloadSchema>(std::move(type));
+  return std::make_shared<const PayloadSchema>(Key(), std::move(type));
 }
 
 Result<SchemaPtr> PayloadSchema::read(std::span<const uint8_t> bytes,

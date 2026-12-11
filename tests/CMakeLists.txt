@@ -260,6 +260,10 @@ coredcc_compile_fail(result_of_status
   SOURCE compile_fail/result_of_status.cc
   REGEX "use Status directly"
   DEPS coredcc_base)
+coredcc_compile_fail(payload_schema_unchecked
+  SOURCE compile_fail/payload_schema_unchecked.cc
+  REGEX "error C2[0-9][0-9][0-9]|no matching constructor|no matching function"
+  DEPS coredcc_lib)
 coredcc_compile_fail(iface_misspelled_slot
   SOURCE compile_fail/iface_misspelled_slot.cc
   REGEX "C2039|no member named"

@@ -24,7 +24,16 @@ class PayloadSchema;
 /** How payloads hold a schema: shared, never changed. Null for none. */
 using SchemaPtr = std::shared_ptr<const PayloadSchema>;
 
+/**
+ * A schema is always of a valid record type, so a file it is saved in reads back. `of` and
+ * `read` are the only ways to make one: the constructor takes a key only they can make.
+ */
 class PayloadSchema {
+  struct Key {
+    explicit Key() = default;
+  };
+  friend struct PayloadSchemaTestAccess; /* tests only: makes schemas that skip the check */
+
 public:
   /** A schema of a valid record type; null for an invalid (default-constructed) one. */
   static SchemaPtr of(litestl::io::RecordType type);
@@ -48,7 +57,8 @@ public:
     return std::span<const uint8_t>(b.data(), b.size());
   }
 
-  explicit PayloadSchema(litestl::io::RecordType type) : type_(std::move(type))
+  /** Public for make_shared, but only `of` and `read` can make a Key. */
+  PayloadSchema(Key, litestl::io::RecordType type) : type_(std::move(type))
   {
   }
 

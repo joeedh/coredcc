@@ -38,6 +38,11 @@
  *                  record's order: 0 for no schema, else an index into SCHM plus 1. Written
  *                  only when one isn't 0. A record without a payload has 0 first.
  *
+ * Chunks are found by their tags, so a reader takes them in any order; a save writes the
+ * order above. A reader also takes a SCHM with no schemas, or with schemas that no payload
+ * names (each is charged to the load's budget all the same). A save writes neither: it
+ * writes only the schemas its payloads have, and no SCHM when there are none.
+ *
  * Versions: a file without a schema is version 2 with minReader 1, and no SCHM: what
  * version 1 wrote but for the version number. A file with one has minReader 2. A file
  * whose minReader is 1 and that has SCHM or kFieldSchemas is damaged.

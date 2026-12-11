@@ -7,6 +7,17 @@
 
 test_init;
 
+namespace coredcc {
+/* Makes what PayloadSchema's key keeps everyone else from making: a schema of a record
+ * type that isn't valid, which only a bug could produce. */
+struct PayloadSchemaTestAccess {
+  static SchemaPtr unchecked(litestl::io::RecordType type)
+  {
+    return std::make_shared<const PayloadSchema>(PayloadSchema::Key(), std::move(type));
+  }
+};
+} // namespace coredcc
+
 using namespace schema_test;
 
 namespace {
@@ -245,6 +256,138 @@ static void test_unused_schema()
   test_assert(header(saved).minReader == 1 && header(saved).tags == kThreeChunks);
 }
 
+/* SCHM anywhere among the chunks, and a SCHM without schemas: format.h says a reader
+ * takes both, and a save writes neither. */
+static void test_chunk_order_and_empty_table()
+{
+  const SchemaPtr a = schemaOf("A"), b = schemaOf("B", 2);
+  const auto make = [&](int at) {
+    SchemaFile f;
+    f.schemas = {bytesOfSchema(a), bytesOfSchema(b)};
+    RawRecord r = f.record(1, 1);
+    r.attachments = SchemaFile::tags(2);
+    r.extension = field(kFieldSchemas, {2, 1});
+    f.records = {r};
+    f.blobs = {recBytes(1), recBytes(2)};
+    f.schemaChunkAt = at;
+    return f.build();
+  };
+  Bytes first;
+  for (int at : {1, 2, 3}) { /* before BLCK, after it, after DATA */
+    const Bytes file = make(at);
+    test_assert(header(file).tags[size_t(at)] == kTagSchemas);
+    World v;
+    test_assert(v.load(file).issues.total == 0);
+    test_assert(sameSchema(v.data(v.at(1)).schema, b) &&
+                sameSchema(v.tagOf(v.at(1))->schema, a));
+    const Bytes saved = v.save();
+    test_assert(header(saved).tags == kFourChunks);
+    test_assert(first.size() == 0 || sameBytes(saved, first));
+    first = saved;
+  }
+
+  /* No schemas in SCHM. */
+  SchemaFile f;
+  f.schemaChunk = bytesOf({0, 0, 0, 0});
+  f.records = {f.record(1, 1)};
+  f.blobs = {recBytes(1)};
+  World v;
+  test_assert(v.load(f.build()).issues.total == 0 && !v.data(v.at(1)).schema);
+  const Bytes saved = v.save();
+  test_assert(header(saved).minReader == 1 && header(saved).tags == kThreeChunks);
+  /* ... and a record that names one. */
+  f.records[0].extension = field(kFieldSchemas, {1});
+  World refused;
+  Result<LoadReport> r = detail::loadLibrary(refused.lib, view(f.build()), {});
+  test_assert(!r.ok() && hasMsg(r.status(), "a schema, but the file has no SCHM"));
+}
+
+/* An append: payloads keep their schemas, their rows get the new ids, and a record that
+ * fills a MissingBlock brings its schema. A save then has each schema once. */
+static void test_append()
+{
+  const Sample s;
+  const ClientId acme = ClientId::of("acme");
+  const BlockId five{acme, LocalId{7, 5}}, nine{acme, LocalId{7, 9}};
+  BlockId answer = nine;
+
+  /* The file: acme 5 (B, a tag with C) and test.Rec 2 (A), each pointing to the other. */
+  Bytes file;
+  {
+    World f;
+    registerAcmeRec(f.rt, &answer);
+    const BlockHandle two = f.rec(2, "two", s.a, 2);
+    Rec *r = litestl::alloc::New<Rec>("Rec");
+    r->value = 5;
+    r->schema = s.b;
+    Result<BlockHandle> h = f.lib.createWithId(kAcmeRec, five, "five", r);
+    test_assert(h.ok());
+    f.lib.setFlag(*h, BlockFlags::Root, true);
+    f.tag(*h, s.c, 50);
+    test_assert(f.lib.writeRef(*h, f.data(*h).link, cid(2)).ok());
+    test_assert(f.lib.writeRef(two, f.data(two).link, five).ok());
+    file = f.save();
+  }
+  /* The library: block 1 (A) has a Strong slot to acme 9, which its load makes a
+   * MissingBlock. */
+  World w;
+  registerAcmeRec(w.rt, &answer);
+  {
+    World g;
+    registerAcmeRec(g.rt, &answer);
+    const BlockHandle one = g.rec(1, "one", s.a, 1);
+    test_assert(g.lib.setSlot(one, kRec, 0, nine, RefKind::Strong).ok());
+    w.load(g.save());
+  }
+  const BlockHandle missing = w.lib.find(nine);
+  test_assert(missing && w.lib.get(missing)->placeholderReason() ==
+                             PlaceholderReason::MissingBlock);
+
+  Result<AppendResult> r = detail::appendLibrary(w.lib, view(file), {});
+  test_assert(r.ok() && r->report.issues.total == 0);
+  const BlockId two = r->ids.find(cid(2));
+  test_assert(r->ids.find(five) == nine && !two.isNull() && two != cid(2));
+  const BlockHandle filled = w.lib.find(nine), h2 = w.lib.find(two);
+  test_assert(w.lib.get(filled)->state() == BlockState::Live && w.data(filled).value == 5);
+  test_assert(sameSchema(w.data(filled).schema, s.b) &&
+              sameSchema(w.tagOf(filled)->schema, s.c) && w.tagOf(filled)->n == 50);
+  test_assert(sameSchema(w.data(h2).schema, s.a) && w.data(h2).value == 2);
+  test_assert(w.data(filled).link.target == two && w.data(h2).link.target == nine);
+  test_assert(filled == missing && w.lib.resolveRef(*w.lib.slot(w.at(1), kRec, 0)) == filled);
+  for (BlockHandle h : {filled, h2}) {
+    test_assert(w.lib.get(h)->fileExtension().empty());
+  }
+
+  /* Block 1's A and block 2's A are two objects of equal bytes: written once. */
+  const std::vector<Bytes> table = schemasIn(w.save());
+  test_assert(table.size() == 3);
+  for (const SchemaPtr &one : {s.a, s.b, s.c}) {
+    int n = 0;
+    for (const Bytes &t : table) {
+      n += isSchema(t, one) ? 1 : 0;
+    }
+    test_assert(n == 1);
+  }
+}
+
+/* A schema that doesn't read back fails the save, naming the payload, rather than make a
+ * file that no build loads. Only a bug makes one: PayloadSchema's key keeps it out. */
+static void test_save_refuses_unreadable_schema()
+{
+  const SchemaPtr bad = PayloadSchemaTestAccess::unchecked(litestl::io::RecordType());
+  test_assert(bad && bad->bytes().empty() && !PayloadSchema::of(litestl::io::RecordType()));
+  for (bool onTag : {false, true}) {
+    World w;
+    const BlockHandle h = w.rec(1, "bad", onTag ? schemaOf("A") : bad);
+    w.tag(h, onTag ? bad : nullptr);
+    SaveReport report;
+    Result<Bytes> r = saveLibrary(w.lib, &report);
+    test_assert(!r.ok() && r.status().code() == StatusCode::InvalidArgument);
+    test_assert(hasMsg(r.status(), onTag ? "attachment 'test.RecTag'" : "block 'bad'"));
+    test_assert(hasMsg(r.status(), "doesn't read back"));
+  }
+}
+
 int main()
 {
   test_without_schemas();
@@ -253,5 +396,8 @@ int main()
   test_duplicate();
   test_extension();
   test_unused_schema();
+  test_chunk_order_and_empty_table();
+  test_append();
+  test_save_refuses_unreadable_schema();
   return test_end();
 }

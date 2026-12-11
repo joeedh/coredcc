@@ -223,6 +223,8 @@ struct SchemaFile : RawFile {
   /* SCHM's contents as they are, when set. */
   std::optional<Bytes> schemaChunk;
   bool withSchemaChunk = true;
+  /* Where SCHM goes among NAME, BLCK and DATA: 1 is where a save puts it. */
+  int schemaChunkAt = 1;
 
   SchemaFile()
   {
@@ -275,7 +277,7 @@ struct SchemaFile : RawFile {
     file(); /* the three chunks */
     if (withSchemaChunk) {
       const Bytes s = schemaBytes();
-      chunks.insert(chunks.begin() + 1, Chunk{kTagSchemas, 1, s, uint64_t(s.size())});
+      chunks.insert(chunks.begin() + schemaChunkAt, Chunk{kTagSchemas, 1, s, uint64_t(s.size())});
     }
     version = v;
     minReader = m;

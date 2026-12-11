@@ -10,6 +10,8 @@
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_schema.h"
+#include "coredcc/lib/provider.h"
+#include "coredcc/lib/registry.h"
 
 #include "litestl/tests/test_util.h"
 
@@ -26,7 +28,14 @@ struct Rec {
   SchemaPtr schema;
 };
 
-struct RecProvider {
+/* With Rekey, the provider of acme.Rec: its rekey answers what `answer` points to. */
+template<bool Rekey> struct RecProviderT {
+  const BlockId *answer = nullptr;
+
+  BlockId rekey(const Datablock &, const RekeyContext &) const
+  {
+    return answer ? *answer : BlockId();
+  }
   void *data(const Datablock &b) const
   {
     return b.clientData();
@@ -70,18 +79,24 @@ struct RecProvider {
     r.schema = in.schema();
     return Status();
   }
-  static lbt::Struct<RecProvider> *defineBindings()
+  static lbt::Struct<RecProviderT> *defineBindings()
   {
-    auto *st = new lbt::Struct<RecProvider>("test::RecProvider", sizeof(RecProvider));
+    auto *st = new lbt::Struct<RecProviderT>(
+        Rekey ? "test::AcmeRecProvider" : "test::RecProvider", sizeof(RecProviderT));
     BIND_STRUCT_METHOD(st, data, MARGS("block"));
     BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "visitor"));
     BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
     BIND_STRUCT_METHOD(st, serialize, MARGS("block", "out"));
     BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
     BIND_STRUCT_METHOD(st, assign, MARGS("block", "in"));
+    if constexpr (Rekey) {
+      BIND_STRUCT_METHOD(st, rekey, MARGS("imported", "context"));
+    }
     return st;
   }
 };
+using RecProvider = RecProviderT<false>;
+using AcmeRecProvider = RecProviderT<true>;
 
 struct RecTag {
   int64_t n = 0;
@@ -162,6 +177,26 @@ inline void registerRec(Runtime &rt)
   BlockTypeInfo info;
   info.name = "test.Rec";
   info.client = ClientId::of(kCoredccClient);
+  info.dataStruct = StructId::of("test.Rec");
+  test_assert(owned.ok() &&
+              rt.ext<BlockTypeRegistry>().add(info, std::move(owned).value()).ok());
+}
+
+inline const TypeId kAcmeRec = TypeId::of("acme.Rec");
+
+/* acme.Rec, of the client "acme" (registered here): test.Rec's data, and a rekey that
+ * answers `*answer` for an append. */
+inline void registerAcmeRec(Runtime &rt, const BlockId *answer)
+{
+  test_assert(rt.ext<ClientRegistry>().add("acme").ok());
+  const char *impl = "acme.Rec#provider";
+  test_assert((registerImpl<BlockProvider, AcmeRecProvider>(rt, impl).ok()));
+  AcmeRecProvider *p = litestl::alloc::New<AcmeRecProvider>("provider");
+  p->answer = answer;
+  Result<Owned<BlockProvider>> owned = own<BlockProvider>(rt, impl, p);
+  BlockTypeInfo info;
+  info.name = "acme.Rec";
+  info.client = ClientId::of("acme");
   info.dataStruct = StructId::of("test.Rec");
   test_assert(owned.ok() &&
               rt.ext<BlockTypeRegistry>().add(info, std::move(owned).value()).ok());
