@@ -1,4 +1,4 @@
-/* Custom properties in files (A5 plan, stage U2, Â§4.9 and Â§5): every kind saved and loaded,
+/* Custom properties in files (A5 plan, stage U2, §4.9 and §5): every kind saved and loaded,
  * set and unset; one schema for blocks that share a set; a load into the same Runtime
  * shares the set it had; undo across a save; a snapshot restored under other definitions;
  * duplicates and appends. Fields of a newer build, and what is refused, are in
@@ -42,6 +42,8 @@ std::vector<KindCase> everyKind()
   out.push_back({PropertyDef::floatProp("f").softRange(0, 1).step(0.1).unit(UnitFamily::Length),
                  PropValue::ofFloat(0.25)});
   out.push_back({PropertyDef::floatProp("fDefault").defaultValue(PropValue::ofFloat(1.5)), PropValue()});
+  /* Set to its default: still set after a load. */
+  out.push_back({PropertyDef::floatProp("fAtDefault").defaultValue(PropValue::ofFloat(1.5)), PropValue::ofFloat(1.5)});
   out.push_back({PropertyDef::stringProp("s").description("A note").uiName("Note"), text("hello")});
   out.push_back({PropertyDef::vecProp("v2", 2), PropValue::ofVec2(1, 2)});
   out.push_back({PropertyDef::vecProp("v3", 3).subtype(PropSubtype::Color), PropValue::ofVec3(0.1, 0.2, 0.3)});
@@ -260,7 +262,7 @@ static void test_duplicate_and_append()
   test_assert(CustomProperties::shareDefinitions(*b.lib, in, b.lib->find(again->ids.find(id))));
 }
 
-/* Â§8's count: after many edits of definitions, with the history cleared, the sets alive are
+/* §8's count: after many edits of definitions, with the history cleared, the sets alive are
  * those in use, and so are the schemas payloads of them had. */
 static void test_live_sets_after_edits()
 {

@@ -11,6 +11,7 @@
 #include "litestl/util/alloc.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 
 test_init;
@@ -288,6 +289,13 @@ static void test_a_set_per_block()
     test_assert(CustomProperties::liveDefinitionSets(d.rt) == base + 10000);
   }
   test_assert(CustomProperties::liveDefinitionSets(d.rt) == base);
+  /* A library that holds sets read from schemas now gone (an append keeps none of the
+   * file's): a later schema at a freed one's address must not find its set. */
+  Library held(&d.rt);
+  {
+    Context ctx(&d.rt, &held, d.ctx->root());
+    must(appendLibrary(ctx, view(distinctSets(d, 500, 100))).status()); /* drops its schemas */
+  }
   /* Without asking for the count (which sweeps), loads and edits keep the tables bounded:
    * each sweeps when it has grown to twice what was alive at the last. */
   for (int round = 1; round <= 6; round++) {
@@ -297,10 +305,19 @@ static void test_a_set_per_block()
     LoadOptions options;
     options.limits.maxBytes = uint64_t(1) << 30;
     must(loadLibrary(ctx, view(file), options).status());
+    int wrong = 0;
+    lib.forEach([&](BlockHandle h, const Datablock &b) {
+      if (b.name().c_str()[0] == 'o') {
+        const double want = double(atoi(b.name().c_str() + 1) + round * 2000);
+        const PropertyDef *def = CustomProperties::def(lib, h, 0);
+        wrong += !def || !(def->defaultValue() == PropValue::ofFloat(want));
+      }
+    });
+    test_assert(wrong == 0);
   }
   fprintf(stderr, "tables after six rounds of 2,000: %d entries\n", sets.tableSize());
-  test_assert(sets.tableSize() <= 3 * 2000 + 2 * 64 + 2 * base);
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == base);
+  test_assert(sets.tableSize() <= 3 * 2000 + 2 * 64 + 2 * (base + 500));
+  test_assert(CustomProperties::liveDefinitionSets(d.rt) == base + 500);
 }
 
 /* One schema of 2,000 fields, named by 300 blocks whose payloads set none: what the slots

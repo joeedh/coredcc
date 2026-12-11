@@ -177,13 +177,20 @@ static void test_unread_fields()
   Loaded third(d, save(again.lib));
   test_assert(sameEntries(kept, *customData(third.lib, third.byName("O"))->unread));
   test_assert(CustomProperties::count(third.lib, third.byName("O")) == 0);
+  /* A duplicate of a block with only unread fields keeps them. */
+  const BlockHandle only = third.byName("O");
+  Result<IdMap> dup = duplicateBlocks(third.lib, std::span<const BlockHandle>(&only, 1));
+  must(dup.status());
+  const custom::Data *onlyCopy = customData(third.lib, third.lib.find(dup->find(d.idOf(d.o))));
+  test_assert(onlyCopy && onlyCopy->unread && sameEntries(kept, *onlyCopy->unread));
 
   /* A duplicate keeps them: alone, its rows stay on T; with T, they move to T's copy. */
   const BlockHandle tt = l.byName("T");
   Result<IdMap> one = duplicateBlocks(l.lib, std::span<const BlockHandle>(&o, 1));
   must(one.status());
   const BlockHandle c1 = l.lib.find(one->find(d.idOf(d.o)));
-  test_assert(sameEntries(kept, *customData(l.lib, c1)->unread));
+  const custom::Data *copied = customData(l.lib, c1);
+  test_assert(copied && copied->unread && sameEntries(kept, *copied->unread));
   const BlockHandle both[2] = {o, tt};
   Result<IdMap> two = duplicateBlocks(l.lib, std::span<const BlockHandle>(both, 2));
   must(two.status());
