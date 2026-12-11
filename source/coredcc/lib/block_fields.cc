@@ -12,7 +12,6 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <tuple>
 #include <utility>
 
 namespace coredcc {
@@ -75,8 +74,21 @@ struct FieldMatches {
     bool ok = true;
     bool clean = true; /* no NUL in a name (cleanNames) */
     Vector<FieldPlan> plans;
+    std::string aliases; /* the layout's former names, by content (aliasKey) */
   };
-  std::map<std::tuple<const void *, const void *, const void *>, Entry> byPair;
+  /* By the two schemas, which the entries hold, so their addresses aren't reused; one
+   * entry per set of former names, since layouts of one schema may differ in those. */
+  std::map<std::pair<const void *, const void *>, Vector<Entry>> byPair;
+
+  static std::string aliasKey(const FieldLayout &layout)
+  {
+    std::string k;
+    for (const FieldLayout::Alias &a : layout.aliases()) {
+      k.append(a.field.c_str()).push_back('\0'); /* neither name holds a NUL */
+      k.append(a.formerly.c_str()).push_back('\0');
+    }
+    return k;
+  }
 
   /* The library's, while it loads; null otherwise. */
   static FieldMatches *of(Library &lib)
@@ -409,19 +421,27 @@ void BlockReader::readFields(const FieldLayout &layout,
   Vector<FieldPlan> local;
   if (payload_.schema != layout.schema()) {
     if (detail::FieldMatches *cache = detail::FieldMatches::of(lib_)) {
-      const std::tuple<const void *, const void *, const void *> key(
-          payload_.schema.get(), layout.schema().get(), layout.aliases().data());
-      auto [at, fresh] = cache->byPair.try_emplace(key);
-      if (fresh) {
-        at->second.file = payload_.schema;
-        at->second.layout = layout.schema();
-        detail::FieldMatches::plan(at->second, layout);
+      Vector<detail::FieldMatches::Entry> &of =
+          cache->byPair[{payload_.schema.get(), layout.schema().get()}];
+      const std::string aliases = detail::FieldMatches::aliasKey(layout);
+      detail::FieldMatches::Entry *at = nullptr;
+      for (detail::FieldMatches::Entry &e : of) {
+        at = e.aliases == aliases ? &e : at;
       }
-      if (!at->second.ok || !at->second.clean) {
-        failPlan(at->second.clean);
+      if (!at) {
+        detail::FieldMatches::Entry e;
+        e.file = payload_.schema;
+        e.layout = layout.schema();
+        e.aliases = aliases;
+        detail::FieldMatches::plan(e, layout);
+        of.append(std::move(e));
+        at = &of[int(of.size()) - 1];
+      }
+      if (!at->ok || !at->clean) {
+        failPlan(at->clean);
         return;
       }
-      plans = at->second.same ? nullptr : &at->second.plans;
+      plans = at->same ? nullptr : &at->plans;
     } else if (!sameSchema(payload_.schema, layout.schema())) {
       const bool clean = detail::cleanNames(*payload_.schema);
       if (!clean || !detail::planFields(*payload_.schema, layout, local)) {

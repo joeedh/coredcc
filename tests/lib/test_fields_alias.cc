@@ -284,6 +284,61 @@ static void test_null_after_pointer()
   }
 }
 
+/* A load keeps the plans it matched a file's schema with, by the two schemas and the
+ * layout's former names. A layout replaced mid-load by a copy of the same schema with
+ * other former names (here at the same address, where the old key, the aliases' address,
+ * could hit the first plan) reads by its own; so does a layout copied with the same ones.
+ */
+static void test_plans_by_former_names()
+{
+  FldWorld v(oldDefs());
+  const BlockHandle h1 = v.make("h1");
+  const BlockHandle h2 = v.make("h2");
+  const BlockHandle h3 = v.make("h3");
+  for (const BlockHandle h : {h1, h2, h3}) {
+    v.root(h);
+    v.set(h, "rough", PropValue::ofFloat(0.25));
+    v.set(h, "label", PropValue::ofString("lamp"));
+  }
+  const Bytes file = v.save();
+
+  FldWorld w(oldDefs());
+  Vector<PropertyDef> d;
+  d.append(PropertyDef::floatProp("roughness"));
+  d.append(PropertyDef::stringProp("title"));
+  d.append(optPointer("target"));
+  const FieldLayout base = layoutOf(w.rt, std::move(d));
+  FieldLayout byTitle = base; /* the same schema, other former names */
+  byTitle.formerly("target", "tgt").formerly("title", "label");
+  FieldLayout byRough = base;
+  byRough.formerly("target", "tgt").formerly("roughness", "rough");
+  w.fld.layout = byTitle;
+  int reads = 0;
+  w.fld.afterRead = [&](BlockReader &, Fld &) {
+    reads++;
+    if (reads == 1) {
+      w.fld.layout = byRough; /* assigned over the first: its storage may stay */
+    } else if (reads == 2) {
+      const FieldLayout copy = w.fld.layout;
+      w.fld.layout = copy;
+    }
+  };
+  LoadReport report;
+  test_assert(w.load(file, &report).ok() && report.issues.total == 0 && reads == 3);
+  int byTitleRead = 0, byRoughRead = 0;
+  for (const BlockHandle h : {h1, h2, h3}) {
+    const BlockHandle t = w.lib.find(v.id(h));
+    const Fld &f = w.f(t);
+    const bool title = f.bag.value(f.bag.indexOf("title")) == PropValue::ofString("lamp");
+    const bool rough =
+        f.bag.value(f.bag.indexOf("roughness")) == PropValue::ofFloat(0.25);
+    test_assert(title != rough && f.unread.size() == 1);
+    byTitleRead += title;
+    byRoughRead += rough;
+  }
+  test_assert(byTitleRead == 1 && byRoughRead == 2);
+}
+
 int main()
 {
   test_alias_each_shape();
@@ -291,5 +346,6 @@ int main()
   test_renamed_twice();
   test_refused();
   test_null_after_pointer();
+  test_plans_by_former_names();
   return test_end();
 }
