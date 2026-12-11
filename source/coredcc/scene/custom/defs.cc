@@ -89,8 +89,8 @@ uint64_t defHash(const PropertyDef &d)
 
 const PropValue &dataAt(const litestl::util::Vector<PropValue> &data, int i)
 {
-  static const PropValue kNone;
-  return i < int(data.size()) ? data[i] : kNone;
+  static const PropValue kAbsent;
+  return i < int(data.size()) ? data[i] : kAbsent;
 }
 
 bool sameParts(const DefSet &set, const SetParts &parts)
