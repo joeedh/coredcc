@@ -81,6 +81,12 @@ coredcc adds one global of its own, in N-API addons only:
   blocks by default, 128 MiB in a 32-bit process. The limits cover the library's own structures, the
   decompressed payloads, and the entries that providers read through `BlockReader`. Other memory
   that providers allocate in `deserialize` is theirs to bound.
+- **File format version 2** (`lib/io/format.h`): a block's or an attachment's payload may carry a
+  schema, the litestl record type of its bytes (`BlockPayload::schema`). A file keeps each distinct
+  schema once, in its `SCHM` chunk.
+  - A file without a schema can still be read by a build that knows only version 1. A file with one
+    can't: such a build refuses it as Unsupported.
+  - No provider writes a schema yet (A5 stage F2 adds the first).
 - A load isn't undoable and needs a library without records: clear the history first.
   `resolvePlaceholders` isn't undoable either: clear the history before it too.
 - `appendLibrary` adds a file's blocks to a library that has some, with new ids. `appendUndo` is the

@@ -10,10 +10,14 @@ A library file of format version 1 (`CDCCLIB`, `lib/io/format.h`), from before s
 loads it, checks every block, saves it again and loads that.
 
 - **Made by** that test's own generator, in the commit that added this file, on master `67d8678`
-  (litestl `ffbdeb7`), native-clang RelWithDebInfo:
-  `build/native-clang/tests/RelWithDebInfo/test_lib_library_v1.exe --write tests/fixtures/library_v1.cdcclib`
-- **Don't make it again** once the build writes version 2: it is checked in because later builds can't
-  produce it. The generator refuses then. Ids are random, so a new one would differ in its bytes anyway.
+  (litestl `ffbdeb7`), native-clang RelWithDebInfo, with the `--write` option the test had then.
+- **It can't be made again:** builds since stage F1 write version 2, so the test lost `--write`. Ids are
+  random, so a new one would differ in its bytes anyway.
+- **Since F1,** the test also checks that:
+  - a save of the fixture is the fixture with its version set to 2 (and its checksum fixed);
+  - a second save gives the same bytes;
+  - that save, stamped version 1 again, loads strictly;
+  - the generator still runs, and makes version 2 with the same blocks.
 - **What it holds,** 10 records:
   - `Scene`, with the objects `Root`, `Child` (parent `Root`) and `Grandchild` (parent `Child`), and
     `Loose`, an object in no scene with a fake user. All are `core.transform.trs`, with channels changed.

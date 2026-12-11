@@ -1030,3 +1030,45 @@ Branch `a5-u1`. Code in `scene/custom_properties.h` and `scene/custom/`; the gui
 
 **Found:** litestl's `Vector::contract()` move-assigns into unconstructed memory, which crashes on
 `PropValue` in release builds. U1 doesn't call it (`docs/debugging.md`); litestl needs the fix.
+
+## F1 results
+
+**Where F1 filled in or departed from §4.3 and §4.4:**
+- **The field:** `kFieldSchemas` (critical) in a record's extension. Its body is u32s: the block's schema,
+  then one per attachment in the record's order. 0 means none, any other value is an index into `SCHM` plus 1.
+  `SCHM` sits between `NAME` and `BLCK`.
+- **A file without a schema** is written as version 2 with `minReader` 1 and no `SCHM`. Its bytes are a
+  version 1 file's except for the version and the checksum (the golden in `test_library_save` shows it).
+- **A load strips the field** before `setExtension`, so `fileExtension_` never holds it. A duplicate or an adopt
+  can't carry a stale field, and a save writes the field again from the payloads.
+- **A carrier §4.4 missed:** `BlockWriter::take` (`lib/block_io.cc`) builds the payload, and now moves the
+  writer's schema into it. The other carriers copy the whole `BlockPayload`, so they keep the schema with
+  no change.
+- **`Library::byteSize` doesn't count schemas.** Only the undo history uses it (`CreatedBlocks` and the
+  delete command, for the history's budget). Schemas are shared and immutable. A placeholder holds a
+  pointer (16 bytes, counted in `sizeof`), and loaded payloads share the file's table. Counting a schema's
+  bytes per block would count it once per user.
+  - Many distinct schemas could under-count, but only by each schema's bytes, typically tens to hundreds.
+  - A file's schemas are charged to the load's budget in full. `SaveReport::loadBytes` counts them too.
+
+**Tests:** `test_payload_schema`, `test_payload_schema_hostile` (cut at every byte, bit flips, the load's
+limit, 4,000 random files) and `test_command_schemas`. `test_library_v1`, `test_library_hostile`,
+`test_io_review` and the golden were changed for version 2. No expected behaviour changed, only which
+version counts as newer.
+
+**Planted faults:** the tests caught all 13:
+- `take` drops the schema;
+- the snapshot's `same()` ignores schemas;
+- the snapshot's restore drops schemas;
+- an index check off by one;
+- `SCHM`, or the field, allowed in a `minReader` 1 file;
+- the field's size checked only from below;
+- a schema allowed on a record without a payload;
+- the field not stripped on load;
+- `minReader` always 2;
+- attachments' schemas dropped on save;
+- no sharing of equal schemas;
+- schemas left out of `loadBytes`.
+
+**Not run locally:** `wasm-st-debug` and `wasm-mt-debug` (disk space). By reading, the new tests use no
+file system, no threads, and only small in-memory files.

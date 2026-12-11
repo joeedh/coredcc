@@ -106,6 +106,9 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   a file can't make a load allocate far more than its size.
 - **A build from before these tags** keeps a block entry of them as bytes and writes it back, and can't
   open a graph definition that has a parameter of these kinds: the graph is a placeholder there.
+- **Payload schemas:** since file format version 2, a payload may carry a schema, the record type of its
+  bytes (`embedding.md`, "Files"). The entries above don't use one: they are still named entries. Stage
+  F2 of `plans/2026-12-11-a5-schemas-and-custom-props.md` writes fields under a schema.
 
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`

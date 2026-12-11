@@ -659,6 +659,28 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a provider failure in the log, then a stale index; `RelationsStats::rescans`
   moved for the block although its rescan should have failed.
 
+### lld-link: "IO failure on output stream: no space on device"
+- **Symptom:** the gate's build fails while linking, on a test that the change didn't touch. Then git and the
+  shell fail too, with "No space left on device".
+- **Cause:** C: is full. Each worktree's `build/native-clang` is several GB, and a second preset's tree
+  (`native-msvc`, `wasm-*`) is another 5 to 10 GB. Several worktrees building at once can fill the disk in
+  minutes. Found in A5 stage F1.
+- **Fix:** free space. Never delete another worktree's build outputs. Your own you may delete, but it
+  costs a full rebuild. After the build stops at a link error, the next gate picks up where it stopped.
+- **How to spot it next time:** `(Get-PSDrive C).Free/1GB` in PowerShell. Check it before a gate or a
+  `gate.mjs ci --only` run, and wait when it is under 4 GB.
+
+### A test fails because it took version 2 to mean "a newer build"
+- **Symptom:** after `kVersion` moved to 2, a test that builds files by hand (`RawFile`) expects Unsupported and
+  gets InvalidArgument, or a golden differs in one byte and the checksum.
+- **Cause:** the test wrote `2` where it meant `kVersion + 1`. A code a build doesn't know is "from a newer
+  build" (Unsupported) only in a file of a later version than its own; in its own version it is damage
+  (InvalidArgument). Found in `test_io_review` in A5 stage F1.
+- **Fix:** write versions relative to `detail::libio::kVersion`. Regenerate a golden from the test's
+  "the golden is now:" output, after checking which bytes differ.
+- **How to spot it next time:** search the tests for a literal version beside `RawFile::version` or
+  `minReader`.
+
 ## Techniques
 
 ### Checking that a regression test can fail
