@@ -126,6 +126,12 @@ static void test_wrong_target()
   far.type = StructId::of(kObjectStruct);
   test_assert(d.refused(kX, PropValue::ofPointer(far)) != StatusCode::Ok);
   test_assert(d.read(kX).isUndefined());
+  /* A target struct that isn't a block's (a custom property item): of that struct, and
+   * still refused, since it isn't a block's root. */
+  d.addPointer(d.o, "item", "coredcc.CustomProperty");
+  const PropValue item = d.read("scene.objects[\"O\"].custom[\"x\"]");
+  test_assert(item.tryPointer() != nullptr);
+  test_assert(d.refused(customAt("O", "item"), item) == StatusCode::TypeMismatch);
 }
 
 /* A path through the pointer: read, written with undo, watched; checked statically, as "can't

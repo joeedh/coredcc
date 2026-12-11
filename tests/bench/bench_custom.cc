@@ -2,7 +2,7 @@
  * against 50 watchers of a fixed member. Not a test: run it on an idle machine, with the
  * tool, which builds it first.
  *
- *   node tools/bench.mjs custom [-- [--reps N] [--objects N] [--edits N] [--only watchers|files|edits]]
+ *   node tools/bench.mjs custom [-- [--reps N] [--objects N] [--edits N] [--only watchers|files|edits|pointers]]
  *
  * Each case writes one watched value outside the history and flushes, N times; it prints the
  * best and the median of one write and flush, in microseconds.
@@ -12,7 +12,12 @@
  * schemas, the save, the load and the time the load spent finding the sets, and the litestl
  * heap the properties take before the save and after the load. Edits: `--edits` (10,000)
  * definition edits by the three commands on ten objects, the history cleared, then the sets
- * alive and the payload schemas alive. */
+ * alive and the payload schemas alive.
+ *
+ * Pointers (stage U3): the litestl heap of an attachment with one pointer set, and with a
+ * list of 8 set, over 10,000 objects; a write of a custom pointer against a write of
+ * `parent`, a fixed Pointer member; a resolve of `custom["p"].value.transform.location`
+ * against `parent.transform.location`. */
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/resolve.h"
 #include "coredcc/command/executor.h"
@@ -323,6 +328,110 @@ void edits(int count)
   ctx.setExecutor(nullptr);
 }
 
+/* The heap one attachment takes, over `n` objects, with what `fill` adds. */
+template <typename Fill> double heapPerObject(int n, Fill fill, double *byteSize)
+{
+  Runtime rt;
+  must(registerSceneTypes(rt));
+  Library lib(&rt);
+  lib.setQuarantine(false);
+  Result<BlockHandle> s = newScene(lib, "Scene");
+  must(s.status());
+  Context bare(&rt, &lib, PointerRef());
+  Context ctx(&rt, &lib, detail::blockRoot(bare, *s));
+  std::vector<BlockHandle> objects;
+  for (int i = 0; i < n; i++) {
+    Result<BlockHandle> h = newObject(lib, ("o" + std::to_string(i)).c_str(), kTrsTransform);
+    must(h.status());
+    must(Scene::of(lib, *s)->add(lib, *s, *h));
+    objects.push_back(*h);
+  }
+  const size_t before = litestl::alloc::getMemorySize();
+  for (int i = 0; i < n; i++) {
+    fill(lib, ctx, objects, i);
+  }
+  const double heap = double(litestl::alloc::getMemorySize() - before) / n;
+  *byteSize = double(CustomProperties::byteSize(lib, objects[0]));
+  return heap;
+}
+
+double medianUs(std::vector<double> &us)
+{
+  std::sort(us.begin(), us.end());
+  return us[us.size() / 2];
+}
+
+void pointers(int reps)
+{
+  const StructId object = StructId::of("coredcc.Object");
+  const auto at = [](int i) { return "objects[\"o" + std::to_string(i) + "\"]"; };
+  printf("\npointers: the litestl heap of an attachment, over 10,000 objects, and its byteSize\n");
+  double sizes[4] = {};
+  const double one = heapPerObject(10000, [&](Library &lib, Context &ctx, auto &objects, int i) {
+    const BlockHandle h = objects[size_t(i)];
+    must(CustomProperties::add(lib, h, PropertyDef::pointerProp("p", object).access(PropAccess::Optional)));
+    must(setValue(ctx, at(i) + ".custom[\"p\"].value", detail::pointerTo(lib, objects[size_t((i + 1) % 10000)])));
+  }, &sizes[0]);
+  const double eight = heapPerObject(10000, [&](Library &lib, Context &ctx, auto &objects, int i) {
+    const BlockHandle h = objects[size_t(i)];
+    must(CustomProperties::add(lib, h, PropertyDef::listProp("ps", PropertyDef::pointerProp("item", object)
+                                                                     .access(PropAccess::Optional))));
+    litestl::util::Vector<PropValue> items;
+    for (int k = 0; k < 8; k++) {
+      items.append(detail::pointerTo(lib, objects[size_t((i + k + 1) % 10000)]));
+    }
+    must(setValue(ctx, at(i) + ".custom[\"ps\"].value", PropValue::ofList(std::move(items))));
+  }, &sizes[1]);
+  const double scalar = heapPerObject(10000, [&](Library &lib, Context &ctx, auto &objects, int i) {
+    must(CustomProperties::add(lib, objects[size_t(i)], PropertyDef::floatProp("f")));
+    must(setValue(ctx, at(i) + ".custom[\"f\"].value", PropValue::ofFloat(1)));
+  }, &sizes[2]);
+  const double floats = heapPerObject(10000, [&](Library &lib, Context &ctx, auto &objects, int i) {
+    must(CustomProperties::add(lib, objects[size_t(i)], PropertyDef::listProp("fs", PropertyDef::floatProp("item"))));
+    litestl::util::Vector<PropValue> items;
+    for (int k = 0; k < 8; k++) {
+      items.append(PropValue::ofFloat(k));
+    }
+    must(setValue(ctx, at(i) + ".custom[\"fs\"].value", PropValue::ofList(std::move(items))));
+  }, &sizes[3]);
+  printf("  one pointer: %.1f bytes a object (byteSize %.0f); a list of 8: %.1f (%.0f); for scale, "
+         "one Float %.1f (%.0f) and a list of 8 Floats %.1f (%.0f)\n",
+         one, sizes[0], eight, sizes[1], scalar, sizes[2], floats, sizes[3]);
+
+  /* Writes and resolves on the 50 objects of Doc, which aren't watched. */
+  Doc d;
+  const auto handle = [&](int i) {
+    Result<PropValue> v = getValue(*d.ctx, at(i));
+    must(v.status());
+    return d.lib->find(v->tryPointer()->owner.block);
+  };
+  const BlockHandle o0 = handle(0);
+  must(CustomProperties::add(*d.lib, o0, PropertyDef::pointerProp("p", object).access(PropAccess::Optional)));
+  const PropValue targets[] = {detail::pointerTo(*d.lib, handle(1)), detail::pointerTo(*d.lib, handle(2))};
+  const std::string custom = at(0) + ".custom[\"p\"].value", fixed = at(0) + ".parent";
+  std::vector<double> c, f;
+  for (int r = 0; r < reps; r++) {
+    for (int k = 0; k < 2; k++) {
+      const auto from = std::chrono::steady_clock::now();
+      must(setValue(*d.ctx, k ? fixed : custom, targets[r % 2]));
+      (k ? f : c).push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count());
+    }
+  }
+  printf("\none write, us, median of %d: custom pointer %.2f, `parent` %.2f\n", reps, medianUs(c), medianUs(f));
+  c.clear();
+  f.clear();
+  const std::string customPath = custom + ".transform.location", fixedPath = fixed + ".transform.location";
+  for (int r = 0; r < reps; r++) {
+    for (int k = 0; k < 2; k++) {
+      const auto from = std::chrono::steady_clock::now();
+      must(resolve(*d.ctx, k ? fixedPath : customPath).status());
+      (k ? f : c).push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count());
+    }
+  }
+  printf("one resolve, us, median of %d: %s %.2f, %s %.2f\n", reps, "custom[\"p\"].value.transform.location",
+         medianUs(c), "parent.transform.location", medianUs(f));
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -351,6 +460,9 @@ int main(int argc, char **argv)
   }
   if (!*only || strcmp(only, "edits") == 0) {
     edits(editCount);
+  }
+  if (!*only || strcmp(only, "pointers") == 0) {
+    pointers(reps);
   }
   return 0;
 }
