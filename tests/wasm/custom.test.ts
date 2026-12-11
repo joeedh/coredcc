@@ -82,6 +82,48 @@ test('the definition: its metadata, and the inputs canRun checks', () => {
   assert.throws(() => cdcc.set(ctx, at('radius'), 'abc'), ScriptError)
 })
 
+test('properties added from a script survive a save and a load (stage U2)', () => {
+  add('radius', 'FLOAT', {min: 0, max: 2, default: '1.5', uiName: 'Size'})
+  add('tags', 'LIST', {itemKind: 'STRING'})
+  add('mode', 'ENUM', {items: ['LOW', 'HIGH']})
+  add('maybe', 'INT', {optional: true})
+  cdcc.set(ctx, at('radius'), 0.5)
+  cdcc.set(ctx, at('tags'), ['a', 'b'])
+  const scene = cdcc.get(ctx, 'scene') as Ref
+  const {bytes} = cdcc.saveLibrary(ctx)
+
+  /* A document of coredcc's own: another Runtime, which finds the definitions in the file. */
+  const doc = cdcc.openDocument()
+  try {
+    cdcc.loadLibrary(doc.ctx, bytes)
+    cdcc.setScene(doc.ctx, new Ref(scene.text))
+    assert.equal(cdcc.get(doc.ctx, at('radius')), 0.5)
+    assert.deepEqual(cdcc.get(doc.ctx, at('tags')), ['a', 'b'])
+    assert.equal(cdcc.get(doc.ctx, at('mode')), 0) /* unset: the default */
+    assert.equal(cdcc.get(doc.ctx, at('maybe')), undefined)
+    const meta = cdcc.meta(doc.ctx, at('radius'))
+    assert.equal(meta.hardMax, 2)
+    assert.equal(meta.uiName, 'Size')
+    assert.equal(cdcc.get(doc.ctx, 'scene.objects["o"].custom.length'), 4)
+    /* Edited there, and saved again: the edit is kept, and the rest. */
+    cdcc.set(doc.ctx, at('mode'), 'HIGH')
+    cdcc.run(doc.ctx, 'core.customProperty.rename', {block: new Ref(cube.text), name: 'tags', to: 'labels'})
+    const again = cdcc.saveLibrary(doc.ctx).bytes
+    const third = cdcc.openDocument()
+    try {
+      cdcc.loadLibrary(third.ctx, again)
+      cdcc.setScene(third.ctx, new Ref(scene.text))
+      assert.equal(cdcc.get(third.ctx, at('mode')), 1)
+      assert.deepEqual(cdcc.get(third.ctx, at('labels')), ['a', 'b'])
+      assert.equal(cdcc.get(third.ctx, at('radius')), 0.5)
+    } finally {
+      third[Symbol.dispose]()
+    }
+  } finally {
+    doc[Symbol.dispose]()
+  }
+})
+
 test('rename and remove, undone, keep the values', () => {
   add('x', 'INT')
   cdcc.set(ctx, at('x'), 4)
