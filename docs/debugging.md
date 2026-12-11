@@ -704,6 +704,24 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   writer appends a row each time it writes a `Ref`, in the order it writes them.
 - **How to spot it next time:** `test_fields_unread`'s `test_two_schemas` and `test_thousand_pointers`.
 
+### `fieldDefs` gives a field no def, or `readFields` leaves a field out
+- **Symptom:** `fieldDefs` (`lib/read_fields.h`) answers NotFound or InvalidArgument for a field, or a
+  field written with a value is missing from `readFields`'s struct.
+- **Cause, by `why`:**
+  - NotFound: the field has no meta. Its schema was written before stage F4, or it is a field kept
+    unread, which carries its one-field type and no def.
+  - InvalidArgument: the meta isn't a def this build can read: damaged, of a kind this build doesn't
+    know, or nested past 12 levels. The message says which part.
+  - `laterType`: the field's type is a later build's; its value is skipped, never guessed.
+- **How to check:** `defValueFromBytes` on the field's `meta()` gives the data as a value; print it
+  with `toString()` and compare with the table in `props/def_data.h`.
+
+### A file saved by a host has a KITS chunk that an older golden doesn't
+- **Symptom:** a saved file grows by a chunk; a byte-for-byte golden of a host's file fails.
+- **Cause:** a type it writes is owned by a kit other than `core`, so the save names that kit
+  (`lib/io/kits.h`). Types registered outside any kit, and `core`'s, add nothing.
+- **Fix:** regenerate the golden; the chunk isn't critical, so older readers still load the file.
+
 ## Techniques
 
 ### Checking that a regression test can fail

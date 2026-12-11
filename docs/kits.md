@@ -79,7 +79,17 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
 - **`apiCatalog(ctx)`** has `kits`, and `kit` on each struct and command: the owner's id, absent when there is
   none.
 
+## In files
+- A save records which kit each block and attachment type came from, and that kit's version, in the
+  file's KITS chunk (`embedding.md`, "Files"). Types of `core`, and types no kit registered, aren't
+  listed.
+- A load without the kit keeps its blocks as placeholders, and their messages name the kit. A script
+  lists them with `listPlaceholders`, and reads their fields with `readFields` and `fieldDefs`.
+- Adding the kit and calling `resolvePlaceholders` then reads them.
+
 ## Not there yet
-- A file doesn't record which kits its blocks came from. That comes with the serializer step (A5).
+- A load doesn't compare a kit's version with the one a file names (KITS, above): a block of a type
+  that is registered is read whatever the kit's version. The type's payload version says what it can
+  read.
 - Nothing filters by kit: profiles are a later step, and will read the owners.
 - A kit can't be unloaded.

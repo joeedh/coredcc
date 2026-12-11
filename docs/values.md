@@ -226,6 +226,36 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   - Migrators reach only payloads read with `in.fields`. A provider that reads anything else branches
     on `in.version()` as before.
 
+### Defs as data (A5 stage F4)
+- **Each top-level field of a schema carries its def** in its `meta`: `defToValue` (`props/def_data.h`)
+  as a struct value, in value_io's binary form. The header has the table of parts. A part that holds
+  what a def of its kind holds when nothing was said is left out, so a plain Int's def is its kind and
+  name.
+- **A struct value's fields have no meta of their own:** their defs are inside their struct's.
+- **`defFromValue` reads it back** and treats it as hostile: a part of the wrong type, a part of
+  another kind's, a kind this build doesn't know, nesting past 12 levels, or items that repeat a key
+  or a value are InvalidArgument. A def from it is validated.
+  - A part a newer build added, and an access bit, subtype, unit or slider this build doesn't know,
+    is ignored, and `ignored` says so. `FieldLayout::make` takes the value read as a field's meta in
+    place of the def's, so a def rebuilt from it writes back what it was given.
+- **What isn't data:** a `dynamic` hook. The data says only that the def had one. The def read back has
+  no hook, and an Enum or Flags of one is marked `itemsAtRunTime`.
+- **A pointer's target** is written by its name when the Runtime or the Library's names know it, and
+  by its raw id otherwise. A name the reading Runtime doesn't know goes into the Library's names.
+- **A schema's bytes now differ when a def's parts differ** (a UI name, a range), not only its type:
+  such a payload is read through `matchFields`, whose `sameMeta` is then false, and its values are
+  read as before. `FieldLayout::make` refuses a def nested deeper than 12 levels, or one whose data
+  passes the 64 KiB a meta holds, naming it.
+- **Reading fields without the provider** (`lib/read_fields.h`): `fieldDefs(lib, block)` gives each
+  field's name and def, or why there is none: NotFound for no meta (a schema from before F4),
+  InvalidArgument for meta that isn't a def. `readFields(lib, block)` gives the fields as a struct
+  value, each coerced by its def when that keeps it, and as stored otherwise. A pointer names the
+  block its ref-table row holds. Fields of a later type are left out. A payload of named entries is
+  Unsupported.
+  - `readAttachmentFields` and `attachmentFieldDefs` do the same for an attachment, and
+    `BlockReader::fieldDefs()` for the payload a provider is reading.
+  - None of them changes the block: a placeholder is written back byte for byte.
+
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`
   that is a copy. Items are what they would be alone: an Int past 2^53 is a bigint, a pointer a `Ref`,

@@ -128,8 +128,22 @@ coredcc adds one global of its own, in N-API addons only:
   data, which keeps them until then. A command that does it uses `CreatedBlocks`, whose undo
   makes the record a missing one again.
 - A type that was registered after a load reads its blocks with `resolvePlaceholders`.
+- **Which kit a type comes from** (A5 stage F4): a save writes a `KITS` chunk naming, for each block
+  and attachment type it writes whose owner isn't `core`, that kit's id and version. A type of no kit,
+  or of `core`, is left out, and a file of only those has no KITS, byte for byte as before.
+  - It isn't critical: a version 2 build from before it loads the file with an issue ("a chunk 'KITS'
+    this build doesn't know"). A damaged one is an issue too, and the file loads without it.
+  - A load keeps what it says in `Library::fileKits()`, and a save writes it again for placeholders,
+    so a file passed through a build without the kit still names it.
+  - The message of a block or attachment left unread names the kit: "(from the kit 'acme', version 3,
+    which isn't loaded)", or "..., of which version 1 is loaded".
+  - `lib/read_fields.h` reads such a placeholder's fields and their defs (`values.md`, "Defs as
+    data").
 - **From TypeScript:** `saveLibrary`, `loadLibrary` and `appendLibrary` (`bind/ts/library.ts`). Block and
   attachment providers can't be written in TS.
+  - `listPlaceholders(ctx)` lists the blocks whose type, or an attachment's, isn't registered, with the
+    kit each needs. `readFields(ctx, block)` and `fieldDefs(ctx, block)` read a payload's fields and
+    defs without its provider.
 - **Several libraries** can share an executor and a history. A command is undone through a Context of
   the library it was done in; through another one, or when its library is gone, the undo fails.
 
