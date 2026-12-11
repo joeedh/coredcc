@@ -5,7 +5,7 @@
 import type {Context} from 'coredcc-gen/coredcc/Context'
 import * as cd from 'coredcc-gen/coredcc/functions'
 
-import {check, ScriptError, Session, take} from './core.ts'
+import {check, ScriptError, Session, take, toJs, type Value} from './core.ts'
 
 /**
  * A new document of coredcc's own (bind/document.h), for a host with only scripts: a Runtime with the scene
@@ -117,4 +117,43 @@ export function resolvePlaceholders(ctx: Context): LoadReport {
 /** Forgets what could be undone and redone. */
 export function clearHistory(ctx: Context) {
   check(cd.clearHistory(ctx))
+}
+
+/** A block whose type, or one of whose attachments' types, isn't registered: `listPlaceholders`. */
+export interface PlaceholderEntry extends BlockEntry {
+  /** The block's type: a placeholder's as the file named it. */
+  type: string
+  /** Whether the block itself is a placeholder; else only attachments are unread. */
+  placeholder: boolean
+  /** The kit the file said the type comes from (the KITS chunk), or null when it said none. */
+  kit: string | null
+  kitVersion: number | null
+  /** The block's attachments whose type isn't registered. */
+  attachments: {type: string; kit: string | null; kitVersion: number | null}[]
+}
+/** The blocks a kit that isn't loaded would read, and the kit each needs. */
+export function listPlaceholders(ctx: Context): PlaceholderEntry[] {
+  return JSON.parse(take(cd.listPlaceholders(ctx), (json) => json))
+}
+/**
+ * A block's payload's fields, read without its provider (lib/read_fields.h): an object of the
+ * fields, each typed by the def the file carries. `attachment`: of the block's attachment of that type.
+ * Fails with Unsupported for a payload of named entries.
+ */
+export function readFields(ctx: Context, block: string, attachment = ''): Value {
+  return take(cd.readFields(ctx, block, attachment), (v) => toJs(ctx, v))
+}
+/** A field's def as the file carries it: `def` is a property's meta (`propertyMeta`), null with `why`. */
+export interface FieldDef {
+  name: string
+  def: Record<string, unknown> | null
+  why: {code: string; message: string} | null
+  /** The def had parts this build doesn't know. */
+  ignored: boolean
+  /** Of a type a later build wrote: readFields leaves its value out. */
+  laterType: boolean
+}
+/** The defs of a block's payload's fields, as its file carries them. */
+export function fieldDefs(ctx: Context, block: string, attachment = ''): FieldDef[] {
+  return JSON.parse(take(cd.fieldDefs(ctx, block, attachment), (json) => json))
 }

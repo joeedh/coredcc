@@ -5,6 +5,7 @@
 #include "coredcc/bind/document.h"
 #include "coredcc/bind/drive_facades.h"
 #include "coredcc/bind/facades.h"
+#include "coredcc/bind/field_facades.h"
 #include "coredcc/bind/foreign_command.h"
 #include "coredcc/bind/foreign_object.h"
 #include "coredcc/bind/foreign_transform.h"
@@ -348,6 +349,11 @@ void addLibraryFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(
       mgr, "coredcc::resolvePlaceholders", script::resolvePlaceholders, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::clearHistory", script::clearHistory, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::listPlaceholders", script::listPlaceholders, MARGS("ctx"));
+  BIND_FACADE(
+      mgr, "coredcc::readFields", script::readFields, MARGS("ctx", "block", "attachment"));
+  BIND_FACADE(
+      mgr, "coredcc::fieldDefs", script::fieldDefs, MARGS("ctx", "block", "attachment"));
 }
 
 void addGraphFacades(litestl::binding::BindingManager *mgr)

@@ -4,6 +4,7 @@ coredcc_library(coredcc_bind
     document.cc
     drive_facades.cc
     facades.cc
+    field_facades.cc
     foreign_command.cc
     foreign_object.cc
     foreign_transform.cc

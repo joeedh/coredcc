@@ -219,7 +219,7 @@ coredcc_test(test_bind_review SOURCES bind/test_bind_review.cc DEPS coredcc_bind
 if(NOT EMSCRIPTEN)
   set(_ta "${PROJECT_SOURCE_DIR}/source/coredcc/testapp")
   coredcc_test(test_optional_inventory
-    SOURCES bind/test_optional_inventory.cc "${_ta}/boxes.cc" "${_ta}/host.cc" "${_ta}/items.cc"
+    SOURCES bind/test_optional_inventory.cc "${_ta}/boxes.cc" "${_ta}/fields.cc" "${_ta}/host.cc" "${_ta}/items.cc"
     DEPS coredcc_bind binding_generators)
   # The path goes in the test's environment, not in a compile definition: the build cache
   # is shared between checkouts, and an object file would carry another checkout's path.

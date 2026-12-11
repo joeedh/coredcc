@@ -22,6 +22,7 @@
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/geometry_buffers.h"
 #include "coredcc/testapp/boxes.h"
+#include "coredcc/testapp/fields.h"
 #include "coredcc/testapp/items.h"
 #include "coredcc/tool/builtins.h"
 #include "coredcc/tool/manager.h"
@@ -361,6 +362,7 @@ private:
     CDCC_CHECK(registerToolBuiltins(rt_).ok(), "testapp: registering tools");
     CDCC_CHECK(registerEcho(rt_).ok(), "testapp: registering its echo command");
     registerBoxes(rt_);
+    registerFieldsBlocks(rt_);
     PointerAccessor scene;
     scene.target = StructId::of(kSceneType);
     scene.get = [](const PointerRef &, Context &ctx) {
@@ -458,6 +460,12 @@ Status validate(Host &h)
   }
   CDCC_TRY(h.runtime().validateAll());
   return h.history().validate();
+}
+
+/** A new block of fields (plan A5, F4), as block id text. */
+litestl::util::string addFieldsBlock(Host &h, const litestl::util::string &label, double size)
+{
+  return litestl::util::string(createFieldsBlock(h.context(), label.c_str(), size).c_str());
 }
 
 /** A new box data block (TA3), as pointer text for core.object.new's `data`. */
@@ -662,6 +670,8 @@ litestl::binding::BindingManager *manager()
     BIND_FUNCTION(mgr, "testapp::validate", testapp::validate, MARGS("h"));
     BIND_FUNCTION(mgr, "testapp::abortForTest", testapp::abortForTest, MARGS());
     BIND_FUNCTION(mgr, "testapp::addBox", testapp::addBox, MARGS("h", "half"));
+    BIND_FUNCTION(
+        mgr, "testapp::addFieldsBlock", testapp::addFieldsBlock, MARGS("h", "label", "size"));
     BIND_FUNCTION(
         mgr, "testapp::geometryUpdate", testapp::geometryUpdate, MARGS("h", "object"));
     BIND_FUNCTION(

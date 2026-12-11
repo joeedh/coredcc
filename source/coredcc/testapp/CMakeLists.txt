@@ -5,7 +5,7 @@
 # ends the process with its message instead of a dialog.
 if(COREDCC_NAPI AND COREDCC_BUILD_TESTS)
   coredcc_napi_addon(coredcc_testapp_napi OUTPUT_NAME coredcc_testapp
-    SOURCES boxes.cc host.cc items.cc napi_entry.cc "${PROJECT_SOURCE_DIR}/tests/support/no_dialogs.cc"
+    SOURCES boxes.cc fields.cc host.cc items.cc napi_entry.cc "${PROJECT_SOURCE_DIR}/tests/support/no_dialogs.cc"
     DEPS binding_generators)
   return()
 endif()
@@ -19,7 +19,7 @@ if(NOT (EMSCRIPTEN AND COREDCC_BUILD_TESTS AND NOT COREDCC_WASM_THREADS))
   return()
 endif()
 
-add_library(coredcc_testapp_host OBJECT boxes.cc host.cc items.cc wasm_entry.cc)
+add_library(coredcc_testapp_host OBJECT boxes.cc fields.cc host.cc items.cc wasm_entry.cc)
 target_link_libraries(coredcc_testapp_host PUBLIC coredcc_bind binding_generators)
 coredcc_target_flags(coredcc_testapp_host)
 
