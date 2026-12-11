@@ -128,6 +128,11 @@ coredcc adds one global of its own, in N-API addons only:
   data, which keeps them until then. A command that does it uses `CreatedBlocks`, whose undo
   makes the record a missing one again.
 - A type that was registered after a load reads its blocks with `resolvePlaceholders`.
+- **Custom properties are saved** (A5 stage U2), on any block whose struct has `custom`, a Transient
+  block's record included. A host that registers its own `coredcc.CustomProperties` provider no longer
+  can: the type is coredcc's. Fields a newer build wrote and this one can't read are kept and written back;
+  `docs/custom-properties.md` ("In files") says what stays unread and what stays opaque. A build from
+  before U2 keeps the attachment of such a file opaque, with an issue, and writes it back unchanged.
 - **Which kit a type comes from** (A5 stage F4): a save writes a `KITS` chunk naming, for each block
   and attachment type it writes whose owner isn't `core`, that kit's id and version. A type of no kit,
   or of `core`, is left out, and a file of only those has no KITS, byte for byte as before.

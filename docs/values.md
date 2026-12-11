@@ -260,6 +260,10 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   - None of them changes the block, the Library or the Runtime: a placeholder is written back byte for
     byte, and names the Runtime doesn't know come back in the result's own `names` table.
   - `FieldLayout::make`'s `data` must be def data of each def's kind and name; else InvalidArgument.
+- **Custom properties use this** (A5 stage U2): a load makes each property's def from its field's meta,
+  through `BlockReader::fieldDefs()`. Def data with parts this build ignored is kept beside the def and
+  handed back to `FieldLayout::make` with the read's `names`, so a save writes it as it was read.
+  `docs/custom-properties.md` ("In files") has the rest.
 
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`
@@ -587,7 +591,7 @@ other builds, so the numbers are upper bounds.
 | Display (`formatValue`) | a list as `[a, b, c]`, a struct as `{name: value}`, bytes as their size, cut after 64 parts |
 | A property's metadata JSON | the item def, the fields, the limits, and the default (a list as an array, a struct as an object, bytes as hex) |
 | Text: an invocation, a layout argument | works: see "In text" below |
-| Files: a block's properties and entries, a graph definition's parameters, a duplicate, a block snapshot | works: see "In files" below |
+| Files: a block's properties and entries, a graph definition's parameters, custom properties, a duplicate, a block snapshot | works: see "In files" below |
 | Scripts: reading and writing the values | works: see "From a script" below |
 | The datapath: a struct member of these kinds, read and written whole, with undo and watchers | works: see "On the datapath" below |
 | The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | works: see "Paths into a value" below |

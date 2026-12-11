@@ -4,8 +4,8 @@ Properties a user or a script defines on one block, at run time: `objects["Cube"
 The design is §4.8 and §4.9 of [the A5 plan](plans/2026-12-11-a5-schemas-and-custom-props.md). The code is
 `source/coredcc/scene/custom_properties.h` (public) and `source/coredcc/scene/custom/` (inside).
 
-**Not saved yet.** Until stage U2 the attachment is Transient: a save drops custom properties, and a load
-has none. Hosts haven't been told of them for that reason.
+Since stage U2 the attachment is saved with its block, so custom properties survive a save and a load
+(see "In files" below).
 
 ## Where they are
 
@@ -62,9 +62,44 @@ has none. Hosts haven't been told of them for that reason.
 
 - Blocks with equal definitions share one unchanging set (`DefSets`, a Runtime extension, with weak
   pointers). A set goes when no block and no undo step holds it.
-- Per block: the attachment (a pointer to the set, and one slot of 56 bytes per property). One with 5 scalar
-  properties is 376 bytes (`test_scene_custom`, "test_memory").
-- A duplicate copies the attachment (values included) and shares the set.
+- A set owns its `FieldLayout` (`lib/field_layout.h`), so its payload schema too. Blocks that share a set
+  share the schema, and a save writes it once.
+- Per block: the attachment (a pointer to the set, one slot of 56 bytes per property, and a pointer to the
+  fields kept unread). One with 5 scalar properties is 384 bytes (`test_scene_custom`, "test_memory").
+- Per set: the layout's copy of the definitions (680 bytes each), its two schemas and its tables. With 5
+  definitions a set costs about 9 KB, which matters only when sets aren't shared, such as with a default of
+  each block's own (`node tools/bench.mjs custom -- --only files`).
+- A duplicate copies the attachment (values and unread fields included) and shares the set.
+
+## In files
+
+- **Format.** The payload is fields of the set's schema, written by `BlockWriter::fields` through a
+  `FieldView` over the slots (`scene/custom/io.cc`). The payload version is 1; no migrator is registered. The
+  type is core, so a file has no KITS entry for it.
+- **A save** writes each distinct set's schema once. Two sets that differ only in a UI name are two schemas.
+- **A load** takes the definitions from the schema's meta (`BlockReader::fieldDefs`) once per schema, through
+  a weak cache keyed by the schema, then finds the equal set or makes it. Blocks of one schema share a set.
+- **Fields this build can't take** are kept unread, beside the properties it reads, and written back as read:
+  - meta that is missing, malformed, or names a kind custom properties don't offer (a pointer, a struct
+    value, a list of enums);
+  - a field of a type from a later build, or one whose meta names an entry by name;
+  - a definition that the add command would refuse (a hook, read-only, Optional with a default, a name that
+    isn't an identifier).
+  - Of two fields with one name, the last that gives a definition is the property; the others are unread.
+- **The whole attachment stays opaque**, with an issue in the load report, when its payload is of a later
+  version, it has no schema, its bytes don't fit the schema, it would pass the load's limit, or it has no
+  field at all. An opaque attachment is written back as it was read. The calls and the three commands refuse
+  the block ("can't be read"), and `custom` reads as empty.
+- **A definition's data from a later build** (parts this build doesn't know) is kept beside the definition in
+  the set, with the names it uses, and written back as read. Editing that definition here (a rename) drops
+  those parts; adding or removing another keeps them.
+- **An attachment with only unread fields** stays on the block when its last property is removed.
+- **Undo** records hold sets by pointer, so they work across a save and a load in the same Runtime: a load
+  finds the same set. A BlockSnapshot restores the attachment through `assign`, under whatever set its
+  schema names.
+- **A build before U2** registered the type Transient. It keeps the attachment of a newer file opaque with
+  the issue "isn't read from files", refuses to edit it, and writes it back unchanged.
+- **The load's limit** is charged two definitions per field for a new set, and the slots for each block.
 
 ## What listeners hear
 

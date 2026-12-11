@@ -813,6 +813,18 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **How to spot it next time:** `CustomProperties::def(lib, block, i)` lists what the block has; the step's
   record holds `before` and `after` (`scene/custom/commands.cc`).
 
+### A block's custom properties can't be edited after a load: "can't be read"
+- **Symptom:** after a load, `CustomProperties::add`, `remove` or `rename`, or the three commands, refuse a
+  block with "custom properties ... can't be read", and `custom` is empty, though the file had properties.
+- **Cause:** the attachment stayed opaque. Its payload was of a later version, had no schema, didn't fit
+  its schema, passed the load's limit, or had no field at all; or this build registers the type Transient
+  (a build before U2). The load report has an issue for the block that says which.
+- **Fix:** none needed to keep the data: a save writes the opaque attachment back as it was read. To edit
+  it, load the file in a build that reads it.
+- **How to spot it next time:** `lib.hasAttachment(block, type)` is true while `lib.attachment(block, type)`
+  is null. A property that is missing but whose neighbours read is a field kept unread, not an opaque
+  attachment: look in `custom::dataOf(lib, block)->unread` (`scene/custom/internal.h`).
+
 ### A redo warns "ran in a changed context"
 - **Symptom:** `lastNotice()` (or `historyNotice` in a script, or stderr) says
   "redo of 'X' ran in a changed context: what it read from the context differs from its first run".
