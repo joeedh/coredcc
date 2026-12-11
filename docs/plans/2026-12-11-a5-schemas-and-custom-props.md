@@ -1,7 +1,7 @@
 # A5: the serializer in litestl, schemas in library files, and custom properties (2026-12-11)
 
-- **Status:** draft 3, after two pressure tests (§11). The owner answered every question of §10 on
-  2026-12-11. L1 and F0 are being built. What draft 3 changed for U1 gets a third test before U1 starts.
+- **Status:** draft 4, after three pressure tests (§11). The owner answered every question of §10 on
+  2026-12-11. L1 and F0 are being built; U1 starts from this draft.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
@@ -383,9 +383,14 @@ Runtime.
 - The schema that is written is the unread fields and then the layout's, as entries are ordered today.
 - **A name can appear twice,** as it can among entries today. That happens when a newer build changed a
   field's type: this build keeps the newer value unread, and the user then sets the field here. Both are
-  written. Each reader tries every field of a name against its def, the last one it takes wins, and the
-  others stay unread. So the newer build gets its value back, as it does today.
+  written. Each reader tries every field of a name against its def, in order:
+  - the last one the def takes is the value, and an earlier one it also took is dropped, as today
+    (`lib/block_io.cc:443-465`);
+  - the ones it couldn't take stay unread. So the newer build gets its value back.
 - A payload of named entries that holds a name twice reads through `fields` by the same rule.
+- **A struct value holds a name once** (`props/value.h:115`). So where fields are shown as one (`readFields`,
+  a migrator), a name that appears twice shows its last field. The earlier ones stay beside the value as
+  unread fields, which a migrator doesn't see and which are written back.
 
 **Reading fast.** When the payload's schema is the layout's own, fields are found by index. Otherwise
 `matchFields` gives the mapping. Each value is still coerced by its def in both cases.
@@ -460,24 +465,39 @@ The code already has what fits: **a collection, keyed by name, whose items are o
   `CustomEnum`, `CustomFlags`, `CustomBytes`, `CustomPointer`, and for lists `CustomBoolList`,
   `CustomIntList`, `CustomFloatList`, `CustomStringList`, `CustomVec2List`, `CustomVec3List`,
   `CustomVec4List` and `CustomPointerList`. They are registered once, by coredcc's `core` kit.
-- **`value`'s static def has the kind and is Optional.** Its `dynamic` hook gives the instance's range, step,
-  unit, subtype, items, default and UI name. Writes, coercion, undo, the text form, a script's metadata and
-  watchers all take the def from the hook (`effectiveDef`).
-  - **Optional is static** because a read tests it on the static def. A definition that isn't Optional always
-    holds a value, and its `set` refuses `Undefined`.
-  - **`CustomEnum.value` has no static items.** `validate` is changed to let an Enum def with a dynamic hook
-    have none; a static check of an enum key then answers "can't tell", as it does for a key a hook adds.
+- **`value`'s static def has the kind and is Optional.** Its `dynamic` hook assigns the definition's own
+  def, whole: the range, step, unit, subtype, items, default, UI name and access. Writes, coercion, undo,
+  the text form, a script's metadata and watchers all take the def from the hook (`effectiveDef`).
+  - **The static def is Optional only so that an unset slot can be read:** a read tests Optional on the
+    static def. A definition that isn't Optional has an effective def that isn't, so it reports and
+    coerces as such, refuses `Undefined`, and always holds a value.
+  - **An Optional definition has no default,** as for any Optional def. `add` refuses the two together.
+  - **`CustomEnum.value` has no static items.** `validate` refuses that today, and also checks the kind's
+    default (item 0) against the items. It can't see the member's hook, so the def itself carries a mark
+    that its items come at run time, and `validate` skips both checks for a def with the mark. A static
+    check of an enum key then answers "can't tell", as it does for a key a hook adds.
+  - A list's static item def has the item kind only. A path into the list is checked against it, and a
+    write against the effective one.
   - The catalog shows the static def: the kind, and no range or items. A script reads a property's own
     metadata by its path.
+- **A property's name is an identifier,** as a def's API name must be (`props/def.cc:469`). Its UI name is
+  free text.
 - **A property that is unset and Optional reads as `Undefined`,** as any Optional member does.
 - **A write is `core.property.set`** of that one value: its own undo step, its own bytes in the history, its
-  own watchers.
+  own watchers. Gestures and folds of consecutive writes work as for any member.
   - `value` has its own undo handler. Without it a block type's `setUndo` would take the write, and
     UberTopo's complex has one that takes any member under its block.
   - `set_property.cc` gets a public entry that runs `core.property.set` without asking for a handler, which
     the handler calls.
+  - **The entry takes a flag: the member may not exist when the step is checked.** A record checks all its
+    steps before any of them acts, and `core.property.set`'s check answers `HistoryLost` for a path that
+    doesn't resolve on a live block (`set_property.cc:152-163`). So a group that adds `x` and sets it would
+    lose its redo, and one that sets `x` and renames it would lose the history at undo. With the flag, the
+    check passes a path that isn't found on a live block, and the step fails when it acts if the property
+    still isn't there.
   - A write posts the block with `value`, as any member's does. The member's `update` function also posts
-    `custom`, so a listener of the collection hears it.
+    `custom`, so a listener of the collection hears it. A write costs what any datapath write costs
+    listeners today (the task list's row 12c).
 - **Only `CustomPointerList.value` has `getStored`,** so a script's `writeValue` works for every other kind.
   For a list of pointers it is refused, which is P1b's limit, unchanged. The list's item target comes from
   the definition, through the hook.
@@ -504,11 +524,16 @@ helper taken out of `BagRefs` (`lib/ref_cells.h`), so both keep them the same wa
 **In a file** its payload has a schema: the definitions are the fields' `meta`, and the values are the
 fields. Blocks with the same definitions share one schema, so the definitions are written once.
 - `deserialize` and `assign` take the definitions from `BlockReader::fieldDefs()`.
-- It has `serialize`, `deserialize`, `assign`, `copy` (a duplicate copies it) and `forEachRef`.
+- It has `serialize`, `deserialize`, `assign` and `forEachRef`, and `copy` from U1 on: an attachment
+  without one is dropped by a duplicate.
 
 **Commands:**
 - `core.customProperty.add(block, name, kind, …)`: adds a definition, and attaches the attachment when the
-  block has none. Its other inputs are flat and aren't remembered: the UI name, the description, the
+  block has none.
+  - A rule between inputs (a range only for a numeric kind, no default with optional) is checked in
+    `canRun`, since inputs are conformed one by one.
+  - The default is text, parsed as a literal of the definition; that needs a small entry that parses one
+    literal. The range is given as Floats, so an Int's range isn't exact above 2^53. Its other inputs are flat and aren't remembered: the UI name, the description, the
   subtype, whether it is optional, the range, the step, the unit, the items of an enum or flags, a pointer's
   target struct, a list's item kind, and the default as a literal (`command/literal.h`).
 - `core.customProperty.remove(block, name)`: removes a definition and its value. It detaches the attachment
@@ -516,14 +541,22 @@ fields. Blocks with the same definitions share one schema, so the definitions ar
 - `core.customProperty.rename(block, name, to)`.
 - **Each is refused** for a block whose struct has no `custom` member, and for a block that holds an opaque
   `coredcc.CustomProperties` of a newer build.
-- **Undo keeps states, not data objects.** A state is the shared set of definitions, the values, and the
-  targets of the pointers. The command keeps the state before and the state after, with pins on the blocks
-  they name, and undo and redo write a state into the attachment in place.
+- **Undo keeps what the command changed, and no more.** The sets of definitions are shared and never
+  change, so a record keeps the set before and the set after by pointer, and beside them:
+  - `add`: nothing;
+  - `remove`: the one slot it took out, with pins on the blocks its pointers name;
+  - `rename`: nothing.
+  - Undo and redo put a set and that one slot into the attachment in place. The other properties' values
+    aren't touched, so a write made to one of them outside the history stays, as
+    `core.attribute.setActive` keeps only the slots it changed.
   - It needs no `assign` on the block's type or on its other attachments, so it works on a host's blocks.
-  - The data object is attached when the first definition is added and detached when the last goes, and
-    not swapped in between. So a change of definitions reports the block's references once.
-- **All three are `RerunSafe`.** They make no blocks and no ids, and since the record keeps states, the
-  discard of an undone run destroys no attachment data. `core.attribute.setActive`, which attaches too, is
+  - The data object is attached when the first definition is added and detached when the last goes.
+    Redo of the first `add` makes a new one. Nothing keeps its address: undo steps and watchers keep paths.
+  - **Their checks ask only that the block is live,** for the reason a write's does (§4.8). A step that
+    finds the attachment or the definition it expects missing fails when it acts: `core.block.detach` can
+    take the attachment off, and its undo puts it back before an earlier step runs.
+- **All three are `RerunSafe`.** They make no blocks and no ids, and the discard of an undone run destroys
+  no attachment data. `core.attribute.setActive`, which attaches too, is
   `RerunSafe` the same way. A script command can call them. `tests/scene/test_scene_rerun.cc` gets their
   decisions and a test.
 - **From C++:** `CustomProperties::add(lib, block, def)` and the like, for a host that sets blocks up. They aren't
@@ -552,8 +585,8 @@ commands post `custom` and, when they attach or detach, `attachments`.
   `in.bag` on a payload with a schema fails with Unsupported.
 - **A custom definition whose kind this build doesn't know.** `defFromValue` fails for that one field, which
   goes to the unread fields and is written back.
-- **Two custom definitions with one name.** Refused by `add`. In a file, the first that builds a def is the
-  property and the other stays unread.
+- **Two custom definitions with one name.** Refused by `add`. In a file, the last that builds a def is the
+  property and the others stay unread, as §4.5 has it for any field.
 - **Blocks whose custom definitions differ only in a default.** Each has its own set and its own schema.
   §8 measures a library where every block's differ.
 - **A custom pointer whose target struct isn't registered.** The definition is kept with the target's name,
@@ -577,8 +610,8 @@ commands post `custom` and, when they attach or detach, `attachments`.
 | F2 | `FieldLayout`, `field_map`, `BlockWriter::fields` and `BlockReader::fields` for a bag and for a view, `unread`, reading fast. **Then the sizes and times against F0 are reported.** | F1, L2 |
 | F3 | Migration: aliases, `PayloadMigrators`, the reader's subject, the version chain, for both shapes. | F2 |
 | F4 | `defToValue` and `defFromValue`; `meta`; `readFields`, `readAttachmentFields`, `fieldDefs`; the `KITS` chunk; the TS functions. | F2 |
-| U1 | Custom properties in memory: the attachment as Transient, shared definitions, the `custom` collection and its structs, the three commands and their undo, the public entry in `set_property.cc`, `validate`'s change for a dynamic Enum. Every kind but pointers. | — |
-| U2 | Custom properties in files: the payload with a schema, `assign`, `copy`; the type becomes persistent. | F4, U1 |
+| U1 | Custom properties in memory: the attachment as Transient, shared definitions, the `custom` collection and its structs, the three commands and their undo, `copy`, the public entry in `set_property.cc` with its flag, `validate`'s change for an Enum whose items come at run time. Every kind but pointers. Until U2 a save doesn't keep custom properties, so hosts aren't told of U1. | — |
+| U2 | Custom properties in files: the payload with a schema and `assign`; the type becomes persistent. | F4, U1 |
 | U3 | `CustomPointerList`, with `lib/ref_cells.h` taken out of `BagRefs`. Then `CustomPointer`: `api/resolve.cc` split along its parts, and a Pointer member that takes any block's struct (§4.8). | U2 |
 | F5 | Times, sizes and memory (§8); `docs/values.md`, `docs/embedding.md`, `docs/kits.md`, a new `docs/schemas.md`; the feature review; the hosts are told. | all |
 
@@ -627,7 +660,11 @@ Beyond each stage's own unit tests:
 - **U1:** add, set, undo and redo of each kind, from C++ and from TS. A block of a type without `assign`,
   with another persistent attachment without it. A block type with `setUndo`. A script command that adds a
   property to a block without the attachment, undone and redone. Remove, then undo, then undo of an earlier
-  write. Rename, undo, then undo of an earlier write. A watcher of one property isn't told of a write to
+  write. Rename, undo, then undo of an earlier write. One group that adds a property and sets it, undone
+  and redone; one that sets a property and renames it, and one that sets and removes it, undone: the
+  history survives each. A write outside the history to another property stays through an undo of `add`. A
+  duplicate keeps custom properties. `core.block.detach` of the attachment, undone, then undo of an
+  earlier `add`. A name that isn't an identifier is refused. A watcher of one property isn't told of a write to
   another, and a listener of `custom` is told of both. A definition that isn't Optional refuses `Undefined`.
   An enum property with its items from the definition. A script-defined object type has `custom`. `add` on a
   block that holds an opaque `coredcc.CustomProperties`. Two blocks with the same definitions share one set, and
@@ -680,8 +717,9 @@ Numbered as in draft 1 where they remain; §11 says what happened to each.
     Optional stays static.
 13. *(new)* The cells of a list of pointers can be taken out of `BagRefs` into a helper without changing what
     `BagRefs` does.
-14. *(new)* Keeping the state before and after, and writing it into the attachment in place, undoes a change
-    of definitions on any block, and the three commands then meet `RerunSafe`'s contract.
+14. *(new)* Keeping the sets of definitions before and after and the one slot a command took out, and
+    putting them back in place, undoes a change of definitions on any block, and the three commands then
+    meet `RerunSafe`'s contract.
 15. A payload with a schema is smaller and no slower than named entries (§8).
 16. forgedcc's render kit can move as §4.5 says.
 17. *(new)* A collection's items can be of a struct per kind, resolved per item, with a static check that
@@ -838,6 +876,39 @@ the litestl rules and the shared schema. It read code and built nothing.
 **Limits it found, now stated:** a layout isn't checked for a custom property's kind until resolved,
 `fromContext` can't bind to one, and the TS type is a union (§4.8).
 
-**Not tested by a fresh agent:** what draft 3 changed in answer: undo by states written in place, the Pointer
-member of U3 (claim 19), `validate`'s change, and a name twice in a type. The flat inputs of
-`core.customProperty.add` have no defs yet to test. Claim 15 waits for F0 and F2.
+### Test 3 (2026-12-11, of draft 3's changes for U1)
+
+One fresh agent, on what test 2's answers had changed and U1 builds on. It read code and built nothing.
+
+**Survived:**
+- `core.attribute.setActive` as the model: it makes new data on redo, and its discard only unpins.
+- The data object's address isn't observable. No resolved path or item pointer is kept beyond one call;
+  watchers and undo steps keep paths.
+- A script command that adds a property and sets it, undone, re-run and discarded.
+- `update` can post `custom`: it gets the block as owner and runs on write and on undo.
+- The public entry in `set_property.cc` is the tail of `setValueUndo`; gestures and folds work through it.
+- `addCustomProperties` on the three structs: `coredcc.SceneObject`'s members already reach the block, and
+  `coredcc.ObjectData` already carries a member that reaches an attachment. Script object types, forgedcc's
+  camera and light and UberTopo's complex inherit.
+- TS typing and the readers of enum items cope with an Enum without items.
+- The inputs of `add` can be expressed.
+
+**Broke, and what changed:**
+- **A group that changes a property's existence and writes its value lost its history.** A record checks
+  every step before any acts, and `core.property.set`'s check answers `HistoryLost` for a path that doesn't
+  resolve. The write's entry now takes a flag, and the three commands' checks ask only for a live block
+  (§4.8, §4.9). Graph nodes look to have the same hole; it is tracked in the task list, not fixed here.
+- **"The state before and after" rolled back writes made outside the history,** and kept every value twice
+  per command. A record now keeps the shared sets by pointer and the one slot it took out (§4.9).
+- **`validate` can't see a member's hook,** and also checks an Enum's default against its items. The def
+  carries a mark (§4.8).
+- **Every custom property would have reported Optional.** The hook now assigns the definition's whole def
+  (§4.8).
+- **A name twice can't be held by a struct value,** and §5 said "first" where §4.5 said "last". §4.5 now
+  says what a struct value shows, and both say "last".
+- **Omitted:** a duplicate would have dropped custom properties until U2 (`copy` is now U1's); a property's
+  name must be an identifier; a save in U1 doesn't keep them (§6); `core.block.detach` can take the
+  attachment off; the default as text needs an entry that parses one literal.
+
+**Not tested by a fresh agent:** the flag on the write's entry and the delta form of undo, which answer this
+test; the Pointer member of U3 (claim 19). Claim 15 waits for F0 and F2.
