@@ -93,6 +93,9 @@ void test_loads_without_the_kit()
   for (int i = 0; i < int(every.size()); i++) {
     const FieldDefInfo &d = (*defs)[i];
     test_assert(d.why.ok() && d.def && !d.ignored && !d.laterType);
+    if (!d.def) {
+      continue;
+    }
     test_assert(d.name == every[i].apiName());
     if (every[i].isDynamic()) {
       test_assert(d.def->hasItemsAtRunTime() && !d.def->isDynamic());
@@ -140,6 +143,9 @@ void test_loads_without_the_kit()
   Result<LoadReport> resolved = detail::resolvePlaceholders(w2.lib);
   test_assert(resolved.ok());
   test_assert(w2.lib.get(h2)->state() == BlockState::Live);
+  if (w2.lib.get(h2)->state() != BlockState::Live) {
+    return;
+  }
   for (const auto &[name, value] : s.values) {
     test_assert(w2.get(h2, name.c_str()) == value);
   }
