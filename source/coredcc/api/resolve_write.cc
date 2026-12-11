@@ -52,7 +52,15 @@ Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
     }
     target = t->ptr;
   }
-  if (!target.isNull()) {
+  if (!target.isNull() && m.pointer().anyBlock) {
+    if (target.owner.kind != OwnerKey::Kind::Block ||
+        ownerRoot(ctx, ctx.runtime().ext<ApiRegistry>(), target.owner).data != target.data)
+    {
+      return err(StatusCode::TypeMismatch,
+                 std::string(m.name()) + ": the target isn't a block's root struct");
+    }
+    CDCC_TRY(checkAnyBlock(ctx, m, rp.ptr, target.type));
+  } else if (!target.isNull()) {
     const PointerAccessor &pa = m.pointer();
     const ApiRegistry &reg = ctx.runtime().ext<ApiRegistry>();
     bool ok = pa.target && reg.isA(target.type, pa.target);

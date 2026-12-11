@@ -119,6 +119,8 @@ Result<PropertyDef> definitionOf(Context &ctx)
   /* What the numeric inputs, the subtype and the items describe: a list's item. */
   PropertyDef inner = info.item == PropKind::Pointer
                           ? PropertyDef::pointerProp("item", target).access(PropAccess::Optional)
+                      : info.prop == PropKind::Pointer
+                          ? PropertyDef::pointerProp(name, target).access(PropAccess::Optional)
                       : list ? PropertyDef(info.item, "item")
                              : PropertyDef(info.prop, name);
   for (const char *input : kNumericInputs) {
@@ -425,6 +427,7 @@ PropertyDef kindInput()
     d.item(kindInfo(Kind(i)).key, i);
   }
   return d.item("LIST", kListKindKey)
+      .item("POINTER", kPointerKindKey)
       .description("What the property holds")
       .access(PropAccess::NotRemembered);
 }

@@ -44,6 +44,24 @@ struct PointerDoc : CustomIoDoc {
     must(r.status());
     audited(kAddCustomPropertyCommand);
   }
+  /** core.customProperty.add of a pointer to `target` on `block`. */
+  Result<PropertyBag> tryAddPointer(BlockHandle block, const char *name,
+                                    const char *target = kObjectStruct)
+  {
+    return run(kAddCustomPropertyCommand, {{"block", ptr(block)},
+                                           {"name", text(name)},
+                                           {"kind", text("POINTER")},
+                                           {"target", text(target)}});
+  }
+  void addPointer(BlockHandle block, const char *name, const char *target = kObjectStruct)
+  {
+    Result<PropertyBag> r = tryAddPointer(block, name, target);
+    if (!r.ok()) {
+      fprintf(stderr, "add %s: %s\n", name, r.status().message());
+    }
+    must(r.status());
+    audited(kAddCustomPropertyCommand);
+  }
   PropValue read(const std::string &path)
   {
     Result<PropValue> v = getValue(*ctx, path);

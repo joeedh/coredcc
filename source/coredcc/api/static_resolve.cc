@@ -200,6 +200,10 @@ struct StaticResolver::Walk {
   void pointer(int place, StructId type, const ApiMember &m)
   {
     const PointerAccessor &p = m.pointer();
+    if (p.anyBlock) {
+      at[place].unknown = true; /* any block's struct: known only at run time */
+      return;
+    }
     if (p.target) {
       family(place, p.target);
       arrive(place, m, type, p.target, false);

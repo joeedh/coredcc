@@ -8,6 +8,7 @@
 #include "coredcc/parse/path_cache.h"
 
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -82,7 +83,14 @@ struct Walk {
    * - collection items and fixed pointers append to the key. */
   Status enter(PointerRef next, const ApiMember &m, const KeySegment *itemKey)
   {
-    if (!next.owner.isNull() && !(next.owner == owner)) {
+    /* An any-block pointer restarts at its block, also the holder's own. */
+    const bool anyBlock = m.kind() == MemberKind::Pointer && m.pointer().anyBlock;
+    if (anyBlock && next.owner.kind != OwnerKey::Kind::Block) {
+      return err(StatusCode::Internal,
+                 std::string("pointer '") + m.name() + "' points to any block: its getter " +
+                     "must give the block as the target's owner");
+    }
+    if (!next.owner.isNull() && (anyBlock || !(next.owner == owner))) {
       const PointerRef root = ownerRoot(ctx, reg, next.owner);
       if (root.isNull() || root.data != next.data) {
         return err(
@@ -220,6 +228,27 @@ PropertyDef effectiveDef(Context &ctx, const ResolvedPath &rp)
   return effectiveDef(ctx, *rp.member, rp.ptr);
 }
 
+#if defined(_MSC_VER)
+#  define CDCC_RESOLVE_NOINLINE __declspec(noinline)
+#else
+#  define CDCC_RESOLVE_NOINLINE __attribute__((noinline))
+#endif
+
+CDCC_RESOLVE_NOINLINE Status checkAnyBlock(Context &ctx,
+                                           const ApiMember &m,
+                                           const PointerRef &holder,
+                                           StructId type)
+{
+  /* The def on the heap: a resolve can be deep in nested script commands. */
+  const std::unique_ptr<PropertyDef> def(new PropertyDef(effectiveDef(ctx, m, holder)));
+  const TargetMeta *t = def->target();
+  if (!t || !t->target || !type || !ctx.runtime().ext<ApiRegistry>().isA(type, t->target)) {
+    return err(StatusCode::TypeMismatch,
+               std::string("pointer '") + m.name() + "': the target is of the wrong struct type");
+  }
+  return Status();
+}
+
 /* The value of one of an enum's or flags' items. */
 std::optional<int64_t> itemValue(const PropertyDef &def, std::string_view key)
 {
@@ -315,6 +344,11 @@ Result<ResolvedPath> walkPath(Walk &w, const Path &path, bool through = false)
         return at(path[last ? i : i + 1],
                   err(StatusCode::NotFound,
                       std::string("pointer '") + m->name() + "' is null"));
+      }
+      if (m->pointer().anyBlock) {
+        if (Status s = checkAnyBlock(w.ctx, *m, w.cur, target.type); !s.ok()) {
+          return at(seg, s);
+        }
       }
       if (Status s = w.enter(target, *m, nullptr); !s.ok()) {
         return at(seg, s);
@@ -582,6 +616,9 @@ Result<ResolvedPath> resolve(Context &ctx, const StableRef &ref)
       if (target.isNull()) {
         return err(StatusCode::NotFound,
                    std::string("resolve: pointer '") + m->name() + "' is null");
+      }
+      if (m->pointer().anyBlock) {
+        CDCC_TRY(checkAnyBlock(ctx, *m, w.cur, target.type));
       }
       CDCC_TRY(w.enter(target, *m, nullptr));
       if (!w.cur.type) {

@@ -184,6 +184,39 @@ test('a list of pointers (stage U3): {$ref} both ways, undo, a target deleted, a
   }
 })
 
+test('a pointer (stage U3): {$ref} both ways, a path through it, undo, a target deleted, a save and a load', () => {
+  const other = cdcc.invoke(ctx, 'core.object.new(name="q")').object as Ref
+  add('buddy', 'POINTER', {target: 'coredcc.Object'})
+  assert.equal(cdcc.get(ctx, at('buddy')), undefined)
+  cdcc.set(ctx, at('buddy'), other)
+  const back = cdcc.get(ctx, at('buddy')) as Ref
+  assert.ok(back instanceof Ref)
+  assert.equal(back.text, other.text)
+  cdcc.set(ctx, at('buddy'), new Ref(cube.text))
+  assert.equal((cdcc.get(ctx, at('buddy')) as Ref).text, cube.text)
+  /* Through it: the target's own members, written with undo. */
+  cdcc.set(ctx, `${at('buddy')}.transform.location`, [1, 2, 3])
+  assert.deepEqual(cdcc.get(ctx, `${at('buddy')}.transform.location`), [1, 2, 3])
+  cdcc.undo(ctx)
+  cdcc.undo(ctx)
+  assert.equal((cdcc.get(ctx, at('buddy')) as Ref).text, other.text)
+  assert.throws(() => cdcc.set(ctx, at('buddy'), cdcc.get(ctx, 'scene') as Ref), ScriptError)
+  cdcc.run(ctx, 'core.block.delete', {block: other})
+  assert.equal(cdcc.get(ctx, at('buddy')), undefined)
+  cdcc.undo(ctx)
+  assert.equal((cdcc.get(ctx, at('buddy')) as Ref).text, other.text)
+  const scene = cdcc.get(ctx, 'scene') as Ref
+  const {bytes} = cdcc.saveLibrary(ctx)
+  const doc = cdcc.openDocument()
+  try {
+    cdcc.loadLibrary(doc.ctx, bytes)
+    cdcc.setScene(doc.ctx, new Ref(scene.text))
+    assert.equal((cdcc.get(doc.ctx, at('buddy')) as Ref).text, other.text)
+  } finally {
+    doc[Symbol.dispose]()
+  }
+})
+
 test("a script-defined object type's objects have `custom`", () => {
   cdcc.defineTransformType(ctx, {
     id: 'script.still',

@@ -69,8 +69,9 @@ BlockEntry entry(const char *name, PropValue v)
 }
 
 /* What a newer build might write: `a`, a Float this build reads, beside a struct value, a
- * list of enums and a pointer (kinds custom properties don't offer here), and two fields
- * without meta (a value, and a list whose items have no one type). */
+ * list of enums and a pointer that names no target struct (which custom properties don't
+ * take; one that names it is a property since stage U3), and two fields without meta (a
+ * value, and a list whose items have no one type). */
 BlockPayload newerPayload(CustomIoDoc &d, BlockHandle target, double a = 2.5)
 {
   Vector<PropertyDef> defs;
@@ -78,7 +79,7 @@ BlockPayload newerPayload(CustomIoDoc &d, BlockHandle target, double a = 2.5)
   fields.append(PropertyDef::intProp("n"));
   defs.append(PropertyDef::structProp("s", std::move(fields)));
   defs.append(PropertyDef::listProp("e", PropertyDef::enumProp("item").item("A", 0).item("B", 1)));
-  defs.append(PropertyDef::pointerProp("p", StructId::of(kObjectType)).access(PropAccess::Optional));
+  defs.append(PropertyDef::pointerProp("p", StructId()).access(PropAccess::Optional));
   defs.append(PropertyDef::floatProp("a").range(0, 10));
   Result<FieldLayout> layout = FieldLayout::make(d.rt, kCustomPropertiesType, std::move(defs));
   must(layout.status());

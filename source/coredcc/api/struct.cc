@@ -198,6 +198,16 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
         /* A weak cell reads empty once its target is deleted. */
         return fail("pointer '" + mname + "' has a cell, so it must be Optional");
       }
+      if (m.pointer().anyBlock) {
+        if (m.pointer().target || m.pointer().refine || m.pointer().candidates.size() > 0 ||
+            m.pointer().address)
+        {
+          return fail("pointer '" + mname +
+                      "' points to any block: it has no target, refine, candidates or "
+                      "address");
+        }
+        break;
+      }
       if (!m.pointer().target &&
           (!m.pointer().refine || m.pointer().candidates.size() == 0))
       {

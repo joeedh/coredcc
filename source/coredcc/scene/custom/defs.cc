@@ -43,6 +43,7 @@ constexpr KindInfo kKinds[kKindCount] = {
     {"coredcc.CustomVec3List", "LIST", PropKind::List, PropKind::Vec3, "VEC3"},
     {"coredcc.CustomVec4List", "LIST", PropKind::List, PropKind::Vec4, "VEC4"},
     {"coredcc.CustomPointerList", "LIST", PropKind::List, PropKind::Pointer, "POINTER"},
+    {"coredcc.CustomPointer", "POINTER", PropKind::Pointer, kNone, nullptr},
 };
 
 uint64_t textHash(uint64_t h, const litestl::util::string &s)
@@ -138,15 +139,20 @@ bool holdsPointers(Kind k)
 
 int64_t kindKey(Kind k)
 {
-  return kKinds[int(k)].prop == PropKind::List ? kListKindKey : int64_t(k);
+  return k == Kind::Pointer                     ? kPointerKindKey
+         : kKinds[int(k)].prop == PropKind::List ? kListKindKey
+                                                 : int64_t(k);
 }
 
 std::optional<Kind> kindOfKeys(int64_t kind, int64_t itemKind)
 {
   if (kind == kListKindKey) {
-    const int64_t lists = int64_t(kKindCount) - int64_t(Kind::BoolList);
+    const int64_t lists = int64_t(Kind::PointerList) - int64_t(Kind::BoolList) + 1;
     return itemKind >= 0 && itemKind < lists ? std::optional<Kind>(Kind(int(Kind::BoolList) + itemKind))
                                              : std::nullopt;
+  }
+  if (kind == kPointerKindKey && itemKind < 0) {
+    return Kind::Pointer;
   }
   if (itemKind >= 0 || kind < 0 || kind >= kListKindKey) {
     return std::nullopt;
@@ -458,6 +464,9 @@ Status checkNewDef(const DefSet *set, const PropertyDef &def, const char *who)
   }
   if (holdsPointers(*kindOf(def)) && !pointerTarget(def)) {
     return fail(StatusCode::InvalidArgument, "a custom property's pointer names its target struct");
+  }
+  if (def.kind() == PropKind::Pointer && !def.isOptional()) {
+    return fail(StatusCode::InvalidArgument, "a custom property's pointer is Optional");
   }
   if (Status s = def.validate(DefUse::Any); !s.ok()) {
     return Status::error(s.code(), (std::string(who) + ": " + s.message()).c_str());

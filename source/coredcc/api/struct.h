@@ -94,6 +94,21 @@ struct PointerAccessor {
    * block): such a link reads as null, so setting the read value back would lose it.
    */
   litestl::util::function<RefCell *(const PointerRef &self, Context &ctx)> cell;
+  /**
+   * A pointer to any block's root struct (`coredcc.CustomPointer.value`): it has no static
+   * `target`, `candidates` or `refine`, and no `address`. The target it may hold is the one
+   * its effective def names (TargetMeta, which the member's dynamic hook gives per
+   * instance), checked at run time:
+   * - `get` returns a block's root, with its type and the block as its owner (a null type
+   *   is TypeMismatch); a path through it restarts
+   *   at that block, also when it is the holder's own (a pointer to the block itself);
+   * - resolving through it, reading it and writing it are TypeMismatch when the target
+   *   isn't of that struct; a write also refuses a target that isn't a block's root;
+   * - a static check of a path through it answers "can't tell" (StaticResolution::unknown);
+   *   the catalog gives it no targets, so its TS type's target is `unknown`; a command
+   *   input can't take it as `fromContext` (bind/input_spec.cc).
+   */
+  bool anyBlock = false;
 };
 
 /** A Collection member. `keyOf` is mandatory: undo stores items by key. */

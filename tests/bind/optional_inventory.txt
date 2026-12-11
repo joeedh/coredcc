@@ -123,6 +123,7 @@ member TestApp.activeItem Pointer->TestItem optional cell
 member TestApp.evaluated Pointer->coredcc.EvaluatedScene optional
 member TestApp.scene Pointer->coredcc.Scene optional
 member TestItem.other Pointer->TestItem optional cell
+member coredcc.CustomPointer.value Pointer->* optional cell
 member coredcc.Document.evaluated Pointer->coredcc.EvaluatedScene optional
 member coredcc.Document.scene Pointer->coredcc.Scene optional
 member coredcc.GraphNode:*.group Pointer->coredcc.GraphDef optional cell

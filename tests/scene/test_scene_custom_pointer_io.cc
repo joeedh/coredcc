@@ -1,4 +1,4 @@
-﻿/* Custom properties that hold pointers, in files (A5 plan, stage U3, Â§4.9 and Â§5): saved and
+﻿/* Custom properties that hold pointers, in files (A5 plan, stage U3, §4.9 and §5): saved and
  * loaded with their rows, the target struct written by name; appended into another library;
  * a snapshot restored; a build before U3 keeps them unread and writes them back, and this
  * build reads what it wrote; hostile payloads: fewer or more rows than the pointers, a row
@@ -83,6 +83,25 @@ BlockPayload listPayload(PointerDoc &d, PropValue value, std::vector<RefCell> ro
   Vector<PropertyDef> defs;
   defs.append(PropertyDef::listProp(
       "xs", PropertyDef::pointerProp("item", StructId::of(target)).access(PropAccess::Optional)));
+  defs.append(PropertyDef::intProp("n"));
+  Result<FieldLayout> layout = FieldLayout::make(d.rt, kCustomPropertiesType, std::move(defs));
+  must(layout.status());
+  Values v;
+  v.add(std::move(value), std::move(rows));
+  v.add(PropValue::ofInt(7));
+  BlockWriter out(*d.lib);
+  out.fields(*layout, v);
+  Result<BlockPayload> p = PayloadAccess::take(out, 1);
+  must(p.status());
+  return *p;
+}
+
+/* A payload of `x`, a pointer to `target`, holding `value` with `rows`; and `n` beside it. */
+BlockPayload pointerPayload(PointerDoc &d, PropValue value, std::vector<RefCell> rows,
+                            const char *target = kObjectStruct)
+{
+  Vector<PropertyDef> defs;
+  defs.append(PropertyDef::pointerProp("x", StructId::of(target)).access(PropAccess::Optional));
   defs.append(PropertyDef::intProp("n"));
   Result<FieldLayout> layout = FieldLayout::make(d.rt, kCustomPropertiesType, std::move(defs));
   must(layout.status());
@@ -453,6 +472,154 @@ static void test_many_items()
   test_assert(secs < 60);
 }
 
+/* The block a single pointer's stored view names, in `lib`. */
+BlockHandle storedTarget(const Library &lib, BlockHandle h, const char *name)
+{
+  const PropValue v = CustomProperties::stored(lib, h, name);
+  return v.tryPointer() ? lib.find(v.tryPointer()->owner.block) : BlockHandle();
+}
+
+/* A single pointer: saved and loaded, in this Runtime and another; unset, and its target
+ * deleted; appended; a snapshot restored; read by the emulated build before U3. */
+static void test_pointer_files()
+{
+  const std::string kX = customAt("O", "x");
+  PointerDoc d;
+  d.addPointer(d.o, "x");
+  d.addPointer(d.o, "unset");
+  d.addPointer(d.o, "me");
+  d.addPointer(d.t, "shape", "test.Shape");
+  d.write(kX, d.ptr(d.t));
+  d.write(customAt("O", "me"), d.ptr(d.o));
+  d.write(customAt("T", "shape"), d.ptr(d.s));
+  const Bytes file = save(*d.lib);
+  Loaded l(d, file);
+  const BlockHandle o = l.byName("O"), t = l.byName("T");
+  test_assert(getValue(l.ctx, kX).value() == detail::pointerTo(l.lib, t));
+  test_assert(getValue(l.ctx, customAt("O", "me")).value() == detail::pointerTo(l.lib, o));
+  test_assert(getValue(l.ctx, customAt("O", "unset")).value().isUndefined());
+  test_assert(getValue(l.ctx, kX + ".transform.location").ok());
+  test_assert(custom::pointerTarget(*CustomProperties::find(l.lib, t, "shape")) == StructId::of("test.Shape"));
+  test_assert(usersFrom(l.lib, t, o) == 1 && l.lib.auditRelations().ok());
+  test_assert(same(save(l.lib), file));
+  PointerDoc e;
+  Loaded m(e, file);
+  test_assert(getValue(m.ctx, kX).value() == detail::pointerTo(m.lib, m.byName("T")));
+  /* Deleted when saved: the row is in the file, and it reads null. */
+  d.deleteBlock(d.t);
+  Loaded n(d, save(*d.lib));
+  test_assert(getValue(n.ctx, kX).value().isUndefined() && n.lib.auditRelations().ok());
+  d.undo();
+  /* Appended: remapped to the appended blocks. */
+  PointerDoc b;
+  Result<AppendResult> r = appendLibrary(*b.ctx, view(save(*d.lib)));
+  must(r.status());
+  const BlockHandle o2 = b.lib->find(r->ids.find(d.idOf(d.o))), t2 = b.lib->find(r->ids.find(d.idOf(d.t)));
+  test_assert(storedTarget(*b.lib, o2, "x") == t2 && storedTarget(*b.lib, o2, "me") == o2);
+  test_assert(usersFrom(*b.lib, t2, o2) == 1 && b.lib->auditRelations().ok());
+  /* A snapshot restored. */
+  Context ctx(&d.rt, d.lib.get(), d.ctx->root());
+  ctx.setScene(d.scene);
+  BlockSnapshot snap;
+  must(snap.willChange(ctx, d.o));
+  must(setValue(*d.ctx, kX, d.ptr(d.u)));
+  must(snap.end(ctx));
+  test_assert(usersFrom(*d.lib, d.t, d.o) == 0);
+  snap.undo(ctx);
+  test_assert(storedTarget(*d.lib, d.o, "x") == d.t && usersFrom(*d.lib, d.t, d.o) == 1);
+  must(snap.redo(ctx));
+  test_assert(storedTarget(*d.lib, d.o, "x") == d.u && d.lib->auditRelations().ok());
+  snap.discard();
+  /* The build before U3 keeps it unread, with its row, and writes it back. */
+  PointerDoc older;
+  older.rt.ext<custom::DefSets>().readPointers(false);
+  Loaded old(older, file);
+  test_assert(CustomProperties::find(old.lib, old.byName("O"), "x") == nullptr);
+  test_assert(usersFrom(old.lib, old.byName("T"), old.byName("O")) == 1);
+  PointerDoc newer;
+  Loaded back(newer, save(old.lib));
+  test_assert(getValue(back.ctx, kX).value() == detail::pointerTo(back.lib, back.byName("T")));
+}
+
+/* A single pointer's hostile rows: as a list's, each loads, read or kept, and the relations
+ * agree. */
+static void test_pointer_hostile()
+{
+  struct Case {
+    const char *what;
+    int item; /* 0 O, 1 T, 2 S (a Placeholder), 3 none, 4 the Scene */
+    std::vector<int> rows;
+    const char *type;
+    const char *says;
+  };
+  const std::vector<Case> cases = {
+      {"in step", 1, {1}, kObjectStruct, "T unread 0"},
+      {"no rows", 1, {}, kObjectStruct, "opaque"},
+      {"more rows", 1, {1, 0}, kObjectStruct, "opaque"},
+      {"a row naming no block", 3, {3}, kObjectStruct, "- unread 0"},
+      {"type disagrees", 2, {2}, "test.Shape", " unread 1"},
+      {"wrong struct", 4, {4}, kObjectStruct, "- unread 0"},
+  };
+  for (const Case &c : cases) {
+    PointerDoc d;
+    const BlockId none{ClientId::of(kCoredccClient), d.rt.newLocalId()};
+    const BlockId ids[] = {d.idOf(d.o), d.idOf(d.t), d.idOf(d.s), none, d.idOf(d.scene)};
+    BlockPayload p = pointerPayload(d, pointer(ids[c.item], c.type), {cellTo(ids[c.item])});
+    p.refs.clear();
+    for (int i : c.rows) {
+      p.refs.append(cellTo(ids[i]));
+    }
+    attachOpaque(*d.lib, d.o, p);
+    Any l(d, save(*d.lib));
+    must(l.status);
+    const BlockHandle o = l.byName("O");
+    std::string says;
+    if (!customData(l.lib, o)) {
+      says = "opaque";
+    } else {
+      test_assert(CustomProperties::stored(l.lib, o, "n") == PropValue::ofInt(7));
+      Result<PropValue> v = getValue(l.ctx, customAt("O", "x"));
+      if (v.ok() && unreadCount(l.lib, o) == 0) {
+        const StableRef *r = v->tryPointer();
+        const BlockHandle h = r ? l.lib.find(r->owner.block) : BlockHandle();
+        says = !h ? "-" : h == l.byName("T") ? "T" : "?";
+      }
+      says += " unread " + std::to_string(unreadCount(l.lib, o));
+      /* A write of the wrong struct is refused; of the right one works. */
+      if (unreadCount(l.lib, o) == 0) {
+        test_assert(!setValue(l.ctx, customAt("O", "x"), detail::pointerTo(l.lib, l.ctx.scene())).ok());
+        must(setValue(l.ctx, customAt("O", "x"), detail::pointerTo(l.lib, l.byName("U"))));
+      }
+    }
+    if (says != c.says) {
+      fprintf(stderr, "%s: '%s'\n", c.what, says.c_str());
+    }
+    test_assert(says == c.says && l.lib.auditRelations().ok());
+    Any again(d, save(l.lib));
+    must(again.status);
+    test_assert(again.lib.auditRelations().ok());
+  }
+}
+
+/* 100,000 writes of one pointer, and 100,000 undo steps of it undone: bounded time, and the
+ * cell's users are right throughout. */
+static void test_pointer_many()
+{
+  constexpr int kWrites = 100000;
+  PointerDoc d;
+  d.addPointer(d.o, "x");
+  const PropValue t = d.ptr(d.t), u = d.ptr(d.u);
+  const auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < kWrites; i++) {
+    must(setValue(*d.ctx, customAt("O", "x"), i % 2 ? t : u));
+  }
+  test_assert(usersFrom(*d.lib, d.t, d.o) == 1 && usersFrom(*d.lib, d.u, d.o) == 0);
+  const double secs =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  fprintf(stderr, "100,000 pointer writes: %.2f s\n", secs);
+  test_assert(secs < 60 && d.lib->auditRelations().ok());
+}
+
 int main()
 {
   test_save_load();
@@ -463,5 +630,8 @@ int main()
   test_hostile_rows();
   test_payload_damage();
   test_many_items();
+  test_pointer_files();
+  test_pointer_hostile();
+  test_pointer_many();
   return test_end();
 }

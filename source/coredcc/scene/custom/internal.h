@@ -49,8 +49,9 @@ enum class Kind : uint8_t {
   Vec3List,
   Vec4List,
   PointerList,
+  Pointer,
 };
-inline constexpr int kKindCount = 20;
+inline constexpr int kKindCount = 21;
 
 struct KindInfo {
   /** The item struct: "coredcc.CustomFloat". */
@@ -72,7 +73,8 @@ bool holdsPointers(Kind k);
 
 /**
  * The value of the `kind` member and of add's `kind` input: the kinds that aren't lists
- * by their order (BOOL 0 … BYTES 11), then LIST (kListKindKey) for every list.
+ * by their order (BOOL 0 … BYTES 11), then LIST (kListKindKey) for every list, then
+ * POINTER (kPointerKindKey).
  */
 int64_t kindKey(Kind k);
 /** The kind add's `kind` and `itemKind` inputs name (`itemKind` -1 for none), or none:
@@ -81,6 +83,8 @@ std::optional<Kind> kindOfKeys(int64_t kind, int64_t itemKind);
 
 /** The value of `add`'s `kind` input for LIST, past the kinds that aren't lists. */
 inline constexpr int64_t kListKindKey = 12;
+/** The value of `add`'s `kind` input for POINTER. */
+inline constexpr int64_t kPointerKindKey = 13;
 
 /** What a set is made of: definitions in order, and per definition the def data a file gave
  * it that this build doesn't wholly know (props/def_data.h), written back as it was until
@@ -228,6 +232,9 @@ struct Slot {
 using SlotCells = std::unique_ptr<RefCells>;
 /** A copy of `cells`, or null. */
 SlotCells copyCells(const SlotCells &cells);
+/** The cells of a new, unset slot of `def`: null for a kind without pointers, none for a
+ * list of pointers, and one null cell for a pointer, which is then the whole truth. */
+SlotCells newCells(const PropertyDef &def);
 
 /**
  * The attachment's data: the set, a slot for each of its definitions, in order, and the
@@ -258,7 +265,10 @@ struct Data {
   RefCells *cellsOf(const Slot &s) const;
   /** Makes the cells of the slots whose kind holds pointers, empty; `slots` are made. */
   void makeCells();
-  /** Sets `s`'s value (coerced by the definition; Undefined unsets) and its cells. */
+  /** Whether `s` is set: its value isn't Undefined; of a pointer, its cell isn't null. */
+  bool isSet(const Slot &s) const;
+  /** Sets `s`'s value (coerced by the definition; Undefined unsets) and its cells. Of a
+   * pointer, only the cell, and `value` stays Undefined. */
   void put(Slot &s, const PropValue &v);
   /** The stored view of `s`: every link, also to a block that isn't Live; Undefined while
    * it is unset. */

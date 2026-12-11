@@ -27,5 +27,9 @@ PropertyDef effectiveDef(Context &ctx, const ResolvedPath &rp);
 /** A value member's whole value (or with `stored` its stored view), checked against its
  * def. */
 Result<PropValue> readMember(Context &ctx, const ResolvedPath &rp, bool stored = false);
+/** For an any-block pointer `m` of `holder` (PointerAccessor::anyBlock): TypeMismatch
+ * unless `type` is, or inherits from, the target its effective def names. Never inlined,
+ * so that the def it makes isn't in a walk's frame. */
+Status checkAnyBlock(Context &ctx, const ApiMember &m, const PointerRef &holder, StructId type);
 
 } // namespace coredcc::detail::resolver

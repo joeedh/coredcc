@@ -31,6 +31,13 @@ public:
   void assign(const PropValue &v, RefKind kind);
   /** No cells. */
   void clear();
+  /** One null cell of `kind`, for a single pointer whose cell is the whole truth (a custom
+   * property's pointer): value() and liveValue() aren't for such cells. */
+  void single(RefKind kind)
+  {
+    clear();
+    cells_.append(RefCell(kind));
+  }
 
   int size() const
   {

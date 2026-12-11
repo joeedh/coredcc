@@ -5,6 +5,7 @@
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/struct.h"
 #include "coredcc/command/set_property.h"
+#include "coredcc/lib/registry.h"
 
 #include <string>
 
@@ -46,6 +47,7 @@ PropertyDef kindDef()
     d.item(kindInfo(Kind(i)).key, i);
   }
   d.item("LIST", kListKindKey);
+  d.item("POINTER", kPointerKindKey);
   return d.description("What the property holds. LIST for a list of any kind: its "
                        "struct says of what");
 }
@@ -94,10 +96,26 @@ PropertyDef staticValueDef(Kind k)
   return d.description("The property's value").access(PropAccess::Optional);
 }
 
-ApiStruct withValue(ApiStruct &st, Kind k, ValueAccessor value);
+void decorate(ApiMember &value);
+ApiStruct pointerStruct();
+
+/* The block `id` names, as its root struct with the block as owner; null unless Live. */
+PointerRef blockRootOf(Context &ctx, const BlockId &id)
+{
+  Library *lib = ctx.library();
+  const BlockHandle h = lib ? lib->find(id) : BlockHandle();
+  const Datablock *b = lib ? lib->get(h) : nullptr;
+  const BlockTypeRegistry::Entry *e =
+      b ? ctx.runtime().ext<BlockTypeRegistry>().find(b->type()) : nullptr;
+  void *data = e ? lib->data(h) : nullptr; /* null unless Live */
+  return data ? PointerRef{data, e->info.dataStruct, OwnerKey::ofBlock(id)} : PointerRef();
+}
 
 ApiStruct kindStruct(Kind k)
 {
+  if (k == Kind::Pointer) {
+    return pointerStruct();
+  }
   ApiStruct st(kindInfo(k).structName);
   st.parent(StructId::of(kCustomPropertyStruct));
   ValueAccessor value;
@@ -129,7 +147,8 @@ ApiStruct kindStruct(Kind k)
       d->put(*static_cast<Slot *>(self.data), v); /* coerced by the definition */
       return Status();
     };
-    return withValue(st, k, std::move(value));
+    decorate(st.add(staticValueDef(k), std::move(value)));
+    return st;
   }
   value.get = [](const PointerRef &self, Context &) {
     const Slot &s = slotOf(self);
@@ -160,14 +179,57 @@ ApiStruct kindStruct(Kind k)
     };
     return out;
   };
-  return withValue(st, k, std::move(value));
+  decorate(st.add(staticValueDef(k), std::move(value)));
+  return st;
 }
 
-/* `st` with `value`: the definition's def through the hook, its own undo handler, and a
- * post of `custom` after each write. */
-ApiStruct withValue(ApiStruct &st, Kind k, ValueAccessor value)
+/*
+ * `coredcc.CustomPointer`: `value` is a Pointer member that takes any block's struct
+ * (PointerAccessor::anyBlock), checked against the definition's target, which its hook
+ * gives. The slot's one cell is the truth (Data::put): `cell` gives it to core.property.set,
+ * whose undo then puts back a link to a block that isn't Live.
+ */
+ApiStruct pointerStruct()
 {
-  st.add(staticValueDef(k), std::move(value))
+  ApiStruct st(kindInfo(Kind::Pointer).structName);
+  st.parent(StructId::of(kCustomPropertyStruct));
+  PointerAccessor p;
+  p.anyBlock = true;
+  /* A target that isn't Live, or of another struct than the definition's, reads as null. */
+  p.get = [](const PointerRef &self, Context &ctx) {
+    const Data *d = dataAt(self, ctx);
+    const PropValue v = d ? d->live(*ctx.library(), slotOf(self)) : PropValue();
+    const StableRef *r = v.tryPointer();
+    return r ? blockRootOf(ctx, r->owner.block) : PointerRef();
+  };
+  p.set = [](const PointerRef &self, Context &ctx, const PointerRef &target) {
+    Data *d = dataAt(self, ctx);
+    RefCells *c = d ? d->cellsOf(slotOf(self)) : nullptr;
+    if (!c || c->size() != 1) {
+      return Status::error(StatusCode::Internal, "custom property: its pointer has no cell");
+    }
+    Library &lib = *ctx.library();
+    return lib.writeRef(
+        lib.find(self.owner.block), c->cells()[0], target.isNull() ? BlockId() : target.owner.block);
+  };
+  p.cell = [](const PointerRef &self, Context &ctx) -> RefCell * {
+    Data *d = dataAt(self, ctx);
+    RefCells *c = d ? d->cellsOf(slotOf(self)) : nullptr;
+    return c && c->size() == 1 ? &c->cells()[0] : nullptr;
+  };
+  decorate(st.addPointer(PropertyDef::pointerProp("value", StructId())
+                             .description("The property's value: a block of the definition's "
+                                          "target struct")
+                             .access(PropAccess::Optional),
+                         std::move(p)));
+  return st;
+}
+
+/* `value`: the definition's def through the hook, its own undo handler, and a post of
+ * `custom` after each write. */
+void decorate(ApiMember &value)
+{
+  value
       .dynamic([](PropertyDef &def, const PointerRef &self, Context &) {
         def = *slotOf(self).def; /* the definition, whole: Optional, range, items, default */
         def.apiName("value");
@@ -184,7 +246,6 @@ ApiStruct withValue(ApiStruct &st, Kind k, ValueAccessor value)
       .update([](const PointerRef &self, Context &ctx) {
         ctx.runtime().ext<ChangeBus>().notify(self.owner, kCustomMember);
       });
-  return std::move(st);
 }
 
 } // namespace

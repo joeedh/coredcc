@@ -24,7 +24,9 @@ addressOf(Context &ctx, const ResolvedPath &rp, const PointerRef &target)
   const ApiMember &m = *rp.member;
   const ApiRegistry &reg = ctx.runtime().ext<ApiRegistry>();
   StableRef r;
-  if (!target.owner.isNull() && !(target.owner == rp.canonical.owner)) {
+  /* An any-block pointer's target is a block's root, also the holder's own. */
+  const bool anyBlock = m.pointer().anyBlock;
+  if (!target.owner.isNull() && (anyBlock || !(target.owner == rp.canonical.owner))) {
     const PointerRef root = ownerRoot(ctx, reg, target.owner);
     if (root.isNull() || root.data != target.data) {
       return err(StatusCode::Unsupported,
@@ -106,6 +108,9 @@ Result<PropValue> valueAt(Context &ctx, const ResolvedPath &rp, bool stored)
                        "' returned no target, and it isn't Optional");
       }
       return PropValue();
+    }
+    if (m.pointer().anyBlock) {
+      CDCC_TRY(checkAnyBlock(ctx, m, rp.ptr, target.type));
     }
     Result<StableRef> addr = addressOf(ctx, rp, target);
     if (!addr.ok()) {

@@ -26,7 +26,7 @@ public:
   }
   bool isSet(int i) const override
   {
-    return !d_.slots[i].value.isUndefined();
+    return d_.isSet(d_.slots[i]);
   }
   PropValue stored(int i) const override
   {

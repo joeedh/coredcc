@@ -156,6 +156,38 @@ SlotCells copyCells(const SlotCells &cells)
   return cells ? std::make_unique<RefCells>(*cells) : nullptr;
 }
 
+SlotCells newCells(const PropertyDef &def)
+{
+  const std::optional<Kind> kind = kindOf(def);
+  if (!kind || !holdsPointers(*kind)) {
+    return nullptr;
+  }
+  SlotCells c = std::make_unique<RefCells>();
+  if (*kind == Kind::Pointer) {
+    c->single(kCellKind);
+  }
+  return c;
+}
+
+namespace {
+
+/* A single pointer's one cell: the truth for whether it is set, and to what. */
+const RefCell *singleCell(const RefCells *c, const Slot &s)
+{
+  return c && s.def->kind() == PropKind::Pointer && c->size() == 1 ? &c->cells()[0] : nullptr;
+}
+
+} // namespace
+
+bool Data::isSet(const Slot &s) const
+{
+  if (s.def->kind() == PropKind::Pointer) {
+    const RefCell *c = singleCell(cellsOf(s), s);
+    return c && !c->isNull();
+  }
+  return !s.value.isUndefined();
+}
+
 RefCells *Data::cellsOf(const Slot &s) const
 {
   if (!cells) {
@@ -169,20 +201,29 @@ void Data::makeCells()
 {
   cells.reset();
   for (int i = 0; i < int(slots.size()); i++) {
-    const std::optional<Kind> kind = kindOf(*slots[i].def);
-    if (kind && holdsPointers(*kind)) {
+    if (SlotCells c = newCells(*slots[i].def)) {
       if (!cells) {
         cells = std::make_unique<std::vector<SlotCells>>(size_t(slots.size()));
       }
-      (*cells)[size_t(i)] = std::make_unique<RefCells>();
+      (*cells)[size_t(i)] = std::move(c);
     }
   }
 }
 
 void Data::put(Slot &s, const PropValue &v)
 {
+  RefCells *c = cellsOf(s);
+  if (s.def->kind() == PropKind::Pointer) {
+    /* The cell alone: `value` stays Undefined. */
+    if (singleCell(c, s)) {
+      const StableRef *r = v.tryPointer();
+      c->cells()[0].target =
+          r && r->owner.kind == OwnerKey::Kind::Block ? r->owner.block : BlockId();
+    }
+    return;
+  }
   s.value = v;
-  if (RefCells *c = cellsOf(s)) {
+  if (c) {
     c->assign(v, kCellKind);
   }
 }
@@ -190,6 +231,16 @@ void Data::put(Slot &s, const PropValue &v)
 PropValue Data::stored(const Slot &s) const
 {
   const RefCells *c = cellsOf(s);
+  if (s.def->kind() == PropKind::Pointer) {
+    const RefCell *one = singleCell(c, s);
+    if (!one || one->isNull()) {
+      return PropValue();
+    }
+    StableRef r;
+    r.owner = OwnerKey::ofBlock(one->target);
+    r.type = pointerTarget(*s.def);
+    return PropValue::ofPointer(std::move(r));
+  }
   return c && !s.value.isUndefined() ? c->value(s.value) : s.value;
 }
 
@@ -209,6 +260,12 @@ bool blockIsA(const Library &lib, const BlockId &id, StructId target)
 PropValue Data::live(const Library &lib, const Slot &s) const
 {
   const RefCells *c = cellsOf(s);
+  if (s.def->kind() == PropKind::Pointer) {
+    const RefCell *one = singleCell(c, s);
+    return one && lib.resolveRef(*one) && blockIsA(lib, one->target, pointerTarget(*s.def))
+               ? stored(s)
+               : PropValue();
+  }
   if (!c || s.value.isUndefined()) {
     return s.value;
   }
@@ -308,11 +365,8 @@ Status install(Library &lib,
         !moves.renamedFrom.empty() && name == moves.renamedTo ? moves.renamedFrom : name;
     Slot s;
     s.def = &def;
-    SlotCells cells;
+    SlotCells cells = newCells(def);
     const std::optional<Kind> kind = kindOf(def);
-    if (kind && holdsPointers(*kind)) {
-      cells = std::make_unique<RefCells>();
-    }
     const Slot *old = cur ? cur->find(source) : nullptr;
     if (old && kindOf(*old->def) == kind) {
       s.value = old->value;

@@ -100,9 +100,10 @@ static void test_cpp_refusals()
   test_assert(add(PropertyDef::floatProp("a b")) == StatusCode::InvalidArgument);
   test_assert(add(PropertyDef::floatProp("")) == StatusCode::InvalidArgument);
   test_assert(add(PropertyDef::floatProp("1x")) == StatusCode::InvalidArgument);
-  /* Kinds that wait for a later stage, or for none. */
-  test_assert(add(PropertyDef::pointerProp("p", StructId::of(kObjectType))
-                      .access(PropAccess::Optional)) == StatusCode::Unsupported);
+  /* A pointer that isn't Optional (stage U3 takes pointers); kinds that wait for a later
+   * stage, or for none. */
+  test_assert(add(PropertyDef::pointerProp("p", StructId::of(kObjectType))) ==
+              StatusCode::InvalidArgument);
   test_assert(add(PropertyDef::structProp("s", {PropertyDef::intProp("a")})) ==
               StatusCode::Unsupported);
   test_assert(add(PropertyDef::listProp("l", PropertyDef::enumProp("item").item("A", 0))) ==

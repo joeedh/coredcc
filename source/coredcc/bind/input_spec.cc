@@ -493,6 +493,12 @@ struct ContextSpec {
     optional = d.isOptional();
     if (m.kind() == MemberKind::Pointer) {
       const PointerAccessor &p = m.pointer();
+      if (p.anyBlock) {
+        return refuse(StatusCode::InvalidArgument,
+                      "'" + std::string(m.name()) +
+                          "' points to any block, whose struct is known only at run time, "
+                          "so it has no one target");
+      }
       if (p.target) {
         return PropertyDef::pointerProp(name, p.target);
       }
