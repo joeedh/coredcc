@@ -38,7 +38,8 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   that is what a script is told for a path to a struct instance.
 - **An item def's own name is `item`,** whatever it was made with.
 - **Item and field defs** may be of any kind but Collection, a list's and a struct's included. They can't be
-  dynamic. One may be a Pointer, which nothing can store yet: see "Pointers inside a value".
+  dynamic. One may be a Pointer: see "Pointers inside a value", and "Pointers a block keeps" for one that a
+  block stores.
 - **Optional** (plan 13, `plans/2026-12-02-optional-props.md` §4.5): a field of any kind may be Optional, and a
   Pointer field must be. Only a Pointer item def may be Optional, and it must be: an absent item is `Undefined`
   in its place, which only a pointer whose target can go away needs.
@@ -103,167 +104,19 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **A pointer inside a list or struct** is written under tag 16 with a Pointer's body. An absent item beside
   it is written under tag 0, as in any list.
 - **A load's budget is charged** for a list's items, a struct's fields and bytes before they are made, so
-  a file can't make a load allocate far more than its size.
+  a file can't make a load allocate far more than its size. A Runtime owner's or a struct's name that a
+  pointer gives, and that neither the Runtime nor the Library's table of file names has, is charged as it
+  is added to the table.
 - **A build from before these tags** keeps a block entry of them as bytes and writes it back, and can't
   open a graph definition that has a parameter of these kinds: the graph is a placeholder there.
-- **Payload schemas:** since file format version 2, a payload may carry a schema, the record type of its
-  bytes (`embedding.md`, "Files"). The entries above don't use one.
-- **Fields of a schema** (`lib/field_layout.h`, A5 stage F2): a provider that writes with
-  `BlockWriter::fields` writes its bag as one litestl record, with the names and types once per file in
-  the schema rather than once per block. How each def kind maps onto a field type is in
-  `lib/field_map.h`.
-  - Enums and flags of static items are written by item, so a renumbered item still loads; their
-    values without an item are written beside the items and kept. A dynamic def's are written as keys.
-  - A pointer is a struct of its parts. Its block is a litestl `Ref`, an index into the record's
-    rows; its type is left out when it is the def's target.
-  - **The schema names the writer's target,** in the meta of the pointer struct's `type` field. A
-    reader fills a left-out type from it, never from its own def, so a def retargeted between builds
-    doesn't retype a pointer: a Mesh pointer read under a Light def goes to unread, as it does from
-    named entries. A target the reading Runtime doesn't know keeps its id.
-  - A pointer that was set and whose cell is null is written with no parts. Any pointer def reads it
-    as not set, Optional or not, and it never goes to unread. So does a payload of named entries,
-    for a pointer whose row a save nulled.
-- **What a read of fields forgives** is what it forgives for entries: a field the program has gained is
-  at its default; one it no longer has, or whose value its def wouldn't take as it is, goes to unread,
-  and is written back as it was; an enum key is matched by name.
-  - **An unread field is kept as bytes:** its one-field type, its value's bytes and its rows, under
-    `kKeptFieldTag` (`lib/block_io.h`), with the value Bool true to mark it. A provider keeps it as it
-    keeps any unread entry. An entry of named entries with that tag (or 0xFE) has no value, and is
-    kept as one of an unknown tag: no file can make an entry the writer takes for a kept field. A kept
-    field whose bytes were damaged in memory fails the save with InvalidArgument, naming it.
-  - **A name can appear twice** in a payload: the newer value a build kept unread, and the one the user
-    then set. Each reader takes the last field its def takes, and keeps the others unread.
-  - An unread entry from a payload of entries is written as a field whose type is made from its value,
-    or, when no type fits (an item of a later tag, a list whose items differ in type), as a field of
-    litestl's later-type tag 0xFE that holds the entry.
-- `in.fields` reads a payload of named entries too. `in.bag` and `in.entries` refuse a payload with a
-  schema (Unsupported).
-- `in.fields` reads the whole payload, and must be its only read: called after another read or a
-  second time, it fails the reader with Internal, and so does any read after it.
-- A name of a Runtime owner or a struct that a pointer gives, and that neither the Runtime nor the
-  Library's table of file names has, is charged to the load's budget as it is added to the table, in
-  both forms.
-- **A renamed field** (A5 stage F3): `layout.formerly("roughness", "rough")` makes `in.fields` give a
-  top-level field or named entry stored as `rough` to the def `roughness`, from either payload shape.
-  A save then writes `roughness` only. A field renamed twice gets both former names. A field inside a
-  struct value needs a migrator.
-  - **A name and its former name are two fields of one def,** under the rule for a name twice: each is
-    tried in the payload's order, the last the def takes is the value, and one it can't take stays
-    unread and is written back under its own name.
-  - **`formerly` refuses** a field that isn't a def, an empty name or one with a NUL, a name that is
-    already a former name, and the name of another def (that def's own field would go elsewhere). The
-    first refusal is kept in `layout.status()`, and `fields()` with the layout fails with Internal.
-  - **A pointer set to null after an earlier field of its name** leaves a required pointer def not
-    set (Optional ones read it as a null entry, as before). A `FieldView` gets `unset(i)` for it.
-- **Migrators** (`lib/payload_migrators.h`, A5 stage F3) rewrite a payload's fields between versions of
-  a type, before the provider's bag or view sees them:
-  ```cpp
-  // acme.Light's payload version 1 had `power`; version 2 calls it `watts` and doubles it.
-  rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1,
-      [](PropValue &fields, const Library &) {
-        const std::optional<PropValue> p = fields.field("power");
-        if (!p) {
-          return Status();
-        }
-        const std::optional<double> w = p->tryFloat();
-        if (!w) {
-          return Status::error(StatusCode::InvalidArgument, "power isn't a number");
-        }
-        CDCC_TRY(removeField(fields, "power"));
-        return setField(fields, "watts", PropValue::ofFloat(*w * 2));
-      });
-  ```
-  - **When they run:** in `in.fields`, when the library reads a payload older than the type's
-    registered `payloadVersion`: a load, an append, `resolvePlaceholders`, `readPayload`, and a
-    snapshot's `assign`. Each from-version runs once, in order, up to the registered one. A reader made
-    by hand (as tests make one) runs none.
-  - **`in.version()`** answers the registered version after `in.fields` ran a chain and read its
-    result, so a provider doesn't branch on it. Without a chain (a type with no migrators, a payload
-    of the current version, a failed read) it answers the stored version, so a provider that fixes
-    old values by hand can still tell old from new.
-  - **A migrator's input is untrusted.** A file states its own payload version, and its checksum is
-    no secret, so a migrator can meet fields it wasn't written for: missing, of another kind, out of
-    range, a later version's. It checks what it reads and returns an error rather than assume a
-    shape. `setField`, `removeField` and `renameField` edit the struct in place and answer an error
-    (never an assertion) for a name that is empty or holds a NUL, too many fields, or a value that
-    isn't a struct.
-  - **What a migrator sees:** a struct value of the last field of each name that this build reads as a
-    value, by the name it was stored under. Not shown: a field of a type this build can't read, an
-    entry kept whole, a pointer set to null, a value nested 32 deep, and the earlier fields of a name
-    stored twice.
-  - **A migrator sees no former name.** `FieldLayout::formerly` applies only after the whole chain, and
-    a former name has no version. So a later migrator doesn't see a renamed field by its new name: if
-    version 2 renamed `a` to `b` with `formerly("b", "a")` and version 3's migrator doubles `b`, a
-    version 1 payload ends with `b` undoubled. **A type that has migrators renames a field in the
-    migrator of the version that renamed it** (`renameField(fields, "a", "b")`), and `formerly()` is
-    for a type without migrators.
-  - **What it may do:** add, remove, rename and change fields, and leave a struct value. It makes no
-    blocks.
-  - **After the chain, a field the chain didn't change reads as it would without migration:** the
-    same value, in the same order against its def, and, kept unread, the same bytes, field type and
-    reference rows. Fields go to the target in the payload's order, each shown one with the chain's
-    value of its name, then the fields the chain added or renamed, in its order.
-    - **An earlier field of a name** is offered to its def in its place, as without migration. One
-      the def takes is dropped when a later one replaces it; one it can't take stays unread as stored.
-    - **A null pointer** of a pointer def unsets the def in its place, also after an earlier field
-      under a former name set it.
-    - **A field the chain changed or added** that no def takes is kept unread as its value, and a
-      save writes it with a type made from the value. Its references keep the kinds of the rows its
-      field had before the chain, by position, and are OptStrong past them. Pointers name their
-      blocks, so a migrator can move a pointer from one field to another.
-    - A null pointer stored under a name no def has stays unread as stored: a migrator doesn't see
-      it, so it can't rename it.
-  - **Both payload shapes** migrate the same way, so a provider that moves from `bag` to `fields` and
-    has migrators also migrates its files of named entries.
-  - **A gap fails the read.** Once a type has a migrator, a payload needs one for every version from
-    its own to the registered one. A version that changed nothing a migrator sees needs one that
-    returns ok. A type without migrators reads every version by name and former names only.
-  - **A failed read** (a gap, a migrator's error, a migrator that leaves something other than a struct
-    value) leaves the block a placeholder, or the attachment opaque, with the error as its issue and
-    its payload as it was. No migrator runs before the whole chain is known to exist.
-  - `kind` is Block or Attachment; an attachment type's migrators are its own. A migrator belongs to the
-    kit in scope when it is added (`docs/kits.md`).
-  - Migrators reach only payloads read with `in.fields`. A provider that reads anything else branches
-    on `in.version()` as before.
-
-### Defs as data (A5 stage F4)
-- **Each top-level field of a schema carries its def** in its `meta`: `defToValue` (`props/def_data.h`)
-  as a struct value, in value_io's binary form. The header has the table of parts. A part that holds
-  what a def of its kind holds when nothing was said is left out, so a plain Int's def is its kind and
-  name.
-- **A struct value's fields have no meta of their own:** their defs are inside their struct's.
-- **`defFromValue` reads it back** and treats it as hostile: a part of the wrong type, a part of
-  another kind's, a kind this build doesn't know, nesting past 12 levels, or items that repeat a key
-  or a value are InvalidArgument. A def from it is validated.
-  - A part a newer build added, and an access bit, subtype, unit or slider this build doesn't know,
-    is ignored, and `ignored` says so. `FieldLayout::make` takes the value read as a field's meta in
-    place of the def's, so a def rebuilt from it writes back what it was given.
-- **What isn't data:** a `dynamic` hook. The data says only that the def had one. The def read back has
-  no hook, and an Enum or Flags of one is marked `itemsAtRunTime`.
-- **A pointer's target** is written by its name when the Runtime knows it, or the table of names given
-  to `FieldLayout::make` does (a Library's `fileNames()`, or the `names` a read of defs gave), and by its
-  raw id otherwise: in the def's data and in its pointers' `type` meta alike. A target named only by
-  `StructId::of` and never registered, or registered after the layout was made, has no name to write.
-- **A schema's bytes now differ when a def's parts differ** (a UI name, a range), not only its type:
-  such a payload is read through `matchFields`, whose `sameMeta` is then false, and its values are
-  read as before. `FieldLayout::make` refuses a def nested deeper than 12 levels, or one whose data
-  passes the 64 KiB a meta holds, naming it.
-- **Reading fields without the provider** (`lib/read_fields.h`): `fieldDefs(lib, block)` gives each
-  field's name and def, or why there is none: NotFound for no meta (a schema from before F4),
-  InvalidArgument for meta that isn't a def, or for a def whose field type isn't the field's.
-  `readFields(lib, block)` gives the fields as a struct value, each coerced by its def when that keeps
-  it, and as stored otherwise; `typed` marks which. A pointer names the block its ref-table row holds.
-  Fields of a later type (`laterType`) and named entries kept whole (`namedEntry`) are left out. A
-  payload of named entries is Unsupported.
-  - `readAttachmentFields` and `attachmentFieldDefs` do the same for an attachment, and
-    `BlockReader::fieldDefs()` for the payload a provider is reading.
-  - None of them changes the block, the Library or the Runtime: a placeholder is written back byte for
-    byte, and names the Runtime doesn't know come back in the result's own `names` table.
-  - `FieldLayout::make`'s `data` must be def data of each def's kind and name; else InvalidArgument.
-- **Custom properties use this** (A5 stage U2): a load makes each property's def from its field's meta,
-  through `BlockReader::fieldDefs()`. Def data with parts this build ignored is kept beside the def and
-  handed back to `FieldLayout::make` with the read's `names`, so a save writes it as it was read.
-  `docs/custom-properties.md` ("In files") has the rest.
+- **A name that appears twice** among a payload's entries (a newer build's value kept unread, then one set
+  here): each is offered to the def in order; the last one it takes is the value, an earlier one it took is
+  dropped, and one it can't take stays unread and is written back.
+- **Payloads of fields** (A5): a provider can write its bag as one record of a schema instead of named
+  entries, with names and types once per file. The values are the same, and a read forgives the same
+  things. How each kind maps onto a field type, unread fields, renames (`FieldLayout::formerly`),
+  migrators (`PayloadMigrators`), defs as data in a field's `meta`, and reading a block without its kit
+  are in [schemas.md](schemas.md).
 
 ## From a script
 - **Read,** a list is an array, a struct value an object without a prototype, and bytes a `Uint8Array`
@@ -592,13 +445,13 @@ other builds, so the numbers are upper bounds.
 | In memory: values, defs, `coerce`, a `PropertyBag`, command inputs and outputs from C++ | works |
 | Display (`formatValue`) | a list as `[a, b, c]`, a struct as `{name: value}`, bytes as their size, cut after 64 parts |
 | A property's metadata JSON | the item def, the fields, the limits, and the default (a list as an array, a struct as an object, bytes as hex) |
-| Text: an invocation, a layout argument | works: see "In text" below |
-| Files: a block's properties and entries, a graph definition's parameters, custom properties, a duplicate, a block snapshot | works: see "In files" below |
-| Scripts: reading and writing the values | works: see "From a script" below |
-| The datapath: a struct member of these kinds, read and written whole, with undo and watchers | works: see "On the datapath" below |
-| The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | works: see "Paths into a value" below |
-| A pointer inside a list or struct, as a command's input or output and as a computed member | works: see "Pointers inside a value" below |
-| A set of blocks as a command's input or output | a list of pointers: see "Sets of blocks" below |
+| Text: an invocation, a layout argument | works: see "In text" above |
+| Files: a block's properties and entries, a graph definition's parameters, custom properties, a duplicate, a block snapshot | works: see "In files" above |
+| Scripts: reading and writing the values | works: see "From a script" above |
+| The datapath: a struct member of these kinds, read and written whole, with undo and watchers | works: see "On the datapath" above |
+| The datapath: a path into a value (`stops[2].position`), and commands that insert, remove and move a list's items | works: see "Paths into a value" above |
+| A pointer inside a list or struct, as a command's input or output and as a computed member | works: see "Pointers inside a value" above |
+| A set of blocks as a command's input or output | a list of pointers: see "Sets of blocks" above |
 | A pointer inside a list or struct that a block keeps | works, in a bag with its `BagRefs`: see "Pointers a block keeps" |
 | The same as a graph parameter, a layout's input, a tool setting or a remembered input | refused |
 | Remembered inputs and tool settings | never: a list, struct or bytes input starts each run at its default |
