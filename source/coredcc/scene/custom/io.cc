@@ -6,6 +6,7 @@
 #include "coredcc/scene/custom/internal.h"
 
 #include "coredcc/base/runtime.h"
+#include "coredcc/props/pointer_walk.h"
 
 #include "litestl/util/alloc.h"
 
@@ -29,24 +30,39 @@ public:
   }
   PropValue stored(int i) const override
   {
-    return d_.slots[i].value;
+    return d_.stored(d_.slots[i]);
   }
-  std::span<const RefCell> cells(int) const override
+  /* One per pointer into a block the stored view holds: a null cell's pointer is absent
+   * there, so it has none, as a bag's view (BlockWriter::bag) has it. */
+  std::span<const RefCell> cells(int i) const override
   {
-    return {}; /* no pointers until stage U3 */
+    cells_.clear();
+    if (!d_.cellsOf(d_.slots[i])) {
+      return {};
+    }
+    visitPointers(stored(i), [&](const StableRef &ref) {
+      if (ref.owner.kind == OwnerKey::Kind::Block) {
+        RefCell c(kCellKind);
+        c.target = ref.owner.block;
+        cells_.append(c);
+      }
+      return true;
+    });
+    return {cells_.data(), size_t(cells_.size())};
   }
   bool set(int i, const PropValue &value) override
   {
-    d_.slots[i].value = value; /* coerced by the definition */
+    d_.put(d_.slots[i], value); /* coerced by the definition */
     return true;
   }
   void unset(int i) override
   {
-    d_.slots[i].value = PropValue();
+    d_.put(d_.slots[i], PropValue());
   }
 
 private:
   Data &d_;
+  mutable litestl::util::Vector<RefCell> cells_;
 };
 
 } // namespace
@@ -56,6 +72,13 @@ Data *Data::clone() const
   Data *made = litestl::alloc::New<Data>("coredcc::CustomProperties");
   made->defs = defs;
   made->slots = slots;
+  if (cells) {
+    /* Their own cells: a duplicate's remap writes the copy's, not these. */
+    made->cells = std::make_unique<std::vector<SlotCells>>();
+    for (const SlotCells &c : *cells) {
+      made->cells->push_back(copyCells(c));
+    }
+  }
   if (hasUnread()) {
     made->unread = std::make_unique<litestl::util::Vector<BlockEntry>>(*unread);
   }
@@ -101,11 +124,22 @@ Result<Data *> readData(Runtime &rt, BlockReader &in)
     s.def = &made->defs->def(i);
     made->slots.append(std::move(s));
   }
+  made->makeCells();
   made->unread = std::make_unique<litestl::util::Vector<BlockEntry>>();
   SlotView view(*made);
   in.fields(made->defs ? made->defs->layout : sets.emptyLayout(), view, *made->unread);
   if (made->unread->size() == 0) {
     made->unread.reset();
+  }
+  /* The cells of the pointers: as many as the values read hold, which were charged. */
+  uint64_t cells = 0;
+  for (const Slot &s : made->slots) {
+    const RefCells *c = made->cellsOf(s);
+    cells += c ? sizeof(RefCells) + uint64_t(c->size()) * sizeof(RefCell) : 0;
+  }
+  if (cells > 0 && !in.charge(cells)) {
+    litestl::alloc::Delete(made);
+    return Status::error(StatusCode::OutOfRange, "custom properties: past the load's limit");
   }
   if (Status s = in.finished(); !s.ok()) {
     litestl::alloc::Delete(made);

@@ -142,6 +142,48 @@ test('rename and remove, undone, keep the values', () => {
   assert.equal(cdcc.get(ctx, at('z')), 0)
 })
 
+test('a list of pointers (stage U3): {$ref} both ways, undo, a target deleted, a save and a load', () => {
+  const other = cdcc.invoke(ctx, 'core.object.new(name="p")').object as Ref
+  add('friends', 'LIST', {itemKind: 'POINTER', target: 'coredcc.Object'})
+  assert.deepEqual(cdcc.get(ctx, at('friends')), [])
+  cdcc.set(ctx, at('friends'), [other, cube])
+  const back = cdcc.get(ctx, at('friends')) as Ref[]
+  assert.deepEqual(
+    back.map((r) => r.text),
+    [other.text, cube.text],
+  )
+  assert.ok(back[0] instanceof Ref)
+  /* A Ref made from its text, as one that crossed a wire is. */
+  cdcc.set(ctx, at('friends'), [new Ref(cube.text)])
+  assert.equal((cdcc.get(ctx, at('friends')) as Ref[])[0].text, cube.text)
+  assert.equal((cdcc.get(ctx, `${at('friends')}[0]`) as Ref).text, cube.text)
+  cdcc.undo(ctx)
+  assert.equal((cdcc.get(ctx, at('friends')) as Ref[]).length, 2)
+  /* The scene isn't an object. */
+  assert.throws(() => cdcc.set(ctx, at('friends'), [cdcc.get(ctx, 'scene') as Ref]), ScriptError)
+  assert.throws(() => add('bad', 'LIST', {itemKind: 'POINTER'}), fails(StatusCode.InvalidArgument, /target/))
+  cdcc.run(ctx, 'core.block.delete', {block: other})
+  assert.deepEqual(
+    (cdcc.get(ctx, at('friends')) as (Ref | undefined)[]).map((r) => r?.text),
+    [undefined, cube.text],
+  )
+  cdcc.undo(ctx)
+  assert.equal((cdcc.get(ctx, at('friends')) as Ref[])[0].text, other.text)
+  const scene = cdcc.get(ctx, 'scene') as Ref
+  const {bytes} = cdcc.saveLibrary(ctx)
+  const doc = cdcc.openDocument()
+  try {
+    cdcc.loadLibrary(doc.ctx, bytes)
+    cdcc.setScene(doc.ctx, new Ref(scene.text))
+    assert.deepEqual(
+      (cdcc.get(doc.ctx, at('friends')) as Ref[]).map((r) => r.text),
+      [other.text, cube.text],
+    )
+  } finally {
+    doc[Symbol.dispose]()
+  }
+})
+
 test("a script-defined object type's objects have `custom`", () => {
   cdcc.defineTransformType(ctx, {
     id: 'script.still',

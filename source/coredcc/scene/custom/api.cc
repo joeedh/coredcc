@@ -62,8 +62,7 @@ ApiStruct baseStruct()
   ValueAccessor kind;
   kind.get = [](const PointerRef &self, Context &) {
     const std::optional<Kind> k = kindOf(*slotOf(self).def);
-    const int64_t i = !k ? 0 : kindInfo(*k).prop == PropKind::List ? kListKindKey : int64_t(*k);
-    return PropValue::ofEnum(i);
+    return PropValue::ofEnum(k ? kindKey(*k) : 0);
   };
   st.add(kindDef(), std::move(kind));
   ValueAccessor uiName;
@@ -82,20 +81,56 @@ ApiStruct baseStruct()
 PropertyDef staticValueDef(Kind k)
 {
   const KindInfo &info = kindInfo(k);
-  PropertyDef d = info.prop == PropKind::List
-                      ? PropertyDef::listProp("value", PropertyDef(info.item, "item"))
-                      : PropertyDef(info.prop, "value");
+  /* A pointer item names no target: the definition's comes through the hook. */
+  const PropertyDef item = info.item == PropKind::Pointer
+                               ? PropertyDef::pointerProp("item", StructId())
+                                     .access(PropAccess::Optional)
+                               : PropertyDef(info.item, "item");
+  PropertyDef d = info.prop == PropKind::List ? PropertyDef::listProp("value", item)
+                                              : PropertyDef(info.prop, "value");
   if (info.prop == PropKind::Enum) {
     d.itemsAtRunTime();
   }
   return d.description("The property's value").access(PropAccess::Optional);
 }
 
+ApiStruct withValue(ApiStruct &st, Kind k, ValueAccessor value);
+
 ApiStruct kindStruct(Kind k)
 {
   ApiStruct st(kindInfo(k).structName);
   st.parent(StructId::of(kCustomPropertyStruct));
   ValueAccessor value;
+  if (holdsPointers(k)) {
+    /* Pointers kept in a list, with their cells (Data::cells): `get` the live view,
+     * `getStored` every link, also to a block that isn't Live (bag_refs.h). Undo keeps the
+     * stored view, so an unset list that it puts back reads, and is, its default. */
+    value.get = [](const PointerRef &self, Context &ctx) {
+      const Slot &s = slotOf(self);
+      const Data *d = dataAt(self, ctx);
+      if (s.value.isUndefined() && !s.def->isOptional()) {
+        return s.def->defaultValue();
+      }
+      return d ? d->live(*ctx.library(), s) : s.value;
+    };
+    value.getStored = [](const PointerRef &self, Context &ctx) {
+      const Slot &s = slotOf(self);
+      const Data *d = dataAt(self, ctx);
+      if (s.value.isUndefined() && !s.def->isOptional()) {
+        return s.def->defaultValue();
+      }
+      return d ? d->stored(s) : s.value;
+    };
+    value.set = [](const PointerRef &self, Context &ctx, const PropValue &v) {
+      Data *d = dataAt(self, ctx);
+      if (!d) {
+        return Status::error(StatusCode::Internal, "custom property: its block isn't found");
+      }
+      d->put(*static_cast<Slot *>(self.data), v); /* coerced by the definition */
+      return Status();
+    };
+    return withValue(st, k, std::move(value));
+  }
   value.get = [](const PointerRef &self, Context &) {
     const Slot &s = slotOf(self);
     if (!s.value.isUndefined() || s.def->isOptional()) {
@@ -125,6 +160,13 @@ ApiStruct kindStruct(Kind k)
     };
     return out;
   };
+  return withValue(st, k, std::move(value));
+}
+
+/* `st` with `value`: the definition's def through the hook, its own undo handler, and a
+ * post of `custom` after each write. */
+ApiStruct withValue(ApiStruct &st, Kind k, ValueAccessor value)
+{
   st.add(staticValueDef(k), std::move(value))
       .dynamic([](PropertyDef &def, const PointerRef &self, Context &) {
         def = *slotOf(self).def; /* the definition, whole: Optional, range, items, default */
@@ -142,7 +184,7 @@ ApiStruct kindStruct(Kind k)
       .update([](const PointerRef &self, Context &ctx) {
         ctx.runtime().ext<ChangeBus>().notify(self.owner, kCustomMember);
       });
-  return st;
+  return std::move(st);
 }
 
 } // namespace

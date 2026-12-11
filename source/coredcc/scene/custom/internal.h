@@ -8,6 +8,7 @@
 
 #include "coredcc/lib/block_io.h"
 #include "coredcc/lib/field_layout.h"
+#include "coredcc/lib/ref_cells.h"
 #include "coredcc/scene/custom_properties.h"
 
 #include "litestl/util/map.h"
@@ -17,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace coredcc {
 class Context;
@@ -46,22 +48,36 @@ enum class Kind : uint8_t {
   Vec2List,
   Vec3List,
   Vec4List,
+  PointerList,
 };
-inline constexpr int kKindCount = 19;
+inline constexpr int kKindCount = 20;
 
 struct KindInfo {
   /** The item struct: "coredcc.CustomFloat". */
   const char *structName;
-  /** The key of the `kind` member, and of add's `kind` input for a kind that isn't a
-   * list: "FLOAT"; "LIST" for every list. */
+  /** The key of the `kind` member, and of add's `kind` input: "FLOAT"; "LIST" for every
+   * list. */
   const char *key;
   PropKind prop;
   /** A list's item kind; Collection for a kind that isn't a list. */
   PropKind item;
+  /** A list's key in add's `itemKind` input: "FLOAT"; null for a kind that isn't a list. */
+  const char *itemKey;
 };
 const KindInfo &kindInfo(Kind k);
 /** The kind of a definition, or none for one custom properties don't take. */
 std::optional<Kind> kindOf(const PropertyDef &def);
+/** Whether the kind's value holds pointers into blocks, which its slot keeps cells for. */
+bool holdsPointers(Kind k);
+
+/**
+ * The value of the `kind` member and of add's `kind` input: the kinds that aren't lists
+ * by their order (BOOL 0 … BYTES 11), then LIST (kListKindKey) for every list.
+ */
+int64_t kindKey(Kind k);
+/** The kind add's `kind` and `itemKind` inputs name (`itemKind` -1 for none), or none:
+ * `itemKind` counts the lists' items in kKinds' order (BOOL 0 … VEC4 6, POINTER 7). */
+std::optional<Kind> kindOfKeys(int64_t kind, int64_t itemKind);
 
 /** The value of `add`'s `kind` input for LIST, past the kinds that aren't lists. */
 inline constexpr int64_t kListKindKey = 12;
@@ -139,6 +155,12 @@ public:
   }
   /** A layout of no fields, for an attachment that has only unread fields. */
   const FieldLayout &emptyLayout();
+  /** For tests that emulate a build before stage U3, which read no kind that holds pointers:
+   * false keeps such fields unread. Only schemas met after the call. */
+  void readPointers(bool on)
+  {
+    pointers_ = on;
+  }
 
   /** What forSchema did, counted into `stats` while it is set (the benchmark's, and tests'):
    * a read outside them pays no clock. */
@@ -184,16 +206,28 @@ private:
   int schemaSweepAt_ = 64;
   std::optional<FieldLayout> empty_;
   Stats *stats_ = nullptr;
+  bool pointers_ = true;
 };
+
+/** The kind of RefCell a custom property's pointer keeps: as a block's own Optional
+ * pointer (OptRef). */
+inline constexpr RefKind kCellKind = RefKind::OptStrong;
 
 /** One property's value: a value of its definition, or Undefined while it is unset. An
  * unset property reads as its definition's default, or as Undefined when the definition is
- * Optional. */
+ * Optional. A kind that holds pointers keeps their cells beside it (Data::cells). */
 struct Slot {
   /** Into the data's set. */
   const PropertyDef *def = nullptr;
   PropValue value;
 };
+
+/** The cells of a slot of a kind that holds pointers into blocks (holdsPointers), which are
+ * the truth for which block each names (lib/ref_cells.h): for a list of pointers, one per
+ * pointer into a block that the slot's value holds, made again at each write. */
+using SlotCells = std::unique_ptr<RefCells>;
+/** A copy of `cells`, or null. */
+SlotCells copyCells(const SlotCells &cells);
 
 /**
  * The attachment's data: the set, a slot for each of its definitions, in order, and the
@@ -206,6 +240,10 @@ struct Data {
   litestl::util::Vector<Slot, 1> slots;
   /** Null for none, which is the common case: 8 bytes, not a Vector's. */
   std::unique_ptr<litestl::util::Vector<BlockEntry>> unread;
+  /** By slot index, the cells of each slot whose kind holds pointers, null for the others;
+   * null when the set has no such kind. Beside the slots, not in them, so a property of
+   * another kind costs nothing for it (plan §8: 5 scalars under 512 bytes). */
+  std::unique_ptr<std::vector<SlotCells>> cells;
 
   /** The slot of the property named `name`, or null. */
   Slot *find(std::string_view name);
@@ -213,15 +251,29 @@ struct Data {
   {
     return unread && unread->size() > 0;
   }
-  /** A copy, the unread fields included. */
+  /** A copy, the unread fields and the cells included. */
   Data *clone() const;
+
+  /** `s`'s cells (a slot of this data), or null for a kind without pointers. */
+  RefCells *cellsOf(const Slot &s) const;
+  /** Makes the cells of the slots whose kind holds pointers, empty; `slots` are made. */
+  void makeCells();
+  /** Sets `s`'s value (coerced by the definition; Undefined unsets) and its cells. */
+  void put(Slot &s, const PropValue &v);
+  /** The stored view of `s`: every link, also to a block that isn't Live; Undefined while
+   * it is unset. */
+  PropValue stored(const Slot &s) const;
+  /** The live view: a link to a block that isn't Live is absent. */
+  PropValue live(const Library &lib, const Slot &s) const;
 };
 
-/** A slot an undo step holds while the property isn't on the block: a removed one. */
+/** A slot an undo step holds while the property isn't on the block: a removed one, with the
+ * cells of its pointers (Data::cells), which the step pins the blocks of. */
 struct KeptSlot {
   litestl::util::string name;
   Kind kind = Kind::Bool;
   PropValue value;
+  SlotCells cells;
 };
 
 /** What install does with slots, beyond keeping each one whose name stays. */
@@ -246,6 +298,12 @@ DefSetPtr setOf(const Library &lib, BlockHandle block);
 Status checkBlock(const Library &lib, BlockHandle block, const char *who);
 /** Whether `def` may be added to `set` (null for none). */
 Status checkNewDef(const DefSet *set, const PropertyDef &def, const char *who);
+/** A pointer's target, or a list of pointers' item target; null for other kinds. */
+StructId pointerTarget(const PropertyDef &def);
+/** Whether `def`'s pointer target is a struct `rt` registers: what `add` asks beyond
+ * checkNewDef. A definition read from a file may name one that isn't (plan §5): it is kept,
+ * and a write is refused until the struct is there. */
+Status checkTarget(Runtime &rt, const PropertyDef &def, const char *who);
 /** Whether `name` is a property's name: an identifier. */
 Status checkName(std::string_view name, const char *who);
 /** AlreadyExists when the block's unread fields (a newer build's) hold `name`: a property

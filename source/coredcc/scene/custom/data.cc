@@ -7,6 +7,8 @@
 #include "coredcc/base/iface/registry.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/lib/attachment.h"
+#include "coredcc/lib/registry.h"
+#include "coredcc/props/pointer_walk.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"
@@ -63,13 +65,19 @@ struct Provider {
     d.defs = std::move((*made)->defs);
     d.slots = std::move((*made)->slots);
     d.unread = std::move((*made)->unread);
+    d.cells = std::move((*made)->cells);
     litestl::alloc::Delete(*made);
     return Status();
   }
-  /* The properties hold no pointers until stage U3; unread fields may. */
+  /* The cells of the properties' pointers, and the rows of unread fields. */
   void forEachRef(const Datablock &, const void *data, RefVisitor &v) const
   {
     Data &d = *static_cast<Data *>(const_cast<void *>(data));
+    for (int i = 0; d.cells && i < int(d.cells->size()); i++) {
+      if (RefCells *c = (*d.cells)[size_t(i)].get()) {
+        c->forEachRef(v);
+      }
+    }
     if (!d.unread) {
       return;
     }
@@ -143,6 +151,87 @@ Slot *Data::find(std::string_view name)
   return i < 0 ? nullptr : &slots[i];
 }
 
+SlotCells copyCells(const SlotCells &cells)
+{
+  return cells ? std::make_unique<RefCells>(*cells) : nullptr;
+}
+
+RefCells *Data::cellsOf(const Slot &s) const
+{
+  if (!cells) {
+    return nullptr;
+  }
+  const size_t i = size_t(&s - slots.data());
+  return i < cells->size() ? (*cells)[i].get() : nullptr;
+}
+
+void Data::makeCells()
+{
+  cells.reset();
+  for (int i = 0; i < int(slots.size()); i++) {
+    const std::optional<Kind> kind = kindOf(*slots[i].def);
+    if (kind && holdsPointers(*kind)) {
+      if (!cells) {
+        cells = std::make_unique<std::vector<SlotCells>>(size_t(slots.size()));
+      }
+      (*cells)[size_t(i)] = std::make_unique<RefCells>();
+    }
+  }
+}
+
+void Data::put(Slot &s, const PropValue &v)
+{
+  s.value = v;
+  if (RefCells *c = cellsOf(s)) {
+    c->assign(v, kCellKind);
+  }
+}
+
+PropValue Data::stored(const Slot &s) const
+{
+  const RefCells *c = cellsOf(s);
+  return c && !s.value.isUndefined() ? c->value(s.value) : s.value;
+}
+
+namespace {
+
+/* Whether the block `id` names is a `target`: its type's data struct inherits from it. */
+bool blockIsA(const Library &lib, const BlockId &id, StructId target)
+{
+  const Datablock *b = lib.get(lib.find(id));
+  const BlockTypeRegistry::Entry *e =
+      b ? lib.runtime().ext<BlockTypeRegistry>().find(b->type()) : nullptr;
+  return e && lib.runtime().ext<ApiRegistry>().isA(e->info.dataStruct, target);
+}
+
+} // namespace
+
+PropValue Data::live(const Library &lib, const Slot &s) const
+{
+  const RefCells *c = cellsOf(s);
+  if (!c || s.value.isUndefined()) {
+    return s.value;
+  }
+  PropValue v = c->liveValue(lib, s.value);
+  /* A file may name a block of another struct (plan §5): it reads as absent, as a block
+   * that isn't Live does, and the stored view keeps it. */
+  const StructId target = pointerTarget(*s.def);
+  bool wrong = false;
+  visitPointers(v, [&](const StableRef &ref) {
+    wrong = ref.owner.kind == OwnerKey::Kind::Block && !blockIsA(lib, ref.owner.block, target);
+    return !wrong;
+  });
+  if (!wrong) {
+    return v;
+  }
+  return mapPointers(v, [&](const StableRef &ref) -> std::optional<PropValue> {
+    if (ref.owner.kind == OwnerKey::Kind::Block && !blockIsA(lib, ref.owner.block, target)) {
+      return PropValue();
+    }
+    return std::nullopt;
+  });
+}
+
 const TypeId &attachmentType()
 {
   return kType;
@@ -207,7 +296,11 @@ Status install(Library &lib,
    * contract(): litestl's move-assigns into raw memory, which crashes a PropValue. */
   litestl::util::Vector<Slot, 1> next;
   next.reserve_exact(target ? size_t(target->size()) : 0);
+  /* Their cells, by index, as Data::cells holds them. */
+  std::unique_ptr<std::vector<SlotCells>> nextCells;
   bool keptIn = false;
+  /* Whether cells come or go, which the Library's relations must hear of. */
+  bool refs = false;
   for (int i = 0; target && i < target->size(); i++) {
     const PropertyDef &def = target->def(i);
     const std::string_view name = nameOf(def);
@@ -215,14 +308,32 @@ Status install(Library &lib,
         !moves.renamedFrom.empty() && name == moves.renamedTo ? moves.renamedFrom : name;
     Slot s;
     s.def = &def;
+    SlotCells cells;
+    const std::optional<Kind> kind = kindOf(def);
+    if (kind && holdsPointers(*kind)) {
+      cells = std::make_unique<RefCells>();
+    }
     const Slot *old = cur ? cur->find(source) : nullptr;
-    if (old && kindOf(*old->def) == kindOf(def)) {
+    if (old && kindOf(*old->def) == kind) {
       s.value = old->value;
+      if (const RefCells *c = cur->cellsOf(*old)) {
+        cells = std::make_unique<RefCells>(*c);
+      }
     } else if (!old && moves.kept && *moves.kept && name == moves.keptName &&
-               (*moves.kept)->kind == kindOf(def))
+               (*moves.kept)->kind == kind)
     {
       s.value = (*moves.kept)->value;
+      if ((*moves.kept)->cells) {
+        cells = copyCells((*moves.kept)->cells);
+      }
       keptIn = true;
+    }
+    if (cells) {
+      refs = refs || cells->size() > 0;
+      if (!nextCells) {
+        nextCells = std::make_unique<std::vector<SlotCells>>(size_t(target->size()));
+      }
+      (*nextCells)[size_t(i)] = std::move(cells);
     }
     next.append(std::move(s));
   }
@@ -231,10 +342,16 @@ Status install(Library &lib,
       (!target || target->indexOf(moves.keptName) < 0))
   {
     if (const Slot *old = cur->find(moves.keptName)) {
+      const RefCells *c = cur->cellsOf(*old);
       keptOut = KeptSlot{litestl::util::string(std::string(moves.keptName).c_str()),
                          *kindOf(*old->def),
-                         old->value};
+                         old->value,
+                         c ? std::make_unique<RefCells>(*c) : nullptr};
     }
+  }
+  for (int i = 0; cur && cur->cells && i < int(cur->cells->size()); i++) {
+    const RefCells *c = (*cur->cells)[size_t(i)].get();
+    refs = refs || (c && c->size() > 0);
   }
 
   ChangeBus &bus = lib.runtime().ext<ChangeBus>();
@@ -244,6 +361,7 @@ Status install(Library &lib,
     /* Fields of a newer build's are left: the attachment stays for them. */
     cur->defs = nullptr;
     cur->slots.clear();
+    cur->cells.reset();
   } else if (!target) {
     if (cur) {
       Result<void *> detached = lib.detach(block, kType);
@@ -257,6 +375,7 @@ Status install(Library &lib,
     Data *made = litestl::alloc::New<Data>("coredcc::CustomProperties");
     made->defs = target;
     made->slots = std::move(next);
+    made->cells = std::move(nextCells);
     if (Status s = lib.attach(block, kType, made); !s.ok()) {
       litestl::alloc::Delete(made);
       return s;
@@ -265,12 +384,16 @@ Status install(Library &lib,
   } else {
     cur->defs = target;
     cur->slots = std::move(next);
+    cur->cells = std::move(nextCells);
   }
   if (keptIn) {
     moves.kept->reset();
   }
   if (keptOut) {
     *moves.kept = std::move(keptOut);
+  }
+  if (refs) {
+    lib.noteRefsChanged(block);
   }
   if (attachments) {
     bus.notify(owner, "attachments");
@@ -315,6 +438,7 @@ Status CustomProperties::add(Library &lib, BlockHandle block, const PropertyDef 
   CDCC_TRY(checkBlock(lib, block, kWho));
   const DefSetPtr cur = setOf(lib, block);
   CDCC_TRY(checkNewDef(cur.get(), def, kWho));
+  CDCC_TRY(checkTarget(lib.runtime(), def, kWho));
   CDCC_TRY(checkUnreadName(lib, block, def.apiName().c_str(), kWho));
   SetParts parts;
   if (cur) {
@@ -401,7 +525,7 @@ CustomProperties::stored(const Library &lib, BlockHandle block, std::string_view
 {
   Data *d = dataOf(lib, block);
   const Slot *s = d ? d->find(name) : nullptr;
-  return s ? s->value : PropValue();
+  return s ? d->stored(*s) : PropValue();
 }
 
 uint64_t CustomProperties::byteSize(const Library &lib, BlockHandle block)
@@ -423,6 +547,15 @@ uint64_t CustomProperties::byteSize(const Library &lib, BlockHandle block)
     } else if (v.depth() > 0 || v.type() == PropValue::Type::Bytes) {
       n += uint64_t(v.deepBytes());
     }
+    if (const RefCells *c = d->cellsOf(s)) {
+      /* Past a Vector's inline room, the cells and the ids of the stored view's cache. */
+      const int inline_ = litestl::util::Vector<RefCell>::staticSize;
+      const int past = c->size() > inline_ ? c->size() : 0;
+      n += sizeof(RefCells) + uint64_t(past) * (sizeof(RefCell) + sizeof(BlockId));
+    }
+  }
+  if (d->cells) {
+    n += sizeof(std::vector<SlotCells>) + uint64_t(d->cells->size()) * sizeof(SlotCells);
   }
   return n;
 }

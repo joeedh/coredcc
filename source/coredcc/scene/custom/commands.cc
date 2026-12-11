@@ -4,6 +4,7 @@
  * are, a write made outside the history included. */
 #include "coredcc/scene/custom/internal.h"
 
+#include "coredcc/api/struct.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/history_block.h"
@@ -11,6 +12,7 @@
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"
+#include "litestl/util/map.h"
 
 #include <cmath>
 #include <iterator>
@@ -88,14 +90,37 @@ Result<PropertyDef> definitionOf(Context &ctx)
     return inputError("itemKind", list ? "a LIST needs its item kind"
                                        : "only a LIST has an item kind");
   }
-  const Kind kind =
-      list ? Kind(int(Kind::BoolList) + int(ctx.inputs()->get("itemKind")->asEnum()))
-           : Kind(kindKey);
+  const std::optional<Kind> found =
+      kindOfKeys(kindKey, list ? ctx.inputs()->get("itemKind")->asEnum() : -1);
+  if (!found) {
+    return inputError("kind", "not a kind custom properties take");
+  }
+  const Kind kind = *found;
   const KindInfo &info = kindInfo(kind);
   const std::string name(stringInput(ctx, "name"));
   CDCC_TRY(checkName(name, "name"));
+  const bool pointers = holdsPointers(kind);
+  if (given(ctx, "target") != pointers) {
+    return inputError("target", pointers ? "a POINTER, or a LIST of them, needs its target struct"
+                                         : "only a POINTER, or a LIST of them, has a target");
+  }
+  if (pointers && given(ctx, "default")) {
+    return inputError("default", "a POINTER, or a LIST of them, has no default");
+  }
+  StructId target;
+  if (pointers) {
+    const std::string_view struct_ = stringInput(ctx, "target");
+    target = StructId::of(struct_);
+    if (!ctx.runtime().ext<ApiRegistry>().find(target)) {
+      return Status::error(StatusCode::NotFound,
+                           ("target: no struct '" + std::string(struct_) + "' is registered").c_str());
+    }
+  }
   /* What the numeric inputs, the subtype and the items describe: a list's item. */
-  PropertyDef inner = list ? PropertyDef(info.item, "item") : PropertyDef(info.prop, name);
+  PropertyDef inner = info.item == PropKind::Pointer
+                          ? PropertyDef::pointerProp("item", target).access(PropAccess::Optional)
+                      : list ? PropertyDef(info.item, "item")
+                             : PropertyDef(info.prop, name);
   for (const char *input : kNumericInputs) {
     if (given(ctx, input) && !inner.numeric()) {
       return inputError(input, "only for a numeric kind (INT, FLOAT, a vector, QUAT, MAT4, "
@@ -199,6 +224,7 @@ Result<Plan> plan(Context &ctx, Op op)
       return def.status();
     }
     CDCC_TRY(checkNewDef(p.before.get(), *def, kAddCustomPropertyCommand));
+    CDCC_TRY(checkTarget(ctx.runtime(), *def, kAddCustomPropertyCommand));
     CDCC_TRY(checkUnreadName(lib, *h, def->apiName().c_str(), kAddCustomPropertyCommand));
     appendDef(parts, *def);
     break;
@@ -240,6 +266,30 @@ template <Op op> struct DefsCommand {
   litestl::util::string name, to;
   /* Remove's slot, while the property isn't on the block. */
   std::optional<KeptSlot> kept;
+  /* The blocks the kept slot's pointers name, pinned (history pins) until the discard, so
+   * that a target deleted while the property is gone comes back with the undo. */
+  litestl::util::Vector<HistoryBlock> pins;
+
+  void pinKept(Library &lib)
+  {
+    if (!kept || !kept->cells) {
+      return;
+    }
+    /* A list can name 100,000 blocks. */
+    litestl::util::Map<BlockId, bool> pinned;
+    for (const HistoryBlock &p : pins) {
+      pinned.add(p.id(), true);
+    }
+    for (const RefCell &c : kept->cells->cells()) {
+      if (c.isNull() || pinned.lookup_ptr(c.target)) {
+        continue;
+      }
+      if (const BlockHandle h = lib.find(c.target)) {
+        pinned.add(c.target, true);
+        pins.append(HistoryBlock(lib, h));
+      }
+    }
+  }
 
   Moves moves(bool forward)
   {
@@ -272,7 +322,9 @@ template <Op op> struct DefsCommand {
     if (op == Op::Rename) {
       to = litestl::util::string(std::string(stringInput(ctx, "to")).c_str());
     }
-    return install(lib, p->block, before, after, moves(true));
+    CDCC_TRY(install(lib, p->block, before, after, moves(true)));
+    pinKept(lib);
+    return Status();
   }
   Status apply(Context &ctx, bool forward)
   {
@@ -280,8 +332,10 @@ template <Op op> struct DefsCommand {
     if (!lib.ok()) {
       return lib.status();
     }
-    return install(**lib, block.get(), forward ? before : after, forward ? after : before,
-                   moves(forward));
+    CDCC_TRY(install(**lib, block.get(), forward ? before : after, forward ? after : before,
+                     moves(forward)));
+    pinKept(**lib);
+    return Status();
   }
   void undo(Context &ctx)
   {
@@ -316,9 +370,13 @@ template <Op op> struct DefsCommand {
   /* The sets are shared, and counted where they were made: not here. */
   uint64_t byteSize() const
   {
-    uint64_t n = sizeof(*this) + uint64_t(name.size() + to.size());
+    uint64_t n = sizeof(*this) + uint64_t(name.size() + to.size()) +
+                 uint64_t(pins.size()) * sizeof(HistoryBlock);
     if (kept) {
       n += sizeof(KeptSlot) + uint64_t(kept->value.deepBytes());
+      if (kept->cells) {
+        n += sizeof(RefCells) + uint64_t(kept->cells->size()) * sizeof(RefCell);
+      }
     }
     return n;
   }
@@ -329,6 +387,7 @@ template <Op op> struct DefsCommand {
     before.reset();
     after.reset();
     kept.reset();
+    pins.clear();
   }
   static lbt::Struct<DefsCommand> *defineBindings()
   {
@@ -373,8 +432,8 @@ PropertyDef kindInput()
 PropertyDef itemKindInput()
 {
   PropertyDef d = PropertyDef::enumProp("itemKind");
-  for (int i = int(Kind::BoolList); i < kKindCount; i++) {
-    d.item(kindInfo(Kind(i - int(Kind::BoolList))).key, i - int(Kind::BoolList));
+  for (int i = int(Kind::BoolList); i <= int(Kind::PointerList); i++) {
+    d.item(kindInfo(Kind(i)).itemKey, i - int(Kind::BoolList));
   }
   return d.description("What a LIST's items are").access(kFlat);
 }
@@ -441,6 +500,10 @@ Status registerCustomPropertyCommands(Runtime &rt)
       .input(unitInput())
       .input(PropertyDef::listProp("items", PropertyDef::stringProp("item"))
                  .description("The keys of an ENUM or FLAGS, in order")
+                 .access(kFlat))
+      .input(PropertyDef::stringProp("target")
+                 .description("The struct a POINTER, or a LIST of them, points to: "
+                              "coredcc.Object")
                  .access(kFlat))
       .input(PropertyDef::stringProp("default")
                  .description("A literal of the property: 0.5, (1, 0, 0), A, \"A|B\"")

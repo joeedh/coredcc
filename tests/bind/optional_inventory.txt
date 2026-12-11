@@ -30,6 +30,7 @@ input core.customProperty.add.softMax Float optional
 input core.customProperty.add.softMin Float optional
 input core.customProperty.add.step Float optional
 input core.customProperty.add.subtype Enum optional
+input core.customProperty.add.target String optional
 input core.customProperty.add.uiName String optional
 input core.customProperty.add.unit Enum optional
 input core.customProperty.remove.block Pointer->* required
@@ -116,6 +117,7 @@ item core.object.setWorld.objects[] Pointer->* optional
 item core.scene.link.objects[] Pointer->* optional
 item core.scene.select.objects[] Pointer->* optional
 item core.scene.unlink.objects[] Pointer->* optional
+item coredcc.CustomPointerList.value[] Pointer->* optional
 item testapp.echo.targets[] Pointer->coredcc.SceneObject optional
 member TestApp.activeItem Pointer->TestItem optional cell
 member TestApp.evaluated Pointer->coredcc.EvaluatedScene optional

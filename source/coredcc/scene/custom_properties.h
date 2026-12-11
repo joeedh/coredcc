@@ -36,11 +36,13 @@ inline constexpr const char *kCustomMember = "custom";
 inline constexpr const char *kCustomPropertyStruct = "coredcc.CustomProperty";
 
 /**
- * `block`, `name`, `kind`, and for a list `itemKind`; optional: `uiName`, `description`,
- * `subtype`, `optional`, `min`, `max`, `softMin`, `softMax`, `step`, `unit`, `items` (the
- * keys of an Enum or Flags, valued by their order: 0, 1, 2 or 1, 2, 4) and `default` (a
- * literal of the definition, as text: `0.5`, `(1, 0, 0)`, `A`, `"A|B"`). None is
- * remembered between runs. Attaches the attachment for the block's first definition.
+ * `block`, `name`, `kind`, and for a list `itemKind`; for a list of pointers `target`, the
+ * struct they point to (`coredcc.Object`), which must be registered. Optional: `uiName`,
+ * `description`, `subtype`, `optional`, `min`, `max`, `softMin`, `softMax`, `step`, `unit`,
+ * `items` (the keys of an Enum or Flags, valued by their order: 0, 1, 2 or 1, 2, 4) and
+ * `default` (a literal of the definition, as text: `0.5`, `(1, 0, 0)`, `A`, `"A|B"`; none
+ * for pointers). None is remembered between runs. Attaches the attachment for the block's
+ * first definition.
  */
 inline constexpr const char *kAddCustomPropertyCommand = "core.customProperty.add";
 /** `block`, `name`. Removes the definition and its value, and the attachment with the
@@ -73,8 +75,9 @@ struct CustomProperties {
    * Adds a definition at the end, with its value unset. `def` must validate, have an
    * identifier as its name that no other property of the block has, and be of a kind
    * custom properties take: Bool, Int, Float, String, Vec2, Vec3, Vec4, Quat, Mat4, Enum,
-   * Flags, Bytes, or a List of Bool, Int, Float, String, Vec2, Vec3 or Vec4. No dynamic
-   * hook, no fromContext, no NoUndo or ReadOnly.
+   * Flags, Bytes, or a List of Bool, Int, Float, String, Vec2, Vec3, Vec4 or Pointer. No
+   * dynamic hook, no fromContext, no NoUndo or ReadOnly. A pointer names its target struct,
+   * which `lib`'s Runtime registers (NotFound otherwise).
    */
   static Status add(Library &lib, BlockHandle block, const PropertyDef &def);
   /** Removes a definition and its value. NotFound for no such property. */
@@ -90,7 +93,8 @@ struct CustomProperties {
   static const PropertyDef *def(const Library &lib, BlockHandle block, int i);
   static const PropertyDef *find(const Library &lib, BlockHandle block, std::string_view name);
   /** The value the property holds: Undefined while it is unset (it then reads as its
-   * default, or as Undefined when it is Optional). Undefined for no such property. */
+   * default, or as Undefined when it is Optional). Undefined for no such property. Of
+   * pointers, the stored view: every link, also to a block that isn't Live. */
   static PropValue stored(const Library &lib, BlockHandle block, std::string_view name);
   /** About what the block's attachment takes in memory, in bytes, without its shared set
    * of definitions. 0 for none. */

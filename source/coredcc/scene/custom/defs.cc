@@ -1,6 +1,7 @@
 /* Custom properties: the kinds, the checks of a definition, and the shared sets. */
 #include "coredcc/scene/custom/internal.h"
 
+#include "coredcc/api/struct.h"
 #include "coredcc/base/id.h"
 #include "coredcc/base/name_table.h"
 #include "coredcc/base/runtime.h"
@@ -20,26 +21,28 @@ namespace coredcc::custom {
 
 namespace {
 
+constexpr PropKind kNone = PropKind::Collection;
 constexpr KindInfo kKinds[kKindCount] = {
-    {"coredcc.CustomBool", "BOOL", PropKind::Bool, PropKind::Collection},
-    {"coredcc.CustomInt", "INT", PropKind::Int, PropKind::Collection},
-    {"coredcc.CustomFloat", "FLOAT", PropKind::Float, PropKind::Collection},
-    {"coredcc.CustomString", "STRING", PropKind::String, PropKind::Collection},
-    {"coredcc.CustomVec2", "VEC2", PropKind::Vec2, PropKind::Collection},
-    {"coredcc.CustomVec3", "VEC3", PropKind::Vec3, PropKind::Collection},
-    {"coredcc.CustomVec4", "VEC4", PropKind::Vec4, PropKind::Collection},
-    {"coredcc.CustomQuat", "QUAT", PropKind::Quat, PropKind::Collection},
-    {"coredcc.CustomMat4", "MAT4", PropKind::Mat4, PropKind::Collection},
-    {"coredcc.CustomEnum", "ENUM", PropKind::Enum, PropKind::Collection},
-    {"coredcc.CustomFlags", "FLAGS", PropKind::Flags, PropKind::Collection},
-    {"coredcc.CustomBytes", "BYTES", PropKind::Bytes, PropKind::Collection},
-    {"coredcc.CustomBoolList", "LIST", PropKind::List, PropKind::Bool},
-    {"coredcc.CustomIntList", "LIST", PropKind::List, PropKind::Int},
-    {"coredcc.CustomFloatList", "LIST", PropKind::List, PropKind::Float},
-    {"coredcc.CustomStringList", "LIST", PropKind::List, PropKind::String},
-    {"coredcc.CustomVec2List", "LIST", PropKind::List, PropKind::Vec2},
-    {"coredcc.CustomVec3List", "LIST", PropKind::List, PropKind::Vec3},
-    {"coredcc.CustomVec4List", "LIST", PropKind::List, PropKind::Vec4},
+    {"coredcc.CustomBool", "BOOL", PropKind::Bool, kNone, nullptr},
+    {"coredcc.CustomInt", "INT", PropKind::Int, kNone, nullptr},
+    {"coredcc.CustomFloat", "FLOAT", PropKind::Float, kNone, nullptr},
+    {"coredcc.CustomString", "STRING", PropKind::String, kNone, nullptr},
+    {"coredcc.CustomVec2", "VEC2", PropKind::Vec2, kNone, nullptr},
+    {"coredcc.CustomVec3", "VEC3", PropKind::Vec3, kNone, nullptr},
+    {"coredcc.CustomVec4", "VEC4", PropKind::Vec4, kNone, nullptr},
+    {"coredcc.CustomQuat", "QUAT", PropKind::Quat, kNone, nullptr},
+    {"coredcc.CustomMat4", "MAT4", PropKind::Mat4, kNone, nullptr},
+    {"coredcc.CustomEnum", "ENUM", PropKind::Enum, kNone, nullptr},
+    {"coredcc.CustomFlags", "FLAGS", PropKind::Flags, kNone, nullptr},
+    {"coredcc.CustomBytes", "BYTES", PropKind::Bytes, kNone, nullptr},
+    {"coredcc.CustomBoolList", "LIST", PropKind::List, PropKind::Bool, "BOOL"},
+    {"coredcc.CustomIntList", "LIST", PropKind::List, PropKind::Int, "INT"},
+    {"coredcc.CustomFloatList", "LIST", PropKind::List, PropKind::Float, "FLOAT"},
+    {"coredcc.CustomStringList", "LIST", PropKind::List, PropKind::String, "STRING"},
+    {"coredcc.CustomVec2List", "LIST", PropKind::List, PropKind::Vec2, "VEC2"},
+    {"coredcc.CustomVec3List", "LIST", PropKind::List, PropKind::Vec3, "VEC3"},
+    {"coredcc.CustomVec4List", "LIST", PropKind::List, PropKind::Vec4, "VEC4"},
+    {"coredcc.CustomPointerList", "LIST", PropKind::List, PropKind::Pointer, "POINTER"},
 };
 
 uint64_t textHash(uint64_t h, const litestl::util::string &s)
@@ -76,6 +79,9 @@ uint64_t defHash(const PropertyDef &d)
   }
   if (const ListMeta *m = d.listMeta(); m && m->item) {
     h = foldHash(h, defHash(*m->item));
+  }
+  if (const TargetMeta *t = d.target()) {
+    h = foldHash(h, t->target.value);
   }
   return h;
 }
@@ -123,6 +129,49 @@ std::optional<Kind> kindOf(const PropertyDef &def)
     }
   }
   return std::nullopt;
+}
+
+bool holdsPointers(Kind k)
+{
+  return kKinds[int(k)].prop == PropKind::Pointer || kKinds[int(k)].item == PropKind::Pointer;
+}
+
+int64_t kindKey(Kind k)
+{
+  return kKinds[int(k)].prop == PropKind::List ? kListKindKey : int64_t(k);
+}
+
+std::optional<Kind> kindOfKeys(int64_t kind, int64_t itemKind)
+{
+  if (kind == kListKindKey) {
+    const int64_t lists = int64_t(kKindCount) - int64_t(Kind::BoolList);
+    return itemKind >= 0 && itemKind < lists ? std::optional<Kind>(Kind(int(Kind::BoolList) + itemKind))
+                                             : std::nullopt;
+  }
+  if (itemKind >= 0 || kind < 0 || kind >= kListKindKey) {
+    return std::nullopt;
+  }
+  return Kind(kind);
+}
+
+StructId pointerTarget(const PropertyDef &def)
+{
+  const ListMeta *list = def.listMeta();
+  const PropertyDef &holder = list && list->item ? *list->item : def;
+  const TargetMeta *t = holder.kind() == PropKind::Pointer ? holder.target() : nullptr;
+  return t ? t->target : StructId();
+}
+
+Status checkTarget(Runtime &rt, const PropertyDef &def, const char *who)
+{
+  const std::optional<Kind> kind = kindOf(def);
+  if (!kind || !holdsPointers(*kind) || rt.ext<ApiRegistry>().find(pointerTarget(def))) {
+    return Status();
+  }
+  return Status::error(StatusCode::NotFound,
+                       (std::string(who) + ": '" + def.apiName().c_str() +
+                        "': its target struct isn't registered")
+                           .c_str());
 }
 
 int DefSet::indexOf(std::string_view name) const
@@ -222,7 +271,7 @@ Result<DefSetPtr> DefSets::readSet(const SchemaPtr &schema, BlockReader &in)
   litestl::util::Vector<int> picked;
   std::unordered_map<std::string_view, int> byName;
   for (int i = 0; i < int(infos.size()); i++) {
-    if (!takes(infos[i])) {
+    if (!takes(infos[i]) || (!pointers_ && holdsPointers(*kindOf(*infos[i].def)))) {
       continue;
     }
     const std::string_view name(infos[i].name.c_str(), size_t(infos[i].name.size()));
@@ -406,6 +455,9 @@ Status checkNewDef(const DefSet *set, const PropertyDef &def, const char *who)
   }
   if (def.hasItemsAtRunTime()) {
     return fail(StatusCode::InvalidArgument, "a custom property's definition has its items");
+  }
+  if (holdsPointers(*kindOf(def)) && !pointerTarget(def)) {
+    return fail(StatusCode::InvalidArgument, "a custom property's pointer names its target struct");
   }
   if (Status s = def.validate(DefUse::Any); !s.ok()) {
     return Status::error(s.code(), (std::string(who) + ": " + s.message()).c_str());
