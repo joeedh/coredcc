@@ -339,8 +339,8 @@ void testOrder()
     test_assert(hits[i].object == order[i] && hits[i].covers() == (i < 3));
   }
   /* The scene's order decides between twins. */
-  must(d.sc().remove(*d.lib, d.idOf(hitFront)).status());
-  must(d.sc().add(*d.lib, hitFront));
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(hitFront)).status());
+  must(d.sc().add(*d.lib, d.scene, hitFront));
   d.evaluate();
   test_assert(d.picks(view, p.x, p.y, within(10.0))[0].object == twin);
   /* Logical pixels. */
@@ -388,7 +388,7 @@ void testFlattened()
     const Vector<PickHit> hits = d.picks(view, p.x, p.y, within(0.0));
     test_assert(hits.size() == 1 && hits[0].object == h && hits[0].covers());
     test_assert(lengthOf(hits[0].point - double3(0.1, 0.1, 0.5)) < 1e-4);
-    must(d.sc().remove(*d.lib, d.idOf(h)).status());
+    must(d.sc().remove(*d.lib, d.scene, d.idOf(h)).status());
   }
 }
 

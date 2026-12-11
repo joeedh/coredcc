@@ -60,7 +60,7 @@ void testChanges()
   test_assert(d.picks(view, p.x, p.y, within(1.0)).size() == 2 &&
               d.picks(view, q.x, q.y, within(1.0)).size() == 1);
   /* Unlinked, and new ones. */
-  must(d.sc().remove(*d.lib, d.idOf(b)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(b)).status());
   const BlockHandle late = d.placed("late", identity(), data);
   test_assert(d.picks(view, p.x, p.y, within(1.0)).size() == 2);
   d.evaluate();
@@ -139,7 +139,7 @@ void testMembers()
   const BlockHandle plain = d.addSlot<Geo>("test.Geo", "plain");
   d.geo(plain).prims = {ball(double3(), 0.6)};
   d.geo(plain).build();
-  must(d.sc().add(*d.lib, plain));
+  must(d.sc().add(*d.lib, d.scene, plain));
   d.evaluate();
   hits = d.picks(view, p.x, p.y, within(1.0));
   test_assert(d.statusOf(plain) == EvalStatus::NoTransform && hits[0].object == plain);
@@ -195,7 +195,7 @@ void testBvh()
   d.evaluate();
   Vector<BlockId> ids;
   ids.append(d.idOf(all[3]));
-  d.sc().setSelection(*d.lib, ids);
+  d.sc().setSelection(*d.lib, d.scene, ids);
   d.evaluate();
   test_assert(is(1, 0));
   /* Moved; a parent link, which keeps the list. */
@@ -206,19 +206,19 @@ void testBvh()
   d.evaluate();
   test_assert(is(1, 2) && fits());
   /* The same objects in another order. */
-  must(d.sc().remove(*d.lib, d.idOf(all[6])).status());
-  must(d.sc().add(*d.lib, all[6]));
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(all[6])).status());
+  must(d.sc().add(*d.lib, d.scene, all[6]));
   d.evaluate();
   test_assert(is(2, 2) && fits());
-  must(d.sc().remove(*d.lib, d.idOf(all[6])).status());
-  must(d.sc().add(*d.lib, all[6], 6));
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(all[6])).status());
+  must(d.sc().add(*d.lib, d.scene, all[6], 6));
   d.evaluate();
   test_assert(is(3, 2));
   /* Another list. */
-  must(d.sc().remove(*d.lib, d.idOf(all[9])).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(all[9])).status());
   d.evaluate();
   test_assert(is(4, 2) && d.sc().bvh().boxes().bvh().size() == 299);
-  must(d.sc().add(*d.lib, all[9]));
+  must(d.sc().add(*d.lib, d.scene, all[9]));
   d.evaluate();
   test_assert(is(5, 2) && fits());
   /* One without bounds, still without, and with them again. */
@@ -248,7 +248,7 @@ void testBvh()
   d.setData(late, shape);
   d.evaluate();
   test_assert(is(7, 8) && d.sc().bvh().boxes().bvh().skipped() == 0 && fits());
-  must(d.sc().remove(*d.lib, d.idOf(late)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(late)).status());
   d.evaluate();
   test_assert(is(8, 8));
   /* One that flies away, and is followed. */
@@ -294,7 +294,7 @@ void testBvh()
   test_assert(counts.builds == 2 && counts.refits == 1);
   /* None left. */
   for (BlockHandle h : all) {
-    must(d.sc().remove(*d.lib, d.idOf(h)).status());
+    must(d.sc().remove(*d.lib, d.scene, d.idOf(h)).status());
   }
   d.evaluate();
   test_assert(d.picks(view, p.x, p.y, within(0.0)).size() == 0 && d.sc().bvh().valid());

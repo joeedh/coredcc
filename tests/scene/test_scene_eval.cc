@@ -24,25 +24,27 @@ void testMembers()
   Scene &sc = d.sc();
   const BlockHandle a = d.object("a"), b = d.object("b"), c = d.object("c");
   test_assert(sc.objects(*d.lib).size() == 3 && sc.indexOf(*d.lib, b) == 1);
-  test_assert(isError(sc.add(*d.lib, b), StatusCode::AlreadyExists, "'b'"));
-  test_assert(isError(sc.add(*d.lib, BlockHandle()), StatusCode::NotFound));
-  Result<int> at = sc.remove(*d.lib, d.idOf(b));
+  test_assert(isError(sc.add(*d.lib, d.scene, b), StatusCode::AlreadyExists, "'b'"));
+  test_assert(isError(sc.add(*d.lib, d.scene, BlockHandle()), StatusCode::NotFound));
+  Result<int> at = sc.remove(*d.lib, d.scene, d.idOf(b));
   test_assert(at.ok() && *at == 1 && !sc.contains(*d.lib, b));
   test_assert(sc.indexOf(*d.lib, c) == 1 && sc.objects(*d.lib)[1] == c);
-  test_assert(isError(sc.remove(*d.lib, d.idOf(b)).status(), StatusCode::NotFound));
-  test_assert(isError(sc.remove(*d.lib, BlockId()).status(), StatusCode::NotFound));
-  must(sc.add(*d.lib, b, 0));
+  test_assert(
+      isError(sc.remove(*d.lib, d.scene, d.idOf(b)).status(), StatusCode::NotFound));
+  test_assert(
+      isError(sc.remove(*d.lib, d.scene, BlockId()).status(), StatusCode::NotFound));
+  must(sc.add(*d.lib, d.scene, b, 0));
   test_assert(sc.objects(*d.lib)[0] == b && sc.indexOf(*d.lib, a) == 1 &&
               sc.indexOf(*d.lib, c) == 2);
-  must(sc.remove(*d.lib, d.idOf(b)).status());
-  must(sc.add(*d.lib, b, 99));
+  must(sc.remove(*d.lib, d.scene, d.idOf(b)).status());
+  must(sc.add(*d.lib, d.scene, b, 99));
   test_assert(sc.indexOf(*d.lib, b) == 2);
 
   /* Deleted members keep their place. */
   must(d.lib->markDeleted(a));
   test_assert(sc.objects(*d.lib).size() == 2 && sc.contains(*d.lib, a) &&
               sc.cells().size() == 3);
-  test_assert(sc.prune(*d.lib) == 0);
+  test_assert(sc.prune(*d.lib, d.scene) == 0);
   must(d.lib->restoreFromHistory(a));
   test_assert(sc.objects(*d.lib).size() == 3 && sc.objects(*d.lib)[0] == a);
   must(d.lib->onHostDestroyed(d.idOf(c)));
@@ -54,11 +56,12 @@ void testMembers()
   must(d.lib->markDeleted(a));
   must(d.lib->destroyFromHistory(a));
   test_assert(sc.cells().size() == 3 && sc.objects(*d.lib).size() == 2);
-  test_assert(sc.prune(*d.lib) == 1 && sc.cells().size() == 2 && sc.prune(*d.lib) == 0);
+  test_assert(sc.prune(*d.lib, d.scene) == 1 && sc.cells().size() == 2 &&
+              sc.prune(*d.lib, d.scene) == 0);
   test_assert(sc.indexOf(*d.lib, c) == 0 && sc.indexOf(*d.lib, b) == 1);
 
   /* A cell that something else writes. */
-  must(sc.add(*d.lib, d.loose("e")));
+  must(sc.add(*d.lib, d.scene, d.loose("e")));
   const BlockHandle f = d.loose("f");
   test_assert(sc.indexOf(*d.lib, c) == 0);
   must(d.lib->writeRef(const_cast<RefCell &>(sc.cells()[0]), d.idOf(f)));
@@ -76,7 +79,7 @@ void testSelection()
     ids.append(d.idOf(h));
   }
   ids.append(BlockId());
-  sc.setSelection(*d.lib, ids);
+  sc.setSelection(*d.lib, d.scene, ids);
   test_assert(sc.selection().size() == 3);
   Vector<BlockHandle> s = sc.selected(*d.lib);
   test_assert(s.size() == 2 && s[0] == c && s[1] == a);
@@ -84,13 +87,13 @@ void testSelection()
   test_assert(sc.selected(*d.lib).size() == 1);
   must(d.lib->restoreFromHistory(c));
   test_assert(sc.selected(*d.lib).size() == 2);
-  must(d.lib->writeRef(sc.activeCell(), d.idOf(b)));
+  must(d.lib->writeRef(d.scene, sc.activeCell(), d.idOf(b)));
   test_assert(sc.active(*d.lib) == b);
   must(d.lib->onHostDestroyed(d.idOf(b)));
   test_assert(!sc.active(*d.lib));
   must(d.lib->onHostRestored(d.idOf(b)));
   test_assert(sc.active(*d.lib) == b);
-  must(sc.remove(*d.lib, d.idOf(b)).status());
+  must(sc.remove(*d.lib, d.scene, d.idOf(b)).status());
   test_assert(!sc.active(*d.lib) && !sc.activeCell().isNull());
 }
 
@@ -106,8 +109,8 @@ void testCollect()
   d.setData(a, data);
   Vector<BlockId> ids;
   ids.append(d.idOf(picked));
-  d.sc().setSelection(*d.lib, ids);
-  must(d.lib->writeRef(d.sc().activeCell(), d.idOf(picked)));
+  d.sc().setSelection(*d.lib, d.scene, ids);
+  must(d.lib->writeRef(d.scene, d.sc().activeCell(), d.idOf(picked)));
   test_assert(d.lib->usersOf(parent).size() == 1 && d.lib->usersOf(data).size() == 1);
   Result<int> n = d.lib->collect();
   test_assert(n.ok() && *n == 1);
@@ -196,7 +199,7 @@ void testOutsideParent()
 
   /* A member that isn't Transformable is at the origin, also for its children. */
   const BlockHandle shape = d.shapeBlock("shape", 3.0);
-  must(d.sc().add(*d.lib, shape));
+  must(d.sc().add(*d.lib, d.scene, shape));
   d.setParent(a, shape);
   d.evaluate();
   test_assert(d.statusOf(shape) == EvalStatus::NoTransform && d.isAt(a, 1));
@@ -204,7 +207,7 @@ void testOutsideParent()
 
   /* In another scene, an object has another place in the list, and the same world. */
   const BlockHandle other = d.addScene("Other");
-  must(Scene::of(*d.lib, other)->add(*d.lib, a));
+  must(Scene::of(*d.lib, other)->add(*d.lib, other, a));
   must(evaluateScene(*d.ctx, other));
   test_assert(Scene::of(*d.lib, other)->evaluated(a, e) && e.member);
   test_assert(Scene::of(*d.lib, other)->evaluated(shape, e) && !e.member);
@@ -402,7 +405,7 @@ void testReentry()
   d.host(a).onRead = [&](ObjectInfo &) {
     if (!added) {
       added = d.object("added", 5.0);
-      must(d.sc().remove(*d.lib, d.idOf(b)).status());
+      must(d.sc().remove(*d.lib, d.scene, d.idOf(b)).status());
     }
   };
   d.evaluate();
@@ -637,9 +640,9 @@ void testRandom()
         break;
       case 2:
         if (d.sc().contains(*d.lib, h)) {
-          must(d.sc().remove(*d.lib, d.idOf(h)).status());
+          must(d.sc().remove(*d.lib, d.scene, d.idOf(h)).status());
         } else {
-          must(d.sc().add(*d.lib, h, int(r.below(40)) - 1));
+          must(d.sc().add(*d.lib, d.scene, h, int(r.below(40)) - 1));
         }
         break;
       case 3:
@@ -676,7 +679,7 @@ void testRandom()
       default: {
         Vector<BlockId> ids;
         ids.append(d.idOf(h));
-        d.sc().setSelection(*d.lib, ids);
+        d.sc().setSelection(*d.lib, d.scene, ids);
       }
       }
     }

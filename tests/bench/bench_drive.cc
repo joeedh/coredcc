@@ -183,7 +183,7 @@ int main(int argc, char **argv)
     Result<BlockHandle> data = lib.create(TypeId::of("bench.Shape"), "Shape", s);
     must(data.status());
     must(lib.writeRef(o->data.cell(), lib.get(*data)->id()));
-    must(scene.add(lib, *h));
+    must(scene.add(lib, *sceneBlock, *h));
     all.push_back(*h);
     objects.push_back(o);
   }
@@ -194,7 +194,7 @@ int main(int argc, char **argv)
   const auto selectOne = [&](int i) {
     Vector<BlockId> ids;
     ids.append(idOf(i % count));
-    scene.setSelection(lib, ids);
+    scene.setSelection(lib, *sceneBlock, ids);
   };
   printf("%d objects, %d repetitions, ms\n", count, g_reps);
   evaluate();

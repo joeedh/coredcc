@@ -46,7 +46,12 @@ public:
   /** The scene of a block, or null unless it is a Live coredcc.Scene. */
   static Scene *of(const Library &lib, BlockHandle h);
 
-  /* ---- members ---- */
+  /* ---- members ----
+   *
+   * The methods that change cells take `scene`, the block whose data this is, and report
+   * each cell they add or remove to the Library's relations index as a delta. A handle
+   * whose data isn't this scene (a scene in no block) reports nothing; the epoch moves
+   * all the same. */
 
   /** The Live objects, in order. Valid until something changes. */
   const litestl::util::Vector<BlockHandle> &objects(const Library &lib) const;
@@ -62,9 +67,9 @@ public:
    * is at the origin. AlreadyExists for a member. (One that cells written behind the
    * scene's back name is found out after `contains`, or the like, was asked since: it is
    * in two cells then, which is the same.) */
-  Status add(Library &lib, BlockHandle h, int index = -1);
+  Status add(Library &lib, BlockHandle scene, BlockHandle h, int index = -1);
   /** Removes a member: the place it had. NotFound otherwise. */
-  Result<int> remove(Library &lib, const BlockId &id);
+  Result<int> remove(Library &lib, BlockHandle scene, const BlockId &id);
 
   /** Where a member was: the place, and the member before it, if any. */
   struct Place {
@@ -74,21 +79,21 @@ public:
   };
   /** Removes several in one pass: where they were, in order. All or none; NotFound if one
    * isn't a member. An id may be there twice. */
-  Result<litestl::util::Vector<Place>> removeMany(Library &lib,
-                                                  std::span<const BlockId> ids);
+  Result<litestl::util::Vector<Place>>
+  removeMany(Library &lib, BlockHandle scene, std::span<const BlockId> ids);
   /** The other way: each behind the member that was before it, or where that is no member
    * any more, at its place. Those without a record and those that are members are left
    * out; the first one is the error. */
-  Status putBack(Library &lib, std::span<const Place> places);
+  Status putBack(Library &lib, BlockHandle scene, std::span<const Place> places);
   /** Adds several at the end, in one pass. All or none; fails as `add`, and for one that
    * is there twice. */
-  Status addMany(Library &lib, std::span<const BlockHandle> blocks);
+  Status addMany(Library &lib, BlockHandle scene, std::span<const BlockHandle> blocks);
 
   /** Drops cells that are null or double, or whose block has no record. Returns how many.
    */
-  int prune(Library &lib);
+  int prune(Library &lib, BlockHandle scene);
   /** The same, unless no record went since the last time. */
-  void pruneRemoved(Library &lib);
+  void pruneRemoved(Library &lib, BlockHandle scene);
   /** All cells, for reading. */
   const litestl::util::Vector<RefCell> &cells() const
   {
@@ -103,6 +108,7 @@ public:
     const BlockHandle h = lib.resolveRef(active_.cell());
     return h && contains(lib, h) ? h : BlockHandle();
   }
+  /** Write it with Library::writeRef(scene, cell, id), naming the scene's block. */
   RefCell &activeCell()
   {
     return active_.cell();
@@ -116,7 +122,9 @@ public:
     return selection_;
   }
   /** Replaces the selection. Duplicates are dropped. */
-  void setSelection(Library &lib, const litestl::util::Vector<BlockId> &ids);
+  void setSelection(Library &lib,
+                    BlockHandle scene,
+                    const litestl::util::Vector<BlockId> &ids);
 
   /* ---- time ---- */
 
@@ -207,6 +215,8 @@ public:
 private:
   friend class detail::SceneEvaluator;
   friend Status evaluateScene(Context &ctx, BlockHandle scene, EvaluateResult *result);
+  /** `scene` if it is this scene's block, or a null handle: whom to report cells for. */
+  BlockHandle ownerOf(const Library &lib, BlockHandle scene) const;
   void ensureIndex(const Library &lib) const;
   /** The same, as of the Library's epoch. */
   void ensureFreshIndex(const Library &lib) const;

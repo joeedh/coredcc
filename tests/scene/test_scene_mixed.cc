@@ -119,7 +119,7 @@ void testDetached()
   must(d.lib->onHostDestroyed(id));
   d.undo();
   must(d.lib->markDeleted(h));
-  must(d.sc().remove(*d.lib, id).status());
+  must(d.sc().remove(*d.lib, d.scene, id).status());
   d.history->clear();
   must(d.lib->destroyFromHistory(h));
   test_assert(!d.lib->get(h) && waiting(d) == 1);
@@ -227,7 +227,7 @@ void testSkips()
   const BlockHandle a = d.object("a", 1.0), flat = d.object("flat"),
                     under = d.object("under", 1.0), odd = d.object("odd", 2.0),
                     below = d.object("below", 3.0), shape = d.shapeBlock("shape", 1.0);
-  must(d.sc().add(*d.lib, shape));
+  must(d.sc().add(*d.lib, d.scene, shape));
   d.setParent(under, flat);
   d.setParent(below, odd);
   d.obj(flat).channels.set(trs::kScale, 0.0);
@@ -521,7 +521,7 @@ void testPendingBusy()
   v.channels.set(0, 9.0);
   detail::PendingWrites &pending = d.rt.ext<detail::PendingWrites>();
   pending.add(*d.lib, d.idOf(a), fields, v);
-  must(d.sc().remove(*d.lib, d.idOf(gone)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(gone)).status());
   g_doc = &d;
   g_onFree = [] {
     test_assert(g_doc->lib->busy());
@@ -633,7 +633,7 @@ void testCells()
   write(0, c);
   test_assert(s.contains(*d.lib, c) && !s.contains(*d.lib, a) &&
               s.indexOf(*d.lib, c) == 0);
-  test_assert(s.add(*d.lib, c).code() == StatusCode::AlreadyExists);
+  test_assert(s.add(*d.lib, d.scene, c).code() == StatusCode::AlreadyExists);
   /* A host's undo, that tells the Library. */
   const_cast<RefCell &>(s.cells()[0]).target = d.idOf(e);
   d.lib->noteRefsChanged();
@@ -647,25 +647,27 @@ void testCells()
   d.loose("other"); /* moves the epoch */
   d.evaluate();
   test_assert(s.counters().rebuilds == rebuilds && s.evaluatedObjects().size() == 1);
-  test_assert(s.prune(*d.lib) == 1 && s.cells().size() == 1 && s.contains(*d.lib, b));
-  must(s.add(*d.lib, a));
-  must(s.add(*d.lib, e));
+  test_assert(s.prune(*d.lib, d.scene) == 1 && s.cells().size() == 1 &&
+              s.contains(*d.lib, b));
+  must(s.add(*d.lib, d.scene, a));
+  must(s.add(*d.lib, d.scene, e));
   write(0, e);
-  test_assert(*s.remove(*d.lib, d.idOf(e)) == 0 && s.cells().size() == 1 &&
+  test_assert(*s.remove(*d.lib, d.scene, d.idOf(e)) == 0 && s.cells().size() == 1 &&
               !s.contains(*d.lib, e));
   test_assert(s.indexOf(*d.lib, a) == 0);
   /* One that isn't known yet gets in twice, and counts once. */
   write(0, c);
-  must(s.add(*d.lib, c));
+  must(s.add(*d.lib, d.scene, c));
   test_assert(s.objects(*d.lib).size() == 1 && s.contains(*d.lib, c));
   d.select({c});
   test_assert(s.selected(*d.lib).size() == 1);
-  must(s.remove(*d.lib, d.idOf(c)).status());
+  must(s.remove(*d.lib, d.scene, d.idOf(c)).status());
   test_assert(s.cells().size() == 0 && s.objects(*d.lib).size() == 0);
-  test_assert(s.remove(*d.lib, d.idOf(c)).status().code() == StatusCode::NotFound);
+  test_assert(s.remove(*d.lib, d.scene, d.idOf(c)).status().code() ==
+              StatusCode::NotFound);
   /* Adding many doesn't look at all of them each time: the epoch moves with each one. */
   for (int i = 0; i < 20000; i++) {
-    must(s.add(*d.lib, d.loose("n")));
+    must(s.add(*d.lib, d.scene, d.loose("n")));
   }
   test_assert(s.objects(*d.lib).size() == 20000);
 }

@@ -172,10 +172,12 @@ void testLists()
   test_assert(length("scene.selectedObjects.length") == 2);
   test_assert(item("scene.selectedObjects[0]") == all[3] &&
               item("scene.selectedObjects[1]") == all[1]);
-  must(d.sc().remove(*d.lib, d.idOf(all[3])).status()); /* not a member any more */
+  must(d.sc()
+           .remove(*d.lib, d.scene, d.idOf(all[3]))
+           .status()); /* not a member any more */
   test_assert(length("scene.selectedObjects.length") == 1 &&
               item("scene.selectedObjects[0]") == all[1]);
-  must(d.sc().add(*d.lib, all[3]));
+  must(d.sc().add(*d.lib, d.scene, all[3]));
   test_assert(length("scene.selectedObjects.length") == 2);
   must(d.lib->markDeleted(all[1]));
   test_assert(length("scene.selectedObjects.length") == 1);
@@ -196,7 +198,7 @@ void testLists()
   test_assert(length("evaluated.objects.length") == 0);
   d.ctx->setScene(d.scene);
   test_assert(length("evaluated.objects.length") == 7);
-  must(d.sc().remove(*d.lib, d.idOf(d.sc().objects(*d.lib)[6])).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(d.sc().objects(*d.lib)[6])).status());
   test_assert(length("evaluated.objects.length") == 7); /* it still has a record */
   must(d.lib->collect().status());
   test_assert(length("evaluated.objects.length") == 6);
@@ -326,7 +328,7 @@ void testKeptBounds()
 
   /* Two scenes keep their own. */
   const BlockHandle other = d.addScene("Other");
-  must(Scene::of(*d.lib, other)->add(*d.lib, a));
+  must(Scene::of(*d.lib, other)->add(*d.lib, other, a));
   must(evaluateScene(*d.ctx, other));
   d.evaluate();
   const int both = asked;

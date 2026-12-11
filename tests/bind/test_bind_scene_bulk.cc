@@ -99,7 +99,7 @@ void testResults()
               StatusCode::InvalidArgument);
 
   /* One that has no record any more. */
-  must(d.sc().remove(*d.lib, d.idOf(a)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(a)).status());
   must(d.lib->collect().status());
   test_assert(sc::sceneObjects(ctx, {0}, false).value.at(0).size() == 0);
 
@@ -365,7 +365,7 @@ void testSlots()
     registerPlane(old, host, first, "evaluate setWorld", "wide");
     registerPlane(now, host, second, "evaluate setWorld upgrade", "x", 1);
     const BlockHandle h = *newObject(*old.lib, "v", "js.plane");
-    must(old.sc().add(*old.lib, h));
+    must(old.sc().add(*old.lib, old.scene, h));
     old.obj(h).channels.set(0, 3.0);
     const Bytes bytes = save(*old.lib);
     {

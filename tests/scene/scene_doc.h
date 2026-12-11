@@ -348,7 +348,7 @@ struct Doc {
   BlockHandle object(const char *name, double x = 0.0, double y = 0.0, double z = 0.0)
   {
     const BlockHandle h = loose(name, double3(x, y, z));
-    must(sc().add(*lib, h));
+    must(sc().add(*lib, scene, h));
     return h;
   }
   BlockHandle hostObject(const char *name, double x = 0.0)
@@ -357,7 +357,7 @@ struct Doc {
     host(h).info.transformType = TypeId::of(kTrsTransform);
     host(h).channels = trs->defaults();
     host(h).channels.set(trs::kLocation, x);
-    must(sc().add(*lib, h));
+    must(sc().add(*lib, scene, h));
     return h;
   }
   BlockHandle shapeBlock(const char *name, double size)

@@ -170,7 +170,7 @@ int main(int argc, char **argv)
     Result<BlockHandle> data = lib.create(TypeId::of("bench.Shape"), "Shape", s);
     must(data.status());
     must(lib.writeRef(o->data.cell(), lib.get(*data)->id()));
-    must(scene.add(lib, *h));
+    must(scene.add(lib, *sceneBlock, *h));
     all.push_back(*h);
     objects.push_back(o);
   }
@@ -201,7 +201,7 @@ int main(int argc, char **argv)
       [&](int i) {
         Vector<BlockId> ids;
         ids.append(lib.get(all[i % count])->id());
-        scene.setSelection(lib, ids);
+        scene.setSelection(lib, *sceneBlock, ids);
       },
       evaluate);
   measure(
@@ -215,8 +215,8 @@ int main(int argc, char **argv)
       "structural (unlink, link)",
       [&](int i) {
         const BlockHandle h = all[(i * 7) % count];
-        must(scene.remove(lib, lib.get(h)->id()).status());
-        must(scene.add(lib, h));
+        must(scene.remove(lib, *sceneBlock, lib.get(h)->id()).status());
+        must(scene.add(lib, *sceneBlock, h));
       },
       evaluate);
 

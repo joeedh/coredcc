@@ -687,7 +687,7 @@ void testDelete()
       ids.append(g.idOf(o));
     }
   }
-  g.sc().setSelection(*g.lib, ids);
+  g.sc().setSelection(*g.lib, g.scene, ids);
   g.ok(kDeleteObjectCommand);
   test_assert(g.sc().objects(*g.lib).size() == 1500);
 }

@@ -111,7 +111,7 @@ void testSameAsSelected()
       for (BlockHandle h : pick(s)) {
         chosen.append(s.idOf(h));
       }
-      s.sc().setSelection(*s.lib, chosen);
+      s.sc().setSelection(*s.lib, s.scene, chosen);
       Vector<BlockHandle> twice;
       for (int pass = 0; pass < 2; pass++) {
         for (BlockHandle h : pick(n)) {

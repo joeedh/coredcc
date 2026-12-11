@@ -234,7 +234,7 @@ struct PickDoc : Doc {
       put(obj(*h).channels, c * 3, double3(m[c * 4], m[c * 4 + 1], m[c * 4 + 2]));
     }
     setData(*h, data);
-    must(sc().add(*lib, *h));
+    must(sc().add(*lib, scene, *h));
     return *h;
   }
   Status tryPick(const ViewMath &view,

@@ -96,7 +96,7 @@ void testLink()
   test_assert(members(d) == "ab" && d.lib->get(b));
   /* Linked a second time meanwhile. */
   d.undo();
-  must(d.sc().add(*d.lib, b));
+  must(d.sc().add(*d.lib, d.scene, b));
   test_assert(d.ex->redo(*d.ctx).code() == StatusCode::AlreadyExists);
 
   /* Without a scene. */
@@ -144,14 +144,14 @@ void testUnlink()
   /* Others moved meanwhile: behind the one it was behind, else the nearest place. */
   d.select({c});
   d.ok(kUnlinkSceneCommand);
-  must(d.sc().remove(*d.lib, d.idOf(a)).status());
-  must(d.sc().add(*d.lib, a));
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(a)).status());
+  must(d.sc().add(*d.lib, d.scene, a));
   test_assert(members(d) == "befa");
   d.undo();
   test_assert(members(d) == "bcefa");
   d.select({c});
   d.ok(kUnlinkSceneCommand);
-  must(d.sc().remove(*d.lib, d.idOf(b)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(b)).status());
   d.undo();
   test_assert(members(d) == "ecfa");
 
@@ -169,7 +169,7 @@ void testUnlink()
   test_assert(!d.lib->get(c));
 
   /* An active object that is unlinked isn't active, and is again when it comes back. */
-  must(d.lib->writeRef(d.sc().activeCell(), d.idOf(a)));
+  must(d.lib->writeRef(d.scene, d.sc().activeCell(), d.idOf(a)));
   d.select({a});
   d.ok(kUnlinkSceneCommand);
   test_assert(!d.sc().active(*d.lib));
@@ -220,7 +220,7 @@ void testActive()
 
   /* Delete the active object, set another, undo both: by the command and by its path. */
   for (int path = 0; path < 2; path++) {
-    must(d.lib->writeRef(d.sc().activeCell(), d.idOf(b)));
+    must(d.lib->writeRef(d.scene, d.sc().activeCell(), d.idOf(b)));
     d.ok(kDeleteBlockCommand, {{"block", d.ptr(b)}});
     test_assert(!d.sc().active(*d.lib));
     if (path) {

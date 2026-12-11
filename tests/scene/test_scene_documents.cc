@@ -37,7 +37,7 @@ struct Documents : CommandDoc {
     must(s.status());
     two->setFlag(*s, BlockFlags::Root, true);
     for (BlockHandle h : {top, mid}) {
-      must(Scene::of(*two, *s)->add(*two, two->find(idOf(h))));
+      must(Scene::of(*two, *s)->add(*two, *s, two->find(idOf(h))));
     }
     in2 = std::make_unique<Context>(&rt, two.get(), ctx->root());
     in2->setScene(*s);

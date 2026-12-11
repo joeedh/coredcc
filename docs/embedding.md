@@ -233,11 +233,12 @@ coredcc adds one global of its own, in N-API addons only:
   - make one `coredcc.Scene` for each of them (`newScene`), not a GC root if it shouldn't be saved as one;
   - give the host's objects blocks whose type implements Transformable, as above;
   - when the host adds or removes objects, call `Scene::addMany` and `Scene::removeMany` with the scene, outside
-    of undo (the host's own undo does it again);
+    of undo (the host's own undo does it again). The Scene methods that change members or the selection take the
+    scene's block, so that they report each cell to the relations index (see "References between blocks");
   - leave out `core.scene.link`, `core.scene.unlink` and `core.object.delete`, or give them the host's commands'
     work: they change the mirror only;
   - the selection is the mirror's. Listen to `selectedObjects` and `activeObject` of the scene, and set them with
-    `setSelection` and `activeCell` when the host's change.
+    `setSelection` and `writeRef(scene, activeCell(), id)` when the host's change.
 - **For drawing:** `Scene::results()`, with `lastChanges` for what is different. Scripts have `sceneResults`.
 
 ## Graphs that drive objects

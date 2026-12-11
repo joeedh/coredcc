@@ -1,7 +1,7 @@
 /* Lists of drivers and objects report their references with their owner, so the relations
  * index takes them as deltas and rescans, without full rebuilds
  * (docs/plans/2026-12-08-relations-index.md, stage S2a). Objects are measured in no
- * scene: a scene's cells still rebuild the index until S2b. */
+ * scene; test_scene_relations.cc measures the scene's own cells. */
 #include "drive_doc.h"
 
 #include "coredcc/drive/commands.h"

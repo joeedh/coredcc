@@ -50,7 +50,7 @@ void testObjects()
     }
     const bool children = r.coin(), select = r.coin();
     d.select({all[0]});
-    must(d.lib->writeRef(d.sc().activeCell(), ids[0]));
+    must(d.lib->writeRef(d.scene, d.sc().activeCell(), ids[0]));
     /* What should be copied: the named ones, then what is below them, in the scene's
      * order. */
     Vector<BlockHandle> want;
@@ -139,7 +139,7 @@ void testObjects()
   test_assert(d.fails(kDuplicateObjectCommand).code() == StatusCode::FailedPrecondition);
   /* A member that is no object. */
   const BlockHandle odd = d.shapeBlock("odd", 1.0);
-  must(d.sc().add(*d.lib, odd));
+  must(d.sc().add(*d.lib, d.scene, odd));
   d.select({a});
   d.cycle(kDuplicateObjectCommand, {{"children", PropValue::ofBool(true)}});
 
@@ -159,9 +159,9 @@ void testScenes()
   const BlockHandle a = d.object("a", 1), b = d.object("b", 2), data = d.object("data");
   d.setParent(b, a);
   d.setData(a, data);
-  must(d.sc().remove(*d.lib, d.idOf(data)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(data)).status());
   d.select({b});
-  must(d.lib->writeRef(d.sc().activeCell(), d.idOf(b)));
+  must(d.lib->writeRef(d.scene, d.sc().activeCell(), d.idOf(b)));
   d.sc().frame = 12;
   const int members = 2;
   PropertyBag out = d.cycle(kDuplicateSceneCommand, {{"name", text("Copy")}});
@@ -212,7 +212,7 @@ void testAdd()
   const BlockHandle p = d.object("p", 10), shape = d.shapeBlock("shape", 1.0);
   put(d.obj(p).channels, trs::kRotationEuler, double3(0, 0, 0.5));
   d.select({p});
-  must(d.lib->writeRef(d.sc().activeCell(), d.idOf(p)));
+  must(d.lib->writeRef(d.scene, d.sc().activeCell(), d.idOf(p)));
   const double half = std::sqrt(0.5);
   PropertyBag out = d.cycle(kNewObjectCommand,
                             {{"location", PropValue::ofVec3(1, 2, 3)},

@@ -64,7 +64,7 @@ void testLateImpl()
   d.host(a).info.transformType = TypeId::of(kTrsTransform);
   d.host(a).channels = d.trs->defaults();
   d.host(a).channels.set(trs::kLocation, 3.0);
-  must(d.sc().add(*d.lib, a));
+  must(d.sc().add(*d.lib, d.scene, a));
   d.evaluate();
   test_assert(d.statusOf(a) == EvalStatus::NoTransform);
   const uint64_t epoch = d.lib->epoch();
@@ -124,11 +124,11 @@ void testAlias()
   BlockId old = d.idOf(parent);
   old.client = ClientId::of("old.client");
   d.obj(a).parent.cell().target = old;
-  must(d.sc().add(*d.lib, parent));
+  must(d.sc().add(*d.lib, d.scene, parent));
   must(d.lib->writeRef(const_cast<RefCell &>(d.sc().cells()[2]), old));
   Vector<BlockId> chosen;
   chosen.append(old);
-  d.sc().setSelection(*d.lib, chosen);
+  d.sc().setSelection(*d.lib, d.scene, chosen);
   test_assert(d.sc().selected(*d.lib).size() == 0);
   d.evaluate();
   ObjectEval e;
@@ -144,7 +144,7 @@ void testAlias()
   test_assert(d.lib->epoch() == epoch);
   test_assert(d.isAt(a, 101) && d.isAt(parent, 100) && d.result(parent).member);
   test_assert(d.sc().contains(*d.lib, parent) && d.sc().objects(*d.lib).size() == 3);
-  test_assert(isError(d.sc().add(*d.lib, parent), StatusCode::AlreadyExists));
+  test_assert(isError(d.sc().add(*d.lib, d.scene, parent), StatusCode::AlreadyExists));
 }
 
 /* Overrides. */
@@ -192,15 +192,15 @@ void testKeeps()
   /* Selecting, and other blocks, move the epoch; nothing is sorted again. */
   Vector<BlockId> ids;
   ids.append(d.idOf(c));
-  d.sc().setSelection(*d.lib, ids);
+  d.sc().setSelection(*d.lib, d.scene, ids);
   d.evaluate();
   d.loose("elsewhere");
   d.evaluate();
   const Scene::Counters n = d.sc().counters();
   test_assert(n.evaluations == 3 && n.revalidations == 3 && n.rebuilds == 1);
   /* Same parents, other order. */
-  must(d.sc().remove(*d.lib, d.idOf(b)).status());
-  must(d.sc().add(*d.lib, b));
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(b)).status());
+  must(d.sc().add(*d.lib, d.scene, b));
   d.evaluate();
   test_assert(d.sc().counters().rebuilds == 2 && d.sc().evaluatedObjects()[2] == b);
 
@@ -210,7 +210,7 @@ void testKeeps()
   test_assert(d.isAt(a, 4) && d.sc().counters().rebuilds == 3);
 
   /* Unlinked objects keep their last result until the next evaluation. */
-  must(d.sc().remove(*d.lib, d.idOf(b)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(b)).status());
   ObjectEval e;
   test_assert(d.sc().evaluated(b, e) && d.isAt(b, 2));
   d.evaluate();
@@ -223,23 +223,24 @@ void testKeeps()
   d.evaluate();
   test_assert(!d.sc().evaluated(c, e) && d.isAt(a, 1));
   /* Emptied. */
-  must(d.sc().remove(*d.lib, d.idOf(a)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(a)).status());
   d.evaluate();
-  test_assert(d.sc().evaluatedObjects().size() == 0 && d.sc().prune(*d.lib) == 1);
+  test_assert(d.sc().evaluatedObjects().size() == 0 &&
+              d.sc().prune(*d.lib, d.scene) == 1);
 
   /* The same list, place and transform, but another object. */
   const BlockHandle x = d.object("x", 5.0), y = d.loose("y", double3(5, 0, 0));
   d.evaluate();
-  must(d.sc().remove(*d.lib, d.idOf(x)).status());
-  must(d.sc().add(*d.lib, y));
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(x)).status());
+  must(d.sc().add(*d.lib, d.scene, y));
   d.evaluate();
   test_assert(d.isAt(y, 5) && !d.sc().evaluated(x, e));
   /* A member that is only a parent from now on, at the same place of the list. */
-  must(d.sc().add(*d.lib, x));
+  must(d.sc().add(*d.lib, d.scene, x));
   d.setParent(y, x);
   d.evaluate();
   test_assert(d.result(x).member && d.isAt(y, 10));
-  must(d.sc().remove(*d.lib, d.idOf(x)).status());
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(x)).status());
   d.evaluate();
   test_assert(!d.result(x).member && d.isAt(y, 10));
   /* Local bounds that make no difference in the world. */
@@ -267,7 +268,7 @@ void testKeeps()
   must(s2.status());
   Result<BlockHandle> o2 = newObject(other, "o", kTrsTransform);
   must(o2.status());
-  must(Scene::of(other, *s2)->add(other, *o2));
+  must(Scene::of(other, *s2)->add(other, *s2, *o2));
   Context ctx2(&d.rt, &other, d.ctx->root());
   ctx2.setScene(*s2);
   must(evaluateScene(ctx2));
@@ -311,8 +312,8 @@ void testUnstable()
     return p;
   });
   const BlockHandle first = d.object("first");
-  must(d.sc().remove(*d.lib, d.idOf(first)).status());
-  must(d.sc().add(*d.lib, first, 0));
+  must(d.sc().remove(*d.lib, d.scene, d.idOf(first)).status());
+  must(d.sc().add(*d.lib, d.scene, first, 0));
   d.evaluate();
   d.obj(first).setTransformType("test.once");
   d.obj(first).channels = ChannelBlock(1);

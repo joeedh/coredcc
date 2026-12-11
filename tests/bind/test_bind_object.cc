@@ -152,8 +152,8 @@ struct ObjectDoc {
     test_assert(a.status.ok() && b.status.ok());
     ha = blockOf(d, a.value);
     hb = blockOf(d, b.value);
-    must(d.sc().add(*d.lib, ha));
-    must(d.sc().add(*d.lib, hb));
+    must(d.sc().add(*d.lib, d.scene, ha));
+    must(d.sc().add(*d.lib, d.scene, hb));
   }
   PropValue ids(BlockHandle h)
   {

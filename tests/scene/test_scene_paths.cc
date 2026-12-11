@@ -149,7 +149,7 @@ void testScene()
   for (BlockHandle x : {c, out, a}) {
     ids.append(d.idOf(x));
   }
-  d.sc().setSelection(*d.lib, ids);
+  d.sc().setSelection(*d.lib, d.scene, ids);
   test_assert(read(d, "scene.selectedObjects.length") == PropValue::ofInt(2));
   test_assert(read(d, "scene.selectedObjects[0]") == blockValue(d, c));
   test_assert(read(d, "scene.selectedObjects[\"a\"]") == blockValue(d, a));

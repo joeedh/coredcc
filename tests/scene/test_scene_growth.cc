@@ -94,10 +94,10 @@ void testMembers()
       ids.push_back(d.idOf(handles[i]));
     }
     return secondsOf([&]() {
-      must(d.sc().addMany(*d.lib, {handles.data(), size_t(handles.size())}));
-      Result<Vector<Scene::Place>> places = d.sc().removeMany(*d.lib, ids);
+      must(d.sc().addMany(*d.lib, d.scene, {handles.data(), size_t(handles.size())}));
+      Result<Vector<Scene::Place>> places = d.sc().removeMany(*d.lib, d.scene, ids);
       must(places.status());
-      must(d.sc().putBack(*d.lib, {places->data(), size_t(places->size())}));
+      must(d.sc().putBack(*d.lib, d.scene, {places->data(), size_t(places->size())}));
     });
   }));
   /* Each of them used to look at all members. */

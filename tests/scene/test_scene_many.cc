@@ -83,11 +83,11 @@ void testRemoveMany()
     /* One that isn't a member, and nothing is removed. */
     std::vector<BlockId> bad = ids;
     bad.push_back(r.coin() ? d.idOf(d.loose("other")) : BlockId());
-    test_assert(
-        isError(d.sc().removeMany(*d.lib, bad).status(), StatusCode::NotFound, ""));
+    test_assert(isError(
+        d.sc().removeMany(*d.lib, d.scene, bad).status(), StatusCode::NotFound, ""));
     test_assert(cellIds(d) == before);
 
-    Result<Vector<Scene::Place>> places = d.sc().removeMany(*d.lib, ids);
+    Result<Vector<Scene::Place>> places = d.sc().removeMany(*d.lib, d.scene, ids);
     test_assert(places.ok() && places->size() == sorted.size());
     test_assert(cellIds(d) == left && indexIsRight(d, all));
     for (int i = 0; i < int(sorted.size()); i++) {
@@ -96,7 +96,7 @@ void testRemoveMany()
       test_assert(p.previous == (p.index ? before[size_t(p.index) - 1] : BlockId()));
     }
     if (r.coin()) {
-      must(d.sc().putBack(*d.lib, spanOf(*places)));
+      must(d.sc().putBack(*d.lib, d.scene, spanOf(*places)));
       test_assert(cellIds(d) == before && indexIsRight(d, all));
       intact++;
       continue;
@@ -105,22 +105,22 @@ void testRemoveMany()
     /* Others go and come meanwhile, and one of them is there already. */
     for (int k = int(r.below(6)); k > 0 && !left.empty(); k--) {
       const size_t at = r.below(uint32_t(left.size()));
-      must(d.sc().remove(*d.lib, left[at]).status());
+      must(d.sc().remove(*d.lib, d.scene, left[at]).status());
       left.erase(left.begin() + ptrdiff_t(at));
     }
     const BlockHandle added = d.loose("added");
     all.push_back(added);
     const size_t at = r.below(uint32_t(left.size() + 1));
-    must(d.sc().add(*d.lib, added, int(at)));
+    must(d.sc().add(*d.lib, d.scene, added, int(at)));
     left.insert(left.begin() + ptrdiff_t(at), d.idOf(added));
     BlockId early;
     if (r.below(3) == 0) {
       early = sorted[r.below(uint32_t(sorted.size()))];
-      must(d.sc().add(*d.lib, d.lib->find(early)));
+      must(d.sc().add(*d.lib, d.scene, d.lib->find(early)));
       left.push_back(early);
       refused++;
     }
-    const Status s = d.sc().putBack(*d.lib, spanOf(*places));
+    const Status s = d.sc().putBack(*d.lib, d.scene, spanOf(*places));
     test_assert(early.isNull() ? s.ok() : isError(s, StatusCode::AlreadyExists, ""));
     const std::vector<BlockId> after = cellIds(d);
     test_assert(after.size() == left.size() + sorted.size() - (early.isNull() ? 0 : 1));
@@ -180,7 +180,7 @@ void testPutBack()
     for (int i : which) {
       out.push_back(d.idOf(h[size_t(i)]));
     }
-    Result<Vector<Scene::Place>> places = d.sc().removeMany(*d.lib, out);
+    Result<Vector<Scene::Place>> places = d.sc().removeMany(*d.lib, d.scene, out);
     must(places.status());
     return std::move(places).value();
   };
@@ -189,24 +189,25 @@ void testPutBack()
   Vector<Scene::Place> places = remove({1, 2, 4});
   test_assert(names() == "adf");
   remove({0});
-  must(d.sc().putBack(*d.lib, spanOf(places)));
+  must(d.sc().putBack(*d.lib, d.scene, spanOf(places)));
   test_assert(names() == "debcf"); /* e behind d, and c behind b, which had place 1 */
-  must(d.sc().putBack(*d.lib, {}));
+  must(d.sc().putBack(*d.lib, d.scene, {}));
 
   /* At the end, when there are fewer. */
   places = remove({5});
   remove({1, 2, 4});
-  must(d.sc().putBack(*d.lib, spanOf(places)));
+  must(d.sc().putBack(*d.lib, d.scene, spanOf(places)));
   test_assert(names() == "df");
 
   /* One whose record has gone is left out, and what was behind it goes to its place. */
-  must(d.sc().add(*d.lib, h[1]));
-  must(d.sc().add(*d.lib, h[2]));
+  must(d.sc().add(*d.lib, d.scene, h[1]));
+  must(d.sc().add(*d.lib, d.scene, h[2]));
   places = remove({1, 2});
   must(d.lib->markDeleted(h[1]));
   must(d.lib->destroyFromHistory(h[1]));
-  test_assert(isError(
-      d.sc().putBack(*d.lib, spanOf(places)), StatusCode::NotFound, "no such block"));
+  test_assert(isError(d.sc().putBack(*d.lib, d.scene, spanOf(places)),
+                      StatusCode::NotFound,
+                      "no such block"));
   test_assert(names() == "dfc");
 
   /* Places that name each other, and one that is there twice. */
@@ -215,8 +216,9 @@ void testPutBack()
   odd.append(Scene::Place{d.idOf(h[2]), d.idOf(h[4]), 0});
   odd.append(Scene::Place{d.idOf(h[4]), d.idOf(h[2]), 0});
   odd.append(Scene::Place{d.idOf(h[2]), BlockId(), 0});
-  test_assert(isError(
-      d.sc().putBack(*d.lib, spanOf(odd)), StatusCode::AlreadyExists, "in the scene"));
+  test_assert(isError(d.sc().putBack(*d.lib, d.scene, spanOf(odd)),
+                      StatusCode::AlreadyExists,
+                      "in the scene"));
   test_assert(names() == "dfce" && d.sc().indexOf(*d.lib, h[4]) == 3);
 }
 
@@ -227,7 +229,7 @@ void testAddMany()
                     e = d.loose("e");
   const auto add = [&](std::initializer_list<BlockHandle> hs) {
     const std::vector<BlockHandle> v(hs);
-    return d.sc().addMany(*d.lib, v);
+    return d.sc().addMany(*d.lib, d.scene, v);
   };
   must(add({}));
   const std::vector<BlockId> was = cellIds(d);
@@ -238,7 +240,7 @@ void testAddMany()
   must(add({c, b}));
   test_assert(indexIsRight(d, {a, b, c, e}) && d.sc().indexOf(*d.lib, b) == 2);
   test_assert(d.sc().objects(*d.lib).size() == 3);
-  must(d.sc().removeMany(*d.lib, was).status());
+  must(d.sc().removeMany(*d.lib, d.scene, was).status());
   must(add({e, a}));
   test_assert(indexIsRight(d, {a, b, c, e}) && d.sc().indexOf(*d.lib, a) == 3);
 }
@@ -248,13 +250,13 @@ void testPruneRemoved()
 {
   CommandDoc d;
   const BlockHandle a = d.object("a"), b = d.object("b");
-  d.sc().pruneRemoved(*d.lib);
+  d.sc().pruneRemoved(*d.lib, d.scene);
   const uint64_t count = d.lib->removedCount();
   must(d.lib->markDeleted(a));
   test_assert(d.lib->removedCount() == count); /* it can come back */
   must(d.lib->destroyFromHistory(a));
   test_assert(d.lib->removedCount() == count + 1 && d.sc().cells().size() == 2);
-  d.sc().pruneRemoved(*d.lib);
+  d.sc().pruneRemoved(*d.lib, d.scene);
   test_assert(d.sc().cells().size() == 1);
   {
     /* A host still holds the data: the record has gone all the same. */
@@ -263,7 +265,7 @@ void testPruneRemoved()
     must(d.lib->destroyFromHistory(b));
     test_assert(d.lib->removedCount() == count + 2 &&
                 !d.lib->find(d.sc().cells()[0].target));
-    d.sc().pruneRemoved(*d.lib);
+    d.sc().pruneRemoved(*d.lib, d.scene);
     test_assert(d.sc().cells().size() == 0);
   }
   test_assert(d.lib->removedCount() == count + 2);

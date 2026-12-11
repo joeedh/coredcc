@@ -70,7 +70,7 @@ struct Doc {
     for (int i = 0; i < count; i++) {
       Result<BlockHandle> h = newObject(*lib, "o", kTrsTransform);
       must(h.status());
-      must(Scene::of(*lib, *s)->add(*lib, *h));
+      must(Scene::of(*lib, *s)->add(*lib, *s, *h));
     }
     const CommandDef *sel = rt.ext<CommandRegistry>().find(kSelectSceneCommand);
     PropertyBag in = sel->newInputs();

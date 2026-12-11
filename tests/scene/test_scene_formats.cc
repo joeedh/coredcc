@@ -58,7 +58,7 @@ void testLooseParents()
   Result<IdMap> ids = duplicateBlocks(*d.lib, std::span<const BlockHandle>(&c, 1));
   must(ids.status());
   const BlockHandle copy = d.lib->find(ids->find(d.idOf(c)));
-  must(d.sc().add(*d.lib, copy));
+  must(d.sc().add(*d.lib, d.scene, copy));
   d.select({c});
   d.ok(kDeleteObjectCommand);
   d.history->clear();
@@ -298,8 +298,8 @@ void testSceneFields()
   test_assert(s2.byteSize() >= sizeof(Scene) + 15 * sizeof(BlockEntry));
   litestl::alloc::Delete(copy);
   d.lib->setFlag(h2, BlockFlags::Root, true);
-  d.sc().remove(*d.lib, d.idOf(kept)).status().ignore();
-  d.sc().remove(*d.lib, d.idOf(weak)).status().ignore();
+  d.sc().remove(*d.lib, d.scene, d.idOf(kept)).status().ignore();
+  d.sc().remove(*d.lib, d.scene, d.idOf(weak)).status().ignore();
   must(d.lib->collect().status());
   test_assert(d.lib->get(kept) && !d.lib->get(weak));
 }
@@ -382,7 +382,7 @@ struct VersionDoc : IoDoc {
   {
     must(addType(version, channel, version == 2));
     const BlockHandle h = *newObject(*lib, "v", "io.versioned");
-    must(sc().add(*lib, h));
+    must(sc().add(*lib, scene, h));
     obj(h).channels.set(0, 3.0);
     obj(h).channels.set(1, 5.0);
     return save(*lib);

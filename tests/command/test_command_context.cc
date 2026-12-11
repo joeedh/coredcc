@@ -603,7 +603,7 @@ BlockHandle addRich(Doc &d, const char *type, PropertyDef radius)
   const BlockHandle h = d.addSlot<scene_test::Host>(type, "Rich");
   d.host(h).info.transformType = TypeId::of(kTrsTransform);
   d.host(h).channels = d.trs->defaults();
-  must(d.sc().add(*d.lib, h));
+  must(d.sc().add(*d.lib, d.scene, h));
   return h;
 }
 

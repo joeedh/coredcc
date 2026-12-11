@@ -75,7 +75,7 @@ struct Doc {
     for (int i = 0; i < count; i++) {
       Result<BlockHandle> h = newObject(*lib, "o", type);
       must(h.status());
-      must(sc().add(*lib, *h));
+      must(sc().add(*lib, scene, *h));
       objects.push_back(*h);
     }
   }

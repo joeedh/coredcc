@@ -404,7 +404,7 @@ void testFiles()
   IoDoc d;
   d.addEveryKind();
   const BlockHandle a = *newObject(*d.lib, "a", "io.type");
-  must(d.sc().add(*d.lib, a));
+  must(d.sc().add(*d.lib, d.scene, a));
   must(writeLocks(*d.ctx, a, 0b1011));
   const Bytes bytes = save(*d.lib);
   {
@@ -522,7 +522,7 @@ struct ActorDoc : CommandDoc {
     actor(h).info.transformType = TypeId::of(kTrsTransform);
     actor(h).channels = trs->defaults();
     actor(h).channels.set(trs::kLocation, x);
-    must(sc().add(*lib, h));
+    must(sc().add(*lib, scene, h));
     return h;
   }
   Actor &actor(BlockHandle h)
@@ -638,7 +638,7 @@ void testErrors()
 {
   CommandDoc d;
   const BlockHandle shape = d.shapeBlock("shape", 1.0), a = d.object("a");
-  must(d.sc().add(*d.lib, shape));
+  must(d.sc().add(*d.lib, d.scene, shape));
   d.select({shape});
   Status s = d.fails(kApplyObjectDeltaCommand);
   test_assert(!strcmp(s.message(), "'shape' isn't Transformable"));

@@ -62,7 +62,7 @@ void testEach()
     for (int i = 0; i < 8; i += 1 + int(r.below(2))) {
       ids.append(d.idOf(all[i]));
     }
-    d.sc().setSelection(*d.lib, ids);
+    d.sc().setSelection(*d.lib, d.scene, ids);
     const std::string before = d.describe();
     ApplyDelta *drag = beginDrag(d);
     test_assert(drag->objectCount() > 0 && drag->objectCount() <= int(ids.size()));

@@ -30,6 +30,12 @@ Scene *Scene::of(const Library &lib, BlockHandle h)
 
 /* ---- members ---- */
 
+BlockHandle Scene::ownerOf(const Library &lib, BlockHandle scene) const
+{
+  const Datablock *b = lib.get(scene);
+  return b && b->clientData() == this ? scene : BlockHandle();
+}
+
 void Scene::ensureIndex(const Library &lib) const
 {
   const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
@@ -112,7 +118,7 @@ const Vector<BlockHandle> &Scene::objects(const Library &lib) const
   return live_;
 }
 
-Status Scene::add(Library &lib, BlockHandle h, int index)
+Status Scene::add(Library &lib, BlockHandle scene, BlockHandle h, int index)
 {
   const Datablock *b = lib.get(h);
   if (!b) {
@@ -124,9 +130,11 @@ Status Scene::add(Library &lib, BlockHandle h, int index)
         ("'" + std::string(b->name().c_str()) + "' is in the scene").c_str());
   }
   RefCell cell(RefKind::OptStrong);
-  CDCC_TRY(lib.writeRef(cell, b->id()));
+  CDCC_TRY(lib.initRef(cell, b->id()));
   const int n = int(cells_.size());
   cells_.append(cell);
+  lib.noteRefAdded(ownerOf(lib, scene),
+                   cell); /* moves the epoch, which objects() reads */
   if (index < 0 || index >= n) {
     index_.add(cell.target, n);
     indexCount_ = n + 1;
@@ -139,13 +147,14 @@ Status Scene::add(Library &lib, BlockHandle h, int index)
   return Status();
 }
 
-Result<int> Scene::remove(Library &lib, const BlockId &id)
+Result<int> Scene::remove(Library &lib, BlockHandle scene, const BlockId &id)
 {
-  Result<Vector<Place>> places = removeMany(lib, std::span<const BlockId>(&id, 1));
+  Result<Vector<Place>> places = removeMany(lib, scene, std::span<const BlockId>(&id, 1));
   return places.ok() ? Result<int>((*places)[0].index) : Result<int>(places.status());
 }
 
-Result<Vector<Scene::Place>> Scene::removeMany(Library &lib, std::span<const BlockId> ids)
+Result<Vector<Scene::Place>>
+Scene::removeMany(Library &lib, BlockHandle scene, std::span<const BlockId> ids)
 {
   if (lib.busy()) {
     return Status::error(StatusCode::Busy, "Scene::remove: the library is busy");
@@ -186,9 +195,11 @@ Result<Vector<Scene::Place>> Scene::removeMany(Library &lib, std::span<const Blo
   if (places.size() != wanted.size()) {
     return missing;
   }
+  const BlockHandle owner = ownerOf(lib, scene);
   int kept = at[0], next = 0;
   for (int i = at[0]; i < int(cells_.size()); i++) {
     if (next < int(at.size()) && at[next] == i) {
+      lib.noteRefRemoved(owner, cells_[i]);
       next++;
       continue;
     }
@@ -202,11 +213,10 @@ Result<Vector<Scene::Place>> Scene::removeMany(Library &lib, std::span<const Blo
   } else {
     indexValid_ = false;
   }
-  lib.noteRefsChanged();
   return places;
 }
 
-Status Scene::putBack(Library &lib, std::span<const Place> places)
+Status Scene::putBack(Library &lib, BlockHandle scene, std::span<const Place> places)
 {
   const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
   const auto canonical = [&](const BlockId &id) {
@@ -232,7 +242,7 @@ Status Scene::putBack(Library &lib, std::span<const Place> places)
       s = Status::error(StatusCode::AlreadyExists,
                         "Scene::putBack: the block is in the scene");
     } else {
-      s = lib.writeRef(cell, p.id);
+      s = lib.initRef(cell, p.id);
     }
     if (!s.ok()) {
       first = first.ok() ? s : first;
@@ -288,10 +298,15 @@ Status Scene::putBack(Library &lib, std::span<const Place> places)
   }
   cells_ = std::move(out);
   indexValid_ = false;
+  const BlockHandle owner = ownerOf(lib, scene);
+  for (const Item &item : items) {
+    lib.noteRefAdded(owner, item.cell);
+  }
   return first;
 }
 
-Status Scene::addMany(Library &lib, std::span<const BlockHandle> blocks)
+Status
+Scene::addMany(Library &lib, BlockHandle scene, std::span<const BlockHandle> blocks)
 {
   if (lib.busy()) {
     return Status::error(StatusCode::Busy, "Scene::addMany: the library is busy");
@@ -308,42 +323,46 @@ Status Scene::addMany(Library &lib, std::span<const BlockHandle> blocks)
           ("'" + std::string(b->name().c_str()) + "' is in the scene").c_str());
     }
   }
+  const BlockHandle owner = ownerOf(lib, scene);
   for (BlockHandle h : blocks) {
     RefCell cell(RefKind::OptStrong);
-    CDCC_TRY(lib.writeRef(cell, lib.get(h)->id())); /* only Busy */
+    CDCC_TRY(lib.initRef(cell, lib.get(h)->id())); /* only Busy */
     index_.add(cell.target, int(cells_.size()));
     cells_.append(cell);
     indexCount_ = int(cells_.size());
+    lib.noteRefAdded(owner, cell);
   }
   return Status();
 }
 
-int Scene::prune(Library &lib)
+int Scene::prune(Library &lib, BlockHandle scene)
 {
+  const BlockHandle owner = ownerOf(lib, scene);
   int kept = 0;
   const int n = int(cells_.size());
   const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
   ensureFreshIndex(lib);
   for (int i = 0; i < n; i++) {
-    if (cells_[i].isNull() || !lib.find(cells_[i].target)) {
-      continue;
-    }
-    if (!indexDoubles_ || *index_.lookup_ptr(clients.canonical(cells_[i].target)) == i) {
+    const bool dropped =
+        cells_[i].isNull() || !lib.find(cells_[i].target) ||
+        (indexDoubles_ && *index_.lookup_ptr(clients.canonical(cells_[i].target)) != i);
+    if (dropped) {
+      lib.noteRefRemoved(owner, cells_[i]);
+    } else {
       cells_[kept++] = cells_[i];
     }
   }
   if (kept < n) {
     cells_.resize(kept);
-    lib.noteRefsChanged();
   }
   prunedAt_ = lib.removedCount();
   return n - kept;
 }
 
-void Scene::pruneRemoved(Library &lib)
+void Scene::pruneRemoved(Library &lib, BlockHandle scene)
 {
   if (prunedAt_ != lib.removedCount()) {
-    prune(lib);
+    prune(lib, scene);
   }
 }
 
@@ -364,9 +383,13 @@ const Vector<BlockHandle> &Scene::selected(const Library &lib) const
   return selected_;
 }
 
-void Scene::setSelection(Library &lib, const Vector<BlockId> &ids)
+void Scene::setSelection(Library &lib, BlockHandle scene, const Vector<BlockId> &ids)
 {
+  const BlockHandle owner = ownerOf(lib, scene);
   litestl::util::Map<BlockId, int> seen;
+  for (const RefCell &c : selection_) {
+    lib.noteRefRemoved(owner, c);
+  }
   selection_.clear();
   for (const BlockId &id : ids) {
     if (id.isNull() || !seen.add(id, 0)) {
@@ -375,8 +398,8 @@ void Scene::setSelection(Library &lib, const Vector<BlockId> &ids)
     RefCell cell(RefKind::Weak);
     cell.target = id;
     selection_.append(cell);
+    lib.noteRefAdded(owner, cell);
   }
-  lib.noteRefsChanged();
 }
 
 /* ---- evaluation ---- */
@@ -612,8 +635,9 @@ ApiStruct sceneStruct()
   };
   active.set = [](const PointerRef &p, Context &ctx, const PointerRef &target) {
     Library &lib = *ctx.library();
+    const BlockHandle scene = lib.find(p.owner.block);
     if (target.isNull()) {
-      return lib.writeRef(self(p).activeCell(), BlockId());
+      return lib.writeRef(scene, self(p).activeCell(), BlockId());
     }
     if (target.owner.kind != OwnerKey::Kind::Block ||
         self(p).indexOf(lib, target.owner.block) < 0)
@@ -621,7 +645,7 @@ ApiStruct sceneStruct()
       return Status::error(StatusCode::FailedPrecondition,
                            "the object isn't in the scene");
     }
-    return lib.writeRef(self(p).activeCell(), target.owner.block);
+    return lib.writeRef(scene, self(p).activeCell(), target.owner.block);
   };
   active.cell = [](const PointerRef &p, Context &) { return &self(p).activeCell(); };
   st.addPointer(

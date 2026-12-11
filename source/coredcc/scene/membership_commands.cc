@@ -346,8 +346,8 @@ struct Link {
   {
     Result<SceneOf> s = detail::sceneOf(ctx);
     const Vector<BlockHandle> named = *namedBlocks(ctx);
-    s->scene->pruneRemoved(*s->lib);
-    CDCC_TRY(s->scene->addMany(*s->lib, {named.data(), size_t(named.size())}));
+    s->scene->pruneRemoved(*s->lib, s->handle);
+    CDCC_TRY(s->scene->addMany(*s->lib, s->handle, {named.data(), size_t(named.size())}));
     scene.block = HistoryBlock(*s->lib, s->handle);
     for (BlockHandle h : named) {
       objects.append(HistoryBlock(*s->lib, h));
@@ -363,9 +363,10 @@ struct Link {
       ids.append(o.id());
     }
     report(ctx,
-           s.ok()
-               ? s->scene->removeMany(*s->lib, {ids.data(), size_t(ids.size())}).status()
-               : s.status());
+           s.ok() ? s->scene
+                        ->removeMany(*s->lib, s->handle, {ids.data(), size_t(ids.size())})
+                        .status()
+                  : s.status());
     if (s.ok()) {
       scene.changed(ctx, kObjects);
     }
@@ -376,12 +377,13 @@ struct Link {
     if (!s.ok()) {
       return s.status();
     }
-    s->scene->pruneRemoved(*s->lib);
+    s->scene->pruneRemoved(*s->lib, s->handle);
     Vector<BlockHandle> handles;
     for (const HistoryBlock &o : objects) {
       handles.append(o.get());
     }
-    CDCC_TRY(s->scene->addMany(*s->lib, {handles.data(), size_t(handles.size())}));
+    CDCC_TRY(
+        s->scene->addMany(*s->lib, s->handle, {handles.data(), size_t(handles.size())}));
     scene.changed(ctx, kObjects);
     return Status();
   }
@@ -418,7 +420,7 @@ struct Unlink {
   {
     Result<SceneOf> s = detail::sceneOf(ctx);
     Result<Vector<BlockHandle>> targets = detail::targetObjects(ctx);
-    s->scene->pruneRemoved(*s->lib);
+    s->scene->pruneRemoved(*s->lib, s->handle);
     scene.block = HistoryBlock(*s->lib, s->handle);
     for (BlockHandle h : *targets) {
       objects.append(HistoryBlock(*s->lib, h));
@@ -438,7 +440,7 @@ struct Unlink {
       ids.append(o.id());
     }
     Result<Vector<Scene::Place>> removed =
-        s->scene->removeMany(*s->lib, {ids.data(), size_t(ids.size())});
+        s->scene->removeMany(*s->lib, s->handle, {ids.data(), size_t(ids.size())});
     if (!removed.ok()) {
       return removed.status();
     }
@@ -450,7 +452,8 @@ struct Unlink {
   {
     Result<SceneOf> s = scene.get(ctx);
     report(ctx,
-           s.ok() ? s->scene->putBack(*s->lib, {places.data(), size_t(places.size())})
+           s.ok() ? s->scene->putBack(
+                        *s->lib, s->handle, {places.data(), size_t(places.size())})
                   : s.status());
     if (s.ok()) {
       scene.changed(ctx, kObjects);
@@ -503,7 +506,7 @@ struct SetActive {
     if (!s.ok()) {
       return s.status();
     }
-    CDCC_TRY(s->lib->writeRef(s->scene->activeCell(), id));
+    CDCC_TRY(s->lib->writeRef(s->handle, s->scene->activeCell(), id));
     scene.changed(ctx, "activeObject");
     return Status();
   }
@@ -630,7 +633,7 @@ struct Select {
     if (!s.ok()) {
       return s.status();
     }
-    s->scene->setSelection(*s->lib, ids);
+    s->scene->setSelection(*s->lib, s->handle, ids);
     scene.changed(ctx, "selectedObjects");
     return Status();
   }
@@ -743,8 +746,8 @@ struct AddObject {
     }
     Status e = place(ctx, *h, *memberOf(ctx, "parent"), s->scene->time());
     if (e.ok()) {
-      s->scene->pruneRemoved(*l);
-      e = s->scene->add(*l, *h);
+      s->scene->pruneRemoved(*l, s->handle);
+      e = s->scene->add(*l, s->handle, *h);
     }
     if (!e.ok()) {
       l->markDeleted(*h).ignore();
@@ -770,8 +773,8 @@ struct AddObject {
               const Vector<BlockId> &ids,
               const BlockId &id) const
   {
-    s.scene->setSelection(*s.lib, ids);
-    report(ctx, s.lib->writeRef(s.scene->activeCell(), id));
+    s.scene->setSelection(*s.lib, s.handle, ids);
+    report(ctx, s.lib->writeRef(s.handle, s.scene->activeCell(), id));
     scene.changed(ctx, "selectedObjects");
     scene.changed(ctx, "activeObject");
   }
@@ -789,7 +792,7 @@ struct AddObject {
     if (select) {
       chosen(ctx, *s, selected, active);
     }
-    report(ctx, s->scene->remove(*s->lib, object).status());
+    report(ctx, s->scene->remove(*s->lib, s->handle, object).status());
     created.undo(*s->lib);
     scene.changed(ctx, kObjects);
   }
@@ -800,8 +803,8 @@ struct AddObject {
       return s.status();
     }
     CDCC_TRY(created.redo(*s->lib));
-    s->scene->pruneRemoved(*s->lib);
-    if (Status e = s->scene->add(*s->lib, s->lib->find(object)); !e.ok()) {
+    s->scene->pruneRemoved(*s->lib, s->handle);
+    if (Status e = s->scene->add(*s->lib, s->handle, s->lib->find(object)); !e.ok()) {
       created.undo(*s->lib);
       return e;
     }

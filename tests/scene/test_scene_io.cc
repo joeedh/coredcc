@@ -77,7 +77,8 @@ void testRoundTrip()
         d.setData(*h, objects[r.below(uint32_t(i))]);
       }
       if (r.below(5)) {
-        must(d.sc().add(*d.lib, *h, int(r.below(uint32_t(d.sc().cells().size() + 1)))));
+        must(d.sc().add(
+            *d.lib, d.scene, *h, int(r.below(uint32_t(d.sc().cells().size() + 1)))));
       } else {
         d.lib->setFlag(*h, BlockFlags::FakeUser, true);
       }
@@ -89,9 +90,10 @@ void testRoundTrip()
         selection.append(d.idOf(h));
       }
     }
-    d.sc().setSelection(*d.lib, selection);
+    d.sc().setSelection(*d.lib, d.scene, selection);
     if (n && r.below(2)) {
-      must(d.lib->writeRef(d.sc().activeCell(), d.idOf(objects[r.below(uint32_t(n))])));
+      must(d.lib->writeRef(
+          d.scene, d.sc().activeCell(), d.idOf(objects[r.below(uint32_t(n))])));
     }
     d.sc().frame = double(int64_t(r.next())) * 0x1p-50;
     d.sc().units.rate = *FrameRate::of(1 + r.below(100000), 1 + r.below(1001));
@@ -162,7 +164,7 @@ void testGone()
   d.setParent(c, a);
   d.setData(c, b);
   d.select({a, b, c});
-  must(d.lib->writeRef(d.sc().activeCell(), d.idOf(b)));
+  must(d.lib->writeRef(d.scene, d.sc().activeCell(), d.idOf(b)));
   must(d.lib->markDeleted(b));
   Loaded l(d, save(*d.lib));
   test_assert(!l.byName("b") && l.sc().cells().size() == 2 &&
@@ -173,7 +175,7 @@ void testGone()
   test_assert(l.obj("c").data.target().isNull() && l.obj("a").parent.target().isNull());
   /* Places are found without the one that isn't there. */
   test_assert(l.sc().indexOf(l.lib, l.byName("c")) == 1);
-  must(l.sc().add(l.lib, l.byName("Scene")));
+  must(l.sc().add(l.lib, l.byName("Scene"), l.byName("Scene")));
   must(evaluateScene(l.ctx));
   /* Cells that are null. */
   int cell = 0;
@@ -447,7 +449,7 @@ void testDuplicate()
   d.setData(b, data);
   d.setData(a, data);
   d.select({b});
-  must(d.lib->writeRef(d.sc().activeCell(), d.idOf(a)));
+  must(d.lib->writeRef(d.scene, d.sc().activeCell(), d.idOf(a)));
   d.sc().frame = 7.0;
   d.sc().units.rate = *FrameRate::of(25);
   must(d.sc().units.setDisplayUnit(UnitFamily::Time, "f"));
@@ -470,7 +472,7 @@ void testDuplicate()
   /* They are each on their own. */
   d.obj(b2).channels.set(0, 50.0);
   test_assert(d.obj(b).channels.get(0) == 2.0);
-  must(copy.remove(*d.lib, d.idOf(a)).status());
+  must(copy.remove(*d.lib, d.lib->find(ids->find(sceneId)), d.idOf(a)).status());
   test_assert(d.sc().objects(*d.lib).size() == 2 && d.lib->validate().ok());
   must(evaluateScene(*d.ctx, d.lib->find(ids->find(sceneId))));
   test_assert(copy.evaluatedObjects().size() == 2); /* with the parent */
@@ -485,7 +487,7 @@ void testAppend()
   const BlockHandle x = a.object("x", 1.0), y = a.object("y", 2.0);
   a.setParent(y, x);
   a.select({y});
-  must(a.lib->writeRef(a.sc().activeCell(), a.idOf(x)));
+  must(a.lib->writeRef(a.scene, a.sc().activeCell(), a.idOf(x)));
   const Bytes bytes = save(*a.lib);
   for (int i = 0; i < 2; i++) {
     Result<AppendResult> r = appendLibrary(*b.ctx, view(bytes));

@@ -158,7 +158,7 @@ void testScenes()
   DriveDoc d;
   const BlockHandle other = d.addScene("Other");
   const BlockHandle b = d.loose("b", double3(0, 0, 0));
-  must(Scene::of(*d.lib, other)->add(*d.lib, b));
+  must(Scene::of(*d.lib, other)->add(*d.lib, other, b));
   const BlockHandle g = d.graph("g");
   d.driveLocation(g, b, 3);
   must(evaluateScene(*d.ctx, other, nullptr));

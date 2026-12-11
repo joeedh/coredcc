@@ -22,6 +22,12 @@ using Inputs = std::initializer_list<std::pair<const char *, PropValue>>;
 struct CommandDoc : Doc {
   std::unique_ptr<LinearHistory> history = std::make_unique<LinearHistory>();
   std::unique_ptr<CommandExecutor> ex;
+  /** Whether commands, undo and redo may rebuild the relations index whole. Only what
+   * reports references without naming their owner does (a host's snapshot undo, a write
+   * a test makes behind the scene's back). */
+  bool fullBuildsAllowed = false;
+  /** RelationsStats::fullBuilds when the last command, undo or redo started. */
+  uint64_t fullBuildsBefore = 0;
 
   explicit CommandDoc(std::function<void(Runtime &, ApiStruct &)> extendRoot = {})
       : Doc(std::move(extendRoot))
@@ -46,6 +52,7 @@ struct CommandDoc : Doc {
   }
   Result<PropertyBag> run(const char *command, Inputs inputs = {})
   {
+    starting(command);
     const CommandDef *def = rt.ext<CommandRegistry>().find(command);
     PropertyBag bag = def->newInputs();
     for (const auto &[name, value] : inputs) {
@@ -65,8 +72,23 @@ struct CommandDoc : Doc {
     return r.ok() ? std::move(r).value()
                   : rt.ext<CommandRegistry>().find(command)->newOutputs();
   }
-  /** The relations index agrees with a fresh enumeration, unless the test turned the
-   * audit off (growth tests). */
+  /** Settles the index, so that what was reported before isn't counted against what
+   * comes next. */
+  void starting(const char *what)
+  {
+    if (!lib->auditsRelations()) {
+      return;
+    }
+    const Status s = lib->auditRelations();
+    if (!s.ok()) {
+      fprintf(stderr, "before %s: %s\n", what, s.message());
+    }
+    test_assert(s.ok());
+    fullBuildsBefore = lib->relationsStats().fullBuilds;
+  }
+  /** The relations index agrees with a fresh enumeration and, unless allowed, wasn't
+   * rebuilt whole since `starting`. Nothing is checked if the test turned the audit off
+   * (growth tests). */
   void audited(const char *after)
   {
     if (!lib->auditsRelations()) {
@@ -77,6 +99,12 @@ struct CommandDoc : Doc {
       fprintf(stderr, "after %s: %s\n", after, s.message());
     }
     test_assert(s.ok());
+    const uint64_t full = lib->relationsStats().fullBuilds - fullBuildsBefore;
+    if (full != 0 && !fullBuildsAllowed) {
+      fprintf(
+          stderr, "after %s: %d full builds of the relations index\n", after, int(full));
+    }
+    test_assert(full == 0 || fullBuildsAllowed);
   }
   Status fails(const char *command, Inputs inputs = {})
   {
@@ -119,7 +147,7 @@ struct CommandDoc : Doc {
     for (BlockHandle h : handles) {
       ids.append(idOf(h));
     }
-    sc().setSelection(*lib, ids);
+    sc().setSelection(*lib, scene, ids);
   }
   TransformState stateOf(BlockHandle h)
   {
@@ -186,11 +214,13 @@ struct CommandDoc : Doc {
   }
   void undo()
   {
+    starting("undo");
     must(ex->undo(*ctx));
     audited("undo");
   }
   void redo()
   {
+    starting("redo");
     must(ex->redo(*ctx));
     audited("redo");
   }
