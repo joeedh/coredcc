@@ -809,9 +809,12 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      the block's struct (`custom["name"].value`), not members of the attachment.
    - **What a host changes to build against it:** listed in the feature report. Neither forgedcc nor
      UberTopo used a changed name on 2026-12-11.
-   - **Left open:** coredcc's own block types keep their payloads. `coredcc.Object` on a schema would halve
-     a scene file and change nothing else; it waits on the owner (the plan's "F5 results"). The rest is in
-     `docs/implementation-tasklist.md`, "Tracked, without a plan yet".
+   - **`coredcc.Object` has a schema too** (2026-12-12, `2026-12-12-object-schema.md`; the owner's decision
+     after the plan's "F5 results"). A file of objects is about half the size, and loads and saves no slower.
+     Objects saved before it are not read: they stay placeholders with a message, and are saved back as they
+     were. Every file with an object needs file format 2.
+   - **Left open:** `coredcc.Scene`, `coredcc.GraphDef` and `coredcc.DriverList` keep their payloads. The
+     rest is in `docs/implementation-tasklist.md`, "Tracked, without a plan yet".
 6. What shading networks need of `graph/` (§8).
 7. Aspects of a datapath write: a property def says which aspects a write to it posts to the ChangeBus.
    Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and

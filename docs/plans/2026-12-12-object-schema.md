@@ -1,6 +1,6 @@
 # `coredcc.Object` with a schema
 
-Status: plan, revised after its pressure test (the last section). Branch `object-schema`.
+Status: done (`a72eae1`, 2026-12-12), after a pressure test and six reviews; the results and each review are in the last sections.
 
 ## Goal and non-goals
 
