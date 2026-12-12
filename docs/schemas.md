@@ -390,26 +390,40 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
     type isn't registered, the channel count isn't the type's, a channel is named like an own field, or the
     record name would pass litestl's 1,024 bytes.
 - **The record name is the truth.** A reader parses it before any field (from the right: T may hold `:`).
-  A typed payload whose `transformType` or `transformVersion` field disagrees with it fails to read.
-- **Reading picks a layout per schema,** once (`ObjectLayouts::planFor`, a weak table swept as it grows):
+  A typed payload whose `transformType` or `transformVersion` field disagrees with it fails to read, so
+  every write keeps the two in step: an object waiting for its type writes the name its stored record
+  holds, not the name an alias of this Runtime gives it. A numbered payload without a `transformType`, or
+  with an empty one, is damage.
+- **Reading picks a layout per schema,** once per load (`ObjectLayouts::planFor`, kept in the load's
+  `BlockReader::loadCache` and dropped when the load ends; outside a load, made for the read):
   - this build's typed layout when the schema's bytes are its own (the fast path, read by index);
   - otherwise a *stored layout* made from the schema's own defs (`fieldDefs`, then `FieldLayout::make`):
-    the own fields of the kinds this build writes, and every other field with a def that holds no pointer
-    and is the last of its name. Its cost is charged to the load.
+    the own fields of the kinds this build writes, and every other field that holds no pointer, with the
+    file's def or, for a value written without one, a def of the type it was written with (Bool, Int,
+    Float, String, or 2 to 4 Floats). The last field of a name with a def gives it, and every field of
+    the name is offered to it. Its cost is charged to the load; it stays only with an object that waits
+    for its type.
 - **Channel values are read as stored** (`FieldView::takesStored`): NaN with its bits, infinities, −0.0 and
   values outside a def's range come back exactly. Which the object takes is the transform type's rule
-  (`detail::takeValue`), the same whether the type registered before the load or after it.
-- **Two unread lists.** `unreadFields()` is the object's: fields the read layout doesn't take, kept whole
-  with their references; it survives a change of transform type. `unread()` is the transform type's: plain
-  values no channel took, or all of them while the type isn't there. A save writes `unread()` as fields
-  without a def (`UnreadFields::withPlain`), so after a load a value whose name no channel has is in
-  `unreadFields()`. Every field of a layout other than the six own ones counts as a channel: a build that
-  adds an object-level field must raise the payload version.
+  (`detail::takeValue`), the same whether the type registered before the load or after it. Bool, Int and
+  Enum channels hold doubles their kinds don't (0.5, 2.5, an Enum number no item has): a save writes them
+  by the kind, as before this change.
+- **Two unread lists.** `unread()` is the transform type's: values no channel took, with a def or without,
+  or all of them while the type isn't there; of two of a name, the last. `unreadFields()` is the object's:
+  fields kept whole with their references (those that hold pointers, of a later type, or a value no def of
+  this build can hold); it survives a change of transform type. A save writes `unread()` as fields without
+  a def (`UnreadFields::withPlain`), and a value a channel refused goes *in place of* that channel's field
+  while the channel is as the read left it (`FileData::asRead`); once the channel is set, the channel's
+  value is written and the refused one is dropped. So a value passes through builds whose channels differ
+  and comes back to the build that has its channel, and nothing grows. Every field of a layout other than
+  the six own ones counts as a channel: a build that adds an object-level field must raise the payload
+  version.
 - **An object whose type isn't there** (or is at another version) keeps its stored layout and is written
   back through it, with its unread fields before; nothing is lost.
 - **Payload version 2.** Version 1 was named entries; this build doesn't read it. Such an object stays a
   `MissingType` placeholder holding its payload, with the issue "this object was saved before objects had
-  a schema: ...", and is saved unchanged. A file opened here with old objects, given new objects and saved,
+  a schema, and only a build from before that change can read it: ...", and is saved unchanged. A version
+  0 payload, or a version 1 with a schema, is damage (InvalidArgument). A file opened here with old objects, given new objects and saved,
   holds objects that no single build reads all of (`docs/debugging.md`).
 
 ## Walkthroughs

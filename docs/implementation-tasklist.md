@@ -185,10 +185,13 @@ then.
   before 2026-12-12 keeps them as placeholders; given new objects and saved, it holds objects no single
   build reads all of. There is no migration of version-1 object payloads; the owner chose this.
 - **A refused channel value loses its def after a save** (the object schema, 2026-12-12). A value no channel
-  took is written as a field without a def (`UnreadFields::withPlain`). Loaded again, it is offered to a
-  channel of its name, or kept whole in `unreadFields()` when no channel has the name, where a later
-  `upgrade` doesn't see it. It only happens after a channel changed kind without a version bump, or an
-  upgrade left a value no channel takes.
+  took is written as a field without a def (`UnreadFields::withPlain`); read again, it has a def of its
+  stored type (Bool, Int, Float, String, 2 to 4 Floats), not its file's: a range or an Enum's items are
+  gone. Other values (Lists, Structs) are kept whole, where a later `upgrade` doesn't see them.
+- **Saving an object with a value no channel takes costs 80% more** (the object schema's review,
+  2026-12-12): 911 against 500 ms for 100,000 objects. Each write builds the schema of its unread fields
+  again (`schemaWithUnread`). A load with a schema per object costs about 82 µs an object (20,000 in
+  1.65 s), each a stored layout while the load lasts.
 - **A pending object's own fields of another kind are kept, not written from the object** (the object
   schema). A pending object is written through the stored layout it was read with; an own field the
   layout left out (stored with another kind) stays in `unreadFields()`, and a change of that field made

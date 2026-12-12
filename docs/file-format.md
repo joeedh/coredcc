@@ -274,11 +274,13 @@ version, so a foreign reader finds which by the record type's name before it rea
   0 to 2^32 − 1), `locks` (String: names of locked channels, space-separated; `#i` for channel i of a
   numbered object), `parent` and `data` (pointers to `coredcc.SceneObject` and `coredcc.ObjectData`), then
   the channels: typed, one field per channel def by its name; numbered, `channels`. Fields the writer kept
-  unread come before all of them.
+  unread come before all of them. A value the writer's channel refused is written there in place of that
+  channel's own field, without a def, until the channel is set.
 - In a typed record, `transformType` and `transformVersion` must agree with the name; a reader refuses one
-  that doesn't.
-- **Version 1** objects were named entries; this build keeps them as placeholders and writes them back
-  unchanged.
+  that doesn't. Every writer keeps them in step, also for an object whose type it doesn't have.
+- A numbered record must have a nonempty `transformType`.
+- **Version 1** objects without a schema were named entries; this build keeps them as placeholders and
+  writes them back unchanged. Version 0, or version 1 with a schema, is damage.
 
 ## Values
 

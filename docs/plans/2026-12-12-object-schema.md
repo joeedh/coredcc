@@ -230,7 +230,8 @@ The owner chose this on 2026-12-12.
   upgrade, `tests/wasm/scene.test.ts`.
 - **New** (`tests/scene/test_scene_object_schema.cc`):
   - channel values read back bit for bit: NaN with a payload, ±infinity, −0.0, out of range, for each channel
-    kind, and a numbered object with one NaN;
+    kind held as doubles (Float, Vec, Quat), and a numbered object with one NaN; Bool, Int and Enum
+    channels round a double their kind doesn't hold, as before (review, item 7);
   - the same file loaded with the type registered before and after: channels and both lists equal;
   - record names: version `0`, a type name holding `:`, a type name too long for a typed layout, bad
     prefixes, versions with leading zeros or past 2^31, fields disagreeing with the name;
@@ -469,3 +470,56 @@ process each time and is unchanged code, so it shows the machine's drift.
   only one whose name no channel has is in `unreadFields()`. The plan said all of them would be.
 - `testLoadCost`'s bound for 3,000 kept fields went from 8 to 16 entries each: a kept field now costs its
   part of the schema and the def a read makes for it (about 8 entries, which made the old bound flaky).
+
+### Review (2026-12-12)
+
+An independent review of the branch found three bugs, each shown by an experiment, and nine weaker points;
+all are fixed in `06362d1` and `96bb62e`. Tests: `tests/scene/test_scene_object_builds.cc` (new) and the
+files above.
+
+- **A value crossing builds whose channels differ grew without bound and never came back** (A has `extra`,
+  B hasn't): B wrote it as a field without a def, A's stored layout had no def for it, so A kept it whole
+  and wrote its own default beside it. Fixes: a stored layout gives a field without a def a def of its
+  stored type, so it is offered to the channel of its name; a value a channel refused is written *in place
+  of* that channel's field while the channel is as the read left it (`FileData::asRead`); two values of one
+  name in unread(): the last. `testOtherVersion` has master's expectations again (`extra` 8, 9, 10 back in
+  A; the first round had changed them to 0 and `unreadFields() == 1` without saying so). Ten rounds A→B
+  keep payload sizes and both lists constant, every A channel as written.
+- **A waiting object of an aliased type wrote a record name and a `transformType` that disagreed**, which a
+  Runtime without the alias refused. The stored form now writes the record's name; a test walks typed,
+  numbered and stored writes with and without aliases.
+- **Read plans outlived their load** (a Runtime table swept only at twice its peak: 3,000 stored layouts
+  stayed after the Library went). Plans now live in the load's `BlockReader::loadCache` (new, lib) and go
+  when the load ends; outside a load nothing is kept. Tests count live stored layouts
+  (`ObjectLayouts::storedLayouts`): none after a load of 3,000 schemas, one per waiting object, none after
+  10,000 reads outside a load and 1,000 commands undone with the history cleared.
+- **Messages:** only a version-1 payload without a schema is an old file; version 0, or 1 with a schema, is
+  damage. The old-file message now says only a build from before the change can read it. A numbered
+  payload without a type name is damage.
+- **`testLoadCost`'s bound** is now measured: per field, what a load charges against the litestl heap held
+  after it. A value: 1,484 charged, 238 held (+ a stored layout's 911 while the load lasts); waiting:
+  2,523 / 1,149; kept whole: 703 / 320, waiting 793 / 320. Two charges were cut: a field without meta
+  is no longer charged a def (`kReadCostNoDef`), and lib's kept field is charged twice its bytes, not four
+  times (it was 1,834 and 1,194 before). The test asserts charge ≥ held and ≤ 2 × (held + the read's
+  transient defs).
+- **Load bar.** After the fixes the load was 389 ms against the stand-in's 370: the read view's
+  `std::map`, which MSVC's library allocates in its default constructor, once per object. Made lazily
+  (`96bb62e`).
+
+**Corrected numbers**, three runs of `bench.mjs objects` at CPU load 8–10%, after `96bb62e` (median of
+runs; "today" stays the single run at `1a87688`: building master's bench again needs a second worktree and
+build tree):
+
+| Row | Today | After, runs 1 / 2 / 3 | Stand-in | Bar | Met |
+|---|---|---|---|---|---|
+| File, stored | 36,432,440 | 18,696,412 / 18,696,731 / 18,694,898 | 18,696,400 / 18,696,719 / 18,694,886 | ≤ 110% | yes |
+| Payload | 305 | 127 | 127 | ≤ 140 | yes |
+| Save, median | 561.40 ms | 506.13 / 503.13 / 496.04 | 498.76 / 492.00 / 490.81 | ≤ today | yes |
+| Load, median | 361.74 ms | 377.49 / 365.48 / 365.15 | 370.86 / 367.35 / 368.42 | ≤ +5% | yes (+1.0%) |
+| Heap per object | 2,537 | 2,537 | 3,433 | ≤ 2,588 | yes |
+| Snapshot / chunk | 6,072 / 369 | 5,910 / 191 | 5,910 / 191 | ≤ 6,072 / 210 | yes |
+
+The stored-layout path (new rows of the benchmark): 100,000 objects each with one value no channel takes
+(`note`, one schema): file 19,496,419, payload 135, save 911 ms, load 442 ms (+21%), heap 2,537 (litestl
+only: `FileData` isn't on its heap). A schema per object (20,000): load 1.63–1.67 s, about 82 µs an object;
+the plans live until the load ends, charged to it.

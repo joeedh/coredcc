@@ -297,7 +297,8 @@ coredcc adds one global of its own, in N-API addons only:
   object costs more than the work in it.
 - **A transform type that changes its channels** raises `TransformTypeInfo::version`, and has an `upgrade`
   slot that changes what older files have. A newer file's channels are kept unread. A value no channel
-  takes is saved without its def; loaded again, `upgrade` sees it only if a channel still has its name.
+  takes is saved without its def, in its channel's place until that channel is set; loaded again, it is in
+  the entries `upgrade` sees, with a def of its stored type.
 - What a newer build put into an object or a scene is kept, and saved again. `dataMatrix` and `parentKey`
   are reserved. `ObjectEval::dataWorld` is what to draw an object's data with.
 - A duplicated or appended scene isn't a GC root (`BlockFlags::Root`); an appended one has FakeUser.

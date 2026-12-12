@@ -13,10 +13,12 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 ## Entries
 
 ### "this object was saved before objects had a schema" on load
-- **Symptom:** a file opens with one issue per object, "this object was saved before objects had a schema:
-  this build keeps it and saves it unchanged but can't show it, and if you add objects and save, no build
-  will show the whole file; open the file in an older build to keep working with this object". The objects
-  are missing from the viewport and the outliner; `listPlaceholders` lists them.
+- **Symptom:** a file opens with one issue per object, "this object was saved before objects had a schema,
+  and only a build from before that change can read it: this build keeps it and saves it unchanged, so open
+  the file in such a build to work with it". The objects are missing from the viewport and the outliner;
+  `listPlaceholders` lists them, a script's `scene.objects["name"]` finds none, and an evaluation skips
+  them. The load report keeps the first 1,000 issues and counts the rest, so a file of 100,000 old objects
+  reports 100,000 and holds 1,000.
 - **Cause:** the file was saved by a build before 2026-12-12, whose `coredcc.Object` payloads were named
   entries (payload version 1). This build reads only fields of a schema (version 2) and keeps each old
   object as a `MissingType` placeholder holding its payload.
@@ -26,7 +28,10 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   that no build before it reads. Open the file in an older build to keep working with the old objects.
 - **How to spot an old-form object:** `Datablock::placeholderData().version == 1` on a block of type
   `coredcc.Object`, and its payload has no schema (`placeholderData().schema` is null). A version-2 payload
-  without a schema fails as damaged ("an object payload without a schema: the file is damaged"). A new
+  without a schema fails as damaged ("an object payload without a schema: the file is damaged"), as does
+  version 0 or a version 1 with a schema ("an object payload of version 1, with a schema: the file is
+  damaged"), and a numbered payload without a type name ("an object payload without a transform type:
+  the file is damaged"). A new
   object's payload's record type name starts with `coredcc.Object` (`docs/file-format.md`).
 
 ### A custom pointer reads as accepted though its target is of the wrong struct
