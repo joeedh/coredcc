@@ -574,11 +574,12 @@ files above.
 7. *Measure the peak* with 8-, 100- and 1,000-byte names: `testLoadCost` samples the litestl heap from a
    second thread during the load, and checks charge ≥ peak and charge ≥ 1.5 × held, and that a limit one
    byte under the larger of the two refuses the load while the charged limit loads it.
-8. *`sizeof(FileData)`*: 1,832 bytes on master, 1,088 now (x64). `asRead` is gone; `refused` is a
-   `Vector<int32_t>` of indices; `unread`, rare now, has no inline entries (`Vector<BlockEntry, 0>`, which
-   saves 830 bytes); `UnreadFields` grew 32 bytes (the kept schema and its layout). An object with one
-   value no channel takes costs one `FileData` (1,088, on the C++ heap) and 75 bytes of litestl heap (2,612
-   against 2,537 in the bench); an object without one has no `FileData`.
+8. *`sizeof(FileData)`*: 1,832 bytes on master, 1,296 now (x64). `asRead` is gone; `refused` is a
+   `Vector<int32_t>` of indices; `unread`, rare now, has one inline entry instead of four
+   (`Vector<BlockEntry, 1>`; MSVC refuses an inline size of 0); `UnreadFields` grew 32 bytes (the kept
+   schema and its layout). An object with one value no channel takes costs one `FileData` (1,296, on the
+   C++ heap) and 75 bytes of litestl heap (2,612 against 2,537 in the bench); an object without one has no
+   `FileData`.
 
 **Bars of objection 6**, measured:
 - Write then assign of 10,000 objects (`exp2`, scratch, release): one kept value 31.4 ms, none 27.2 ms

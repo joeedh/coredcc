@@ -194,7 +194,7 @@ private:
      * for an undo, but isn't the object's. */
     litestl::util::string type;
     /* What an upgrade of the file's channels left that no channel takes. */
-    litestl::util::Vector<BlockEntry, 0> unread; /* rare: no inline entries (830 bytes) */
+    litestl::util::Vector<BlockEntry, 1> unread; /* rare: one inline entry, not four */
     /* Names of locked channels that this build doesn't know. */
     litestl::util::string locks;
     uint32_t version = 0;

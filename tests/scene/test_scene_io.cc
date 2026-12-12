@@ -457,7 +457,8 @@ void testUnread()
   for (const BlockEntry &e : detail::UnreadAccess::view(o.unreadFields())) {
     back = strcmp(e.name.c_str(), "rotation") == 0 ? e : back;
   }
-  test_assert(back.refs.size() == 0 && back.raw.size() > 0 && back.raw[back.raw.size() - 1] == 7);
+  test_assert(back.refs.size() == 0 && back.raw.size() > 0 &&
+              back.raw[int(back.raw.size()) - 1] == 7);
   /* They keep their targets, also through another transform type and back, but for the
    * pointer `scale`, a value the channel refused, which the change of type drops. */
   d.lib->setFlag(h2, BlockFlags::Root, true);
