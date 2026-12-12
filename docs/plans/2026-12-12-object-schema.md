@@ -524,3 +524,141 @@ The stored-layout path (new rows of the benchmark): 100,000 objects each with on
 (`note`, one schema): file 19,496,419, payload 135, save 911 ms, load 442 ms (+21%), heap 2,537 (litestl
 only: `FileData` isn't on its heap). A schema per object (20,000): load 1.63–1.67 s, about 82 µs an object;
 the plans live until the load ends, charged to it.
+
+### Second review (2026-12-12)
+
+A second review found five bugs in the first round's mechanisms and three design objections. Three of the
+bugs (the quadratic name scan, the invented defs of a waiting object, the undercharged transient) had one
+cause: a waiting object's plan made a def for each field that had none. **The fix is that no definition is
+ever made for a field that had none.** Tests: `tests/scene/test_scene_object_invariants.cc` (new) and the
+files above.
+
+**The mechanism now:**
+- A record of a type this build has at the record's version reads through this build's typed layout,
+  whatever the file's channels are. lib matches the file's fields by name; any field nothing takes is kept
+  whole (`unreadFields()`), as it came: type, def or none, bytes, references, in the file's order, and absent
+  if the record left it out.
+- Any other typed record *waits*: its plan is the six own fields alone under the file's record name; every
+  other field is kept whole and written back first, so the payload and schema are the file's. The plan is
+  held by its objects (`FileData::plan`, a `shared_ptr`); the Runtime's table holds weak pointers and
+  sweeps them.
+- A kept field named like a channel that no field of that name gave a value to is *refused*
+  (`FileData::refused`, indices). While the channel is at the type's default, the kept field is written in
+  the channel's place (the channel's field absent); the first time the channel differs (a write or a save),
+  the kept field is dropped for good.
+- When the type comes at the file's version, each kept plain field named like a channel is offered to it
+  (`plainKeptValue`); from another version, plain values go through `upgrade`, and its leftovers are
+  `unread()`, which holds nothing else now.
+- lib keeps the schema a write of kept fields gives (`UnreadFields` holds it; any change resets it), interns
+  it per Library by layout and kept types, and a read whose kept fields are the schema's first ones and whose
+  tail is the layout keeps the payload's own schema.
+
+**The bugs and objections, each with its fix:**
+1. *Resetting a channel brought back the refused value.* `asRead` (the channels as read) was compared with
+   the channels at write; a reset made them equal again. Now `dropRefused` runs at each `writeChannels` and
+   each write and drops the refused field once the channel differs. `testNoResurrection`.
+2. *Two fields of one name lost data, also across kinds.* The plan picked one def per name. Now no def is
+   made: lib offers each field to the layout's def of its name, and keeps the others whole.
+   `testNothingLost`, `testTwoOfAName`.
+3. *The name scan was quadratic.* It was the stored layout's per-name search for a def. Gone with it.
+   `testLinearRead`: 65,536 fields read in 22–24 ms, 55–60 times 2,048 fields' (linear 32, n log n 46,
+   quadratic 1,024; the bound is 96).
+4. *A waiting object rewrote its schema with invented defs.* The waiting plan has the own fields only.
+   `testSameBytes`, which also found that a field another build left out was dropped by the read: an object
+   now keeps such a field as absent (`FieldView::keepsAbsent`, `kKeptFieldTag` with value false; lib).
+5. *Transient memory was undercharged.* The per-field defs are gone; `keepField` reserves exactly and is
+   charged its entry three times over (a `Vector` growing by half), its bytes, name, refs and the type it
+   makes. Measured below.
+6. *Plans owned by what uses them.* Done as asked: `FileData` holds its plan, the Runtime's table is weak,
+   and a write whose kept set is unchanged reuses its schema. Bars below.
+7. *Measure the peak* with 8-, 100- and 1,000-byte names: `testLoadCost` samples the litestl heap from a
+   second thread during the load, and checks charge ≥ peak and charge ≥ 1.5 × held, and that a limit one
+   byte under the larger of the two refuses the load while the charged limit loads it.
+8. *`sizeof(FileData)`*: 1,832 bytes on master, 1,088 now (x64). `asRead` is gone; `refused` is a
+   `Vector<int32_t>` of indices; `unread`, rare now, has no inline entries (`Vector<BlockEntry, 0>`, which
+   saves 830 bytes); `UnreadFields` grew 32 bytes (the kept schema and its layout). An object with one
+   value no channel takes costs one `FileData` (1,088, on the C++ heap) and 75 bytes of litestl heap (2,612
+   against 2,537 in the bench); an object without one has no `FileData`.
+
+**Bars of objection 6**, measured:
+- Write then assign of 10,000 objects (`exp2`, scratch, release): one kept value 31.4 ms, none 27.2 ms
+  (1.15×; bar 2×).
+- `bench.mjs objects`, one-value row against the plain row: load 1.07–1.10×, save 1.02–1.08× (bar 1.3×).
+- Nothing alive after the Library and history go: `testPlansGoWithTheObjects` (`pendingPlans() == 0`),
+  `testNothingKept` (2,000 record names: table at most 64 entries).
+
+**Benchmark**, three runs of `bench.mjs objects` at `873d47e` (medians, ms; heap in bytes):
+
+| Row | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Objects: save / load | 555.67 / 389.60 | 550.93 / 391.72 | 523.16 / 387.50 |
+| Stand-in: save / load | 513.92 / 378.69 | 513.30 / 377.28 | 507.40 / 377.62 |
+| One value no channel takes: save / load | 574.53 / 429.75 | 563.57 / 420.18 | 565.98 / 425.10 |
+| A schema per object (20,000): save / load | 267.55 / 198.86 | 265.07 / 197.33 | 266.82 / 198.48 |
+| Heap per object: objects / stand-in / one value / schema each | 2,537 / 3,465 / 2,612 / 6,199 | same | same |
+
+- Payload 127 bytes (one value: 135); file sizes as in the first review.
+- The first runs after the fixes had the load 4–8% behind the stand-in: each read allocated a `Vector<bool>`
+  of taken channels. Bits now (`873d47e`); the load is 2.6–3.8% behind.
+- The save is 3–8% behind the stand-in, against about 1% in the first review; it stays under today's
+  561.40 ms. The machine was busier (the stand-in's save went from 491–499 to 507–514 ms).
+- The old "a value no channel takes costs 80% more to save" (911 against 500 ms) is gone: 564–575 ms.
+
+**Planted faults**, each caught by the test named, the tree restored after each:
+- I1: lib drops a kept field whose name was kept before → `testNothingLost`, `testSameBytes`.
+- I2: a refused value never drops → `testNoResurrection` (both forms).
+- I3: objects don't keep absent fields → `testSameBytes`.
+- I4: a name scan over the kept fields per field → `testLinearRead` (1,111× for 32× the fields).
+- I5: a kept field charged only its bytes and name → `testLoadCost` (charge under the peak, and a limit
+  under the peak loads).
+- 6: the plan table holds a strong reference → `testPlansGoWithTheObjects`, `testNothingKept`.
+
+**Peak and charge per kept field** (native clang release; bytes):
+
+| Name | Form | Charged | Held after | Peak during |
+|---|---|---|---|---|
+| 8 | value / list | 944 / 1,089 | 377 / 411 | 486 / 522 |
+| 8, waiting | value / list | 1,044 / 987 | 376 / 410 | 481 / 520 |
+| 100 | value / list | 1,642 / 1,586 | 761 / 795 | 1,142 / 1,110 |
+| 1,000 | value / list | 6,519 / 6,562 | 3,995 / 4,029 | 5,731 / 5,893 |
+
+**Behaviour that differs from master, by sequence** (master read and wrote named entries):
+- *A file of build A read by B, whose channel refuses A's value, saved by B, read by A:* master wrote B's
+  unread entries before its channels, so B's default stood and A lost its value on B's first save. Now A
+  gets its value back while B hasn't touched the channel; once B changed it, B's value stands (as master).
+- *Two fields of a name, no channel of it:* master kept both entries; so do we.
+- *A waiting object saved unchanged:* master wrote back its entries; the bytes were equal. Same now,
+  schema included.
+- *Kept pointer fields and a change of transform type:* master's `unread()` entries were the type's, so a
+  change of type stopped reporting their references and a collect could free the target. Now a kept
+  pointer field keeps its target alive for the object's life (an undo can bring the type back); this is a
+  behaviour change, documented in `schemas.md` and `embedding.md`. Only a refused field goes with the
+  change (`testUnread`: master kept all five; now three stay).
+- *Where a value lives:* master's `unread()` held values no channel took; now they are in `unreadFields()`,
+  kept whole with their defs, and `unread()` holds only an upgrade's leftovers. Tests that counted
+  `unread()` count `unreadFields()`.
+- *Read time:* master's named-entry read was linear; so is this.
+- *Load limit:* master charged per entry with no measured peak; the charge now covers the measured peak.
+
+**Coverage the first round removed, restored:**
+- `testUnread`: the unknown-tag entry (`rotation`, tag 200, one byte) round-trips as an entry of its tag
+  with its byte (checked through `payloadFieldDefs` and the kept bytes; a kept field's `raw` is now its type
+  and value, so `raw.size() == 1` can't hold); after the matrix→trs round trip both lists are checked by
+  size and by name.
+- `testObjectFields`: master's hostile inputs in the new form: `parent` three times (a pointer kept, a
+  later type's tag 201 with a reference, the own one), `flags` three times (Int 1, a pointer, Int 2),
+  `transformVersion` −1 and 2^40, `data` as an Int. Kept fields are checked by name and order, the tag-201
+  field as a named entry; the byteSize bound counts the 8 kept fields (master's 9 counted a second `flags`
+  that the own def now takes). The comment says "a name twice" again.
+- `testLoadCost`: a limit one byte under the peak refuses the load; the charged limit loads it.
+- `resolveFile`'s `keepRefs` branch: removed; no path reached it (`resolve()` returns false).
+- The line over the formatter's width in `test_scene_object_builds.cc` is reflowed; added lines over 100
+  columns were reformatted.
+
+**Test expectations that differ from master** (old → new): values no channel takes moved from `unread()`
+to `unreadFields()`: `testMissingType` 8 → `unreadFields()` 8; `testNumbers` 3 → 3; `testOtherVersion`'s
+counts likewise; `testUnread` 5 in `unread()` → 5 in `unreadFields()`, and after a change of type and back
+5 → 3 (the refused `scale` fields go), with the target still used; `testVersions` `unread()` 1 or 2 →
+`unreadFields()`; `test_drive_assign`'s `testObject` 1/0/1 → the same in `unreadFields()`;
+`testObjectFields` 9 → 8 (above).
+

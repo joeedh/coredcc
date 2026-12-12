@@ -296,11 +296,14 @@ coredcc adds one global of its own, in N-API addons only:
   `pivot` and `evaluateMany`. With thousands of objects, give it `evaluateMany`: a call into a script for each
   object costs more than the work in it.
 - **A transform type that changes its channels** raises `TransformTypeInfo::version`, and has an `upgrade`
-  slot that changes what older files have. A newer file's channels are kept unread. A value no channel
-  takes is saved without its def, in its channel's place until that channel is set; loaded again, it is in
-  the entries `upgrade` sees, with a def of its stored type.
+  slot that changes what older files have. A newer file's channels are kept whole (`unreadFields()`). A
+  value no channel takes is kept whole too, with the def it came with, and saved in its channel's place
+  until that channel is set; from an older version, plain values are what `upgrade` sees.
 - What a newer build put into an object or a scene is kept, and saved again. `dataMatrix` and `parentKey`
   are reserved. `ObjectEval::dataWorld` is what to draw an object's data with.
+- **A pointer field an object keeps keeps its target alive for the object's life,** also while another
+  transform type hides the field (an undo can bring it back). Before 2026-12-12 a change of type let the
+  target go.
 - A duplicated or appended scene isn't a GC root (`BlockFlags::Root`); an appended one has FakeUser.
 
 ## Units and frames

@@ -372,7 +372,7 @@ Each is in the task list's "Tracked, without a plan yet" ([implementation-taskli
 - Reading a def from a script costs about 60 KB of stack at the nesting limit.
 - `canRun` of the custom-property commands builds a definition set on every call.
 - Objects saved before 2026-12-12 stay placeholders; a file with both forms isn't read whole by any build.
-- A channel value no channel took is saved without its def ("Objects", below).
+- A channel value no channel took is kept whole, with the def it came with ("Objects", below).
 
 ## Objects: a layout per transform type
 `coredcc.Object` is the worked case of one block type with several layouts. Its channels are those of its
@@ -380,46 +380,61 @@ transform type, so a single layout can't name them; each transform type and vers
 own, and the record type name says which (plan: `docs/plans/2026-12-12-object-schema.md`; code:
 `scene/object_layouts.{h,cc}` and `scene/object_io.cc`).
 
-- **The layouts.** Each starts with the object's six own fields: `transformType` (String),
-  `transformVersion` (Int, absent for 0), `flags` (Int, 32 bits), `locks` (String), `parent` and `data`
-  (Optional pointers to `coredcc.SceneObject` and `coredcc.ObjectData`). Then:
-  - **Typed:** the channel defs of transform type T at version v, ranges and UI names included. Record
-    type name `coredcc.Object:<T>:<v>`, T canonical, v in decimal without leading zeros
-    (`coredcc.Object:core.transform.trs:0`).
-  - **Numbered:** one field `channels`, a List of Float. Record type name `coredcc.Object`. Used when the
-    type isn't registered, the channel count isn't the type's, a channel is named like an own field, or the
-    record name would pass litestl's 1,024 bytes.
+- **The layouts.** The object's six own fields are `transformType` (String), `transformVersion` (Int,
+  absent for 0), `flags` (Int, 32 bits), `locks` (String), `parent` and `data` (Optional pointers to
+  `coredcc.SceneObject` and `coredcc.ObjectData`).
+  - **Typed:** the channel defs of transform type T at version v, ranges and UI names included, then the
+    six own fields. Record type name `coredcc.Object:<T>:<v>`, T canonical, v in decimal without leading
+    zeros (`coredcc.Object:core.transform.trs:0`).
+  - **Numbered:** the six own fields, then one field `channels`, a List of Float. Record type name
+    `coredcc.Object`. Used when the type isn't registered, the channel count isn't the type's, a channel is
+    named like an own field, or the record name would pass litestl's 1,024 bytes.
 - **The record name is the truth.** A reader parses it before any field (from the right: T may hold `:`).
   A typed payload whose `transformType` or `transformVersion` field disagrees with it fails to read, so
-  every write keeps the two in step: an object waiting for its type writes the name its stored record
-  holds, not the name an alias of this Runtime gives it. A numbered payload without a `transformType`, or
-  with an empty one, is damage.
-- **Reading picks a layout per schema,** once per load (`ObjectLayouts::planFor`, kept in the load's
-  `BlockReader::loadCache` and dropped when the load ends; outside a load, made for the read):
-  - this build's typed layout when the schema's bytes are its own (the fast path, read by index);
-  - otherwise a *stored layout* made from the schema's own defs (`fieldDefs`, then `FieldLayout::make`):
-    the own fields of the kinds this build writes, and every other field that holds no pointer, with the
-    file's def or, for a value written without one, a def of the type it was written with (Bool, Int,
-    Float, String, or 2 to 4 Floats). The last field of a name with a def gives it, and every field of
-    the name is offered to it. Its cost is charged to the load; it stays only with an object that waits
-    for its type.
+  every write keeps the two in step: an object waiting for its type writes the name its record had, not
+  the name an alias of this Runtime gives it. A numbered payload without a `transformType`, or with an
+  empty one, is damage.
+- **Reading picks a plan per record name** (`ObjectLayouts::planFor`):
+  - T registered at version v: this build's typed layout, whatever the file's channels are. lib matches
+    the file's fields to it by name; a field no def takes is kept whole.
+  - Otherwise a *waiting plan*: the own fields alone, under the file's record name. Every other field is
+    kept whole. The plan is held by the objects that wait (`FileData::plan`, a `shared_ptr`); a per-Runtime
+    table of weak pointers finds it for the next object of that name, and drops dead entries as it grows
+    (`pendingPlans()`, `pendingEntries()`). Nothing is kept once the Library and history that held the
+    objects are gone.
+  - No definition is ever made for a field that had none.
 - **Channel values are read as stored** (`FieldView::takesStored`): NaN with its bits, infinities, −0.0 and
   values outside a def's range come back exactly. Which the object takes is the transform type's rule
   (`detail::takeValue`), the same whether the type registered before the load or after it. Bool, Int and
   Enum channels hold doubles their kinds don't (0.5, 2.5, an Enum number no item has): a save writes them
   by the kind, as before this change.
-- **Two unread lists.** `unread()` is the transform type's: values no channel took, with a def or without,
-  or all of them while the type isn't there; of two of a name, the last. `unreadFields()` is the object's:
-  fields kept whole with their references (those that hold pointers, of a later type, or a value no def of
-  this build can hold); it survives a change of transform type. A save writes `unread()` as fields without
-  a def (`UnreadFields::withPlain`), and a value a channel refused goes *in place of* that channel's field
-  while the channel is as the read left it (`FileData::asRead`); once the channel is set, the channel's
-  value is written and the refused one is dropped. So a value passes through builds whose channels differ
-  and comes back to the build that has its channel, and nothing grows. Every field of a layout other than
-  the six own ones counts as a channel: a build that adds an object-level field must raise the payload
-  version.
-- **An object whose type isn't there** (or is at another version) keeps its stored layout and is written
-  back through it, with its unread fields before; nothing is lost.
+- **What the object keeps.** `unreadFields()` is every field of the file that nothing took, each kept whole
+  as it came: its type, its def or none, its bytes and its references, in the file's order. Two fields of a
+  name both stay unless a channel of that name and kind takes one. A field the record left out (its
+  presence bit clear) is kept as left out, so the schema is written back with it.
+  - **Kept pointer fields keep their targets alive for the object's life,** also while another transform
+    type hides them, since an undo can bring the type back. Only a field a channel refused goes, with the
+    change of type. Before 2026-12-12 such a field was an entry of `unread()`, whose references a change
+    of type stopped reporting, so its target could be collected.
+  - `unreadFields()` follows the type: after a change to another type the fields are kept for an undo, but
+    neither shown nor written until the type comes back.
+  - `unread()` holds only what an upgrade from an older version left that no channel takes.
+- **A value a channel refused** (2.5 for an Int, an Enum item this build hasn't) is kept whole. While the
+  channel holds the type's default, as the read left it, the kept field is written *in place of* the
+  channel, so the build that has the channel gets it back. Once the channel is seen to differ (a write, or a
+  save), the refused value is dropped and never comes back, even if the channel returns to its default.
+- **A save that changes nothing changes no byte,** schema included: an object that waits for its type, one
+  with values its type refused, and one with fields kept whole. A write whose kept fields are the same set
+  reuses its schema: lib keeps it with the `UnreadFields`, and interns it per Library by layout and kept
+  types.
+- **An object whose type isn't there** (or is at another version) waits: it is written back through its
+  waiting plan, its kept fields first in the file's order, so the payload and schema are the file's. When
+  the type comes at the file's version, each kept field named like a channel is offered to it; from another
+  version, the plain values go through the type's upgrade.
+- **The load limit covers the peak.** A kept field is charged its entry three times over (a `Vector`
+  growing by half holds 2.5 times its count while it moves), its bytes, name and references, and the type
+  made for it. `testLoadCost` (`tests/scene/test_scene_formats.cc`) measures charge, held and peak for
+  names of 8, 100 and 1,000 bytes, and checks that a limit under the peak refuses the load.
 - **Payload version 2.** Version 1 was named entries; this build doesn't read it. Such an object stays a
   `MissingType` placeholder holding its payload, with the issue "this object was saved before objects had
   a schema, and only a build from before that change can read it: ...", and is saved unchanged. A version

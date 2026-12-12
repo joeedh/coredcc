@@ -875,6 +875,29 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a value read from a file goes through the same check the entries reader
   (`props/value_io.cc`) makes before it reaches an asserting constructor.
 
+### An object's save of a file it didn't change differs from the file
+- **Symptom:** loading a file and saving it again, with no edit, changes an object's payload or the `SCHM`
+  section (`test_scene_object_invariants`'s `testSameBytes` fails).
+- **Causes seen** (the object schema's second review, 2026-12-12):
+  - a field was given a def it didn't have in the file (a waiting object's plan made defs for values written
+    without one); the rule now is that no def is made for a field that had none;
+  - a field the record left out (its presence bit clear) was dropped by the read, so the schema written back
+    lacked it. Another build leaves a channel out when a value its channel refused stands in for it.
+    `ObjectReadView::keepsAbsent` keeps such fields as absent ones (`kKeptFieldTag`, value Bool false).
+- **How to spot it next time:** print `payloadFieldDefs` of both payloads; a missing or extra field, or one
+  whose def changed, names the cause. Compare `unreadFields()` with what a read through a layout without
+  defs keeps (`keptOf` in the test).
+
+### A value another build refused comes back after the channel changed
+- **Symptom:** a build sets a channel, then sets it back to its default, and the next build that has the
+  channel reads the old file value instead of the default.
+- **Cause:** the refused value was written in place of the channel whenever the channel held its default,
+  so a reset looked like "untouched". Fixed in the second review: `Object::dropRefused` runs on every
+  `writeChannels` and every save, and drops a refused value the first time its channel differs from the
+  type's default; it never comes back.
+- **How to spot it next time:** `test_scene_object_invariants`'s `testNoResurrection` covers a change by
+  `writeTransform` and a direct change with a save between.
+
 ## Techniques
 
 ### Measuring a function's stack frame

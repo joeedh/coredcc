@@ -257,7 +257,9 @@ per entry:  str name, u8 tag, u32 ref count, ref count x u32 row, blob body
   unread may share a name with one of its own; it writes the kept ones first, so its own comes later and
   stands.
 - **Fields this build can't read** (a later version's, or of a type it doesn't know) are kept as their type and
-  bytes, and written back unchanged, before the fields it writes itself.
+  bytes, and written back unchanged, before the fields it writes itself. A reader may also keep a field
+  that no definition of its own takes and that the record leaves out, and write it back absent, so the
+  schema is unchanged (coredcc's objects do).
 
 ### `coredcc.Object`
 
@@ -270,12 +272,13 @@ version, so a foreign reader finds which by the record type's name before it rea
   the last `:`.
 - **`coredcc.Object`, numbered:** the channels are one field `channels`, an Array of F64 in channel order,
   and the type is in the `transformType` field.
-- **Fields, in this order:** `transformType` (String), `transformVersion` (I64, absent for 0), `flags` (I64,
-  0 to 2^32 − 1), `locks` (String: names of locked channels, space-separated; `#i` for channel i of a
-  numbered object), `parent` and `data` (pointers to `coredcc.SceneObject` and `coredcc.ObjectData`), then
-  the channels: typed, one field per channel def by its name; numbered, `channels`. Fields the writer kept
-  unread come before all of them. A value the writer's channel refused is written there in place of that
-  channel's own field, without a def, until the channel is set.
+- **Own fields:** `transformType` (String), `transformVersion` (I64, absent for 0), `flags` (I64, 0 to
+  2^32 − 1), `locks` (String: names of locked channels, space-separated; `#i` for channel i of a numbered
+  object), `parent` and `data` (pointers to `coredcc.SceneObject` and `coredcc.ObjectData`).
+- **Order:** fields the writer kept unread first, each as it read it (type, def or none, bytes, and absent
+  if it was absent). Then, typed: one field per channel def by its name, then the own fields; numbered: the
+  own fields, then `channels`. A value the writer's channel refused is among the kept fields, and that
+  channel's own field is absent, while the channel holds the type's default.
 - In a typed record, `transformType` and `transformVersion` must agree with the name; a reader refuses one
   that doesn't. Every writer keeps them in step, also for an object whose type it doesn't have.
 - A numbered record must have a nonempty `transformType`.
