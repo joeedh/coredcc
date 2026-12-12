@@ -141,9 +141,9 @@ From its documentation and issue tracker, not tested here.
 | Containers, bindings, attribute columns, byte IO | litestl | exists |
 | Blocks, references, files, placeholders | coredcc `lib/` | exists |
 | List, struct and bytes values | coredcc `props/` | to build (§6) |
-| Schema serializer: field types, encoding, migration | litestl `io/` | a prototype; to extend or rewrite (§6) |
-| Schemas in library files: references, chunks, placeholders | coredcc `lib/io` | to build (§6) |
-| Custom properties on any block | coredcc | to build (§6) |
+| Schema serializer: field types, encoding, migration | litestl `io/record.h` | exists (step A5) |
+| Schemas in library files: references, chunks, placeholders | coredcc `lib/io` | exists (step A5) |
+| Custom properties on any block | coredcc | exists (step A5) |
 | Properties, datapaths, commands, undo | coredcc | exists |
 | Dependency graph, graph definitions | coredcc `graph/` | exists; gaps for shading (§8) |
 | Objects, transforms, scenes, picking | coredcc `scene/` | exists |
@@ -795,10 +795,23 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      (that plan's §10). Flagging them is a separate task, and no milestone waits on it.
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
-   - **Planned** (2026-12-11, `2026-12-11-a5-schemas-and-custom-props.md`, after two pressure tests). It waits
-     on the owner's answers to its §10. Three things there differ from §6 above: a provider changes two
-     calls to get a schema, where §6 said none; a field holds at most 64 MiB, so a UTCX complex stays free
-     bytes; and custom properties are a collection of the block's struct, not members of the attachment.
+   **Done and reviewed** (2026-12-11, `2026-12-11-a5-schemas-and-custom-props.md`; the feature report is
+   `docs/reports/feature-report-schemas-custom-props-2026-12-11.md`).
+   - **Where a host starts:** `docs/schemas.md` (fields, migrators, reading without the kit, with seven
+     walkthroughs that are tests), `docs/file-format.md` (the file byte by byte), and
+     `docs/custom-properties.md`.
+   - **What a kit does:** a provider that writes with `bag()` keeps working and gets no schema. Moving to
+     `fields()` with a `FieldLayout` is two calls, and makes the payload about half the size (the plan's
+     "F5 results"). A rename is `formerly()` for a type without migrators, and a migrator for a type with
+     them. A missing kit's fields can be read and listed (`readFields`, `fieldDefs`).
+   - **What differs from §6 above:** a provider changes two calls to get a schema, where §6 said none; a
+     field holds at most 64 MiB, so a UTCX complex stays free bytes; custom properties are a collection of
+     the block's struct (`custom["name"].value`), not members of the attachment.
+   - **What a host changes to build against it:** listed in the feature report. Neither forgedcc nor
+     UberTopo used a changed name on 2026-12-11.
+   - **Left open:** coredcc's own block types keep their payloads. `coredcc.Object` on a schema would halve
+     a scene file and change nothing else; it waits on the owner (the plan's "F5 results"). The rest is in
+     `docs/implementation-tasklist.md`, "Tracked, without a plan yet".
 6. What shading networks need of `graph/` (§8).
 7. Aspects of a datapath write: a property def says which aspects a write to it posts to the ChangeBus.
    Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and

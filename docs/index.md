@@ -99,6 +99,7 @@ A fresh review of each feature's API, and what became of each finding.
 | A3 | [The render-geometry capability](reports/feature-report-render-geometry-2026-12-03.md) |
 | A3b | [Active attributes](reports/feature-report-active-attributes-2026-12-04.md) |
 | A2 | [List, struct and bytes values](reports/feature-report-values-2026-12-04.md) |
+| A5 | [Schemas in library files, and custom properties](reports/feature-report-schemas-custom-props-2026-12-11.md) |
 
 ## Measurements and research
 - [BVH leaf size](bvh-leafsize.md), written by `tools/bench-bvh.mjs`.

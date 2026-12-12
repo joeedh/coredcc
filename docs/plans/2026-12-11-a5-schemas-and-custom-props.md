@@ -3,7 +3,7 @@
 - **Status:** draft 4, after three pressure tests (§11). The owner answered every question of §10 on
   2026-12-11. F0, L1, U1 and F1 are done, each with a results section at the end, and L2 is merged in litestl (PR #47).
   L3 is merged too (PR #49; "L3 results"). F2 is done and met §8's bar ("F2 results"). F3, F4, U2 and U3 are done ("F3 results", "F4 results", "U2 results", "U3 results").
-  **Every stage is built.** Still open from F5's row: the fixes from the feature review, its report, and telling the hosts. F5 measured every row of §8 again and reported on `coredcc.Object` with a
+  **Done and reviewed.** The feature review's fixes are in ("Feature review fixes"), and its report is [here](../reports/feature-report-schemas-custom-props-2026-12-11.md). F5 measured every row of §8 again and reported on `coredcc.Object` with a
   schema: see "F5 results" at the end. What was built differs from §4 in places, listed in "What was built
   differs from §4 here", before the results.
 - **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
