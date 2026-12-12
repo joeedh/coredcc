@@ -398,6 +398,15 @@ private:
                   litestl::util::Vector<BlockEntry> &unread);
   /** A payload of named entries into the target, as bag() reads one into a bag. */
   void readEntriesInto(FieldTarget &target, litestl::util::Vector<BlockEntry> &unread);
+  /** readEntriesInto for fields(), which reads an entry of tag kKeptFieldTag holding a kept
+   * field (bag() wrote it) as that field again (readKeptEntry). */
+  void readEntriesIntoFields(const FieldLayout &layout,
+                             FieldTarget &target,
+                             litestl::util::Vector<BlockEntry> &unread);
+  bool readKeptEntry(const FieldLayout &layout,
+                     FieldTarget &target,
+                     const BlockEntry &e,
+                     litestl::util::Vector<BlockEntry> &unread);
   /** Whether the target took `e`, an entry whose body had `tag`. */
   bool offer(FieldTarget &target, BlockEntry &e, uint8_t tag);
   /** Whether `e` is an entry a def may take: one whose value this build read whole. */

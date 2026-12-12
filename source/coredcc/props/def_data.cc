@@ -166,7 +166,7 @@ Result<PropValue> toValue(const PropertyDef &def, const Runtime &rt, const NameT
     CDCC_TRY(v.status());
     o.add(part::kUi, std::move(*v));
   }
-  if (def.hasExplicitDefault()) {
+  if (def.hasExplicitDefault() || !(def.defaultValue() == defdata::formatDefault(def))) {
     o.add(part::kDefault, def.defaultValue());
   }
   o.text(part::kContext, def.contextPath());
@@ -695,6 +695,8 @@ bool readParts(In &c, PropertyDef &d, const std::string &name, const PropValue &
   }
   if (dflt) {
     d.defaultValue(*dflt); /* after the items, which set an Enum's implicit one */
+  } else if (const PropValue f = defdata::formatDefault(d); !(d.defaultValue() == f)) {
+    d.defaultValue(f); /* the format's, where the code's default has moved from it */
   }
   return true;
 }
@@ -861,6 +863,57 @@ const char *sliderKey(SliderStyle slider)
     return "NUMBER";
   }
   return "?";
+}
+
+/* Literal values, not PropertyDef's constructor: these are the format's. */
+PropValue formatDefault(const PropertyDef &def)
+{
+  switch (def.kind()) {
+  case PropKind::Bool:
+    return PropValue::ofBool(false);
+  case PropKind::Int:
+    return PropValue::ofInt(0);
+  case PropKind::Float:
+    return PropValue::ofFloat(0.0);
+  case PropKind::String:
+    return PropValue::ofString("");
+  case PropKind::Vec2:
+    return PropValue::ofVec2(0, 0);
+  case PropKind::Vec3:
+    return PropValue::ofVec3(0, 0, 0);
+  case PropKind::Vec4:
+    return PropValue::ofVec4(0, 0, 0, 0);
+  case PropKind::Quat:
+    return PropValue::ofQuat(0, 0, 0, 1);
+  case PropKind::Mat4:
+    return PropValue::identityMat4();
+  case PropKind::Enum: {
+    const EnumMeta *m = def.enumMeta();
+    return PropValue::ofEnum(m && m->items.size() > 0 ? m->items[0].value : 0);
+  }
+  case PropKind::Flags:
+    return PropValue::ofFlags(0);
+  case PropKind::Pointer:
+  case PropKind::Collection:
+    return PropValue();
+  case PropKind::List:
+    return PropValue::ofList({});
+  case PropKind::StructValue: {
+    Vector<PropValue::Field> fields;
+    if (const StructMeta *m = def.structMeta(); m && m->fields) {
+      for (int i = 0; i < m->count(); i++) {
+        if (!m->at(i).isOptional()) {
+          fields.append({m->at(i).apiName(), m->at(i).defaultValue()});
+        }
+      }
+    }
+    Result<PropValue> v = PropValue::makeStruct(std::move(fields));
+    return v.ok() ? std::move(v).value() : PropValue::ofStruct({});
+  }
+  case PropKind::Bytes:
+    return PropValue::ofBytes({});
+  }
+  return PropValue();
 }
 
 } // namespace defdata

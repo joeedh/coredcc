@@ -194,10 +194,10 @@ void test_listing_a_placeholder()
   test_assert(listed == "size:Float=unset;label:String=\"lamp\";");
 }
 
-/* Going back from fields() to bag() isn't supported: a field kept unread (here a newer
- * build's `extra`) that a provider copies into bag()'s entries is written as an entry of
- * tag 0xFF. Every build keeps it and writes it back, but no def is offered it again, not
- * even the newer build's own. */
+/* Going back from fields() to bag(): a field kept unread (here a newer build's `extra`)
+ * that a provider copies into bag()'s entries is written as an entry of tag 0xFF. fields()
+ * reads it as the kept field again, so it is written as a field once more, and a def of its
+ * name, the newer build's own, takes it. */
 void test_back_to_bag()
 {
   const Saved newer = saveOne(defsOf({PropertyDef::floatProp("size"), PropertyDef::intProp("extra")}), 2,
@@ -205,19 +205,25 @@ void test_back_to_bag()
   std::unique_ptr<FldWorld> w = loadInto(newer.file, defsOf({PropertyDef::floatProp("size")}), 2, nullptr);
   BlockHandle h = w->lib.find(newer.id);
   test_assert(h && w->f(h).unread.size() == 1 && w->f(h).unread[0].unknownTag == kKeptFieldTag);
+  const Bytes asFields = w->save();
   w->fld.write = Shape::Entries;
   const Bytes asEntries = w->save();
+  test_assert(!sameBytes(asEntries, asFields));
 
   std::unique_ptr<FldWorld> again = loadInto(asEntries, defsOf({PropertyDef::floatProp("size")}), 2, nullptr);
   h = again->lib.find(newer.id);
-  test_assert(h && again->f(h).unread.size() == 1 && again->f(h).unread[0].value.isUndefined());
+  test_assert(h && again->f(h).unread.size() == 1);
+  const BlockEntry &kept = again->f(h).unread[0];
+  test_assert(kept.unknownTag == kKeptFieldTag && kept.value == PropValue::ofBool(true)); /* a kept field */
+  test_assert(sameBytes(again->save(), asFields)); /* written as the field it was */
   again->fld.write = Shape::Entries;
-  test_assert(sameBytes(again->save(), asEntries)); /* written back unchanged */
+  test_assert(sameBytes(again->save(), asEntries));
 
   std::unique_ptr<FldWorld> newest = loadInto(
       asEntries, defsOf({PropertyDef::floatProp("size"), PropertyDef::intProp("extra")}), 2, nullptr);
   h = newest->lib.find(newer.id);
-  test_assert(h && !newest->isSet(h, "extra") && newest->f(h).unread.size() == 1);
+  test_assert(h && newest->isSet(h, "extra") && newest->f(h).unread.size() == 0);
+  test_assert(newest->get(h, "extra") == PropValue::ofInt(5));
 }
 
 } // namespace

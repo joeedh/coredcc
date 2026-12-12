@@ -405,6 +405,78 @@ void BlockReader::fields(const FieldLayout &layout, FieldView &view, UnreadField
   readFields(layout, target, detail::UnreadAccess::entries(unread));
 }
 
+/* An entry of tag kKeptFieldTag whose bytes are a kept field (a u32 length, a one-field
+ * type, the field's value; its refs the field's Refs): read as a one-field record, so a
+ * def of its name takes it, and readRecord keeps it as the same field if none does. False
+ * when the bytes aren't one, and the caller keeps the entry as it is. */
+bool BlockReader::readKeptEntry(const FieldLayout &layout,
+                                FieldTarget &target,
+                                const BlockEntry &e,
+                                Vector<BlockEntry> &unread)
+{
+  if (e.unknownTag != kKeptFieldTag || e.raw.size() < 4) {
+    return false;
+  }
+  const uint8_t *raw = e.raw.data();
+  const uint32_t n = uint32_t(raw[0]) | uint32_t(raw[1]) << 8 | uint32_t(raw[2]) << 16 |
+                     uint32_t(raw[3]) << 24;
+  if (n > uint64_t(e.raw.size()) - 4) {
+    return false;
+  }
+  Result<SchemaPtr> schema = PayloadSchema::read(std::span<const uint8_t>(raw + 4, n));
+  Vector<FieldPlan> plans;
+  if (!schema.ok() || !*schema || (*schema)->type().fieldCount() != 1 ||
+      !detail::cleanNames(**schema) || !detail::planFields(**schema, layout, plans) ||
+      !charge(uint64_t(e.raw.size())))
+  {
+    return false;
+  }
+  Vector<uint8_t> record; /* one field, present, then its value */
+  record.append(1);
+  for (size_t i = 4 + n; i < size_t(e.raw.size()); i++) {
+    record.append(raw[i]);
+  }
+  detail::FieldRead c{
+      lib_.runtime(),
+      &lib_.fileNames(),
+      std::span<const RefCell>(e.refs.data(), e.refs.size()),
+      [this](uint64_t k) { return charge(k); },
+      [this](BlockEntry &x, uint8_t tag, std::span<const uint8_t> body) {
+        return readEntryBody(x, tag, body);
+      },
+      [this, &target](BlockEntry &x, uint8_t tag) { return offer(target, x, tag); },
+      Status()};
+  Vector<BlockEntry> kept;
+  if (!detail::readRecord(c, layout, **schema, &plans,
+                          std::span<const uint8_t>(record.data(), record.size()), target, kept))
+  {
+    return false;
+  }
+  for (BlockEntry &k : kept) {
+    unread.append(std::move(k));
+  }
+  return true;
+}
+
+void BlockReader::readEntriesIntoFields(const FieldLayout &layout,
+                                        FieldTarget &target,
+                                        Vector<BlockEntry> &unread)
+{
+  const uint32_t n = entryCount();
+  for (uint32_t i = 0; i < n; i++) {
+    BlockEntry e;
+    Body body;
+    if (!readEntry(e, body)) {
+      return;
+    }
+    if (!readKeptEntry(layout, target, e, unread) && !offer(target, e, body.tag) &&
+        !keepAside(e, body, unread))
+    {
+      return;
+    }
+  }
+}
+
 void BlockReader::readFields(const FieldLayout &layout,
                              FieldTarget &target,
                              Vector<BlockEntry> &unread)
@@ -434,7 +506,7 @@ void BlockReader::readFields(const FieldLayout &layout,
     if (migrate) {
       migrateEntries(chain, target, unread);
     } else {
-      readEntriesInto(target, unread);
+      readEntriesIntoFields(layout, target, unread);
     }
     return;
   }

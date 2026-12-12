@@ -118,6 +118,11 @@ enum class PropAccess : uint16_t {
   NotRemembered = 1 << 6,
 };
 CDCC_FLAG_OPERATORS(PropAccess)
+/** Every flag. A new one goes here too, and needs its bit in defdata::kAccessBits
+ * (props/def_data.h), which a static_assert there checks. */
+inline constexpr PropAccess kEveryPropAccess = PropAccess(0x7f);
+static_assert(uint16_t(kEveryPropAccess) == (uint16_t(PropAccess::NotRemembered) << 1) - 1,
+              "a PropAccess flag past NotRemembered: add it to kEveryPropAccess");
 
 enum class SliderStyle : uint8_t { Default, Slider, Number };
 

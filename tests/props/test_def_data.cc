@@ -178,6 +178,34 @@ void test_format_constants()
     test_assert(defdata::kAccessBits[i].flag == access[i].flag && defdata::kAccessBits[i].bit == access[i].bit);
   }
 
+  /* `default`'s format constant, per kind, by literal value. */
+  const auto fd = [](const PropertyDef &d) { return defdata::formatDefault(d); };
+  test_assert(fd(PropertyDef::boolProp("x")) == PropValue::ofBool(false));
+  test_assert(fd(PropertyDef::intProp("x")) == PropValue::ofInt(0));
+  test_assert(fd(PropertyDef::floatProp("x")) == PropValue::ofFloat(0.0));
+  test_assert(!std::signbit(fd(PropertyDef::floatProp("x")).asFloat()));
+  test_assert(fd(PropertyDef::stringProp("x")) == PropValue::ofString(""));
+  test_assert(fd(PropertyDef::vecProp("x", 2)) == PropValue::ofVec2(0, 0));
+  test_assert(fd(PropertyDef::vecProp("x", 3)) == PropValue::ofVec3(0, 0, 0));
+  test_assert(fd(PropertyDef::vecProp("x", 4)) == PropValue::ofVec4(0, 0, 0, 0));
+  test_assert(fd(PropertyDef::quatProp("x")) == PropValue::ofQuat(0, 0, 0, 1)); /* x, y, z, w */
+  const double identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+  test_assert(fd(PropertyDef::mat4Prop("x")) == PropValue::ofComponents(PropValue::Type::Mat4, identity));
+  test_assert(fd(PropertyDef::enumProp("x").item("A", 4).item("B", 2)) == PropValue::ofEnum(4));
+  test_assert(fd(PropertyDef::enumProp("x")) == PropValue::ofEnum(0));
+  test_assert(fd(PropertyDef::flagsProp("x").item("A", 4)) == PropValue::ofFlags(0));
+  test_assert(fd(PropertyDef::pointerProp("x", StructId::of("acme.Mesh"))).isUndefined());
+  test_assert(fd(PropertyDef::listProp("x", PropertyDef::intProp("i"))) == PropValue::ofList({}));
+  test_assert(fd(PropertyDef::bytesProp("x")) == PropValue::ofBytes({}));
+  Vector<PropertyDef> sf;
+  sf.append(PropertyDef::intProp("n").defaultValue(PropValue::ofInt(3)));
+  sf.append(PropertyDef::floatProp("o").access(PropAccess::Optional));
+  sf.append(PropertyDef::stringProp("s"));
+  Vector<PropValue::Field> sv;
+  sv.append({litestl::util::string("n"), PropValue::ofInt(3)});
+  sv.append({litestl::util::string("s"), PropValue::ofString("")});
+  test_assert(fd(PropertyDef::structProp("x", std::move(sf))) == PropValue::ofStruct(std::move(sv)));
+
   /* Data of a kind and a name only: every other part is its format constant. */
   Runtime rt;
   const auto bare = [&](const char *kind, const char *name) {
@@ -194,6 +222,15 @@ void test_format_constants()
   test_assert(fl->subtype() == PropSubtype::None && fl->access() == PropAccess::None);
   test_assert(!fl->ui().iconsOnly && !fl->ui().expand && !fl->ui().multiline &&
               fl->ui().slider == SliderStyle::Default);
+  /* A default left out is the format constant's, and one equal to it isn't written. */
+  for (const PropertyDef &d : {PropertyDef::quatProp("q"), PropertyDef::mat4Prop("m"),
+                               PropertyDef::enumProp("e").item("A", 4)})
+  {
+    Result<PropValue> v = defToValue(d, rt, nullptr);
+    test_assert(v.ok() && !v->field("default"));
+  }
+  Result<PropertyDef> q = bare("QUAT", "q");
+  test_assert(q.ok() && q->defaultValue() == PropValue::ofQuat(0, 0, 0, 1) && !q->hasExplicitDefault());
   Result<PropertyDef> in = bare("INT", "n");
   test_assert(in.ok() && in->numeric()->precision == 0);
   for (const char *k : {"VEC2", "VEC3", "VEC4", "QUAT", "MAT4"}) {

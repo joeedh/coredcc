@@ -23,7 +23,7 @@
  * | `subtype` | String: defdata::subtypeKey ("COLOR_GAMMA") | NONE |
  * | `access` | Int: defdata::kAccessBits's bits, not PropAccess's | no bits |
  * | `ui` | Struct of `iconsOnly`, `expand`, `multiline` (Bool) and `slider` (String: SLIDER, NUMBER) | all false, slider DEFAULT |
- * | `default` | the default value itself | the default is implicit |
+ * | `default` | the default value itself | it equals defdata::formatDefault and wasn't set explicitly |
  * | `context` | String: fromContext's path | empty |
  * | `itemsAtRunTime` | Bool | false |
  * | `dynamic` | Bool: the def had a hook | no hook |
@@ -105,6 +105,26 @@ inline constexpr AccessBit kAccessBits[] = {
     {PropAccess::Animatable, 32},
     {PropAccess::NotRemembered, 64},
 };
+constexpr uint16_t mappedAccess()
+{
+  uint16_t all = 0;
+  for (const AccessBit &b : kAccessBits) {
+    all |= uint16_t(b.flag);
+  }
+  return all;
+}
+/* A flag without a bit would be dropped from files without a word. */
+static_assert(mappedAccess() == uint16_t(kEveryPropAccess),
+              "a PropAccess flag has no bit in defdata::kAccessBits");
+
+/**
+ * The format constant of `default`: the value a def of `def`'s kind and parts holds when
+ * the part is left out. BOOL false; INT 0; FLOAT 0.0; STRING ""; VEC2, VEC3, VEC4 zeros;
+ * QUAT (x, y, z, w) = (0, 0, 0, 1); MAT4 the identity; ENUM the first item's value (0
+ * without items); FLAGS 0; POINTER and COLLECTION none; LIST empty; BYTES empty;
+ * STRUCT_VALUE a struct of its fields' defaults, in order, without its Optional fields.
+ */
+PropValue formatDefault(const PropertyDef &def);
 
 /** A kind's key in the `kind` part: BOOL, INT, FLOAT, STRING, ENUM, FLAGS, VEC2, VEC3,
  * VEC4, MAT4, QUAT, POINTER, COLLECTION, LIST, STRUCT_VALUE, BYTES. */
