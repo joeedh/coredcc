@@ -29,8 +29,10 @@ bool loadsWithin(IoDoc &d, const Bytes &bytes, uint64_t limit)
 }
 
 /* The most litestl's heap held while `fn` ran, above what it held before: another thread
- * reads its count as often as it can, so this is at most the true peak. Where there are no
- * threads (WASM), what it holds after. */
+ * reads its count as often as it can, so this is at most the true peak, and on a busy
+ * machine well under it. Never subtract one of these from another: what is taken away
+ * must be a number that can't come out low. Where there are no threads (WASM), what it
+ * holds after. */
 template <class Fn> uint64_t peakOf(Fn &&fn)
 {
   const size_t before = litestl::alloc::getMemorySize();
@@ -98,10 +100,21 @@ void testLoadCost(bool objectsFirst)
     Result<LoadReport> r = loadLibrary(ctx, view(bytes), options);
     (r.ok() && r->issues.total == 0 ? high : low) = at;
   }
-  /* Fields kept whole (unreadFields()): what a load charges for each, against the
-   * litestl heap each holds after it and the most the load held at once (peakOf). Of
-   * names of 8, 100 and 1,000 bytes, values and lists, of a typed object and a waiting one.
-   */
+  printf("a load takes %d bytes of its limit for an object\n", int(high / kObjects));
+  test_assert(high / kObjects < 5000);
+}
+
+/* Fields kept whole (unreadFields()): what a load charges for each, against the litestl
+ * heap each holds after it and the most the load held at once (peakOf). Of names of 8,
+ * 100 and 1,000 bytes, values and lists, of a typed object and a waiting one; the object
+ * before the Scene in the file or after it. The document holds nothing else, so what is
+ * taken from the peak is what the empty document's load holds after: a number that
+ * doesn't depend on the watching thread. */
+void testKeptCost(bool objectsFirst)
+{
+  IoDoc d;
+  fixIds(d, objectsFirst);
+  const Bytes bytes = save(*d.lib);
   const auto limitOf = [&](const Bytes &file) {
     uint64_t lo = 0, hi = uint64_t(1) << 30;
     while (lo + 256 < hi) {
@@ -117,8 +130,8 @@ void testLoadCost(bool objectsFirst)
     *peak = peakOf([&] { must(loadLibrary(ctx, view(file)).status()); });
     return uint64_t(litestl::alloc::getMemorySize() - before);
   };
-  uint64_t basePeak = 0;
-  const uint64_t baseLimit = limitOf(bytes), baseHeap = heapOf(bytes, &basePeak);
+  uint64_t unused = 0;
+  const uint64_t baseLimit = limitOf(bytes), baseHeap = heapOf(bytes, &unused);
   for (const int nameBytes : {8, 100, 1000}) {
     const int kept = nameBytes == 1000 ? 300 : 3000;
     for (const int form : {0, 1, 2, 3}) {
@@ -144,7 +157,7 @@ void testLoadCost(bool objectsFirst)
       const uint64_t limit = limitOf(large), heap = heapOf(large, &peak);
       const double charged = double(limit - baseLimit) / kept,
                    held = double(heap - baseHeap) / kept,
-                   most = double(peak > basePeak ? peak - basePeak : 0) / kept;
+                   most = double(peak > baseHeap ? peak - baseHeap : 0) / kept;
       printf("a field kept whole, a %d-byte name, %s%s: %.0f bytes charged, %.0f held after "
              "the load, %.0f at most during it\n",
              nameBytes, list ? "a list" : "a value", waiting ? ", waiting" : "", charged, held,
@@ -161,8 +174,6 @@ void testLoadCost(bool objectsFirst)
       must(d.lib->collect().status());
     }
   }
-  printf("a load takes %d bytes of its limit for an object\n", int(high / kObjects));
-  test_assert(high / kObjects < 5000);
 }
 
 /* What a load charges and what it held, of `file`, above `base`. */
@@ -181,14 +192,17 @@ Cost costOf(IoDoc &d, const Bytes &base, const Bytes &file)
     }
     return hi;
   };
-  const auto peak = [&](const Bytes &f) {
+  /* The most a load of `f` held (`sampled`), or what it holds after (not sampled). */
+  const auto heap = [&](const Bytes &f, bool sampled) {
     Library lib(&d.rt);
     Context ctx(&d.rt, &lib, d.ctx->root());
-    return peakOf([&] { must(loadLibrary(ctx, view(f)).status()); });
+    const size_t before = litestl::alloc::getMemorySize();
+    const uint64_t most = peakOf([&] { must(loadLibrary(ctx, view(f)).status()); });
+    return sampled ? most : uint64_t(litestl::alloc::getMemorySize() - before);
   };
   const uint64_t lb = limitOf(base), lf = limitOf(file);
   c.charged = lf > lb ? lf - lb : 0;
-  const uint64_t pb = peak(base), pf = peak(file);
+  const uint64_t pb = heap(base, false), pf = heap(file, true);
   c.peak = pf > pb ? pf - pb : 0;
   return c;
 }
@@ -284,6 +298,8 @@ int main()
 {
   testLoadCost(true);
   testLoadCost(false);
+  testKeptCost(true);
+  testKeptCost(false);
   testWaitingPlans();
   testAppendsCharged();
   return test_end();

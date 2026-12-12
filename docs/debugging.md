@@ -925,6 +925,21 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - For TS, copy the file to the scratchpad first and copy it back afterwards, then grep
   for the disabled marker to confirm it's gone.
 
+### A memory peak measured by a sampling thread fails only on CI
+
+- **Symptom:** a test that compares a load's charge with the most the heap held passes locally every time and
+  fails on CI, with every measured peak too high by the same number of bytes (CI run 49017661771,
+  `test_scene_object_load_cost`: 570 KB in each row of one block).
+- **Cause:** litestl keeps a count of live bytes, not a high-water mark, so a peak is read by a thread that
+  polls `alloc::getMemorySize()`. On a busy machine that thread can miss the peak, so a sampled peak is
+  only a lower bound. The test took one sampled peak from another (a file's, less a base file's), and the
+  base's came out low.
+- **Rule:** a sampled peak may only be compared as "at least this much was held". Take away only numbers
+  that don't depend on the thread (what a load holds after it), and keep the base small so that this is close
+  to its peak.
+- **Check:** run the test at twice the core count at once (`Start-Process` in a loop); the sampler then misses
+  whole loads, and the test must still pass.
+
 ### Scripted edits on Windows: CRLF and clang-format noise
 - **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
   line. Pass `newline='
