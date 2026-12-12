@@ -243,7 +243,8 @@ per entry:  str name, u8 tag, u32 ref count, ref count x u32 row, blob body
   - `type` and `typeId` are left out when the struct is the definition's own target. The meta of the
     `type` field names that target: byte 1 and the name's bytes, or byte 2 and the id as 8 bytes, or nothing
     for no target. So two targets give two field types.
-- **Field type 0xFE** is coredcc's own, in the range litestl leaves to its clients (0xF0 to 0xFF). It holds a
+- **Field type 0xFE** is coredcc's own, in the range litestl reserves for its clients (0xF0 to 0xFF,
+  `kFirstClientTag` to `kLastClientTag` in litestl's `io/record.h`), which litestl never defines. It holds a
   named entry whose value has no field type (a value tag a later version adds, or a list or struct holding
   one):
   - the type's body, after its varint length of 1, is one byte: the entry's tag;

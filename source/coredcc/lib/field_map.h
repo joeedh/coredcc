@@ -58,12 +58,15 @@ bool setExactly(const Runtime &rt,
  * this build doesn't know, or a List or Struct kept whole). The type's body is the
  * entry's value tag; the value is the entry's body, with the entry's refs as its Refs.
  *
- * It is in the range litestl reserves for clients, 0xF0 to 0xFF (litestl's
- * kFirstClientTag to kLastClientTag): litestl never defines it, and every litestl reader
- * reads it as a later type's (FieldKind::Unknown). Stated here, not taken from litestl,
- * because the litestl that coredcc pins doesn't have those constants yet.
+ * It is in the range litestl reserves for clients, litestl::io::kFirstClientTag to
+ * kLastClientTag (0xF0 to 0xFF): litestl never defines it, and every litestl reader reads
+ * it as a later type's (FieldKind::Unknown). The value is coredcc's own, part of its file
+ * format; the static_assert below ties it to litestl's range.
  */
 inline constexpr uint8_t kEntryFieldTag = 0xfe;
+static_assert(kEntryFieldTag >= litestl::io::kFirstClientTag &&
+                  kEntryFieldTag <= litestl::io::kLastClientTag,
+              "kEntryFieldTag must be in litestl's range of client tags");
 
 /** The layout's record type and the pointer's one-field type. Each field's meta is its def
  * as data, or data[i] where that isn't Undefined (FieldLayout::make). A target's name comes

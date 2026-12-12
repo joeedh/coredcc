@@ -2045,8 +2045,9 @@ failing test first, and a planted fault afterwards.
   kind is kept in `FileKits` and written back unchanged. F4's layout (no layout byte) is skipped with an
   issue and not written back.
 - **A4, tag spaces.** litestl PR #50 reserves field-type tags 0xF0 to 0xFF for clients
-  (`kFirstClientTag`, `kLastClientTag`). coredcc states its own `kEntryFieldTag` (0xFE), citing those
-  constants by name, so it builds against the current pin, which doesn't have them yet.
+  (`kFirstClientTag`, `kLastClientTag`); it is merged as litestl `319ba7d`, which coredcc master `ac492bf`
+  pins. coredcc keeps its own `kEntryFieldTag` (0xFE), part of its format, with a `static_assert` that it
+  is in litestl's range.
 - **A5, the format document.** [docs/file-format.md](../file-format.md) gives the file byte for byte
   without citing code for meaning. Its hex dump is written by `test_file_format_doc`, which fails when the
   bytes change. The three stale comments F5 listed are fixed.
@@ -2127,7 +2128,8 @@ three design objections. Each was fixed on the branch, a failing test first wher
   whose bytes are a kept field as that field, so going back from `fields()` to `bag()` and forward again
   loses nothing; `test_back_to_bag` pins the round trip, and the task-list bullet is gone. A read with
   migrators still keeps such an entry as an entry.
-- **5.** `field_map.h` cites `kFirstClientTag`..`kLastClientTag` by name, not the PR.
+- **5.** `field_map.h` cites `kFirstClientTag`..`kLastClientTag` by name, not the PR. Once the pin moved to
+  litestl `319ba7d` (master `ac492bf`), a `static_assert` ties `kEntryFieldTag` to that range.
 - **6.** The document says a record may hold two top-level fields of one name, the later stands, and a
   writer writes its kept fields before its own.
 - **7, KITS.** A known section damaged inside an intact frame drops only itself, with an issue; the other
