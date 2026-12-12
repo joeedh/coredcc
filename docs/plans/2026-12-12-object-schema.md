@@ -728,6 +728,74 @@ its Typed `isSet` check), the refused scan in `readFrom` and in `resolveFile`, `
   `testVersions`, `testResolveRewritesRefs`.
 - Finding 7, an intern entry outlives its schema → `testSchemaShare`.
 
+### Fourth review (2026-12-12)
+
+The fourth review ran its sequences against master's libraries and the branch's: 27 steps matched master,
+two were better, three were worse. Each sequence is now a test, `tests/scene/test_scene_object_differential.cc`,
+with master's result as a literal (or "differs from master: ..." where this build does better).
+
+**The bugs:**
+- 1, a save fails or loses fields after a change of type. The third round hid kept fields through
+  `fileOfType()` while another type was set, but still reported their references, so a save with a kept
+  pointer failed ("forEachRef reports a reference that serialize didn't write") and one without lost the
+  field. My note that master's `unread()` was hidden too was wrong for master's other list: its
+  object-level fields were written whatever the type. **Now nothing is hidden:** `unreadFields()` and
+  `unread()` are the object's whatever its type, every write writes them, and references are reported for
+  what is written. `assign` takes the payload's file data as it is (master kept the old file data when
+  the payload had none, because a snapshot under another type didn't hold it; now every snapshot does).
+  - This is better than master for the channel section's entries, which master hid under another type and
+    lost in a save (S3, S5 of the differential: A gets its `extra` 8, 9, 10 back).
+  - Every channel of a typed record is written present (`ObjectWriteView::isSet`, Form::Typed). The
+    review expected a kept field named like a channel of the new type to stay kept; it doesn't, at the
+    next load. A read consumes every field of a channel's name that the channel accepts, the last
+    standing (master's `takeChannels` did the same); keeping earlier accepted ones would break S1 and S2,
+    where A must consume B's kept 2.5. So the type's own value stands, and the kept field is consumed at
+    that load (`testKeptNamedLikeNewChannel`); master lost it earlier, at the save.
+- 2, an upgrade's rename of a field kept whole was ignored. Matching now pairs untaken entries with
+  originals first by name, then (a rename) by bytes and references under another name; a renamed one is
+  kept whole under the new name (`UnreadFields::rename`, `renamedKeptField`), its references counted as
+  before. **Its def is renamed too** (the def's `name` part; parts this build doesn't know stay), so a
+  reader without the type sees a field and a def of the new name (`testRenamedDefs`).
+- 3, a waiting plan's charge depended on other Libraries. `pending()` charged only when no Library held
+  the plan. Now a load is charged once for each plan it uses, whoever holds it (`BlockReader::chargeOnce`,
+  which a load's `FieldMatches` remembers). lib also charges each new field plan it makes (its entry,
+  plans and a slot per field). `testWaitingPlans`: 60 objects of 900-byte types charge 1,511,680 bytes
+  with the plans held elsewhere and without, against a peak of 1,406,590.
+- 4, `byteSize` divided the schema by its holders. It now counts the whole schema for each holder, so one
+  object's size doesn't depend on others and a budget errs high.
+
+**The smaller ones:**
+- 5, the intern deleter's thread: a schema's holders (objects, snapshots in the History, a save's table)
+  live and die on the Library's thread; the evaluator's threads read channels, never payloads. Said in a
+  comment at the deleter, with what a holder on another thread would need.
+- 6, `testLoadCost` has an upper bound again: the charge per field at most a quarter over 1,140 +
+  6.5 × (name bytes − 8), from the measurements in both orders (most: 1,131 for 8 bytes, 7,631 for 1,000).
+- 7, `testLoadCost` is deterministic: ids come from a counter, and it runs with the Scene record before
+  its objects and after them. The order changes the charge by about 10% (6,860 against 7,567 bytes per
+  1,000-byte field), on master too; tracked in `docs/implementation-tasklist.md`, cause not found.
+- 8, `test_scene_formats.cc` (34.1 KB) is split: versions of transform types and the references of
+  waiting objects into `test_scene_object_versions.cc`, the load's charge into
+  `test_scene_object_load_cost.cc`; 14.2 KB remain.
+
+**Benchmark**, three runs of `bench.mjs objects` (medians, ms):
+
+| Row | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Objects: save / load | 553.63 / 347.33 | 519.53 / 346.61 | 549.31 / 347.10 |
+| Stand-in: save / load | 504.06 / 380.00 | 505.14 / 378.95 | 506.71 / 377.38 |
+| One value no channel takes | 561.37 / 390.56 | 559.19 / 392.60 | 561.07 / 390.13 |
+| A schema per object (20,000) | 270.31 / 198.98 | 268.38 / 194.45 | 260.40 / 194.12 |
+
+- As in the third review: the load 8–9% faster than the stand-in, the save 3–9% behind it. Heap per
+  object unchanged (2,537 / 3,465 / 2,612 / 6,199).
+
+**Planted faults**, each caught, the tree restored after each:
+- 1, kept fields hidden again under another type → the differential (S3), `testKeptThroughTypeChange`
+  (the save fails), `test_scene_io`.
+- 2, a renamed kept field left under its old name → the differential (S6, rename).
+- 3, a held plan not charged → `testWaitingPlans` (739,584 against 1,511,680).
+- 4, `byteSize` by share → `testSchemaShare`.
+
 **Expectations against master**, every test file on master that this branch changes (`git diff
 master..HEAD -- tests/`). F: a consequence of the format; I: an improvement; L: a loss.
 
@@ -735,20 +803,21 @@ master..HEAD -- tests/`). F: a consequence of the format; I: an improvement; L: 
 |---|---|---|---|
 | `test_library_v1` `checkFixture` | 4 objects live → placeholders (`MissingType`, version 1), issues 2 → 6 | old-form objects aren't read (the owner's decision) | L |
 | `test_library_v1` generator | file versions (2, 1) → (2, 2) | objects have a schema, which a version 1 reader can't open | F |
-| `test_drive_assign` `objectOfType` / `testObject` | `unread()` 1 / 0 / 1 → `unreadFields()` 1 / 0 / 1 | values of another type are kept fields | F |
+| `test_drive_assign` `objectOfType` / `testObject` | `unread()` 1 / 0 / 1 → `unreadFields()` 1 / 0 / 0, and 1 from a payload that holds it | values of another type are kept fields; `assign` takes the payload's file data as it is (fourth review; was 1 / 0 / 1) | F |
 | `custom_io_doc.h`, `test_scene_custom_io`, `test_scene_custom_hostile` | `schemaCount` n → `kObjectSchemas` + n | objects add their layout's schema | F |
 | `io_doc.h` | `Fields` (entries) → `ObjectFields` (fields of a schema) | payloads have schemas | F |
-| `test_scene_io` `testMissingType` | `unread()` 8 → `unreadFields()` 8; copy, change of type and back the same | where kept values live | F |
+| `test_scene_io` `testMissingType` | `unread()` 8, 0 under TRS and after its save → `unreadFields()` 8 throughout, under TRS and after its save too | where kept values live; written whatever the type (fourth review; was 8 / 0 / 8) | F, I |
 | `test_scene_io` `testOtherVersion` | `unread()` 3 / ≤ 2 / 1 / 2 / 2 → `unreadFields()` 3 / 0 / 1 / 2 / 2 | the round trip leaves nothing over | F, I |
-| `test_scene_io` `testUnread` | 5 kept, 5 after a change of type and back; target users 0 while the type is another | 5 and 5; users 1 throughout | I |
+| `test_scene_io` `testUnread` | 5 kept, 5 after a change of type and back; target users 0 while the type is another | 5 throughout, written under the other type too; users 1 throughout | I (only once the fields are also written, which the fourth review's fix 1 made true; before it, a save under the other type failed) |
 | `test_scene_io` `testHostile` | no name left by an old payload | also none by fields that disagree with the record name | I |
 | `test_scene_formats` `testObjectFields` | 9 kept → 8, named | the input is fields now; a pointer field holds one reference | F |
 | `test_scene_formats` `testOldNullPointerField` → `testNullPointerField` | a null-pointer entry kept as Undefined → nothing kept, `parent` not set | an unset Optional pointer is absent in a schema | F |
-| `test_scene_formats` `testLittleOfAFile` | entries `#i` → field `channels` | numbered layout | F |
+| `test_scene_formats` (now `test_scene_object_versions`) `testLittleOfAFile` | entries `#i` → field `channels` | numbered layout | F |
 | `test_scene_formats` `testVersions`, no upgrade | `size` in `unread()` (plain) → kept whole in `unreadFields()` | an untouched field keeps its def and type | I |
 | `test_scene_formats` `testVersions`, copy writes channels | copy's 2 entries dropped → both kept | nothing is dropped by an edit | I |
 | `test_scene_formats` `testVersions`, this build's channels over a newer file | `unread()` empty → `scale` kept | as above; `extra` is the last one accepted | I |
 | `test_scene_formats` `testWriteDropsWaitingRefs` → `testWriteKeepsWaitingRefs` | entry and target dropped (users 0, a rescan) → kept (users 1, none) | as above | I |
 | `test_scene_formats` `testResolveRewritesRefs` | `unread()` 1 → 1 after a read, 0 and users 0 after `readObject` | the same in `unreadFields()` (2 → 2 → 1; the waiting `x` stays) | F |
-| `test_scene_formats` `testLoadCost` | 3,000 kept entries cost 1–8 × `sizeof(BlockEntry)` | charge, held and peak per field, names of 8–1,000 bytes | I |
+| `test_scene_formats` `testLoadCost` (now `test_scene_object_load_cost`) | 3,000 kept entries cost 1–8 × `sizeof(BlockEntry)` | charge, held and peak per field, names of 8–1,000 bytes, both record orders, an upper bound | I |
+| `test_scene_formats.cc` | one file → three (`_versions`, `_load_cost`) | the 35 KB rule | — |
 | `tests/CMakeLists.txt`, `tests/bench/CMakeLists.txt` | — | new tests and `bench_objects` | — |
