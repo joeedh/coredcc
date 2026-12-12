@@ -663,3 +663,92 @@ counts likewise; `testUnread` 5 in `unread()` → 5 in `unreadFields()`, and aft
 `unreadFields()`; `test_drive_assign`'s `testObject` 1/0/1 → the same in `unreadFields()`;
 `testObjectFields` 9 → 8 (above).
 
+
+### Third review (2026-12-12)
+
+The third review found four bugs and three objections, all but one in the second round's "refused value"
+machinery: a refused value written in its channel's place was dropped by saves, snapshots and undos, and
+const paths changed the object. **The machinery is removed, and objects follow master's rule.**
+
+**Removed:** `FileData::refused`, `Object::dropRefused`, `atDefault`, `ObjectWriteView`'s `inPlace_` (and
+its Typed `isSet` check), the refused scan in `readFrom` and in `resolveFile`, `ObjectReadView`'s taken bits
+(`takenLow`, `takenHigh`, `wasTaken`), the drop of waiting values in `writeChannels`, and
+`FieldMatches::internSweepAt` with its sweep.
+
+**The rule now:**
+- A write puts the kept fields first, in file order, each as it came; then the layout's own fields. Two
+  fields of one name in a record are legal.
+- A read takes, for each channel, the last field of its name whose stored value the channel accepts; a
+  taken field is consumed, and every other field is kept whole, whatever its kind.
+- Nothing drops a kept field: not an edit, a change of type, a save, a snapshot, a copy or an undo. Const
+  paths change nothing (`testConstPaths`).
+- When the type arrives, the channels consume what they accept; an absent field named like a channel is
+  consumed too (finding 3: the first re-save after the arrival is now the second).
+- An upgrade sees every kept field through `ChannelEntries`, as master offered them: plain ones as values,
+  the rest whole. What it leaves as it was stays kept whole, def and type intact; what it adds or rewrites
+  is `unread()`. `resolveFile(keepRefs)` is back: `read()` keeps no upgrade that changes references, and
+  `resolve()` reports one (`testResolveRewritesRefs`, master's expectations).
+
+**The other findings:**
+- 5: `unreadRefs` counts every reference the object reports (`forEachCell`), not only `unread()`'s.
+  `unread()` now never holds references (an upgrade can only set plain values), and kept fields are
+  reported whatever the type, so a change of type changes no reference.
+- 7: `UnreadFields::byteSize` counts its share of the kept schema and its intern key (twice the schema's
+  bytes, divided by its holders). An interned schema's entry goes with its last holder (a deleter), which
+  `testSchemaShare` pins. X9 (100,000 objects): with distinct kept sets, 3,577 bytes of litestl heap and
+  about 950 bytes of std heap per object, first save 1.68 s; with one set, nothing on litestl's heap and
+  about 300 bytes of std heap, 0.45 s. `UnreadFields`' 32 bytes cost nothing to an object with nothing
+  kept: it has no `FileData` (finding 8 made that true at load too).
+- 8: `ObjectLayouts::planFor` remembers the plans of the last four schemas (typed or numbered), with the
+  type's name and id; `readFrom` makes no `FileData` for an object that keeps nothing and canonicalizes
+  `transformType` only when it isn't the plan's.
+
+**Benchmark**, three runs of `bench.mjs objects` (medians, ms):
+
+| Row | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Objects: save / load | 535.87 / 340.87 | 540.18 / 347.52 | 534.23 / 341.56 |
+| Stand-in: save / load | 498.39 / 377.12 | 502.81 / 376.24 | 498.27 / 373.24 |
+| One value no channel takes | 550.66 / 391.14 | 555.90 / 387.65 | 549.16 / 388.53 |
+| A schema per object (20,000) | 323.73 / 198.85 | 257.46 / 187.67 | 263.05 / 191.14 |
+
+- The load is 8–10% faster than the stand-in (bar: ≤ 380 ms and ≤ stand-in + 1%). The save is 7–8% behind
+  it, as in the second review. Heap per object unchanged (2,537 / 3,465 / 2,612 / 6,199).
+
+**Planted faults**, each caught, the tree restored after each:
+- I1, the arrival consumes every plain field → `testNothingLostWaiting`.
+- I3, an absent channel field not consumed at the arrival → `testAbsentAtArrival`.
+- I4, a name scan per kept field → `testLinearRead` (1,095× for 32× the fields).
+- I5, a kept field charged only its bytes and name → `testLoadCost`.
+- Const paths, a write drops a kept pointer field → `testConstPaths` (and the audit).
+- Pointer/list, a channel write drops kept `scale` and `location` → `testKeptPointerAndList`.
+- Undo bytes, a channel write drops kept plain values (the second round's drop) → `testUndoBytes`. A fault
+  in `assign` was not caught: `ObjectChanges` undoes by writing channels, not by `assign`.
+- The upgrade, untouched fields not kept whole → `testNothingLostWaiting` (the Enum `tone`),
+  `testVersions`, `testResolveRewritesRefs`.
+- Finding 7, an intern entry outlives its schema → `testSchemaShare`.
+
+**Expectations against master**, every test file on master that this branch changes (`git diff
+master..HEAD -- tests/`). F: a consequence of the format; I: an improvement; L: a loss.
+
+| Test | Master → now | Why | |
+|---|---|---|---|
+| `test_library_v1` `checkFixture` | 4 objects live → placeholders (`MissingType`, version 1), issues 2 → 6 | old-form objects aren't read (the owner's decision) | L |
+| `test_library_v1` generator | file versions (2, 1) → (2, 2) | objects have a schema, which a version 1 reader can't open | F |
+| `test_drive_assign` `objectOfType` / `testObject` | `unread()` 1 / 0 / 1 → `unreadFields()` 1 / 0 / 1 | values of another type are kept fields | F |
+| `custom_io_doc.h`, `test_scene_custom_io`, `test_scene_custom_hostile` | `schemaCount` n → `kObjectSchemas` + n | objects add their layout's schema | F |
+| `io_doc.h` | `Fields` (entries) → `ObjectFields` (fields of a schema) | payloads have schemas | F |
+| `test_scene_io` `testMissingType` | `unread()` 8 → `unreadFields()` 8; copy, change of type and back the same | where kept values live | F |
+| `test_scene_io` `testOtherVersion` | `unread()` 3 / ≤ 2 / 1 / 2 / 2 → `unreadFields()` 3 / 0 / 1 / 2 / 2 | the round trip leaves nothing over | F, I |
+| `test_scene_io` `testUnread` | 5 kept, 5 after a change of type and back; target users 0 while the type is another | 5 and 5; users 1 throughout | I |
+| `test_scene_io` `testHostile` | no name left by an old payload | also none by fields that disagree with the record name | I |
+| `test_scene_formats` `testObjectFields` | 9 kept → 8, named | the input is fields now; a pointer field holds one reference | F |
+| `test_scene_formats` `testOldNullPointerField` → `testNullPointerField` | a null-pointer entry kept as Undefined → nothing kept, `parent` not set | an unset Optional pointer is absent in a schema | F |
+| `test_scene_formats` `testLittleOfAFile` | entries `#i` → field `channels` | numbered layout | F |
+| `test_scene_formats` `testVersions`, no upgrade | `size` in `unread()` (plain) → kept whole in `unreadFields()` | an untouched field keeps its def and type | I |
+| `test_scene_formats` `testVersions`, copy writes channels | copy's 2 entries dropped → both kept | nothing is dropped by an edit | I |
+| `test_scene_formats` `testVersions`, this build's channels over a newer file | `unread()` empty → `scale` kept | as above; `extra` is the last one accepted | I |
+| `test_scene_formats` `testWriteDropsWaitingRefs` → `testWriteKeepsWaitingRefs` | entry and target dropped (users 0, a rescan) → kept (users 1, none) | as above | I |
+| `test_scene_formats` `testResolveRewritesRefs` | `unread()` 1 → 1 after a read, 0 and users 0 after `readObject` | the same in `unreadFields()` (2 → 2 → 1; the waiting `x` stays) | F |
+| `test_scene_formats` `testLoadCost` | 3,000 kept entries cost 1–8 × `sizeof(BlockEntry)` | charge, held and peak per field, names of 8–1,000 bytes | I |
+| `tests/CMakeLists.txt`, `tests/bench/CMakeLists.txt` | — | new tests and `bench_objects` | — |

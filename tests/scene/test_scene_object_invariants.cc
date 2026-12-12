@@ -195,6 +195,38 @@ void testNothingLostWaiting()
   }
 }
 
+/* Fields the record left out, one named like a channel (`extra`) and one not: kept as
+ * left out while the object waits, and re-saved byte for byte. The type's arrival consumes
+ * the one of the channel, as a typed read does; the first re-save after it is the second. */
+void testAbsentAtArrival()
+{
+  IoDoc d;
+  ObjectFields f(d, typedRecord("io.type"));
+  f.field(PropertyDef::vecProp("extra", 3), PropValue())
+      .field(PropertyDef::floatProp("a0"), PropValue())
+      .value("transformType", PropValue::ofString("io.type"));
+  BlockHandle h;
+  must(readInto(d, kObjectType, f.payload(), &h));
+  test_assert(d.obj(h).unreadFields().size() == 2);
+  const Result<BlockPayload> w1 = writePayload(*d.lib, h);
+  must(w1.status());
+  BlockHandle h1;
+  must(readInto(d, kObjectType, *w1, &h1));
+  test_assert(same(writePayload(*d.lib, h1)->bytes, w1->bytes));
+  d.addEveryKind(0);
+  must(readObject(*d.lib, h).status());
+  test_assert(d.obj(h).unreadFields().size() == 1 &&
+              strcmp(d.obj(h).unreadFields()[0].name.c_str(), "a0") == 0);
+  const Result<BlockPayload> s1 = writePayload(*d.lib, h);
+  must(s1.status());
+  BlockHandle h2;
+  must(readInto(d, kObjectType, *s1, &h2));
+  const Result<BlockPayload> s2 = writePayload(*d.lib, h2);
+  must(s2.status());
+  test_assert(same(s2->bytes, s1->bytes) && sameSchema(s2->schema, s1->schema));
+  test_assert(d.obj(h2).unreadFields() == d.obj(h).unreadFields());
+}
+
 /* Save, snapshot, copy and readPayloadFields of objects with kept fields (a pointer among
  * them), typed and waiting, change neither the object nor the relations. */
 void testConstPaths()
@@ -384,6 +416,7 @@ int main()
 {
   testNothingLost();
   testNothingLostWaiting();
+  testAbsentAtArrival();
   testSameBytes();
   testConstPaths();
   testSchemaShare();
