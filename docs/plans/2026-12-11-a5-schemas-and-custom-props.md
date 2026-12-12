@@ -936,12 +936,18 @@ results section explains it. [docs/schemas.md](../schemas.md) describes what was
   - `KITS` names only types whose owner isn't `core`, so a file of core types has none and is byte for
     byte as before. A damaged `KITS` is an issue and the load goes on; a file's entry can't relabel a
     registered type ("F4 results").
+  - `KITS` starts with a layout byte (0) and holds sections, each a kind and a length; a section of a kind
+    this build doesn't know is kept and written back. F4's layout, without the byte, is skipped with an
+    issue ("Feature review fixes", A3).
+  - [docs/file-format.md](../file-format.md) gives the whole file byte for byte ("Feature review fixes", A5).
 - **§4.4, the carrier:** `BlockWriter::take` is a carrier too. `PayloadSchema` is made only by `of` and
   `read`. `BlockSnapshot::same` compares schemas by bytes. `Library::byteSize` and
   `BlockSnapshot::byteSize` count a schema as a pointer ("F1 results").
 - **§4.5, fields:**
   - An unread field is a `BlockEntry` of tag 0xFF whose value is Bool true; an unread entry from a payload
-    of entries is written as a field typed from its value, or under tag 0xFE ("F2 results").
+    of entries is written as a field typed from its value, or under tag 0xFE ("F2 results"). A provider
+    keeps them in an `UnreadFields`, which only lib/ fills ("Feature review fixes", C1).
+  - Tag 0xFE is in litestl's client range, 0xF0 to 0xFF ("Feature review fixes", A4).
   - A pointer's type is left out when it is the *writer's* target, which the schema names in the meta of
     the pointer struct's `type` field; a reader never fills it from its own def ("F2 results", "Review").
   - A pointer set to null is read as not set by any pointer def, and never goes to unread ("F2 results").
@@ -954,8 +960,13 @@ results section explains it. [docs/schemas.md](../schemas.md) describes what was
   - `FieldView` has `unset(i)` ("F3 results").
 - **§4.6, migration:**
   - Former names apply after the chain, so a type with migrators renames in a migrator ("F3 results").
-  - The gap rule: once a type has a migrator, every version needs one, and version 0 always is a gap
-    ("F3 results").
+  - The gap rule: once a type has a migrator, every version from its lowest migrator up needs one; an older
+    payload, version 0 included, enters the chain at the lowest. F3 had every version need one and version
+    0 always a gap ("F3 results", "Feature review fixes", B3).
+  - A migrator's input is read from the file alone, by the stored field types and defs, never by the
+    current layout ("Feature review fixes", B1).
+  - A type with migrators can't have former names: `fields()` fails with FailedPrecondition ("Feature
+    review fixes", B2).
   - `in.version()` answers the registered version only when a chain ran and the read succeeded ("F3
     results", review finding 4).
   - A field the chain didn't change keeps its stored bytes, type and rows; references are not "taken again
@@ -964,7 +975,10 @@ results section explains it. [docs/schemas.md](../schemas.md) describes what was
   `defValueFromBytes`. A newer build's def data is written back only when the caller hands it to
   `FieldLayout::make`'s `data` overload. `readFields` returns `FieldValues` (`fields`, `typed`, `names`)
   and reads into names of its own; TS also has `fieldDefs`, and `listPlaceholders` gives
-  `{entries, truncated}` ("F4 results", "Review").
+  `{entries, truncated}` ("F4 results", "Review"). `FieldValues::byField` joins `fieldDefs` by position
+  ("Feature review fixes", C6).
+  - Def data's spellings are UPPER_SNAKE (`FLOAT`, `COLOR_GAMMA`), a part is left out when it equals a
+    stated format constant, and `uiName` only when it equals the name ("Feature review fixes", A1, A2).
 - **§4.8, the datapath:** the flag is `SetPropertyFlags::MemberMayBeMissing` on `runSetProperty`; the
   Enum mark is a flag of `PropertyDef` (`itemsAtRunTime`), not of `EnumMeta`; `value` has `save`; the
   attachment has no `dataStruct`; detach posts `custom` through `AttachmentTypeInfo::affectsMembers`
@@ -979,6 +993,8 @@ results section explains it. [docs/schemas.md](../schemas.md) describes what was
     unread field holds ("U2 results", "Review"). A pointer definition is always Optional, has no default,
     and must name a target that a block's struct is ("U3 results").
   - No migrator and no former names: payload version 1, and a rename is saved as it is ("U2 results").
+  - `CustomProperties::def` and `find` return shared ownership of the definition; the add command's range
+    inputs are `hardMin` and `hardMax` ("Feature review fixes", C7, A2).
 
 ## F0 results
 
@@ -1870,7 +1886,7 @@ random ids; the per-object figures didn't).
 
 | §8 row | Bar | Measured now | Verdict | The owning stage reported |
 |---|---|---|---|---|
-| File bytes, 100,000 blocks of a 12-field type, raw and stored | below named entries, both | Stored 20,939,989 against 48,141,575 (-56.5%); raw 26,564,424 against 52,678,521 (-49.6%) | met | F2: 20,939,596 and 26,563,435. F4's meta made `SCHM` 393 bytes larger stored and 989 raw; per block unchanged. |
+| File bytes, 100,000 blocks of a 12-field type, raw and stored | below named entries, both | Stored 20,939,989 against 48,141,575 (-56.5%); raw 26,564,424 against 52,678,521 (-49.6%) | met | F2: 20,939,596 and 26,563,435. F4's meta made `SCHM` 393 bytes larger stored and 989 raw; per block unchanged. The feature review's fixes (below) write UI names: 20,940,101 and 26,564,693. |
 | Save and load of the same | no slower than named entries | Save: entries 884 ms (856-886), fields with a bag 780 (778-804), fields with a view 570 (568-578). Load: entries 1,711 (1,668-1,718), bag 1,665 (1,636-1,702), view 404 (398-406) | met: saves 12% and 36% faster; a load with a bag is level (3% faster, within the spread), with a view 4.2 times faster | F2: the same picture. F0's entries load of 4,466 ms was on a busy machine; F2 got 1.8 to 2.0 s, now 1.7 s. |
 | A load by a build whose defs differ in a UI name (`matchFields`) | reported | Bag 1,782 ms (1,755-1,819): 7% over the bag's own load. View 401 ms (400-407): level with its own load. For comparison, a field renamed: bag 1,743 (1,667-1,765, +5%), view 414 (409-421, +2%) | reported | F2 measured only a renamed field (no `meta` then): at most 7% (bag) and 6% (view). Now measured as §8 words it. |
 | A snapshot of one such block | no larger | `BlockSnapshot::byteSize` 6,035 bytes against 6,311; per block of 1,000, 1,611 against 1,884; the chunk 207 against 480 | met | F2: the same bytes. |
@@ -2006,3 +2022,89 @@ whatever the owner decides.
   in "the \type field's meta"; `lib/io/format.h`'s layout comment doesn't list `KITS`;
   `lib/payload_migrators.h` and `lib/field_layout.h` send readers to values.md "In files" for what now lives
   in [schemas.md](../schemas.md).
+
+## Feature review fixes
+
+F5's feature review (2026-12-11) found the points below. They were fixed on branch `a5-review-fixes`, cut
+from master `512464f`, against litestl `1e467a4`. Each was confirmed first; each change of behaviour got a
+failing test first, and a planted fault afterwards.
+
+### What changed, by finding
+- **A1, def data's format constants.** `props/def_data.h` states every value a reader puts in for a
+  left-out part (`defdata::kHardMin` … `kMaxSize`, `kPrecision` 3 and `kIntPrecision` 0) and the access
+  bits as a format mapping of their own (`kAccessBits`), so a change of `PropertyDef`'s defaults or of
+  `PropAccess` no longer changes the file. `test_format_constants` pins each by value. `uiName` is left out
+  only when it equals the name; before, a UI name derived from the name was left out too, and a reader
+  derived it again.
+- **A2, spellings.** Def data's kind, subtype, unit and slider keys are UPPER_SNAKE (naming.md), in a table
+  of their own: `FLOAT`, `COLOR_GAMMA`, `FILE_PATH`, `STRUCT_VALUE`, `NUMBER` and so on, where F4 wrote
+  `Float`, `ColorGamma`. The custom-property add command's `min` and `max` inputs are `hardMin` and
+  `hardMax`.
+- **A3, `KITS` can grow.** The chunk starts with a layout byte (0) and holds sections, kinds ascending,
+  each a `u8` kind and a `u32` length. Kinds 0 and 1 are block and attachment types. A section of another
+  kind is kept in `FileKits` and written back unchanged. F4's layout (no layout byte) is skipped with an
+  issue and not written back.
+- **A4, tag spaces.** litestl PR #50 reserves field-type tags 0xF0 to 0xFF for clients
+  (`kFirstClientTag`, `kLastClientTag`). coredcc states its own `kEntryFieldTag` (0xFE) with a comment
+  naming the PR, so it builds against the current pin.
+- **A5, the format document.** [docs/file-format.md](../file-format.md) gives the file byte for byte
+  without citing code for meaning. Its hex dump is written by `test_file_format_doc`, which fails when the
+  bytes change. The three stale comments F5 listed are fixed.
+- **B1, a migrator's input depends only on the file.** The chain is shown each field as `readFields`
+  reads it, by the stored field type and def, never by the current layout; a field the chain leaves
+  unchanged reaches the type as a read without migration gives it. `payload_migrators.h` states what a
+  migrator sees per kind. `test_input_from_file_alone` checks every kind against `readPayloadFields`, and
+  that dropping, retyping or renumbering a field in the layout changes nothing a migrator sees.
+- **B2, former names with migrators.** `fields()` fails with FailedPrecondition, naming the field, when
+  the layout has former names and the type has migrators. `test_former_names_with_migrators`; the keep
+  tests that pinned the old order now expect the refusal.
+- **B3, the gap rule eases at the low end.** A payload older than the lowest migrator, version 0 included,
+  enters the chain at the lowest one; only a missing version above it is a gap. Tested with version 0, a
+  version a file states falsely, `in.version()`, the lowest migrator at the registered version minus 1, and
+  B2 with B3.
+- **C1, `UnreadFields`.** An opaque type in `lib/block_io.h` replaces `Vector<BlockEntry>` in `fields()`.
+  Only lib/ fills it (`detail::UnreadAccess`). Custom properties, the test app and the benchmark use it;
+  file bytes are unchanged. The loose end about a kept field after going back to `bag()` is explained in
+  schemas.md and pinned by `test_back_to_bag`. `BlockEntry`, `BlockPayload`, `PropertyBag` and
+  `PropertyDef` didn't grow.
+- **C2.** `BlockWriter::setSchema` is private, reached through `detail::PayloadAccess::setSchema`.
+- **C3.** `FieldView::owner()` returns null by default.
+- **C4.** `PayloadKind` (`lib/payload_kind.h`: Block, Attachment) replaces `FileTypeKind`, and
+  `TypeNameKind` where only payload kinds make sense (`PayloadMigrators`, `FileKits`, `kitOfType`).
+- **C5.** The field helpers are `coredcc::fieldedit::setField`, `removeField` and `renameField`. forgedcc
+  has its own `renderkit::detail::setField` and no `fieldedit`: no collision.
+- **C6.** `FieldValues::byField` (TS `byField`) has one `{value, typed}` per field of the schema, so it
+  joins `fieldDefs` by position; tested with a name stored twice.
+- **C7.** `CustomProperties::def` and `find` return `std::shared_ptr<const PropertyDef>` sharing the set.
+- **C8.** C++ `withKit` is `annotateWithKit`; `CustomProperties::count` is `propertyCount`;
+  `liveDefinitionSets` is `liveDefinitionSetCount`; `laterType` and `namedEntry` are `isLaterType` and
+  `isNamedEntry` (C++, JSON and TS). The doc comment of `custom_properties.h` says `target` is needed for a
+  single POINTER too.
+- **D.** schemas.md, custom-properties.md (which cites no internals now), embedding.md and debugging.md
+  follow the above. schemas.md's walkthroughs are each a test in `test_schema_walkthroughs.cc`.
+
+### Measured again
+`node tools/bench.mjs files`, three runs, native-clang RelWithDebInfo, at `b06ddbb`:
+- **`SCHM` of the 12-field type:** 751 bytes stored and 1,504 raw, against F5's 639 and 1,235. The UI
+  names are now written (A1): 112 bytes stored and 269 raw for 12 fields. The whole file: 20,940,101 stored
+  and 26,564,693 raw. Per block nothing changed (payload 145 bytes, record 104).
+- **Times** didn't move beyond F5's spread: a save with a bag 770 ms (762-778), with a view 563 (562-566);
+  a load with a bag 1,674 (1,668-1,682), with a view 401 (398-405); the UI-name read with a bag 1,803
+  (1,766-1,811), with a view 398 (397-403).
+
+### Planted faults
+Each was planted after its commit, one at a time, and reverted; `git status` was clean after each.
+
+| Item | Fault | Caught by |
+|---|---|---|
+| A1 | the writer derives a left-out `uiName`; the reader doesn't fill it; Optional as bit 16; the reader takes the builder's precision | `test_props_def_data` |
+| A2 | kind key `Float` | `test_props_def_data` |
+| A3 | kept sections not written; layout byte ignored; kept section not charged; `clear` keeps sections; trailing bytes in a section accepted | `test_lib_kits_chunk` |
+| B1 | no file-only view; an unchanged field given the chain's value | `test_lib_fields_migrate_keep` |
+| B2 | no check | `test_lib_fields_migrate_keep`, `test_lib_fields_migrate` |
+| B3 | no easing; no gap check | `test_lib_fields_migrate`, `_hostile` |
+| C1 | `==` ignores the kept bytes; `forEachCell` visits nothing | `test_lib_fields_unread` (first missed, test strengthened), `test_lib_fields` |
+| C3 | `owner()` returns the view | `test_lib_fields` |
+| C6 | `byField` not filled | `test_lib_read_fields` |
+| C7 | a non-owning `shared_ptr` from `def`, then from `find` | missed at first; with `use_count` checks added, `test_scene_custom` |
+| A5 | a byte of the dump changed | `test_file_format_doc` |
