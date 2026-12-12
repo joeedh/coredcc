@@ -34,7 +34,7 @@ void readWith(FldWorld &w,
   r.f.bag = bagOf(layout);
   BlockReader in(w.lib, p);
   if (chain) {
-    detail::PayloadAccess::setSubject(in, TypeNameKind::Block, kFld, 2);
+    detail::PayloadAccess::setSubject(in, PayloadKind::Block, kFld, 2);
   }
   if (target == Shape::View) {
     FldView view(r.f);
@@ -141,7 +141,7 @@ static void test_same_as_unmigrated()
 {
   FldWorld w(everyKind(), 2);
   test_assert(
-      w.rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "test.Fld", 1, kSame).ok());
+      w.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", 1, kSame).ok());
   const BlockHandle a = w.doc(1, "a");
   const BlockHandle b = w.doc(2, "b");
   const BlockHandle h = w.make("h");
@@ -207,7 +207,7 @@ static void test_null_after_former_name()
 {
   FldWorld w(everyKind(), 2);
   test_assert(
-      w.rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "test.Fld", 1, kSame).ok());
+      w.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", 1, kSame).ok());
   const BlockHandle a = w.doc(1, "a");
   const FieldLayout layout = needLayout(w.rt);
   Vector<BlockEntry> e;
@@ -249,7 +249,7 @@ static void test_earlier_dropped()
 {
   FldWorld w(everyKind(), 2);
   test_assert(
-      w.rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "test.Fld", 1, kSame).ok());
+      w.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", 1, kSame).ok());
   const BlockHandle a = w.doc(1, "a");
   const BlockId ida = w.id(a);
   Vector<BlockEntry> e;
@@ -279,14 +279,14 @@ static void test_changed_keeps_kinds()
   const BlockHandle a = w.doc(1, "a");
   const BlockHandle b = w.doc(2, "b");
   test_assert(w.rt.ext<PayloadMigrators>()
-                  .add(TypeNameKind::Block,
+                  .add(PayloadKind::Block,
                        "test.Fld",
                        1,
                        [&](PropValue &f, const Library &) {
                          const std::optional<PropValue> v = f.field("watch");
-                         CDCC_TRY(v ? setField(f, "watch", list({*v})) : Status());
+                         CDCC_TRY(v ? fieldedit::setField(f, "watch", list({*v})) : Status());
                          const std::optional<PropValue> two = f.field("two");
-                         return two ? setField(f,
+                         return two ? fieldedit::setField(f,
                                                "two",
                                                list({two->listItem(0),
                                                      two->listItem(1),
@@ -328,7 +328,7 @@ static void test_version()
     FldWorld w(everyKind(), 2);
     if (withMigrators) {
       test_assert(w.rt.ext<PayloadMigrators>()
-                      .add(TypeNameKind::Block, "test.Fld", 1, kSame)
+                      .add(PayloadKind::Block, "test.Fld", 1, kSame)
                       .ok());
     }
     Vector<BlockEntry> e;
@@ -339,7 +339,7 @@ static void test_version()
   }
   FldWorld w(everyKind(), 2);
   test_assert(w.rt.ext<PayloadMigrators>()
-                  .add(TypeNameKind::Block,
+                  .add(PayloadKind::Block,
                        "test.Fld",
                        1,
                        [](PropValue &, const Library &) {
@@ -366,18 +366,18 @@ static void test_former_name_and_chain()
       w.fld.layout.formerly("b", "a");
     }
     PayloadMigrators &m = w.rt.ext<PayloadMigrators>();
-    test_assert(m.add(TypeNameKind::Block,
+    test_assert(m.add(PayloadKind::Block,
                       "test.Fld",
                       1,
                       [inMigrator](PropValue &f, const Library &) {
-                        return inMigrator ? renameField(f, "a", "b") : Status();
+                        return inMigrator ? fieldedit::renameField(f, "a", "b") : Status();
                       })
                     .ok());
     test_assert(
-        m.add(TypeNameKind::Block, "test.Fld", 2, [](PropValue &f, const Library &) {
+        m.add(PayloadKind::Block, "test.Fld", 2, [](PropValue &f, const Library &) {
            const std::optional<PropValue> b = f.field("b");
            const std::optional<double> x = b ? b->tryFloat() : std::nullopt;
-           return x ? setField(f, "b", PropValue::ofFloat(*x * 2)) : Status();
+           return x ? fieldedit::setField(f, "b", PropValue::ofFloat(*x * 2)) : Status();
          }).ok());
     Vector<BlockEntry> e;
     e.append(entryOf("a", PropValue::ofFloat(1)));
@@ -417,7 +417,7 @@ static void test_name_twice()
   PropValue seen;
   std::unique_ptr<FldWorld> w = loadInto(o->save(), defsV2(), 2, [&](FldWorld &x) {
     test_assert(x.rt.ext<PayloadMigrators>()
-                    .add(TypeNameKind::Block,
+                    .add(PayloadKind::Block,
                          "test.Fld",
                          1,
                          [&](PropValue &f, const Library &l) {
@@ -448,7 +448,7 @@ static void test_name_twice()
     Log elog;
     PropValue eseen;
     test_assert(e.rt.ext<PayloadMigrators>()
-                    .add(TypeNameKind::Block,
+                    .add(PayloadKind::Block,
                          "test.Fld",
                          1,
                          [&](PropValue &f, const Library &l) {
@@ -492,7 +492,7 @@ static void test_nulled_pointer()
             [&](FldWorld &x) {
               if (migrate) {
                 test_assert(x.rt.ext<PayloadMigrators>()
-                                .add(TypeNameKind::Block, "test.Fld", 1, m12(log))
+                                .add(PayloadKind::Block, "test.Fld", 1, m12(log))
                                 .ok());
               }
             },
@@ -548,7 +548,7 @@ static void test_input_from_file_alone()
   for (int which = 0; which < 4; which++) {
     std::unique_ptr<FldWorld> w = loadInto(file, layout(which), 2, [&](FldWorld &x) {
       test_assert(x.rt.ext<PayloadMigrators>()
-                      .add(TypeNameKind::Block, "test.Fld", 1, [&](PropValue &f, const Library &) {
+                      .add(PayloadKind::Block, "test.Fld", 1, [&](PropValue &f, const Library &) {
                         seen.append(f);
                         return Status();
                       })
@@ -583,7 +583,7 @@ static void test_input_from_file_alone()
   test_assert(fv.ok());
   PropValue got;
   test_assert(e.rt.ext<PayloadMigrators>()
-                  .add(TypeNameKind::Block, "test.Fld", 1, [&](PropValue &f, const Library &) {
+                  .add(PayloadKind::Block, "test.Fld", 1, [&](PropValue &f, const Library &) {
                     got = f;
                     return Status();
                   })

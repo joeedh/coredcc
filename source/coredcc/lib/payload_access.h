@@ -24,7 +24,7 @@ struct PayloadAccess {
   }
   /** What the reader reads for (plan A5 §4.6): the kind and type, and the version the type
    * registered. BlockReader::fields then runs the type's migrators. */
-  static void setSubject(BlockReader &in, TypeNameKind kind, TypeId type, uint32_t version)
+  static void setSubject(BlockReader &in, PayloadKind kind, TypeId type, uint32_t version)
   {
     in.subjectKind_ = kind;
     in.subjectType_ = type;
@@ -34,6 +34,12 @@ struct PayloadAccess {
   static const BytesReader &bytes(const BlockReader &in)
   {
     return in.bytes_;
+  }
+  /** BlockWriter::setSchema: a payload with a schema that fields() didn't write, which
+   * only a test makes (one whose bytes don't fit it, say). */
+  static void setSchema(BlockWriter &out, std::shared_ptr<const PayloadSchema> schema)
+  {
+    out.setSchema(std::move(schema));
   }
   static void *data(const BlockCopy &copy)
   {

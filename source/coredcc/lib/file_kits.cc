@@ -11,13 +11,13 @@
 
 namespace coredcc {
 
-const KitNeed *FileKits::find(FileTypeKind kind, std::string_view type) const
+const KitNeed *FileKits::find(PayloadKind kind, std::string_view type) const
 {
   const auto at = byType_.find({uint8_t(kind), std::string(type)});
   return at == byType_.end() ? nullptr : &at->second;
 }
 
-void FileKits::note(FileTypeKind kind,
+void FileKits::note(PayloadKind kind,
                     std::string_view type,
                     std::string_view kit,
                     uint32_t version)
@@ -50,10 +50,10 @@ void FileKits::keepSection(uint8_t kind, std::span<const uint8_t> bytes)
   }
 }
 
-static bool typeRegistered(const Runtime &rt, FileTypeKind kind, std::string_view type)
+static bool typeRegistered(const Runtime &rt, PayloadKind kind, std::string_view type)
 {
   const TypeId id = detail::typeNamed(type);
-  if (kind == FileTypeKind::Block) {
+  if (kind == PayloadKind::Block) {
     const BlockTypeRegistry *types = rt.findExt<BlockTypeRegistry>();
     return types && types->find(id);
   }
@@ -62,15 +62,15 @@ static bool typeRegistered(const Runtime &rt, FileTypeKind kind, std::string_vie
 }
 
 /* The kit that registered `type` here, or null for none or core. */
-static const Kit *ownerOf(const Runtime &rt, FileTypeKind kind, std::string_view type)
+static const Kit *ownerOf(const Runtime &rt, PayloadKind kind, std::string_view type)
 {
   const KitRegistry &kits = rt.kits();
-  const Kit *owner = kind == FileTypeKind::Block ? kits.ownerOf<BlockTypeRegistry>(type)
+  const Kit *owner = kind == PayloadKind::Block ? kits.ownerOf<BlockTypeRegistry>(type)
                                                  : kits.ownerOf<AttachmentTypeRegistry>(type);
   return owner == kits.core() ? nullptr : owner;
 }
 
-const KitNeed *fileKitOf(const Library &lib, FileTypeKind kind, std::string_view type)
+const KitNeed *fileKitOf(const Library &lib, PayloadKind kind, std::string_view type)
 {
   const KitNeed *need = lib.fileKits().find(kind, type);
   if (!need || !typeRegistered(lib.runtime(), kind, type)) {
@@ -80,7 +80,7 @@ const KitNeed *fileKitOf(const Library &lib, FileTypeKind kind, std::string_view
   return owner && std::string_view(owner->name().c_str()) == need->kit.c_str() ? need : nullptr;
 }
 
-bool kitOfType(const Library &lib, FileTypeKind kind, std::string_view type, KitNeed &out)
+bool kitOfType(const Library &lib, PayloadKind kind, std::string_view type, KitNeed &out)
 {
   if (typeRegistered(lib.runtime(), kind, type)) {
     const Kit *owner = ownerOf(lib.runtime(), kind, type);
@@ -98,7 +98,7 @@ bool kitOfType(const Library &lib, FileTypeKind kind, std::string_view type, Kit
   return false;
 }
 
-Status withKit(const Library &lib, FileTypeKind kind, std::string_view type, Status why)
+Status annotateWithKit(const Library &lib, PayloadKind kind, std::string_view type, Status why)
 {
   const KitNeed *need = fileKitOf(lib, kind, type);
   if (!need || why.ok()) {

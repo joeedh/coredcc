@@ -1,4 +1,4 @@
-﻿/* Custom properties that hold pointers, in files (A5 plan, stage U3, §4.9 and §5): saved and
+/* Custom properties that hold pointers, in files (A5 plan, stage U3, §4.9 and §5): saved and
  * loaded with their rows, the target struct written by name; appended into another library;
  * a snapshot restored; a build before U3 keeps them unread and writes them back, and this
  * build reads what it wrote; hostile payloads: fewer or more rows than the pointers, a row
@@ -289,7 +289,7 @@ static void test_older_reader()
   older.rt.ext<custom::DefSets>().readPointers(false);
   Loaded l(older, file);
   const BlockHandle o = l.byName("O"), t = l.byName("T");
-  test_assert(CustomProperties::count(l.lib, o) == 1 && unreadCount(l.lib, o) == 1);
+  test_assert(CustomProperties::propertyCount(l.lib, o) == 1 && unreadCount(l.lib, o) == 1);
   test_assert(CustomProperties::find(l.lib, o, "xs") == nullptr);
   test_assert(usersFrom(l.lib, t, o) == 1); /* the unread rows are references */
   must(setValue(l.ctx, customAt("O", "n"), PropValue::ofInt(4)));
@@ -298,7 +298,7 @@ static void test_older_reader()
   PointerDoc newer;
   Loaded m(newer, back);
   const BlockHandle o2 = m.byName("O");
-  test_assert(CustomProperties::count(m.lib, o2) == 2 && unreadCount(m.lib, o2) == 0);
+  test_assert(CustomProperties::propertyCount(m.lib, o2) == 2 && unreadCount(m.lib, o2) == 0);
   test_assert(getValue(m.ctx, kXs).value() ==
               PropValue::ofList({detail::pointerTo(m.lib, m.byName("T")), detail::pointerTo(m.lib, m.byName("U"))}));
   test_assert(CustomProperties::stored(m.lib, o2, "n") == PropValue::ofInt(4));
@@ -324,7 +324,7 @@ static void test_unknown_target()
   must(l.status);
   const BlockHandle o = l.byName("O");
   l.healthy("O");
-  const PropertyDef *def = CustomProperties::find(l.lib, o, "xs");
+  const std::shared_ptr<const PropertyDef> def = CustomProperties::find(l.lib, o, "xs");
   test_assert(def && custom::pointerTarget(*def) == StructId::of("acme.Thing"));
   test_assert(getValue(l.ctx, kXs).value() == PropValue::ofList({PropValue()}));
   test_assert(!setValue(l.ctx, kXs, PropValue::ofList({detail::pointerTo(l.lib, l.byName("T"))})).ok());
@@ -332,7 +332,7 @@ static void test_unknown_target()
   /* Saved again: the target's name, which the Runtime doesn't know, is written back. */
   Any again(d, save(l.lib));
   must(again.status);
-  const PropertyDef *back = CustomProperties::find(again.lib, again.byName("O"), "xs");
+  const std::shared_ptr<const PropertyDef> back = CustomProperties::find(again.lib, again.byName("O"), "xs");
   test_assert(back && custom::pointerTarget(*back) == StructId::of("acme.Thing"));
   test_assert(same(save(again.lib), save(l.lib)));
   /* The definition commands work beside it, and its cell stays a reference. */

@@ -78,8 +78,8 @@ std::vector<KindCase> everyKind()
 std::string describe(Context &ctx, const Library &lib, BlockHandle h, const char *object)
 {
   std::string out;
-  for (int i = 0; i < CustomProperties::count(lib, h); i++) {
-    const PropertyDef *def = CustomProperties::def(lib, h, i);
+  for (int i = 0; i < CustomProperties::propertyCount(lib, h); i++) {
+    const std::shared_ptr<const PropertyDef> def = CustomProperties::def(lib, h, i);
     const std::string name = def->apiName().c_str();
     Result<PropValue> v = getValue(ctx, customAt(object, name));
     out += name + "=" + (v.ok() ? v->toString() : std::string("!")) + "|" +
@@ -116,7 +116,7 @@ static void test_every_kind()
       fprintf(stderr, "was %s\nnow %s\n", was.c_str(), now.c_str());
     }
     test_assert(now == was);
-    for (int i = 0; i < CustomProperties::count(*d.lib, d.o); i++) {
+    for (int i = 0; i < CustomProperties::propertyCount(*d.lib, d.o); i++) {
       test_assert(CustomProperties::def(l.lib, o, i)->sameAs(*CustomProperties::def(*d.lib, d.o, i)));
     }
     /* Equal libraries, equal bytes. */
@@ -347,7 +347,7 @@ static void test_live_sets_after_edits()
   const int inUse = (d.lib->hasAttachment(d.o, kCustomType) ? 1 : 0) +
                     (d.lib->hasAttachment(p, kCustomType) ? 1 : 0) -
                     (CustomProperties::shareDefinitions(*d.lib, d.o, p) ? 1 : 0);
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == inUse);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == inUse);
   int live = 0;
   for (const std::weak_ptr<const PayloadSchema> &s : seen) {
     live += s.expired() ? 0 : 1;

@@ -198,10 +198,12 @@ public:
    * gets set() with Undefined.)
    */
   virtual void unset(int i) = 0;
-  /** What a dynamic def's hook gets as its owner. */
+  /** What a dynamic def's hook gets as its owner: the object the fields are of, as a bag's
+   * owner is. Null by default, which a hook must take (it gets null for a def it resolves
+   * with no owner too); a view of a type with dynamic defs returns its object. */
   virtual const void *owner() const
   {
-    return this;
+    return nullptr;
   }
 
 protected:

@@ -145,7 +145,7 @@ static void test_unread_fields()
   Loaded l(d, file);
   const BlockHandle o = l.byName("O");
   custom::Data *data = customData(l.lib, o);
-  test_assert(data && CustomProperties::count(l.lib, o) == 1);
+  test_assert(data && CustomProperties::propertyCount(l.lib, o) == 1);
   test_assert(CustomProperties::stored(l.lib, o, "a") == PropValue::ofFloat(2.5));
   const std::vector<std::string> names = unreadNames(data);
   test_assert((names == std::vector<std::string>{"gone", "mixed", "s", "e", "p"}));
@@ -174,10 +174,10 @@ static void test_unread_fields()
   must(CustomProperties::add(again.lib, o2, PropertyDef::intProp("b")));
   must(CustomProperties::remove(again.lib, o2, "a"));
   must(CustomProperties::remove(again.lib, o2, "b"));
-  test_assert(again.lib.hasAttachment(o2, kCustomType) && CustomProperties::count(again.lib, o2) == 0);
+  test_assert(again.lib.hasAttachment(o2, kCustomType) && CustomProperties::propertyCount(again.lib, o2) == 0);
   Loaded third(d, save(again.lib));
   test_assert(sameEntries(kept, *customData(third.lib, third.byName("O"))->unread));
-  test_assert(CustomProperties::count(third.lib, third.byName("O")) == 0);
+  test_assert(CustomProperties::propertyCount(third.lib, third.byName("O")) == 0);
   /* A duplicate of a block with only unread fields keeps them. */
   const BlockHandle only = third.byName("O");
   Result<IdMap> dup = duplicateBlocks(third.lib, std::span<const BlockHandle>(&only, 1));
@@ -217,14 +217,14 @@ static void test_commands_beside_unread()
   d.ctx->setScene(d.lib->find(r->ids.find(src.idOf(src.scene))));
   const std::string name = d.lib->get(o)->name().c_str();
   d.ok(kRemoveCustomPropertyCommand, {{"block", d.ptr(o)}, {"name", text("a")}});
-  test_assert(d.lib->hasAttachment(o, kCustomType) && CustomProperties::count(*d.lib, o) == 0);
+  test_assert(d.lib->hasAttachment(o, kCustomType) && CustomProperties::propertyCount(*d.lib, o) == 0);
   d.ok(kAddCustomPropertyCommand, {{"block", d.ptr(o)}, {"name", text("x")}, {"kind", text("INT")}});
   must(setValueUndo(*d.ctx, customAt(name.c_str(), "x"), PropValue::ofInt(4)));
   test_assert(CustomProperties::stored(*d.lib, o, "x") == PropValue::ofInt(4));
   test_assert(unreadNames(d.data(o)).size() == 5);
   d.undo();
   d.undo();
-  test_assert(d.lib->hasAttachment(o, kCustomType) && CustomProperties::count(*d.lib, o) == 0);
+  test_assert(d.lib->hasAttachment(o, kCustomType) && CustomProperties::propertyCount(*d.lib, o) == 0);
   d.undo();
   test_assert(CustomProperties::stored(*d.lib, o, "a") == PropValue::ofFloat(2.5));
   test_assert(unreadNames(d.data(o)).size() == 5);
@@ -238,11 +238,11 @@ static void test_newer_def_data()
   Result<PropValue> plain = defToValue(PropertyDef::floatProp("size").range(0, 10), d.rt);
   must(plain.status());
   PropValue newer = *plain;
-  must(setField(newer, "laterPart", PropValue::ofInt(3)));
+  must(fieldedit::setField(newer, "laterPart", PropValue::ofInt(3)));
   StableRef thing;
   thing.owner = OwnerKey::ofRuntime(0x1234);
   thing.type = StructId::of("acme.Thing"); /* a struct this Runtime doesn't know */
-  must(setField(newer, "laterRef", PropValue::ofPointer(thing)));
+  must(fieldedit::setField(newer, "laterRef", PropValue::ofPointer(thing)));
   bool ignored = false;
   Result<PropertyDef> size = defFromValue(newer, d.rt, nullptr, &ignored);
   must(size.status());
@@ -281,7 +281,7 @@ static void test_newer_def_data()
    * the other definition's data is still none. */
   must(CustomProperties::rename(again.lib, o2, "size", "sz"));
   PropValue renamedData = newer;
-  must(setField(renamedData, "name", text("sz")));
+  must(fieldedit::setField(renamedData, "name", text("sz")));
   test_assert(custom::setOf(again.lib, o2)->data[0] == renamedData);
   Loaded afterRename(d, save(again.lib));
   const custom::DefSetPtr kept = custom::setOf(afterRename.lib, afterRename.byName("O"));
@@ -322,13 +322,13 @@ static void test_unread_names_refused()
                                 {{"block", d.ptr(o)}, {"name", text("a")}, {"to", text(name)}})));
   }
   /* The refusals left nothing to undo: the undo is of the append. */
-  test_assert(CustomProperties::count(*d.lib, o) == 1 && unreadNames(d.data(o)).size() == 5);
+  test_assert(CustomProperties::propertyCount(*d.lib, o) == 1 && unreadNames(d.data(o)).size() == 5);
   const int steps = d.history->size();
   d.ok(kAddCustomPropertyCommand, {{"block", d.ptr(o)}, {"name", text("fresh")}, {"kind", text("INT")}});
   test_assert(d.history->size() == steps + 1);
   d.undo();
   d.redo();
-  test_assert(CustomProperties::count(*d.lib, o) == 2 && unreadNames(d.data(o)).size() == 5);
+  test_assert(CustomProperties::propertyCount(*d.lib, o) == 2 && unreadNames(d.data(o)).size() == 5);
   /* Saved and loaded, each unread field is as the newer build wrote it. */
   Loaded l(d, save(*d.lib));
   const custom::Data *data = customData(l.lib, l.lib.find(d.idOf(o)));
@@ -412,8 +412,8 @@ static void test_two_fields_one_name()
     const BlockHandle o = l.byName("O");
     const custom::Data *data = customData(l.lib, o);
     const int unread = data && data->unread ? int(data->unread->size()) : 0;
-    const int count = CustomProperties::count(l.lib, o);
-    const PropertyDef *def = CustomProperties::find(l.lib, o, "x");
+    const int count = CustomProperties::propertyCount(l.lib, o);
+    const std::shared_ptr<const PropertyDef> def = CustomProperties::find(l.lib, o, "x");
     const bool ok = data && count == c.count && unread == c.unread &&
                     (count == 0 || (def && strcmp(def->uiName().c_str(), c.defUi) == 0 &&
                                     CustomProperties::stored(l.lib, o, "x") == c.value));
@@ -425,7 +425,7 @@ static void test_two_fields_one_name()
     test_assert(ok);
     /* Saved again, it reads the same. */
     Loaded again(d, save(l.lib));
-    test_assert(CustomProperties::count(again.lib, again.byName("O")) == c.count);
+    test_assert(CustomProperties::propertyCount(again.lib, again.byName("O")) == c.count);
   }
 }
 
@@ -454,7 +454,7 @@ static void test_opaque_refused()
   for (const char *name : {"N", "D"}) {
     const BlockHandle h = l.byName(name);
     test_assert(l.lib.hasAttachment(h, kCustomType) && !customData(l.lib, h));
-    test_assert(CustomProperties::count(l.lib, h) == 0);
+    test_assert(CustomProperties::propertyCount(l.lib, h) == 0);
     for (const Status &s : {CustomProperties::add(l.lib, h, PropertyDef::intProp("y")),
                             CustomProperties::remove(l.lib, h, "x"),
                             CustomProperties::rename(l.lib, h, "x", "z")})

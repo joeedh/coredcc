@@ -45,10 +45,10 @@ struct FieldDefInfo {
   bool ignored = false;
   /** The field's type is of a later build's (a tag litestl skips): readFields leaves its
    * value out. Its def isn't checked against the type. */
-  bool laterType = false;
+  bool isLaterType = false;
   /** The field holds a named entry kept whole (an entry this build or the writer couldn't
    * type, lib/field_map.h kEntryFieldTag): readFields leaves its value out. */
-  bool namedEntry = false;
+  bool isNamedEntry = false;
   /**
    * The names of the def's targets that the Runtime doesn't know, by id (StructId's domain):
    * one table for all the fields of one call, null when the call gave none. The Library and

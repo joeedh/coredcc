@@ -175,9 +175,9 @@ export interface FieldDef {
   /** The def had parts this build doesn't know. */
   ignored: boolean
   /** Of a type a later build wrote: readFields leaves its value out. */
-  laterType: boolean
+  isLaterType: boolean
   /** A named entry kept whole (one the writer couldn't type): readFields leaves its value out. */
-  namedEntry: boolean
+  isNamedEntry: boolean
 }
 /** The defs of a block's payload's fields, as its file carries them. */
 export function fieldDefs(ctx: Context, block: string, attachment = ''): FieldDef[] {

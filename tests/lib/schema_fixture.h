@@ -2,13 +2,14 @@
 
 /* For the tests of payloads with a schema (plan A5, stage F1): a block type, test.Rec, and
  * an attachment type, test.RecTag, whose providers give their payload the schema their
- * data holds (BlockWriter::setSchema) and take it back on a read (BlockReader::schema).
+ * data holds (PayloadAccess::setSchema) and take it back on a read (BlockReader::schema).
  * The bytes are a number and a reference, whatever the schema says: nothing checks them
  * against it before stage F2. Both have assign, so block snapshots restore them. */
 
 #include "coredcc/base/iface/registry.h"
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/payload_access.h"
 #include "coredcc/lib/payload_schema.h"
 #include "coredcc/lib/provider.h"
 #include "coredcc/lib/registry.h"
@@ -53,7 +54,7 @@ template<bool Rekey> struct RecProviderT {
   Status serialize(const Datablock &b, BlockWriter &out) const
   {
     const Rec &r = *static_cast<const Rec *>(b.clientData());
-    out.setSchema(r.schema);
+    detail::PayloadAccess::setSchema(out, r.schema);
     out.bytes().i64(r.value);
     out.ref(r.link);
     return Status();
@@ -120,7 +121,7 @@ struct RecTagProvider {
   Status serialize(const Datablock &, const void *data, BlockWriter &out) const
   {
     const RecTag &t = *static_cast<const RecTag *>(data);
-    out.setSchema(t.schema);
+    detail::PayloadAccess::setSchema(out, t.schema);
     out.bytes().i64(t.n);
     out.ref(t.about);
     return Status();

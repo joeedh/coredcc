@@ -133,7 +133,7 @@ public:
    * those fields and then the layout's.
    *
    * It is the payload's only content: Internal if the provider also calls bytes(), ref(),
-   * entries(), bag(), setSchema() or fields() again. Which block a pointer is into comes from
+   * entries(), bag() or fields() again. Which block a pointer is into comes from
    * `refs`, as for bag(). C++ only.
    */
   void fields(const FieldLayout &layout,
@@ -145,11 +145,13 @@ public:
               const FieldView &view,
               std::span<const BlockEntry> unread = {});
 
+private:
+  friend struct detail::PayloadAccess;
   /**
    * Gives the payload a schema (lib/payload_schema.h); null, the default, for none. The
    * library keeps it with the payload and stores it in files. Nothing checks the bytes
-   * against it: fields() is how a provider writes a payload that matches its schema.
-   * C++ only.
+   * against it, so a provider doesn't call it: fields() is how a provider writes a payload
+   * that matches its schema. Tests reach it through PayloadAccess::setSchema.
    */
   void setSchema(std::shared_ptr<const PayloadSchema> schema)
   {
@@ -161,11 +163,12 @@ public:
     schema_ = std::move(schema);
   }
 
+
+public:
   /** Opaque. */
   static const litestl::binding::types::Struct<BlockWriter> *defineBindings();
 
 private:
-  friend struct detail::PayloadAccess;
   Result<BlockPayload> take(uint32_t version);
   void writeEntry(const BlockEntry &e);
   /** fields() of either form; `bag` is null for a view. */
@@ -201,7 +204,7 @@ public:
   {
     return migrated_ ? subjectVersion_ : payload_.version;
   }
-  /** The payload's schema (BlockWriter::setSchema), or null for none. C++ only. */
+  /** The payload's schema (fields() gives a payload one), or null for none. C++ only. */
   const std::shared_ptr<const PayloadSchema> &schema() const
   {
     return payload_.schema;
@@ -357,7 +360,7 @@ private:
   bool fieldsRead_ = false;
   bool migrated_ = false; /* fields() ran a chain of migrators and read its result */
   /** What the reader reads for (PayloadAccess::setSubject); version 0: not said. */
-  TypeNameKind subjectKind_ = TypeNameKind::Block;
+  PayloadKind subjectKind_ = PayloadKind::Block;
   uint32_t subjectVersion_ = 0;
   TypeId subjectType_;
 };

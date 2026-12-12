@@ -79,8 +79,8 @@ inline PayloadMigrators::Fn m12(Log &log)
       if (!x) {
         return Status::error(StatusCode::InvalidArgument, "rough isn't a number");
       }
-      CDCC_TRY(removeField(f, "rough"));
-      return setField(f, "roughness", PropValue::ofFloat(*x * 2));
+      CDCC_TRY(fieldedit::removeField(f, "rough"));
+      return fieldedit::setField(f, "roughness", PropValue::ofFloat(*x * 2));
     }
     return Status();
   };
@@ -90,12 +90,12 @@ inline PayloadMigrators::Fn m23(Log &log)
 {
   return [&log](PropValue &f, const Library &) {
     log.ran.append(2);
-    CDCC_TRY(renameField(f, "tgt", "owner"));
+    CDCC_TRY(fieldedit::renameField(f, "tgt", "owner"));
     if (const std::optional<PropValue> l = f.field("label")) {
       if (l->type() != PropValue::Type::String) {
         return Status::error(StatusCode::InvalidArgument, "label isn't a string");
       }
-      return setField(f, "chars", PropValue::ofInt(int64_t(l->asString().size())));
+      return fieldedit::setField(f, "chars", PropValue::ofInt(int64_t(l->asString().size())));
     }
     return Status();
   };
@@ -103,7 +103,7 @@ inline PayloadMigrators::Fn m23(Log &log)
 
 inline void addChain(Runtime &rt,
                      Log &log,
-                     TypeNameKind kind = TypeNameKind::Block,
+                     PayloadKind kind = PayloadKind::Block,
                      const char *type = "test.Fld")
 {
   PayloadMigrators &m = rt.ext<PayloadMigrators>();

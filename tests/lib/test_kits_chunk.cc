@@ -102,7 +102,7 @@ Loaded loadWithout(const Bytes &file)
   Loaded out;
   out.ok = w.load(file, &report).ok();
   out.issues = issueText(report.issues);
-  out.noted = w.lib.fileKits().find(FileTypeKind::Block, "test.Fld") != nullptr;
+  out.noted = w.lib.fileKits().find(PayloadKind::Block, "test.Fld") != nullptr;
   return out;
 }
 
@@ -120,7 +120,7 @@ void test_written()
   test_assert(readKits(in, budget, kits, kept).ok() && in.atEnd() && kept.size() == 0);
   test_assert(k->bytes[0] == kKitsLayout);
   test_assert(kits.size() == 1 && kits[0].kit == "acme" && kits[0].version == kAcmeVersion &&
-              kits[0].kind == FileTypeKind::Block && kits[0].type == "test.Fld");
+              kits[0].kind == PayloadKind::Block && kits[0].type == "test.Fld");
 
   /* A library of types without a kit, or core's: no KITS, as before stage F4. */
   KitWorld none(false);
@@ -218,23 +218,23 @@ void test_messages()
   KitWorld w(true, 1);
   LoadReport report;
   test_assert(w.load(file, &report).ok());
-  const Status why = withKit(w.lib, FileTypeKind::Block, "test.Fld",
+  const Status why = annotateWithKit(w.lib, PayloadKind::Block, "test.Fld",
                              Status::error(StatusCode::Unsupported, "it needs a newer build"));
   test_assert(has(why.message(), "from the kit 'acme', version 3, of which version 1 is loaded"));
   test_assert(why.code() == StatusCode::Unsupported);
-  test_assert(withKit(w.lib, FileTypeKind::Block, "test.Fld", Status()).ok());
-  test_assert(strcmp(withKit(w.lib, FileTypeKind::Block, "test.Other",
+  test_assert(annotateWithKit(w.lib, PayloadKind::Block, "test.Fld", Status()).ok());
+  test_assert(strcmp(annotateWithKit(w.lib, PayloadKind::Block, "test.Other",
                              Status::error(StatusCode::NotFound, "x"))
                          .message(),
                      "x") == 0);
   /* An attachment type a file names. */
   FileKits kits;
-  kits.note(FileTypeKind::Attachment, "acme.Tag", "acme", 2);
-  kits.note(FileTypeKind::Attachment, "acme.Tag", "acme", 1); /* an older file: kept at 2 */
-  test_assert(kits.find(FileTypeKind::Attachment, "acme.Tag")->version == 2);
-  test_assert(!kits.find(FileTypeKind::Block, "acme.Tag"));
-  kits.note(FileTypeKind::Attachment, "acme.Tag", "other", 1); /* another kit: replaced */
-  test_assert(kits.find(FileTypeKind::Attachment, "acme.Tag")->kit.c_str() == std::string_view("other"));
+  kits.note(PayloadKind::Attachment, "acme.Tag", "acme", 2);
+  kits.note(PayloadKind::Attachment, "acme.Tag", "acme", 1); /* an older file: kept at 2 */
+  test_assert(kits.find(PayloadKind::Attachment, "acme.Tag")->version == 2);
+  test_assert(!kits.find(PayloadKind::Block, "acme.Tag"));
+  kits.note(PayloadKind::Attachment, "acme.Tag", "other", 1); /* another kit: replaced */
+  test_assert(kits.find(PayloadKind::Attachment, "acme.Tag")->kit.c_str() == std::string_view("other"));
 }
 
 /* Saved again by a library that loaded the file without the kit: KITS again. */
@@ -312,18 +312,18 @@ void test_registered_types_keep_their_kit()
   LoadReport report;
   test_assert(w.load(evil, &report).ok());
   /* What the file said is kept, but used only for test.Fld. */
-  test_assert(w.lib.fileKits().find(FileTypeKind::Block, "test.Doc"));
-  test_assert(!fileKitOf(w.lib, FileTypeKind::Block, "test.Doc"));
-  test_assert(!fileKitOf(w.lib, FileTypeKind::Attachment, "test.Note"));
-  test_assert(fileKitOf(w.lib, FileTypeKind::Block, "test.Fld"));
+  test_assert(w.lib.fileKits().find(PayloadKind::Block, "test.Doc"));
+  test_assert(!fileKitOf(w.lib, PayloadKind::Block, "test.Doc"));
+  test_assert(!fileKitOf(w.lib, PayloadKind::Attachment, "test.Note"));
+  test_assert(fileKitOf(w.lib, PayloadKind::Block, "test.Fld"));
   KitNeed need;
-  test_assert(!kitOfType(w.lib, FileTypeKind::Block, "test.Doc", need));
-  test_assert(!kitOfType(w.lib, FileTypeKind::Attachment, "test.Note", need));
-  test_assert(kitOfType(w.lib, FileTypeKind::Block, "test.Fld", need) && std::string_view(need.kit.c_str()) == "evil");
+  test_assert(!kitOfType(w.lib, PayloadKind::Block, "test.Doc", need));
+  test_assert(!kitOfType(w.lib, PayloadKind::Attachment, "test.Note", need));
+  test_assert(kitOfType(w.lib, PayloadKind::Block, "test.Fld", need) && std::string_view(need.kit.c_str()) == "evil");
   const Status why = Status::error(StatusCode::NotFound, "x");
-  test_assert(strcmp(withKit(w.lib, FileTypeKind::Block, "test.Doc", why).message(), "x") == 0);
-  test_assert(strcmp(withKit(w.lib, FileTypeKind::Attachment, "test.Note", why).message(), "x") == 0);
-  test_assert(has(withKit(w.lib, FileTypeKind::Block, "test.Fld", why).message(), "'evil'"));
+  test_assert(strcmp(annotateWithKit(w.lib, PayloadKind::Block, "test.Doc", why).message(), "x") == 0);
+  test_assert(strcmp(annotateWithKit(w.lib, PayloadKind::Attachment, "test.Note", why).message(), "x") == 0);
+  test_assert(has(annotateWithKit(w.lib, PayloadKind::Block, "test.Fld", why).message(), "'evil'"));
   /* Saved again: no KITS, the same bytes as the file without it saved again. */
   CoreWorld v;
   test_assert(v.load(plain).ok());
@@ -334,9 +334,9 @@ void test_registered_types_keep_their_kit()
   /* A type a kit registers: that kit, whatever the file says. */
   KitWorld k;
   test_assert(k.load(withKits(plain, evilKits())).ok());
-  test_assert(kitOfType(k.lib, FileTypeKind::Block, "test.Fld", need) && std::string_view(need.kit.c_str()) == "acme" &&
+  test_assert(kitOfType(k.lib, PayloadKind::Block, "test.Fld", need) && std::string_view(need.kit.c_str()) == "acme" &&
               need.version == kAcmeVersion);
-  test_assert(!fileKitOf(k.lib, FileTypeKind::Block, "test.Fld"));
+  test_assert(!fileKitOf(k.lib, PayloadKind::Block, "test.Fld"));
 }
 
 /* A type under two kits in one file: an issue, and the first kit kept. */
@@ -349,7 +349,7 @@ void test_type_under_two_kits()
   test_assert(w.load(withKits(savedWithKit(),
                               kitsBody({{"acme", 3, 0, "test.Fld"}, {"zeta", 5, 0, "test.Fld"}})))
                   .ok());
-  test_assert(w.lib.fileKits().find(FileTypeKind::Block, "test.Fld")->kit.c_str() == std::string_view("acme"));
+  test_assert(w.lib.fileKits().find(PayloadKind::Block, "test.Fld")->kit.c_str() == std::string_view("acme"));
 }
 
 /* A reused library: an earlier file's kits don't stay. */
@@ -367,7 +367,7 @@ void test_cleared_on_load()
   test_assert(w.lib.size() == 0);
   test_assert(w.load(savedByCore()).ok());
   test_assert(w.lib.fileKits().size() == 0);
-  test_assert(!fileKitOf(w.lib, FileTypeKind::Block, "test.Fld"));
+  test_assert(!fileKitOf(w.lib, PayloadKind::Block, "test.Fld"));
 }
 
 /* A KITS chunk big enough to be compressed, with test.Fld among its types. */
@@ -441,7 +441,7 @@ void test_later_kind_kept()
     test_assert(w.lib.fileKits().keptSections().size() == 2);
     test_assert(w.lib.fileKits().keptSections()[0].kind == 7);
     if (!withKit) {
-      test_assert(w.lib.fileKits().find(FileTypeKind::Block, "test.Fld"));
+      test_assert(w.lib.fileKits().find(PayloadKind::Block, "test.Fld"));
     }
     FileBuilder again = split(w.save());
     FileBuilder::Chunk *k = chunkOf(again, kTagKits);

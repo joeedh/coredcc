@@ -97,7 +97,7 @@ void attachOpaque(Library &lib, BlockHandle h, const BlockPayload &payload)
 std::string summary(const Library &lib, BlockHandle h)
 {
   std::string out;
-  for (int i = 0; i < CustomProperties::count(lib, h); i++) {
+  for (int i = 0; i < CustomProperties::propertyCount(lib, h); i++) {
     const std::string name = CustomProperties::def(lib, h, i)->apiName().c_str();
     out += name + "=" + CustomProperties::stored(lib, h, name).toString() + ";";
   }
@@ -274,7 +274,7 @@ double loadMs(const Bytes &file, int n)
   must(r.status());
   test_assert(r->issues.total == 0);
   const BlockHandle o = named(lib, "O");
-  test_assert(CustomProperties::count(lib, o) == n);
+  test_assert(CustomProperties::propertyCount(lib, o) == n);
   const int k = (n - 1) % 3 ? n - 1 : n - 2; /* every third is unset */
   test_assert(CustomProperties::stored(lib, o, "f" + std::to_string(k)) == PropValue::ofInt(k));
   return ms;
@@ -324,7 +324,7 @@ static void test_a_set_per_block()
 {
   CustomIoDoc d;
   custom::DefSets &sets = d.rt.ext<custom::DefSets>();
-  const int base = CustomProperties::liveDefinitionSets(d.rt);
+  const int base = CustomProperties::liveDefinitionSetCount(d.rt);
   {
     const Bytes file = distinctSets(d, 10000, 0);
     test_assert(schemaCount(file) == 10000);
@@ -333,9 +333,9 @@ static void test_a_set_per_block()
     LoadOptions options;
     options.limits.maxBytes = uint64_t(1) << 30;
     must(loadLibrary(ctx, view(file), options).status());
-    test_assert(CustomProperties::liveDefinitionSets(d.rt) == base + 10000);
+    test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == base + 10000);
   }
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == base);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == base);
   /* A library that holds sets read from schemas now gone (an append keeps none of the
    * file's): a later schema at a freed one's address must not find its set. */
   Library held(&d.rt);
@@ -356,7 +356,7 @@ static void test_a_set_per_block()
     lib.forEach([&](BlockHandle h, const Datablock &b) {
       if (b.name().c_str()[0] == 'o') {
         const double want = double(atoi(b.name().c_str() + 1) + round * 2000);
-        const PropertyDef *def = CustomProperties::def(lib, h, 0);
+        const std::shared_ptr<const PropertyDef> def = CustomProperties::def(lib, h, 0);
         wrong += !def || !(def->defaultValue() == PropValue::ofFloat(want));
       }
     });
@@ -364,7 +364,7 @@ static void test_a_set_per_block()
   }
   fprintf(stderr, "tables after six rounds of 2,000: %d entries\n", sets.tableSize());
   test_assert(sets.tableSize() <= 3 * 2000 + 2 * 64 + 2 * (base + 500));
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == base + 500);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == base + 500);
 }
 
 /* The heap, counted: litestl's allocator counts its own, and the global operator new below

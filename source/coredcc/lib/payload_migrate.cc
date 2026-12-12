@@ -36,9 +36,9 @@ using litestl::util::Vector;
 
 namespace {
 
-const char *kindName(TypeNameKind kind)
+const char *kindName(PayloadKind kind)
 {
-  return kind == TypeNameKind::Attachment ? "attachment" : "block";
+  return kind == PayloadKind::Attachment ? "attachment" : "block";
 }
 
 /* A value no def took after the chain, kept as an entry with a row per pointer into a
@@ -155,7 +155,7 @@ bool BlockReader::chainOf(const FieldLayout &layout, detail::MigrationChain &out
                 ("fields: the " + what + " has migrators and its layout has former names (" +
                  layout.aliases()[0].formerly.c_str() + " for " + layout.aliases()[0].field.c_str() +
                  "): rename the field in the migrator of the version that renamed it, with "
-                 "renameField, and drop formerly()")
+                 "fieldedit::renameField, and drop formerly()")
                     .c_str());
     return false;
   }

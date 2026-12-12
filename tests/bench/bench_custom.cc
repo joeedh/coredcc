@@ -304,7 +304,7 @@ void edits(int count)
       seen.push_back(p->schema);
     }
   }
-  const int setsBefore = CustomProperties::liveDefinitionSets(rt);
+  const int setsBefore = CustomProperties::liveDefinitionSetCount(rt);
   history.clear();
   std::vector<const PayloadSchema *> alive;
   for (const std::weak_ptr<const PayloadSchema> &w : seen) {
@@ -322,7 +322,7 @@ void edits(int count)
     }
   }
   printf("  sets alive: %d with the history, %d after clearing it; %d in use\n", setsBefore,
-         CustomProperties::liveDefinitionSets(rt), int(inUse.size()));
+         CustomProperties::liveDefinitionSetCount(rt), int(inUse.size()));
   printf("  payload schemas alive after clearing it: %d (of %d payloads written); the pointer-type "
          "schema is one per Runtime\n", int(alive.size()), int(seen.size()));
   ctx.setExecutor(nullptr);

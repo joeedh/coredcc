@@ -45,7 +45,7 @@ Result<BlockHandle> blockOf(Context &ctx, const char *what, const string &text)
   return h;
 }
 
-void writeKit(JsonWriter &out, const Library &lib, FileTypeKind kind, std::string_view type)
+void writeKit(JsonWriter &out, const Library &lib, PayloadKind kind, std::string_view type)
 {
   const KitNeed *need = fileKitOf(lib, kind, type);
   if (need) {
@@ -87,7 +87,7 @@ StringResult listPlaceholders(Context &ctx)
                                : ctx.runtime().nameOf(IdDomain::Type, b.type().value);
     out.key("type").string(type ? type : "");
     out.key("placeholder").boolean(missing);
-    writeKit(out, lib, FileTypeKind::Block, type ? type : "");
+    writeKit(out, lib, PayloadKind::Block, type ? type : "");
     out.key("attachments").beginArray();
     lib.forEachOpaqueAttachment(h, [&](const OpaqueAttachment &o) {
       if (attachments.find(coredcc::detail::typeNamed(o.typeName.c_str()))) {
@@ -95,7 +95,7 @@ StringResult listPlaceholders(Context &ctx)
       }
       out.beginObject();
       out.key("type").string(o.typeName.c_str());
-      writeKit(out, lib, FileTypeKind::Attachment, o.typeName.c_str());
+      writeKit(out, lib, PayloadKind::Attachment, o.typeName.c_str());
       out.endObject();
     });
     out.endArray();
@@ -177,8 +177,8 @@ StringResult fieldDefs(Context &ctx, const string &block, const string &attachme
       out.endObject();
     }
     out.key("ignored").boolean(d.ignored);
-    out.key("laterType").boolean(d.laterType);
-    out.key("namedEntry").boolean(d.namedEntry);
+    out.key("isLaterType").boolean(d.isLaterType);
+    out.key("isNamedEntry").boolean(d.isNamedEntry);
     out.endObject();
   }
   out.endArray();

@@ -7,9 +7,9 @@
  * A type whose provider reads with BlockReader::fields can register a function per
  * payload version that rewrites the payload's fields before the provider sees them:
  *
- *     rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1,
+ *     rt.ext<PayloadMigrators>().add(PayloadKind::Block, "acme.Light", 1,
  *         [](PropValue &fields, const Library &) {
- *           return renameField(fields, "power", "watts");
+ *           return fieldedit::renameField(fields, "power", "watts");
  *         });
  *
  * migrates a version 1 payload of the block type acme.Light to version 2. When a library
@@ -49,7 +49,7 @@ class Runtime;
  *
  * A type with migrators has no former names: BlockReader::fields fails with
  * FailedPrecondition for a layout with formerly() names, at any payload version. Rename
- * the field in a migrator instead (renameField), in the one from the version that renamed
+ * the field in a migrator instead (fieldedit::renameField), in the one from the version that renamed
  * it; or, when the first migrator comes after the rename, in the lowest one, which also
  * sees the payloads from before it.
  *
@@ -96,7 +96,7 @@ public:
    * gives it, and is kept as stored when the type doesn't take it.
    *
    * It sees each field under the name it was stored with. A type that has migrators
-   * renames a field in the migrator of the version that renamed it (renameField):
+   * renames a field in the migrator of the version that renamed it (fieldedit::renameField):
    * formerly() is for a type without migrators, and fields() refuses the two together.
    */
   using Fn = litestl::util::function<Status(PropValue &fields, const Library &lib)>;
@@ -116,14 +116,14 @@ public:
    * the same kind, type and version. In strict kit mode, FailedPrecondition outside a
    * kit.
    */
-  Status add(TypeNameKind kind, std::string_view type, uint32_t fromVersion, Fn fn);
+  Status add(PayloadKind kind, std::string_view type, uint32_t fromVersion, Fn fn);
 
   /** Whether `type` has any migrator. */
-  bool has(TypeNameKind kind, TypeId type) const;
+  bool has(PayloadKind kind, TypeId type) const;
   /** The lowest version `type` has a migrator from; 0 for none. */
-  uint32_t lowest(TypeNameKind kind, TypeId type) const;
+  uint32_t lowest(PayloadKind kind, TypeId type) const;
   /** The migrator from `fromVersion`, or null. */
-  const Fn *find(TypeNameKind kind, TypeId type, uint32_t fromVersion) const;
+  const Fn *find(PayloadKind kind, TypeId type, uint32_t fromVersion) const;
   /** How many there are. */
   int size() const
   {
@@ -132,7 +132,7 @@ public:
 
 private:
   struct Entry {
-    TypeNameKind kind = TypeNameKind::Block;
+    PayloadKind kind = PayloadKind::Block;
     TypeId type;
     uint32_t from = 0;
     Fn fn;
@@ -149,6 +149,10 @@ private:
  * is empty or holds a NUL, and a result makeStruct refuses (more than kStructMaxFields
  * fields, nested too deep) answer an error and leave `fields` unchanged. */
 
+/** The helpers live in a namespace of their own, so that a host's own setField and the
+ * like, called unqualified, never meet them by argument-dependent lookup. */
+namespace fieldedit {
+
 /** Sets the field `name` to `value`: replaced where it is, or added at the end. An
  * Undefined `value` removes it. An Undefined `fields` is an empty struct. */
 Status setField(PropValue &fields, std::string_view name, const PropValue &value);
@@ -157,5 +161,7 @@ Status removeField(PropValue &fields, std::string_view name);
 /** Calls the field `from` `to`, in its place; one called `to` already is replaced.
  * Nothing changes when there is no `from`. */
 Status renameField(PropValue &fields, std::string_view from, std::string_view to);
+
+} // namespace fieldedit
 
 } // namespace coredcc

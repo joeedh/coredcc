@@ -577,24 +577,29 @@ Status CustomProperties::rename(Library &lib,
   return next.ok() ? install(lib, block, cur, *next, moves) : next.status();
 }
 
-int CustomProperties::count(const Library &lib, BlockHandle block)
+int CustomProperties::propertyCount(const Library &lib, BlockHandle block)
 {
   const Data *d = dataOf(lib, block);
   return d ? int(d->slots.size()) : 0;
 }
 
-const PropertyDef *CustomProperties::def(const Library &lib, BlockHandle block, int i)
+/* A slot's def lives in the set, which is shared: the pointer shares the set's ownership. */
+std::shared_ptr<const PropertyDef>
+CustomProperties::def(const Library &lib, BlockHandle block, int i)
 {
   const Data *d = dataOf(lib, block);
-  return d && i >= 0 && i < int(d->slots.size()) ? d->slots[i].def : nullptr;
+  if (!d || i < 0 || i >= int(d->slots.size())) {
+    return nullptr;
+  }
+  return std::shared_ptr<const PropertyDef>(d->defs, d->slots[i].def);
 }
 
-const PropertyDef *
+std::shared_ptr<const PropertyDef>
 CustomProperties::find(const Library &lib, BlockHandle block, std::string_view name)
 {
   Data *d = dataOf(lib, block);
   const Slot *s = d ? d->find(name) : nullptr;
-  return s ? s->def : nullptr;
+  return s ? std::shared_ptr<const PropertyDef>(d->defs, s->def) : nullptr;
 }
 
 PropValue
@@ -647,7 +652,7 @@ bool CustomProperties::shareDefinitions(const Library &lib, BlockHandle a, Block
   return x && y && x->defs == y->defs;
 }
 
-int CustomProperties::liveDefinitionSets(Runtime &rt)
+int CustomProperties::liveDefinitionSetCount(Runtime &rt)
 {
   return rt.ext<DefSets>().liveCount();
 }

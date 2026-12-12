@@ -72,7 +72,7 @@ static void test_cpp_calls()
   test_assert(readError(d, d.at("radius")) == StatusCode::NotFound);
   must(CustomProperties::rename(*d.lib, d.object_, "size", "size")); /* nothing */
   must(CustomProperties::add(*d.lib, d.object_, PropertyDef::intProp("count")));
-  test_assert(CustomProperties::count(*d.lib, d.object_) == 2);
+  test_assert(CustomProperties::propertyCount(*d.lib, d.object_) == 2);
   test_assert(CustomProperties::rename(*d.lib, d.object_, "size", "count").code() ==
               StatusCode::AlreadyExists);
   test_assert(CustomProperties::rename(*d.lib, d.object_, "size", "a b").code() ==
@@ -81,9 +81,13 @@ static void test_cpp_calls()
               StatusCode::NotFound);
   test_assert(CustomProperties::remove(*d.lib, d.object_, "nope").code() ==
               StatusCode::NotFound);
+  /* A def shares its set: it outlives the edits that make the block another set. */
+  const std::shared_ptr<const PropertyDef> held = CustomProperties::find(*d.lib, d.object_, "size");
+  test_assert(held && CustomProperties::def(*d.lib, d.object_, 0) == held && !CustomProperties::def(*d.lib, d.object_, 2));
   must(CustomProperties::remove(*d.lib, d.object_, "size"));
   test_assert(d.read(d.at("count")) == PropValue::ofInt(0));
   must(CustomProperties::remove(*d.lib, d.object_, "count"));
+  test_assert(strcmp(held->apiName().c_str(), "size") == 0 && held->numeric()->hardMax == 10);
   test_assert(!d.lib->hasAttachment(d.object_, kCustom));
   test_assert(d.read("scene.objects[\"O\"].custom.length") == PropValue::ofInt(0));
   test_assert(readError(d, d.at("count")) == StatusCode::NotFound);
@@ -170,7 +174,7 @@ static void test_three_structs()
   test_assert(CustomProperties::stored(*d.lib, host, "n") == PropValue::ofInt(4));
   /* All four share one set. */
   test_assert(CustomProperties::shareDefinitions(*d.lib, d.scene, host));
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 1);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 1);
 }
 
 namespace {
@@ -441,27 +445,27 @@ static void test_shared_sets()
 {
   CustomDoc d;
   const BlockHandle other = d.object("P");
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 0);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 0);
   for (const BlockHandle h : {d.object_, other}) {
     must(CustomProperties::add(*d.lib, h, PropertyDef::floatProp("a")));
     must(CustomProperties::add(*d.lib, h, PropertyDef::intProp("b")));
   }
   test_assert(CustomProperties::shareDefinitions(*d.lib, d.object_, other));
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 1);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 1);
   /* A default that differs: another set. */
   must(CustomProperties::remove(*d.lib, other, "b"));
   must(CustomProperties::add(*d.lib, other, PropertyDef::intProp("b").defaultValue(PropValue::ofInt(1))));
   test_assert(!CustomProperties::shareDefinitions(*d.lib, d.object_, other));
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 2);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 2);
   must(CustomProperties::remove(*d.lib, other, "b"));
   must(CustomProperties::add(*d.lib, other, PropertyDef::intProp("b")));
   test_assert(CustomProperties::shareDefinitions(*d.lib, d.object_, other));
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 1);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 1);
   for (const BlockHandle h : {d.object_, other}) {
     must(CustomProperties::remove(*d.lib, h, "a"));
     must(CustomProperties::remove(*d.lib, h, "b"));
   }
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 0);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 0);
   /* Many edits leave as many sets as are in use. */
   for (int i = 0; i < 300; i++) {
     const std::string n = "p" + std::to_string(i);
@@ -470,7 +474,7 @@ static void test_shared_sets()
       must(CustomProperties::remove(*d.lib, d.object_, "p" + std::to_string(i - 3)));
     }
   }
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 1);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 1);
 }
 
 /* A watcher of one property isn't told of a write to another; a listener of `custom` is

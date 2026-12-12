@@ -31,7 +31,7 @@ StringResult listPlaceholders(Context &ctx);
 ValueResult readFields(Context &ctx, const string &block, const string &attachment);
 
 /**
- * fieldDefs of the same, as JSON: `[{name, def, why, ignored, laterType, namedEntry}]`,
+ * fieldDefs of the same, as JSON: `[{name, def, why, ignored, isLaterType, isNamedEntry}]`,
  * where `def` is an object of `kind` (propKindName) and what bind/meta.h's writePropertyMeta
  * writes, a target named by the Runtime or by the read's own names (null when there is no
  * def), and `why` is the reason there is none, as `{code, message}`, or null.

@@ -459,7 +459,7 @@ private:
       }
       schemas.append(*schema);
       report_.loadBytes += kAttachmentCost + a.name.size();
-      kits_.note(FileTypeKind::Attachment, a.name);
+      kits_.note(PayloadKind::Attachment, a.name);
       out.u32(names_.text(a.name));
       out.u32(payload.version);
       out.u32(*data);
@@ -514,7 +514,7 @@ private:
     out.u32(payload->version);
     const std::string_view source = b.sourceStored() ? b.sourceName().c_str() : "";
     const char *type = names_.nameOf(IdDomain::Type, b.type().value);
-    kits_.note(FileTypeKind::Block,
+    kits_.note(PayloadKind::Block,
                named ? std::string_view(b.placeholderType().c_str()) : (type ? type : ""));
     report_.loadBytes += kRecordCost + uint64_t(b.name().size()) + source.size() +
                          (named ? std::string_view(b.placeholderType().c_str())

@@ -8,6 +8,7 @@
  */
 
 #include "coredcc/base/status.h"
+#include "coredcc/lib/payload_kind.h"
 
 #include "litestl/util/string.h"
 #include "litestl/util/vector.h"
@@ -30,8 +31,6 @@ struct KitNeed {
 };
 
 /** Of a type in a file: a block type or an attachment type. The values are the format's. */
-enum class FileTypeKind : uint8_t { Block = 0, Attachment = 1 };
-
 /**
  * What the files a Library loaded or appended said of their types' kits, by type name. It
  * grows by a few entries a type, and a later file's entry for a type replaces an earlier
@@ -40,8 +39,8 @@ enum class FileTypeKind : uint8_t { Block = 0, Attachment = 1 };
  */
 class FileKits {
 public:
-  const KitNeed *find(FileTypeKind kind, std::string_view type) const;
-  void note(FileTypeKind kind, std::string_view type, std::string_view kit, uint32_t version);
+  const KitNeed *find(PayloadKind kind, std::string_view type) const;
+  void note(PayloadKind kind, std::string_view type, std::string_view kit, uint32_t version);
   size_t size() const
   {
     return byType_.size();
@@ -78,20 +77,20 @@ private:
  * the file names (whose version the file may say is newer), so a file can't relabel a core
  * or host type, or a kit's. Null for none.
  */
-const KitNeed *fileKitOf(const Library &lib, FileTypeKind kind, std::string_view type);
+const KitNeed *fileKitOf(const Library &lib, PayloadKind kind, std::string_view type);
 
 /**
  * Which kit `type` needs, into `out`. For a type the library's Runtime registers, the kit
  * that registered it, and false when that is `core` (which every Runtime has) or nobody.
  * For one it doesn't, what a file said (fileKitOf). False for none.
  */
-bool kitOfType(const Library &lib, FileTypeKind kind, std::string_view type, KitNeed &out);
+bool kitOfType(const Library &lib, PayloadKind kind, std::string_view type, KitNeed &out);
 
 /**
  * `why` (a reason a block or attachment of `type` stayed unread), with the kit a file said
  * it needs, when one did: "... (from the kit 'x', version 2, which isn't loaded)", or "...,
  * of which version 1 is loaded".
  */
-Status withKit(const Library &lib, FileTypeKind kind, std::string_view type, Status why);
+Status annotateWithKit(const Library &lib, PayloadKind kind, std::string_view type, Status why);
 
 } // namespace coredcc

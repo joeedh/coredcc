@@ -110,7 +110,7 @@ bool sameParts(const DefSet &set, const SetParts &parts)
 /* Whether a field's def is one custom properties take, as `add` would. */
 bool takes(const FieldDefInfo &info)
 {
-  return info.why.ok() && info.def && !info.laterType && !info.namedEntry && kindOf(*info.def) &&
+  return info.why.ok() && info.def && !info.isLaterType && !info.isNamedEntry && kindOf(*info.def) &&
          checkNewDef(nullptr, *info.def, "custom properties").ok();
 }
 
@@ -521,7 +521,7 @@ void renameAt(SetParts &parts, int i, std::string_view to)
   /* A rename doesn't change what the definition means: a newer build's parts stay, with
    * the name part rewritten (a derived UI name is no part, so it follows as the def's). */
   if (i < int(parts.data.size()) && !parts.data[i].isUndefined() &&
-      !setField(parts.data[i], "name", PropValue::ofString(std::string(to).c_str())).ok())
+      !fieldedit::setField(parts.data[i], "name", PropValue::ofString(std::string(to).c_str())).ok())
   {
     parts.data[i] = PropValue();
   }

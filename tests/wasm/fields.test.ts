@@ -76,8 +76,8 @@ test('a file of a kit that is not loaded: listed, its fields and defs read', () 
   for (const d of defs) {
     assert.equal(d.why, null)
     assert.equal(d.ignored, false)
-    assert.equal(d.laterType, false)
-    assert.equal(d.namedEntry, false)
+    assert.equal(d.isLaterType, false)
+    assert.equal(d.isNamedEntry, false)
   }
 
   /* Saved again without the kit: the same bytes. */

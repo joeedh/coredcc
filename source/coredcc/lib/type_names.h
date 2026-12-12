@@ -2,6 +2,7 @@
 
 #include "coredcc/base/id.h"
 #include "coredcc/base/status.h"
+#include "coredcc/lib/payload_kind.h"
 
 #include "litestl/util/string.h"
 #include "litestl/util/vector.h"
@@ -21,6 +22,12 @@ enum class TypeNameKind : int32_t {
   Node,
   Socket,
 };
+
+/** The type name kind of a payload's type. */
+inline TypeNameKind typeNameKindOf(PayloadKind kind)
+{
+  return kind == PayloadKind::Attachment ? TypeNameKind::Attachment : TypeNameKind::Block;
+}
 
 /**
  * Old names of renamed types (`rt.ext<TypeAliases>()`). A file that names a type by its

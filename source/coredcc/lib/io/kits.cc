@@ -8,7 +8,7 @@ namespace coredcc::detail::libio {
 
 using litestl::util::Vector;
 
-void KitsWriter::note(FileTypeKind kind, std::string_view type)
+void KitsWriter::note(PayloadKind kind, std::string_view type)
 {
   KitNeed need;
   if (type.empty() || !kitOfType(lib_, kind, type, need)) {
@@ -69,7 +69,7 @@ Status damaged(const char *what)
 }
 
 /* A section of a kind this build knows. */
-Status readTypes(BytesReader &in, FileTypeKind kind, Budget &budget, Vector<ParsedKitType> &out)
+Status readTypes(BytesReader &in, PayloadKind kind, Budget &budget, Vector<ParsedKitType> &out)
 {
   const uint32_t kits = in.count(kKitBytes);
   std::string_view lastKit;
@@ -124,7 +124,7 @@ Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out, Vec
       return damaged("sections out of order or twice");
     }
     lastKind = kind;
-    if (kind > uint8_t(FileTypeKind::Attachment)) {
+    if (kind > uint8_t(PayloadKind::Attachment)) {
       if (!budget.take(kKitSectionCost)) {
         return Status::error(StatusCode::OutOfRange, "more kit entries than the load allows");
       }
@@ -132,7 +132,7 @@ Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out, Vec
       continue;
     }
     BytesReader section(body);
-    CDCC_TRY(readTypes(section, FileTypeKind(kind), budget, out));
+    CDCC_TRY(readTypes(section, PayloadKind(kind), budget, out));
   }
   return in.status();
 }
@@ -140,9 +140,7 @@ Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out, Vec
 void applyKits(Library &lib, const Vector<ParsedKitType> &kits, const Vector<ParsedKitSection> &kept)
 {
   for (const ParsedKitType &k : kits) {
-    const TypeNameKind kind =
-        k.kind == FileTypeKind::Block ? TypeNameKind::Block : TypeNameKind::Attachment;
-    lib.fileKits().note(k.kind, canonicalTypeName(lib.runtime(), kind, k.type), k.kit, k.version);
+    lib.fileKits().note(k.kind, canonicalTypeName(lib.runtime(), typeNameKindOf(k.kind), k.type), k.kit, k.version);
   }
   for (const ParsedKitSection &s : kept) {
     lib.fileKits().keepSection(s.kind, s.bytes);

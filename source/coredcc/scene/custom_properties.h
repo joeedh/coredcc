@@ -20,6 +20,7 @@
 #include "coredcc/lib/library.h"
 #include "coredcc/props/def.h"
 
+#include <memory>
 #include <string_view>
 
 namespace coredcc {
@@ -36,9 +37,10 @@ inline constexpr const char *kCustomMember = "custom";
 inline constexpr const char *kCustomPropertyStruct = "coredcc.CustomProperty";
 
 /**
- * `block`, `name`, `kind`, and for a list `itemKind`; for a list of pointers `target`, the
- * struct they point to (`coredcc.Object`), which must be registered. Optional: `uiName`,
- * `description`, `subtype`, `optional`, `min`, `max`, `softMin`, `softMax`, `step`, `unit`,
+ * `block`, `name`, `kind`, and for a list `itemKind`; for a `POINTER`, or a list of them,
+ * `target`, the struct it points to (`coredcc.Object`), which must be registered. Optional:
+ * `uiName`, `description`, `subtype`, `optional`, `hardMin`, `hardMax`, `softMin`, `softMax`,
+ * `step`, `unit`,
  * `items` (the keys of an Enum or Flags, valued by their order: 0, 1, 2 or 1, 2, 4) and
  * `default` (a literal of the definition, as text: `0.5`, `(1, 0, 0)`, `A`, `"A|B"`; none
  * for pointers). None is remembered between runs. Attaches the attachment for the block's
@@ -87,11 +89,13 @@ struct CustomProperties {
   static Status rename(Library &lib, BlockHandle block, std::string_view name, std::string_view to);
 
   /** How many properties the block has. */
-  static int count(const Library &lib, BlockHandle block);
-  /** The definition of the `i`-th, or of the one named `name`; null for none. Valid until
-   * the block's definitions change. */
-  static const PropertyDef *def(const Library &lib, BlockHandle block, int i);
-  static const PropertyDef *find(const Library &lib, BlockHandle block, std::string_view name);
+  static int propertyCount(const Library &lib, BlockHandle block);
+  /** The definition of the `i`-th, or of the one named `name`; null for none. It shares
+   * the ownership of the block's set of definitions, which never changes, so it stays
+   * valid after the block's definitions change or the block goes. */
+  static std::shared_ptr<const PropertyDef> def(const Library &lib, BlockHandle block, int i);
+  static std::shared_ptr<const PropertyDef>
+  find(const Library &lib, BlockHandle block, std::string_view name);
   /** The value the property holds: Undefined while it is unset (it then reads as its
    * default, or as Undefined when it is Optional). Undefined for no such property. Of
    * pointers, the stored view: every link, also to a block that isn't Live. */
@@ -102,7 +106,7 @@ struct CustomProperties {
   /** Whether two blocks share one set of definitions. */
   static bool shareDefinitions(const Library &lib, BlockHandle a, BlockHandle b);
   /** Sets of definitions alive in `rt`: those some attachment or undo step holds. */
-  static int liveDefinitionSets(Runtime &rt);
+  static int liveDefinitionSetCount(Runtime &rt);
 };
 
 /** Registers the attachment type and the structs. registerSceneTypes calls it. */

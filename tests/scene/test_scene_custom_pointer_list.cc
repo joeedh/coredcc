@@ -48,7 +48,7 @@ static void test_add_set_undo()
   PointerDoc d;
   const std::string before = d.describe();
   d.addList(d.o, "xs");
-  const PropertyDef *def = CustomProperties::find(*d.lib, d.o, "xs");
+  const std::shared_ptr<const PropertyDef> def = CustomProperties::find(*d.lib, d.o, "xs");
   test_assert(def && def->kind() == PropKind::List);
   test_assert(custom::pointerTarget(*def) == StructId::of(kObjectStruct));
   test_assert(d.read("scene.objects[\"O\"].custom[\"xs\"].kind") ==
@@ -109,7 +109,7 @@ static void test_add_refusals()
         {"target", text(kObjectStruct)},
         {"default", text("[]")}},
        "default");
-  test_assert(CustomProperties::count(*d.lib, d.o) == 0);
+  test_assert(CustomProperties::propertyCount(*d.lib, d.o) == 0);
   /* The C++ call: no target, and one that isn't registered. */
   const auto add = [&](const PropertyDef &def) {
     return CustomProperties::add(*d.lib, d.o, def).code();

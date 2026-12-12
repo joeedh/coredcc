@@ -198,10 +198,10 @@ struct CommandDoc : Doc {
         }
         out += "\n";
       }
-      if (const int n = CustomProperties::count(*lib, h); n > 0) {
+      if (const int n = CustomProperties::propertyCount(*lib, h); n > 0) {
         out += " custom";
         for (int i = 0; i < n; i++) {
-          const PropertyDef *def = CustomProperties::def(*lib, h, i);
+          const std::shared_ptr<const PropertyDef> def = CustomProperties::def(*lib, h, i);
           const PropValue v = CustomProperties::stored(*lib, h, def->apiName().c_str());
           out += std::string(" ") + def->apiName().c_str() + ":" +
                  propKindName(def->kind()) + "=" + (v.isUndefined() ? "unset" : v.toString());

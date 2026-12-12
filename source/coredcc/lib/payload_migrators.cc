@@ -23,16 +23,16 @@ PayloadMigrators::~PayloadMigrators()
   }
 }
 
-Status PayloadMigrators::add(TypeNameKind kind,
+Status PayloadMigrators::add(PayloadKind kind,
                              std::string_view type,
                              uint32_t fromVersion,
                              Fn fn)
 {
-  const bool block = kind == TypeNameKind::Block;
+  const bool block = kind == PayloadKind::Block;
   const std::string name = std::string(block ? "block:" : "attachment:") +
                            std::string(type) + ":" + std::to_string(fromVersion);
   const std::string what = "payload migrator '" + name + "'";
-  if (!block && kind != TypeNameKind::Attachment) {
+  if (!block && kind != PayloadKind::Attachment) {
     return Status::error(StatusCode::InvalidArgument,
                          "payload migrator: the kind must be Block or Attachment");
   }
@@ -63,7 +63,7 @@ Status PayloadMigrators::add(TypeNameKind kind,
   return Status();
 }
 
-bool PayloadMigrators::has(TypeNameKind kind, TypeId type) const
+bool PayloadMigrators::has(PayloadKind kind, TypeId type) const
 {
   for (const Entry *e : entries_) {
     if (e->kind == kind && e->type == type) {
@@ -73,7 +73,7 @@ bool PayloadMigrators::has(TypeNameKind kind, TypeId type) const
   return false;
 }
 
-uint32_t PayloadMigrators::lowest(TypeNameKind kind, TypeId type) const
+uint32_t PayloadMigrators::lowest(PayloadKind kind, TypeId type) const
 {
   uint32_t low = 0;
   for (const Entry *e : entries_) {
@@ -85,7 +85,7 @@ uint32_t PayloadMigrators::lowest(TypeNameKind kind, TypeId type) const
 }
 
 const PayloadMigrators::Fn *
-PayloadMigrators::find(TypeNameKind kind, TypeId type, uint32_t fromVersion) const
+PayloadMigrators::find(PayloadKind kind, TypeId type, uint32_t fromVersion) const
 {
   for (const Entry *e : entries_) {
     if (e->kind == kind && e->type == type && e->from == fromVersion) {
@@ -134,6 +134,8 @@ Status store(PropValue &fields, Vector<PropValue::Field> f)
 }
 
 } // namespace
+
+namespace fieldedit {
 
 Status setField(PropValue &fields, std::string_view name, const PropValue &value)
 {
@@ -193,5 +195,7 @@ Status renameField(PropValue &fields, std::string_view from, std::string_view to
   }
   return store(fields, std::move(out));
 }
+
+} // namespace fieldedit
 
 } // namespace coredcc

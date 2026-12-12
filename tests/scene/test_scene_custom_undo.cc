@@ -313,7 +313,7 @@ static void test_duplicate_command()
   /* The copy's values are its own; the original's undo doesn't touch them. */
   must(setValue(*d.ctx, "scene.objects[\"O\"].custom[\"x\"].value", PropValue::ofInt(1)));
   test_assert(CustomProperties::stored(*d.lib, copy, "x") == PropValue::ofInt(7));
-  test_assert(CustomProperties::liveDefinitionSets(d.rt) == 1);
+  test_assert(CustomProperties::liveDefinitionSetCount(d.rt) == 1);
   healthy(d);
 }
 

@@ -78,12 +78,12 @@ void test_loads_without_the_kit()
   test_assert(has(issues, "from the kit 'acme', version 3, which isn't loaded"));
   const BlockHandle h = w.fldBlock();
   test_assert(h && w.lib.get(h)->state() == BlockState::Placeholder);
-  const KitNeed *need = w.lib.fileKits().find(FileTypeKind::Block, "test.Fld");
+  const KitNeed *need = w.lib.fileKits().find(PayloadKind::Block, "test.Fld");
   test_assert(need && std::string_view(need->kit.c_str()) == "acme" && need->version == kAcmeVersion);
   KitNeed via;
-  test_assert(kitOfType(w.lib, FileTypeKind::Block, "test.Fld", via) && std::string_view(via.kit.c_str()) == "acme");
+  test_assert(kitOfType(w.lib, PayloadKind::Block, "test.Fld", via) && std::string_view(via.kit.c_str()) == "acme");
   /* Doc's types are coredcc's own: no kit. */
-  test_assert(!kitOfType(w.lib, FileTypeKind::Block, "test.Doc", via));
+  test_assert(!kitOfType(w.lib, PayloadKind::Block, "test.Doc", via));
   test_assert(samePayload(w.lib.get(h)->placeholderData(), s.payload));
 
   /* fieldDefs: the writer's defs, from the schema's meta. */
@@ -92,7 +92,7 @@ void test_loads_without_the_kit()
   const Vector<PropertyDef> every = everyKind();
   for (int i = 0; i < int(every.size()); i++) {
     const FieldDefInfo &d = (*defs)[i];
-    test_assert(d.why.ok() && d.def && !d.ignored && !d.laterType);
+    test_assert(d.why.ok() && d.def && !d.ignored && !d.isLaterType);
     if (!d.def) {
       continue;
     }
@@ -172,7 +172,7 @@ void test_older_kit_named()
   /* test.Fld's payload version is 2 in both, so the block reads; the kit's age is only
    * what KITS records. */
   test_assert(w.lib.get(w.fldBlock())->state() == BlockState::Live);
-  const KitNeed *need = w.lib.fileKits().find(FileTypeKind::Block, "test.Fld");
+  const KitNeed *need = w.lib.fileKits().find(PayloadKind::Block, "test.Fld");
   test_assert(need && need->version == 3);
 }
 
@@ -258,9 +258,9 @@ void test_schema_by_hand()
   test_assert(named("blob").def != nullptr);
   const FieldDefInfo &last = named("later");
   /* An entry kept whole is a named entry, not a later type. */
-  test_assert(std::string_view(last.name.c_str()) == "later" && last.namedEntry &&
-              !last.laterType && !last.def);
-  test_assert(!named("blob").namedEntry && !named("blob").laterType);
+  test_assert(std::string_view(last.name.c_str()) == "later" && last.isNamedEntry &&
+              !last.isLaterType && !last.def);
+  test_assert(!named("blob").isNamedEntry && !named("blob").isLaterType);
   /* Values are still read, untyped where there is no def. */
   Result<FieldValues> v = readPayloadFields(w.lib, mine);
   test_assert(v.ok() && member(v->fields, "count") == PropValue::ofInt(42) &&

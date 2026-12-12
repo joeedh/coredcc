@@ -92,8 +92,8 @@ static void test_gap()
       4,
       [&](FldWorld &x) {
         PayloadMigrators &m = x.rt.ext<PayloadMigrators>();
-        test_assert(m.add(TypeNameKind::Block, "test.Fld", 1, m12(log)).ok());
-        test_assert(m.add(TypeNameKind::Block, "test.Fld", 3, m23(log)).ok());
+        test_assert(m.add(PayloadKind::Block, "test.Fld", 1, m12(log)).ok());
+        test_assert(m.add(PayloadKind::Block, "test.Fld", 3, m23(log)).ok());
       },
       &report);
   test_assert(log.is({}) && report.issues.total == 1);
@@ -110,7 +110,7 @@ static void test_enters_at_lowest()
   V1 v;
   Log log;
   std::unique_ptr<FldWorld> w = loadInto(v.w.save(), defsV3(), 3, [&](FldWorld &x) {
-    test_assert(x.rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "test.Fld", 2, m23(log)).ok());
+    test_assert(x.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", 2, m23(log)).ok());
   });
   test_assert(log.is({2}));
   const BlockHandle h = w->lib.find(v.id);
@@ -122,7 +122,7 @@ static void test_enters_at_lowest()
     test_assert(p.ok());
     p->version = version;
     BlockReader in(w->lib, *p);
-    detail::PayloadAccess::setSubject(in, TypeNameKind::Block, kFld, 3);
+    detail::PayloadAccess::setSubject(in, PayloadKind::Block, kFld, 3);
     Fld f;
     f.bag = bagOf(w->fld.layout);
     log.ran.clear();
@@ -147,7 +147,7 @@ static void test_former_names_with_migrators()
         [&](FldWorld &x) {
           x.fld.layout.formerly("roughness", "rough");
           if (withMigrator) {
-            test_assert(x.rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "test.Fld", 1, m12(log)).ok());
+            test_assert(x.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", 1, m12(log)).ok());
           }
         },
         &report);
@@ -158,7 +158,7 @@ static void test_former_names_with_migrators()
     }
     test_assert(log.is({}) && w->lib.get(h)->state() == BlockState::Placeholder);
     test_assert(has(issuesOf(report), "has migrators and its layout has former names (rough for roughness)") &&
-                has(issuesOf(report), "renameField, and drop formerly()"));
+                has(issuesOf(report), "fieldedit::renameField, and drop formerly()"));
   }
 }
 
@@ -178,9 +178,9 @@ static void test_failing()
       3,
       [&](FldWorld &x) {
         PayloadMigrators &m = x.rt.ext<PayloadMigrators>();
-        test_assert(m.add(TypeNameKind::Block, "test.Fld", 1, m12(log)).ok());
+        test_assert(m.add(PayloadKind::Block, "test.Fld", 1, m12(log)).ok());
         test_assert(
-            m.add(TypeNameKind::Block, "test.Fld", 2, [&](PropValue &, const Library &) {
+            m.add(PayloadKind::Block, "test.Fld", 2, [&](PropValue &, const Library &) {
                log.ran.append(2);
                return Status::error(StatusCode::InvalidArgument, "no lamps");
              }).ok());
@@ -204,7 +204,7 @@ static void test_failing()
       2,
       [&](FldWorld &x) {
         test_assert(x.rt.ext<PayloadMigrators>()
-                        .add(TypeNameKind::Block,
+                        .add(PayloadKind::Block,
                              "test.Fld",
                              1,
                              [](PropValue &f, const Library &) {
@@ -234,12 +234,12 @@ static void test_added_field()
     const Bytes file = v.w.save();
     std::unique_ptr<FldWorld> w = loadInto(file, defsV2(), 2, [&](FldWorld &x) {
       test_assert(x.rt.ext<PayloadMigrators>()
-                      .add(TypeNameKind::Block,
+                      .add(PayloadKind::Block,
                            "test.Fld",
                            1,
                            [&](PropValue &f, const Library &) {
-                             CDCC_TRY(setField(f, "extra", pointerTo(v.idb, "faces")));
-                             return removeField(f, "tgt");
+                             CDCC_TRY(fieldedit::setField(f, "extra", pointerTo(v.idb, "faces")));
+                             return fieldedit::removeField(f, "tgt");
                            })
                       .ok());
     });
@@ -290,7 +290,7 @@ static void test_no_subject()
   Fld g;
   g.bag = bagOf(w.fld.layout);
   BlockReader with(w.lib, *p);
-  detail::PayloadAccess::setSubject(with, TypeNameKind::Block, kFld, 3);
+  detail::PayloadAccess::setSubject(with, PayloadKind::Block, kFld, 3);
   with.fields(w.fld.layout, g.bag, g.refs, g.unread);
   test_assert(with.finished().ok() && log.is({1, 2}) && with.version() == 3);
   log.ran.clear();
@@ -299,7 +299,7 @@ static void test_no_subject()
   Fld n;
   n.bag = bagOf(w.fld.layout);
   BlockReader over(w.lib, newer);
-  detail::PayloadAccess::setSubject(over, TypeNameKind::Block, kFld, 3);
+  detail::PayloadAccess::setSubject(over, PayloadKind::Block, kFld, 3);
   over.fields(w.fld.layout, n.bag, n.refs, n.unread);
   test_assert(over.finished().code() == StatusCode::Unsupported && log.is({}));
   test_assert(hasMsg(over.finished(), "newer"));
@@ -426,9 +426,9 @@ static void test_attachment_chain()
   Log log, blockLog;
   std::unique_ptr<FldWorld> w = loadInto(file, defsV3(), 3, [&](FldWorld &x) {
     registerFNote(x, h3, noteV3(), 3);
-    addChain(x.rt, log, TypeNameKind::Attachment, "test.FNote");
+    addChain(x.rt, log, PayloadKind::Attachment, "test.FNote");
     test_assert(x.rt.ext<PayloadMigrators>()
-                    .add(TypeNameKind::Block,
+                    .add(PayloadKind::Block,
                          "test.FNote",
                          1,
                          [&](PropValue &, const Library &) {
@@ -460,34 +460,34 @@ static void test_registry()
   Runtime rt;
   PayloadMigrators &m = rt.ext<PayloadMigrators>();
   const PayloadMigrators::Fn ok = [](PropValue &, const Library &) { return Status(); };
-  test_assert(m.add(TypeNameKind::Slot, "t", 1, ok).code() ==
+  test_assert(m.add(PayloadKind(2), "t", 1, ok) /* not a kind: from a cast */.code() ==
               StatusCode::InvalidArgument);
-  test_assert(m.add(TypeNameKind::Block, "", 1, ok).code() ==
+  test_assert(m.add(PayloadKind::Block, "", 1, ok).code() ==
               StatusCode::InvalidArgument);
-  test_assert(m.add(TypeNameKind::Block, "t", 0, ok).code() ==
+  test_assert(m.add(PayloadKind::Block, "t", 0, ok).code() ==
               StatusCode::InvalidArgument);
-  test_assert(m.add(TypeNameKind::Block, "t", UINT32_MAX, ok).code() ==
+  test_assert(m.add(PayloadKind::Block, "t", UINT32_MAX, ok).code() ==
               StatusCode::InvalidArgument);
-  test_assert(m.add(TypeNameKind::Block, "t", 1, {}).code() ==
+  test_assert(m.add(PayloadKind::Block, "t", 1, {}).code() ==
               StatusCode::InvalidArgument);
-  test_assert(m.add(TypeNameKind::Block, "t", 1, ok).ok());
-  test_assert(m.add(TypeNameKind::Block, "t", 1, ok).code() == StatusCode::AlreadyExists);
-  test_assert(m.add(TypeNameKind::Attachment, "t", 1, ok).ok());
-  test_assert(m.size() == 2 && m.has(TypeNameKind::Block, TypeId::of("t")) &&
-              !m.has(TypeNameKind::Block, TypeId::of("u")) &&
-              m.find(TypeNameKind::Attachment, TypeId::of("t"), 1) &&
-              !m.find(TypeNameKind::Attachment, TypeId::of("t"), 2));
+  test_assert(m.add(PayloadKind::Block, "t", 1, ok).ok());
+  test_assert(m.add(PayloadKind::Block, "t", 1, ok).code() == StatusCode::AlreadyExists);
+  test_assert(m.add(PayloadKind::Attachment, "t", 1, ok).ok());
+  test_assert(m.size() == 2 && m.has(PayloadKind::Block, TypeId::of("t")) &&
+              !m.has(PayloadKind::Block, TypeId::of("u")) &&
+              m.find(PayloadKind::Attachment, TypeId::of("t"), 1) &&
+              !m.find(PayloadKind::Attachment, TypeId::of("t"), 2));
 
   KitDef def("test.migrate");
   def.registerFn([&](Runtime &r) {
-    return r.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1, ok);
+    return r.ext<PayloadMigrators>().add(PayloadKind::Block, "acme.Light", 1, ok);
   });
   Result<const Kit *> kit = rt.kits().add(std::move(def));
   test_assert(kit.ok() &&
               rt.kits().ownerOf<PayloadMigrators>("block:acme.Light:1") == *kit &&
               !rt.kits().ownerOf<PayloadMigrators>("block:t:1"));
   rt.kits().setStrict();
-  test_assert(m.add(TypeNameKind::Block, "acme.Light", 2, ok).code() ==
+  test_assert(m.add(PayloadKind::Block, "acme.Light", 2, ok).code() ==
               StatusCode::FailedPrecondition);
 
   const PropValue s = structOf({{"a", PropValue::ofInt(1)}, {"b", PropValue::ofInt(2)}});
@@ -497,38 +497,38 @@ static void test_registry()
     test_assert(st.ok() || v == s); /* a refused edit leaves it as it was */
     return st.ok() ? v : PropValue::ofString("refused");
   };
-  test_assert(edit([](PropValue &v) { return setField(v, "a", PropValue::ofInt(5)); }) ==
+  test_assert(edit([](PropValue &v) { return fieldedit::setField(v, "a", PropValue::ofInt(5)); }) ==
               structOf({{"a", PropValue::ofInt(5)}, {"b", PropValue::ofInt(2)}}));
-  test_assert(edit([](PropValue &v) { return setField(v, "c", PropValue::ofInt(3)); }) ==
+  test_assert(edit([](PropValue &v) { return fieldedit::setField(v, "c", PropValue::ofInt(3)); }) ==
               structOf({{"a", PropValue::ofInt(1)},
                         {"b", PropValue::ofInt(2)},
                         {"c", PropValue::ofInt(3)}}));
-  test_assert(edit([](PropValue &v) { return removeField(v, "a"); }) ==
+  test_assert(edit([](PropValue &v) { return fieldedit::removeField(v, "a"); }) ==
               structOf({{"b", PropValue::ofInt(2)}}));
-  test_assert(edit([](PropValue &v) { return renameField(v, "a", "z"); }) ==
+  test_assert(edit([](PropValue &v) { return fieldedit::renameField(v, "a", "z"); }) ==
               structOf({{"z", PropValue::ofInt(1)}, {"b", PropValue::ofInt(2)}}));
-  test_assert(edit([](PropValue &v) { return renameField(v, "a", "b"); }) ==
+  test_assert(edit([](PropValue &v) { return fieldedit::renameField(v, "a", "b"); }) ==
               structOf({{"b", PropValue::ofInt(1)}}));
-  test_assert(edit([](PropValue &v) { return renameField(v, "q", "z"); }) == s);
+  test_assert(edit([](PropValue &v) { return fieldedit::renameField(v, "q", "z"); }) == s);
   PropValue none;
-  test_assert(setField(none, "a", PropValue::ofInt(1)).ok() &&
+  test_assert(fieldedit::setField(none, "a", PropValue::ofInt(1)).ok() &&
               none == structOf({{"a", PropValue::ofInt(1)}}));
 
   /* File data can't make them assert: each refuses, and leaves the value as it was. */
   const std::string_view nul("a\0b", 3);
   const PropValue one = PropValue::ofInt(1);
-  test_assert(edit([&](PropValue &v) { return setField(v, "", one); }) ==
+  test_assert(edit([&](PropValue &v) { return fieldedit::setField(v, "", one); }) ==
               PropValue::ofString("refused"));
-  test_assert(edit([&](PropValue &v) { return setField(v, nul, one); }) ==
+  test_assert(edit([&](PropValue &v) { return fieldedit::setField(v, nul, one); }) ==
               PropValue::ofString("refused"));
-  test_assert(edit([&](PropValue &v) { return renameField(v, "a", ""); }) ==
+  test_assert(edit([&](PropValue &v) { return fieldedit::renameField(v, "a", ""); }) ==
               PropValue::ofString("refused"));
-  test_assert(edit([&](PropValue &v) { return renameField(v, "a", nul); }) ==
+  test_assert(edit([&](PropValue &v) { return fieldedit::renameField(v, "a", nul); }) ==
               PropValue::ofString("refused"));
   PropValue notStruct = PropValue::ofInt(3);
-  test_assert(setField(notStruct, "a", one).code() == StatusCode::InvalidArgument &&
-              renameField(notStruct, "a", "b").code() == StatusCode::InvalidArgument &&
-              removeField(notStruct, "a").code() == StatusCode::InvalidArgument &&
+  test_assert(fieldedit::setField(notStruct, "a", one).code() == StatusCode::InvalidArgument &&
+              fieldedit::renameField(notStruct, "a", "b").code() == StatusCode::InvalidArgument &&
+              fieldedit::removeField(notStruct, "a").code() == StatusCode::InvalidArgument &&
               notStruct == PropValue::ofInt(3));
   Vector<PropValue::Field> many;
   for (size_t i = 0; i < kStructMaxFields; i++) {
@@ -536,7 +536,7 @@ static void test_registry()
         PropValue::Field{ls(("f" + std::to_string(i)).c_str()), PropValue::ofBool(true)});
   }
   PropValue full = PropValue::ofStruct(std::move(many));
-  const Status over = setField(full, "one more", one);
+  const Status over = fieldedit::setField(full, "one more", one);
   test_assert(!over.ok() && full.structSize() == kStructMaxFields);
 }
 

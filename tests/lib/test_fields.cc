@@ -225,8 +225,35 @@ static void test_itemless_values()
   }
 }
 
-/* A payload of named entries reads through fields, with its unread entries. */
-static void test_entries_through_fields()
+/* A dynamic def's hook gets the view's owner(): null unless the view says otherwise. */
+static void test_view_owner()
+{
+  FldWorld w;
+  const void *seen = &w;
+  int calls = 0;
+  PropertyDef bits = PropertyDef::flagsProp("bits").item("X", 1).item("Y", 4).dynamic(
+      [&](PropertyDef &, const void *owner) {
+        seen = owner;
+        calls++;
+      });
+  Vector<PropertyDef> d;
+  d.append(bits);
+  const FieldLayout layout = layoutOf(w.rt, std::move(d));
+  BitsView out;
+  out.value = PropValue::ofFlags(1);
+  BlockWriter writer(w.lib);
+  writer.fields(layout, out);
+  Result<BlockPayload> p = detail::PayloadAccess::take(writer, 2);
+  test_assert(p.ok());
+  BlockReader reader(w.lib, *p);
+  BitsView in;
+  Vector<BlockEntry> unread;
+  reader.fields(layout, in, unread);
+  test_assert(reader.finished().ok() && calls > 0 && seen == nullptr);
+  test_assert(in.value == PropValue::ofFlags(1));
+}
+
+/* A payload of named entries reads through fields, with its unread entries. */static void test_entries_through_fields()
 {
   FldWorld w;
   const BlockHandle a = w.doc(1, "a"), b = w.doc(2, "b");
@@ -486,7 +513,7 @@ static void test_writer_refuses()
   test_assert(detail::PayloadAccess::take(twice, 2).status().code() == StatusCode::Internal);
   BlockWriter late(w.lib);
   late.fields(w.fld.layout, w.f(h).bag, w.f(h).refs);
-  late.setSchema(w.fld.layout.schema());
+  detail::PayloadAccess::setSchema(late, w.fld.layout.schema());
   test_assert(detail::PayloadAccess::take(late, 2).status().code() == StatusCode::Internal);
   /* A bag that doesn't hold the layout's defs in order. */
   PropertyBag other;
@@ -773,6 +800,7 @@ int main()
 {
   test_every_kind();
   test_itemless_values();
+  test_view_owner();
   test_entries_through_fields();
   test_forgives();
   test_coerced_on_both_paths();

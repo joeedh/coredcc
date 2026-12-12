@@ -236,7 +236,7 @@ Status LibraryFiller::read(Library &lib,
 {
   BlockReader in(lib, payload);
   PayloadAccess::setBudget(in, budget);
-  PayloadAccess::setSubject(in, TypeNameKind::Block, type.id, type.info.payloadVersion);
+  PayloadAccess::setSubject(in, PayloadKind::Block, type.id, type.info.payloadVersion);
   lib.beginNoCollect(); /* nothing keeps a half-made block */
   BlockProvider provider = type.provider.get();
   Status s = readOutcome(lib.runtime(), provider.deserialize(*lib.get(h), in));
@@ -284,7 +284,7 @@ bool LibraryFiller::fill(BlockHandle h)
   {
     return true;
   }
-  Status s = withKit(lib_, FileTypeKind::Block, b.placeholderType().c_str(), why(b));
+  Status s = annotateWithKit(lib_, PayloadKind::Block, b.placeholderType().c_str(), why(b));
   if (s.ok()) {
     BlockPayload payload = std::exchange(b.placeholderData_, BlockPayload());
     lib_.setState(h, BlockState::Live);
@@ -309,8 +309,8 @@ Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
   const AttachmentTypeRegistry::Entry *e = lib_.attachmentTypes_.find(type);
   const std::string what = "attachment '" + std::string(from.typeName.c_str()) + "'";
   if (!e) {
-    return withKit(lib_,
-                   FileTypeKind::Attachment,
+    return annotateWithKit(lib_,
+                   PayloadKind::Attachment,
                    from.typeName.c_str(),
                    Status::error(StatusCode::NotFound, (what + ": the type isn't registered").c_str()));
   }
@@ -320,11 +320,11 @@ Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
                          (what + ": the type isn't read from files").c_str());
   }
   if (from.payload.version > e->info.payloadVersion) {
-    return withKit(lib_, FileTypeKind::Attachment, from.typeName.c_str(), newer(what.c_str()));
+    return annotateWithKit(lib_, PayloadKind::Attachment, from.typeName.c_str(), newer(what.c_str()));
   }
   BlockReader in(lib_, from.payload);
   PayloadAccess::setBudget(in, &budget_);
-  PayloadAccess::setSubject(in, TypeNameKind::Attachment, type, e->info.payloadVersion);
+  PayloadAccess::setSubject(in, PayloadKind::Attachment, type, e->info.payloadVersion);
   Status s = readOutcome(lib_.runtime(), p.deserialize(b, in));
   if (s.ok()) {
     void *data = PayloadAccess::data(in);

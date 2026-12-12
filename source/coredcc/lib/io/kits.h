@@ -10,7 +10,7 @@
  *     u8 layout (kKitsLayout, 0)
  *     u32 section count
  *     per section, its kinds ascending, each once:   u8 kind, u32 length, that many bytes
- *       kind 0 (block types) or 1 (attachment types, FileTypeKind):
+ *       kind 0 (block types) or 1 (attachment types, PayloadKind):
  *         u32 kit count
  *         per kit, by id ascending:                   str id, u32 version, u32 type count
  *           per type, by name ascending:              str name
@@ -67,7 +67,7 @@ inline constexpr uint64_t kKitSectionCost = 64;
 struct ParsedKitType {
   std::string_view kit;
   uint32_t version = 0;
-  FileTypeKind kind = FileTypeKind::Block;
+  PayloadKind kind = PayloadKind::Block;
   std::string_view type;
 };
 
@@ -82,7 +82,7 @@ class KitsWriter {
 public:
   explicit KitsWriter(const Library &lib) : lib_(lib) {}
 
-  void note(FileTypeKind kind, std::string_view type);
+  void note(PayloadKind kind, std::string_view type);
   /** Whether there is nothing to write: no type of a kit, and no kept section. */
   bool empty() const;
   void write(BytesWriter &out) const;

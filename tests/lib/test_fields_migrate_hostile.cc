@@ -67,13 +67,13 @@ static void test_damage_migrated()
     FldWorld w(everyKind(), 2);
     int runs = 0;
     test_assert(w.rt.ext<PayloadMigrators>()
-                    .add(TypeNameKind::Block,
+                    .add(PayloadKind::Block,
                          "test.Fld",
                          1,
                          [&](PropValue &f, const Library &) {
                            runs++;
                            test_assert(f.type() == PropValue::Type::Struct);
-                           return renameField(f, "size", "count");
+                           return fieldedit::renameField(f, "size", "count");
                          })
                     .ok());
     const BlockHandle a = w.doc(1, "a");
@@ -152,7 +152,7 @@ static void test_wrong_shape()
     w.fld.write = write;
     Log log;
     test_assert(w.rt.ext<PayloadMigrators>()
-                    .add(TypeNameKind::Block, "test.Fld", 1, m12(log))
+                    .add(PayloadKind::Block, "test.Fld", 1, m12(log))
                     .ok());
     const BlockHandle h = w.make("h");
     w.set(h, "rough", PropValue::ofString("very"));
@@ -177,7 +177,7 @@ static void test_wrong_shape()
     FldWorld x(defsV1(), 2);
     x.fld.write = write;
     test_assert(x.rt.ext<PayloadMigrators>()
-                    .add(TypeNameKind::Block,
+                    .add(PayloadKind::Block,
                          "test.Fld",
                          1,
                          [](PropValue &f, const Library &) {
@@ -186,7 +186,7 @@ static void test_wrong_shape()
                                l && l->type() == PropValue::Type::String
                                    ? std::string(l->asString().c_str())
                                    : std::string("x");
-                           return renameField(f, "rough", to);
+                           return fieldedit::renameField(f, "rough", to);
                          })
                     .ok());
     const BlockHandle xh = x.make("h");
@@ -212,7 +212,7 @@ static void test_negative_handle()
       FldWorld w(everyKind(), 2);
       if (chain) {
         test_assert(w.rt.ext<PayloadMigrators>()
-                        .add(TypeNameKind::Block,
+                        .add(PayloadKind::Block,
                              "test.Fld",
                              1,
                              [](PropValue &, const Library &) { return Status(); })

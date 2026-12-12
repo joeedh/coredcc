@@ -48,8 +48,8 @@ FieldDefInfo defOf(const Runtime &rt, io::Field f, NameTable *names)
   FieldDefInfo out;
   out.name = lsString(f.name());
   const uint8_t form = detail::fmap::formOf(f.type());
-  out.laterType = form == 1;
-  out.namedEntry = form == 2;
+  out.isLaterType = form == 1;
+  out.isNamedEntry = form == 2;
   const std::span<const uint8_t> meta = f.meta();
   if (meta.empty()) {
     out.why = Status::error(StatusCode::NotFound,
