@@ -796,6 +796,79 @@ with master's result as a literal (or "differs from master: ..." where this buil
 - 3, a held plan not charged → `testWaitingPlans` (739,584 against 1,511,680).
 - 4, `byteSize` by share → `testSchemaShare`.
 
+### Fifth review (2026-12-12)
+
+The fifth review re-ran the differential (78 of 88 steps equal to master, 10 better, none worse) and found two
+bugs with one cause: a record has one namespace, and a read by name took kept fields for roles they didn't
+have. Both fixes were decided by the coordinator.
+
+**The bugs and their fixes:**
+- 1 (X1), a kept field that the current type's channel accepts was lost by any `assign` or copy: a TRS
+  object's kept Float `size`, changed to io.type (whose `size` is a Float), lost it at a snapshot's undo.
+  **D1, by position:** `FieldView::byPosition`, which only the object's read view sets. When a payload's
+  schema ends in exactly the layout this build writes for its record (`tailIsLayout`: record name, and
+  each field's name, def and type), lib reads with positional plans: the tail by index, every field before
+  it kept whole and offered to nothing (`FieldMatches::Entry::positional`, charged when made). Every
+  undo, redo, snapshot, copy and reload within a build is such a payload. Another build's layout, another
+  version, and a waiting object when its type arrives still read by name.
+  - Kept to objects, as the brief preferred: other `fields()` users weren't each shown and tested to be
+    right with it.
+- 2 (X4, X7, X3e), a kept field named like an own field became the object's value when the own field was
+  written absent. **D2:** `ObjectWriteView` writes an own field (and a numbered object's `channels`)
+  present whenever a kept field has its name: a null pointer, flags 0, version 0, no locks. A present null
+  pointer now sets the parent or data to null (`ObjectReadView::set` took only non-null pointers, and kept
+  a null one whole). A reader by name then takes the object's own value, the last of its name.
+- Bytes: whether a field is written present depends only on the kept fields' names, so a save that changes
+  nothing changes no byte (`testKeptTakeable`, the roles test's re-saves).
+
+**Seen to fail first**, on a0fa871's library with the new tests:
+- X1: the undo, the redo, the copy, the save and reload, and both changes back to TRS lost `size`.
+- X4/X7 and the six own names: `transformVersion` failed the read ("an object payload whose fields
+  disagree with its schema's name"); `flags` became 1; `locks` became 7; `parent` and `data` were set.
+  This was so for typed and waiting objects.
+- X3e: `parent` was gone after the save and reload, the object reparented, and the re-save differed.
+
+**The smaller ones:**
+- `assignPayload`'s doc says an object takes the kept fields the payload holds, and only those.
+- `byteSize` counts the whole shared schema for each object. One kept 1-character String costs 2,814
+  bytes against 440 without; about 800 of that is the schema. Deleting 10,000 such objects is therefore
+  overcharged by about 8 MB of undo budget. This is accepted: only created and deleted blocks in the
+  history count it.
+- `chargeOnce` is per load: keyed by the load's budget, forgotten when its `LibraryFiller` goes, and set
+  only once the charge succeeded. A failed charge fails that block's read (an issue; the load goes on),
+  and the next block is charged again.
+  - Nested loads can't happen: `LibraryFiller::ready` refuses a busy Library.
+  - Two appends of one file into one Library are each charged the same (`testAppendsCharged`: 761,600
+    bytes both times).
+- A renamed field that holds a reference keeps it, and the relations audit passes (X3e,
+  `testRenamedDefs`).
+- `testLoadCost` failed under parallel ctest once D1 was in (charged under the most seen, 1,000-byte names,
+  Scene first). A kept field is now charged its type a third time, the copy kept for the load
+  (`keptTypes`). The upper bound is 1,160 + 7.5 × (name bytes − 8), plus a quarter.
+
+**Benchmark**, three runs (medians, ms):
+
+| Row | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Objects: save / load | 537.59 / 347.23 | 547.04 / 344.66 | 553.28 / 347.24 |
+| Stand-in: save / load | 501.15 / 380.26 | 496.34 / 376.57 | 536.81 / 377.09 |
+| One value no channel takes | 558.57 / 388.08 | 549.75 / 386.08 | 555.39 / 387.18 |
+| A schema per object (20,000) | 268.54 / 195.07 | 263.80 / 193.41 | 261.95 / 194.89 |
+
+- Same-build loads are no slower:
+  - Objects load in 345–347 ms, against 347 in the fourth review.
+  - The row with a kept field (`note`) reads by position and loads in 386–388 ms, against 390–393.
+  - Heap per object is unchanged.
+
+**Planted faults**, each caught:
+- D1, always by name → the roles test (X1), `testKeptTakeable`, `testKeptNamedLikeNewChannel`.
+- D2, own fields absent → the roles test (other build, `transformVersion`: the read fails).
+
+**Expectations that changed:**
+- `testKeptNamedLikeNewChannel`: the field is consumed at the next load → it stays kept, and the re-save
+  is the same bytes.
+- `testVersions`: a newer build's `extra` is consumed by this build's reload → it stays kept with `scale`.
+
 **Expectations against master**, every test file on master that this branch changes (`git diff
 master..HEAD -- tests/`). F: a consequence of the format; I: an improvement; L: a loss.
 
