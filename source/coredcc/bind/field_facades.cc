@@ -122,15 +122,28 @@ ValueResult readFields(Context &ctx, const string &block, const string &attachme
   if (!v.ok()) {
     return failed<ValueResult>(v.status());
   }
-  /* { fields, typed }: typed has a Bool per member of fields. */
+  /* { fields, typed, byField }: typed has a Bool per member of fields. */
   litestl::util::Vector<PropValue::Field> typed;
   for (size_t i = 0; i < v->fields.structSize(); i++) {
     typed.append(PropValue::Field{v->fields.structName(i), PropValue::ofBool(v->typed[int(i)])});
   }
   Result<PropValue> marks = PropValue::makeStruct(std::move(typed));
+  /* byField: per field of the schema, {value, typed}, value left out where there is none. */
+  litestl::util::Vector<PropValue> perField;
+  for (const FieldValues::Field &f : v->byField) {
+    litestl::util::Vector<PropValue::Field> one;
+    if (!f.value.isUndefined()) {
+      one.append(PropValue::Field{string("value"), f.value});
+    }
+    one.append(PropValue::Field{string("typed"), PropValue::ofBool(f.typed)});
+    Result<PropValue> made = PropValue::makeStruct(std::move(one));
+    perField.append(made.ok() ? std::move(made).value() : PropValue());
+  }
+  Result<PropValue> byField = PropValue::makeList(std::move(perField));
   litestl::util::Vector<PropValue::Field> both;
   both.append(PropValue::Field{string("fields"), std::move(v->fields)});
   both.append(PropValue::Field{string("typed"), marks.ok() ? std::move(marks).value() : PropValue()});
+  both.append(PropValue::Field{string("byField"), byField.ok() ? std::move(byField).value() : PropValue()});
   Result<PropValue> out = PropValue::makeStruct(std::move(both));
   if (!out.ok()) {
     return failed<ValueResult>(out.status());

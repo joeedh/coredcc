@@ -82,6 +82,16 @@ struct FieldValues {
   /** Per member of `fields`, in its order: whether it is its def's value (coerce()), or
    * else the value as stored (no def, or one that would change it). */
   litestl::util::Vector<bool> typed;
+  /** A field of the schema: its value as `fields` would hold it, Undefined where readFields
+   * leaves it out, and whether it is typed. */
+  struct Field {
+    PropValue value;
+    bool typed = false;
+  };
+  /** One per field of the schema, in its order and of its length: fieldDefs of the same
+   * payload joins it by position. A name stored twice has an entry at each place, where
+   * `fields` holds only the last. */
+  litestl::util::Vector<Field> byField;
   /** The names of the pointers' struct types that the Runtime doesn't know, by id; null
    * when there are none. */
   std::shared_ptr<const NameTable> names;

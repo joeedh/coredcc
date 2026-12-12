@@ -73,6 +73,14 @@ test('a file of a kit that is not loaded: listed, its fields and defs read', () 
     (byName.mode.def?.items as {key: string}[]).map((i) => i.key),
     ['LOW', 'HIGH']
   )
+  /* Joined by position: one entry per field, `box` (a later type) without a value. */
+  const {byField} = cdcc.readFields(doc.ctx, block)
+  assert.equal(byField.length, defs.length)
+  assert.equal(byField[0].value, 'first')
+  assert.equal(byField[1].value, 2.5)
+  assert.equal(byField[1].typed, true)
+  assert.equal('value' in byField[4], false)
+  assert.equal(byField[4].typed, false)
   for (const d of defs) {
     assert.equal(d.why, null)
     assert.equal(d.ignored, false)

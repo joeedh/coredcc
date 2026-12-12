@@ -151,6 +151,13 @@ export interface FieldValues {
    * value is an Int, Float, String (an enum's key), array or object, never a def's type.
    */
   typed: Record<string, boolean>
+  /**
+   * One per field of the payload's schema, in its order and of its length, so that `fieldDefs`'
+   * array joins it by position: `byField[i]` is the field `fieldDefs(...)[i]` describes. `value`
+   * is absent where `fields` leaves the field out. A name stored twice has an entry at each place,
+   * where `fields` has only the last.
+   */
+  byField: {value?: unknown; typed: boolean}[]
 }
 /**
  * A block's payload's fields, read without its provider (lib/read_fields.h), each typed by the

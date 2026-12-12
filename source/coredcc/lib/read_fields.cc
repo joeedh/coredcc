@@ -217,6 +217,7 @@ Result<FieldValues> readPayloadFields(Library &lib, const BlockPayload &payload,
   }
   Vector<PropValue::Field> fields;
   FieldValues out;
+  out.byField.resize(values.size());
   for (int i = 0; i < int(values.size()); i++) {
     if (values[i].isUndefined()) {
       continue;
@@ -230,6 +231,7 @@ Result<FieldValues> readPayloadFields(Library &lib, const BlockPayload &payload,
         v = std::move(*t);
       }
     }
+    out.byField[i] = FieldValues::Field{v, typed};
     const litestl::util::string &name = defs[i].name;
     int at = -1;
     for (int j = 0; j < int(fields.size()); j++) {

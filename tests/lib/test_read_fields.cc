@@ -269,6 +269,42 @@ void test_schema_by_hand()
               !v->typed[v->fields.fieldIndex("size")]);
 }
 
+/* readFields joins fieldDefs by position: one entry per field, in order, a name stored
+ * twice at each of its places, a field left out without a value. */
+void test_joined_by_position()
+{
+  KitWorld w;
+  const BlockHandle h = w.make("h");
+  w.set(h, "count", PropValue::ofInt(42));
+  BlockEntry earlier;
+  earlier.name = ls("count");
+  earlier.value = PropValue::ofString("seven"); /* a newer build's, kept: written first */
+  unreadOf(w.f(h)).append(earlier);
+  BlockEntry later;
+  later.name = ls("later");
+  later.unknownTag = 0x33;
+  later.raw.append(1);
+  unreadOf(w.f(h)).append(later);
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok() && p->schema);
+  Result<Vector<FieldDefInfo>> defs = payloadFieldDefs(w.lib, *p);
+  Result<FieldValues> v = readPayloadFields(w.lib, *p);
+  test_assert(defs.ok() && v.ok() && v->byField.size() == defs->size());
+  int counts = 0;
+  for (int i = 0; i < int(defs->size()); i++) {
+    const std::string_view name((*defs)[i].name.c_str());
+    const FieldValues::Field &f = v->byField[i];
+    if (name == "count") {
+      test_assert(f.value == (counts == 0 ? PropValue::ofString("seven") : PropValue::ofInt(42)));
+      test_assert(f.typed == (counts == 1)); /* an INT's def doesn't take "seven" */
+      counts++;
+    } else if (name == "later") {
+      test_assert(f.value.isUndefined() && !f.typed && (*defs)[i].isNamedEntry);
+    }
+  }
+  test_assert(counts == 2 && member(v->fields, "count") == PropValue::ofInt(42)); /* fields: the last */
+}
+
 } // namespace
 
 int main()
@@ -277,5 +313,6 @@ int main()
   test_older_kit_named();
   test_refused();
   test_schema_by_hand();
+  test_joined_by_position();
   return test_end();
 }
