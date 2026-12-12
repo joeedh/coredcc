@@ -212,8 +212,10 @@ Four levels, cheapest first:
      current layout. So a migrator gives the same result after a later version drops, retypes or
      renumbers a field it reads (`test_input_from_file_alone`). Per kind:
      - Bool, Int, Float, String, Bytes: the value; an integer field is an Int whatever its width.
-     - Enum, Flags: the number the stored def's items give the stored keys, or the keys as a String
-       (`A`, `A|B`) where the stored def has no such item or there is no stored def.
+     - Enum, Flags: the keys as a String (`B`, `A|B`), never the stored numbers, so a def numbered
+       otherwise takes them by key after a rename. A value no item names, and Flags 0, is the number.
+       A migrator that writes one writes its key; a number is taken as the current def's.
+       (Named entries store only numbers: there the number is all a migrator sees.)
      - Vec2, Vec3, Vec4, Quat, Mat4: the components.
      - Pointer: a pointer naming the block its row holds, or its runtime owner and key.
      - List, struct value: its items or fields, each by these rules.

@@ -540,6 +540,68 @@ static void test_registry()
   test_assert(!over.ok() && full.structSize() == kStructMaxFields);
 }
 
+/* A migrator that renames enum and flags fields into defs numbered otherwise: the chain
+ * sees static items as keys, so the current def takes each by key, at the top level, in a
+ * list and in a struct value; numbers that don't overlap the new ones too. A migrator that
+ * writes an enum by key gets the current def's number. */
+static void test_enum_renamed_renumbered()
+{
+  const auto ab = [](const char *name) { return PropertyDef::enumProp(name).item("A", 0).item("B", 1); };
+  const auto ba = [](const char *name) { return PropertyDef::enumProp(name).item("B", 0).item("A", 1); };
+  Vector<PropertyDef> v1;
+  v1.append(ab("mode"));
+  v1.append(PropertyDef::flagsProp("bits").item("X", 1).item("Y", 2));
+  v1.append(PropertyDef::listProp("modes", ab("m")));
+  Vector<PropertyDef> pair1;
+  pair1.append(ab("m"));
+  v1.append(PropertyDef::structProp("pair", std::move(pair1)));
+  v1.append(PropertyDef::enumProp("far").item("P", 0).item("Q", 1));
+  FldWorld n(std::move(v1), 1);
+  const BlockHandle h = n.make("h");
+  n.root(h);
+  n.set(h, "mode", PropValue::ofEnum(1));
+  n.set(h, "bits", PropValue::ofFlags(2));
+  n.set(h, "modes", list({PropValue::ofEnum(1), PropValue::ofEnum(0)}));
+  n.set(h, "pair", structOf({{"m", PropValue::ofEnum(1)}}));
+  n.set(h, "far", PropValue::ofEnum(1));
+  const BlockId id = n.id(h);
+  const Bytes file = n.save();
+
+  Vector<PropertyDef> v2;
+  v2.append(ba("style"));
+  v2.append(PropertyDef::flagsProp("fl").item("Y", 1).item("X", 2));
+  v2.append(PropertyDef::listProp("ms", ba("m")));
+  Vector<PropertyDef> pair2;
+  pair2.append(ba("m"));
+  v2.append(PropertyDef::structProp("pr", std::move(pair2)));
+  v2.append(PropertyDef::enumProp("far2").item("P", 10).item("Q", 11));
+  v2.append(ba("made"));
+  std::unique_ptr<FldWorld> w = loadInto(file, std::move(v2), 2, [](FldWorld &x) {
+    test_assert(x.rt.ext<PayloadMigrators>()
+                    .add(PayloadKind::Block, "test.Fld", 1,
+                         [](PropValue &f, const Library &) {
+                           for (const auto &[from, to] : {std::pair{"mode", "style"},
+                                                          std::pair{"bits", "fl"},
+                                                          std::pair{"modes", "ms"},
+                                                          std::pair{"pair", "pr"},
+                                                          std::pair{"far", "far2"}})
+                           {
+                             CDCC_TRY(fieldedit::renameField(f, from, to));
+                           }
+                           return fieldedit::setField(f, "made", PropValue::ofString("A"));
+                         })
+                    .ok());
+  });
+  const BlockHandle g = w->lib.find(id);
+  test_assert(g && w->get(g, "style") == PropValue::ofEnum(0)); /* B */
+  test_assert(w->get(g, "fl") == PropValue::ofFlags(1));       /* Y */
+  test_assert(w->get(g, "ms") == list({PropValue::ofEnum(0), PropValue::ofEnum(1)}));
+  test_assert(w->get(g, "pr") == structOf({{"m", PropValue::ofEnum(0)}}));
+  test_assert(w->get(g, "far2") == PropValue::ofEnum(11)); /* Q */
+  test_assert(w->get(g, "made") == PropValue::ofEnum(1));  /* A */
+  test_assert(w->f(g).unread.empty());
+}
+
 int main()
 {
   test_chain_of_two();
@@ -552,5 +614,6 @@ int main()
   test_no_subject();
   test_attachment_chain();
   test_registry();
+  test_enum_renamed_renumbered();
   return test_end();
 }

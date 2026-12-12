@@ -81,8 +81,12 @@ public:
    * coerced by that def where that keeps the value. Per kind:
    *
    *   - Bool, Int, Float, String: the value. An integer field is an Int whatever its width.
-   *   - Enum, Flags: the number the stored def's items give the stored keys; the keys as a
-   *     String ("A", "A|B") where the stored def has no such item or no def is stored.
+   *   - Enum, Flags: the keys, as a String ("B", "A|B"), never the stored def's numbers,
+   *     so a def numbered otherwise takes them by key after a rename. Also so when the
+   *     stored def's items come at run time or no def is stored: the stored keys. A value
+   *     no item names (and Flags 0) is the number. In a list or struct value the same.
+   *     A migrator that writes one writes its key; a number is taken as the current
+   *     def's.
    *   - Vec2, Vec3, Vec4, Quat, Mat4: the components, Quat by the stored def.
    *   - Bytes: the bytes.
    *   - Pointer: a pointer naming the block its ref-table row holds, or its runtime owner

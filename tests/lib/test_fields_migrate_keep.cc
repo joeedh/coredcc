@@ -514,7 +514,8 @@ static void test_nulled_pointer()
 
 /* A migrator's input depends on the file alone: the v1 migrator sees the same fields
  * whether the layout keeps, drops, retypes or renumbers the fields it reads. Read by the
- * layout, a dropped enum read as its key ("C") and a renumbered one as the new number. */
+ * layout, a dropped enum read as its key ("C") and a renumbered one as the new number. The
+ * chain sees a static item's value as its key. */
 static void test_input_from_file_alone()
 {
   Vector<PropertyDef> v1;
@@ -556,11 +557,11 @@ static void test_input_from_file_alone()
     });
     test_assert(int(seen.size()) == which + 1 && seen[which] == seen[0]);
   }
-  test_assert(seen[0].field("mode") == PropValue::ofEnum(5) && seen[0].field("rough") == PropValue::ofFloat(0.25) &&
+  test_assert(seen[0].field("mode") == PropValue::ofString("C") && seen[0].field("rough") == PropValue::ofFloat(0.25) &&
               seen[0].field("label") == PropValue::ofString("lamp"));
 
-  /* Of every kind: what the chain sees is what readFields gives, read by a layout that
-   * takes none of the fields and by one that takes all. */
+  /* Of every kind: what the chain sees is what readFields gives, but static items as keys,
+   * read by a layout that takes none of the fields and by one that takes all. */
   FldWorld e(everyKind(), 2);
   const BlockHandle a = e.doc(1, "a");
   const BlockHandle b = e.doc(2, "b");
@@ -581,6 +582,10 @@ static void test_input_from_file_alone()
   p->version = 1;
   Result<FieldValues> fv = readPayloadFields(e.lib, *p);
   test_assert(fv.ok());
+  PropValue want = fv->fields;
+  test_assert(fieldedit::setField(want, "mode", PropValue::ofString("C")).ok());
+  test_assert(fieldedit::setField(want, "bits", PropValue::ofString("X|Y")).ok());
+  test_assert(want.field("kind") == PropValue::ofString("RUN")); /* items at run time: stored as keys */
   PropValue got;
   test_assert(e.rt.ext<PayloadMigrators>()
                   .add(PayloadKind::Block, "test.Fld", 1, [&](PropValue &f, const Library &) {
@@ -595,7 +600,7 @@ static void test_input_from_file_alone()
     Read r;
     got = PropValue();
     readWith(e, l ? *l : other, *p, Shape::Fields, true, r);
-    test_assert(r.status.ok() && got == fv->fields);
+    test_assert(r.status.ok() && got == want);
   }
 }
 

@@ -87,9 +87,55 @@ void pickShown(Vector<detail::Collected> &items)
   }
 }
 
+/* An Enum or Flags of the stored def's static items as its keys ("B", "A|B"), so that a
+ * def numbered otherwise takes it by key; in lists and struct values too. A value an item
+ * doesn't name, and Flags 0, stay numbers. */
+PropValue asKeys(const PropertyDef &def, const PropValue &v)
+{
+  const EnumMeta *m = def.enumMeta();
+  if (m && !detail::fmap::itemsAtRunTime(def) && m->items.size() > 0) {
+    if (const std::optional<int64_t> e = v.tryEnum()) {
+      const EnumItem *it = m->findValue(*e);
+      return it ? PropValue::ofString(it->key.c_str()) : v;
+    }
+    if (const std::optional<uint64_t> f = v.tryFlags(); f && *f != 0) {
+      std::string keys;
+      uint64_t covered = 0;
+      for (const EnumItem &it : m->items) {
+        if (*f & uint64_t(it.value)) {
+          keys += (keys.empty() ? "" : "|") + std::string(it.key.c_str());
+          covered |= uint64_t(it.value);
+        }
+      }
+      return covered == *f ? PropValue::ofString(keys) : v;
+    }
+    return v;
+  }
+  if (const ListMeta *l = def.listMeta(); l && l->item && v.type() == PropValue::Type::List) {
+    Vector<PropValue> items;
+    v.listEach([&](size_t, const PropValue &it) {
+      items.append(asKeys(*l->item, it));
+      return true;
+    });
+    Result<PropValue> made = PropValue::makeList(std::move(items));
+    return made.ok() ? std::move(made).value() : v;
+  }
+  if (const StructMeta *s = def.structMeta(); s && v.type() == PropValue::Type::Struct) {
+    Vector<PropValue::Field> fields;
+    for (size_t i = 0; i < v.structSize(); i++) {
+      const PropertyDef *f = s->find(v.structName(i).c_str());
+      fields.append(PropValue::Field{v.structName(i), f ? asKeys(*f, v.structValue(i)) : v.structValue(i)});
+    }
+    Result<PropValue> made = PropValue::makeStruct(std::move(fields));
+    return made.ok() ? std::move(made).value() : v;
+  }
+  return v;
+}
+
 /* What the chain sees of a record: each field read by its own type and the def its schema
- * stores, coerced by that def where that keeps the value, as readFields gives it. The
- * layout plays no part, so a migrator's input depends on the file alone. */
+ * stores, coerced by that def where that keeps the value, as readFields gives it, with
+ * static items' values as keys (asKeys). The layout plays no part, so a migrator's input
+ * depends on the file alone. */
 bool fileValues(detail::FieldRead &c,
                 const FieldLayout &layout,
                 const PayloadSchema &schema,
@@ -124,6 +170,7 @@ bool fileValues(detail::FieldRead &c,
       if (t.ok() && detail::keptValue(v, *t)) {
         v = std::move(*t);
       }
+      v = asKeys(*def, v);
     }
     item.value = std::move(v);
   }
