@@ -200,8 +200,13 @@ public:
   bool typeSet = false;
   int64_t version = 0;
   Vector<double> numbers;
-  /* Per field of the layout: a value was taken. */
-  Vector<bool> taken;
+  /* Per field of the layout: a value was taken. Bits, so a read allocates nothing. */
+  uint64_t takenLow = 0;
+  Vector<bool> takenHigh;
+  bool wasTaken(int i) const
+  {
+    return i < 64 ? (takenLow >> i) & 1 : i - 64 < int(takenHigh.size()) && takenHigh[i - 64];
+  }
 
   int count() const override
   {
@@ -302,8 +307,14 @@ private:
     {
       return false;
     }
-    taken.resize(plan_.layout->size());
-    taken[i] = true;
+    if (i < 64) {
+      takenLow |= uint64_t(1) << i;
+    } else {
+      while (int(takenHigh.size()) <= i - 64) {
+        takenHigh.append(false);
+      }
+      takenHigh[i - 64] = true;
+    }
     return true;
   }
 
@@ -483,7 +494,7 @@ Status Object::readFrom(BlockReader &in)
     const UnreadFields &f = file_->fields;
     for (int32_t j = 0; j < f.size(); j++) {
       const int i = plan.layout->indexOf(f[j].name.c_str());
-      if (i >= 0 && plan.role[i] < 0 && !(i < int(view.taken.size()) && view.taken[i])) {
+      if (i >= 0 && plan.role[i] < 0 && !view.wasTaken(i)) {
         file_->refused.append(j);
       }
     }
