@@ -97,16 +97,15 @@ void appendChannels(const TransformType &type,
   }
 }
 
-namespace {
-
-/* Whether the value is one of the def's, exactly. Numbers may have become of another
- * type. */
-bool take(const PropertyDef &def, const PropValue &v, int32_t first, ChannelBlock &out)
+bool takeValue(const PropertyDef &def, const PropValue &v, int32_t first, ChannelBlock &out)
 {
   switch (def.kind()) {
   case PropKind::Enum: {
     const litestl::util::string *key = v.tryString();
-    const EnumItem *item = key ? def.enumMeta()->findKey(key->c_str()) : nullptr;
+    const std::optional<int64_t> number = v.tryEnum();
+    const EnumItem *item = key      ? def.enumMeta()->findKey(key->c_str())
+                           : number ? def.enumMeta()->findValue(*number)
+                                    : nullptr;
     if (item) {
       out.set(first, double(item->value));
     }
@@ -139,14 +138,12 @@ bool take(const PropertyDef &def, const PropValue &v, int32_t first, ChannelBloc
   return true;
 }
 
-} // namespace
-
 bool takeChannel(const TransformType &type, const BlockEntry &e, ChannelBlock &out)
 {
   int32_t first = 0;
   for (const PropertyDef &def : type.channelDefs()) {
     if (def.apiName() == e.name) {
-      return e.refs.size() == 0 && take(def, e.value, first, out);
+      return e.refs.size() == 0 && takeValue(def, e.value, first, out);
     }
     first += channelsOf(def.kind());
   }

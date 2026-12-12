@@ -6,6 +6,9 @@
 
 #include "coredcc/api/library_io.h"
 #include "coredcc/lib/payload_access.h"
+#include "coredcc/lib/read_fields.h"
+#include "coredcc/lib/unread_access.h"
+#include "coredcc/scene/object_layouts.h"
 #include "coredcc/scene/payload_fields.h"
 
 #include <cstring>
@@ -154,33 +157,173 @@ inline bool sameChannels(const ChannelBlock &a, const ChannelBlock &b)
   return same;
 }
 
-/* Entries of a build that doesn't exist: of a type of value, or with references. */
+/* Entries of a build that doesn't exist, for a payload of named entries (a Scene's). */
 struct Fields {
   IoDoc &d;
   BlockWriter out;
-  Vector<BlockEntry> fields, entries;
+  Vector<BlockEntry> fields;
 
   explicit Fields(IoDoc &doc) : d(doc), out(*doc.lib)
   {
   }
-  BlockEntry &entry(const char *name, PropValue v)
+};
+
+/* Values by field, with a pointer's cell, given back as set. */
+class ValuesView final : public FieldView {
+public:
+  Vector<PropValue> values;
+  Vector<RefCell> cellOf;
+
+  int count() const override
+  {
+    return int(values.size());
+  }
+  bool isSet(int i) const override
+  {
+    return !values[i].isUndefined();
+  }
+  PropValue stored(int i) const override
+  {
+    return values[i];
+  }
+  std::span<const RefCell> cells(int i) const override
+  {
+    return cellOf[i].isNull() ? std::span<const RefCell>()
+                              : std::span<const RefCell>(&cellOf[i], 1);
+  }
+  bool set(int i, const PropValue &v) override
+  {
+    values[i] = v;
+    return true;
+  }
+  void unset(int i) override
+  {
+    values[i] = PropValue();
+  }
+};
+
+/* The def a value of a build that doesn't exist was written with: of its type. */
+inline PropertyDef defOf(const char *name, const PropValue &v)
+{
+  switch (v.type()) {
+  case PropValue::Type::Bool:
+    return PropertyDef::boolProp(name);
+  case PropValue::Type::Int:
+    return PropertyDef::intProp(name);
+  case PropValue::Type::String:
+    return PropertyDef::stringProp(name);
+  case PropValue::Type::Vec2:
+    return PropertyDef::vecProp(name, 2);
+  case PropValue::Type::Vec3:
+    return PropertyDef::vecProp(name, 3);
+  case PropValue::Type::Vec4:
+    return PropertyDef::vecProp(name, 4);
+  case PropValue::Type::Quat:
+    return PropertyDef::quatProp(name);
+  case PropValue::Type::List:
+    return PropertyDef::listProp(name, PropertyDef::floatProp("item"));
+  default:
+    return PropertyDef::floatProp(name);
+  }
+}
+
+/* An object's payload in the form this build writes (version 2), made by hand: fields of
+ * defs given here, under the record type name `record`, with kept fields of other builds
+ * before them (keep, plain). */
+struct ObjectFields {
+  IoDoc &d;
+  std::string record;
+  Vector<PropertyDef> defs;
+  ValuesView view;
+  UnreadFields kept;
+
+  explicit ObjectFields(IoDoc &doc, std::string rec = "coredcc.Object:core.transform.trs:0")
+      : d(doc), record(std::move(rec))
+  {
+  }
+  ObjectFields &field(PropertyDef def, PropValue v, RefCell cell = RefCell())
+  {
+    defs.append(std::move(def));
+    view.values.append(std::move(v));
+    view.cellOf.append(cell);
+    return *this;
+  }
+  /* A field of the value's type. */
+  ObjectFields &value(const char *name, PropValue v)
+  {
+    PropertyDef def = defOf(name, v); /* before v is moved from */
+    return field(std::move(def), std::move(v));
+  }
+  /* An Optional pointer field into `target`, whose row is of `kind`. */
+  ObjectFields &pointer(const char *name,
+                        BlockHandle target,
+                        const char *to = kSceneObjectStruct,
+                        RefKind kind = RefKind::OptStrong)
+  {
+    RefCell cell(kind);
+    cell.target = d.idOf(target);
+    StableRef ref;
+    ref.owner = OwnerKey::ofBlock(cell.target);
+    ref.type = StructId::of(to);
+    return field(PropertyDef::pointerProp(name, StructId::of(to)).access(PropAccess::Optional),
+                 PropValue::ofPointer(std::move(ref)),
+                 cell);
+  }
+  /* The fields of `other` as kept fields of this one: written with their defs, and read
+   * back through a layout that has none of them. */
+  ObjectFields &keep(ObjectFields &other)
+  {
+    const BlockPayload p = other.payload();
+    Result<FieldLayout> none = FieldLayout::make(d.rt, "test.none", Vector<PropertyDef>());
+    must(none.status());
+    BlockReader in(*d.lib, p);
+    ValuesView nothing;
+    UnreadFields read;
+    in.fields(*none, nothing, read);
+    must(in.finished());
+    for (const BlockEntry &e : detail::UnreadAccess::view(read)) {
+      detail::UnreadAccess::entries(kept).append(e);
+    }
+    return *this;
+  }
+  /* Plain values, written without defs. */
+  ObjectFields &plain(const char *name, PropValue v)
   {
     BlockEntry e;
     e.name = name;
     e.value = std::move(v);
-    entries.append(std::move(e));
-    return entries[int(entries.size()) - 1];
+    Result<UnreadFields> more = kept.withPlain(std::span<const BlockEntry>(&e, 1));
+    must(more.status());
+    kept = std::move(more).value();
+    return *this;
   }
-  BlockPayload payload(const char *type = kTrsTransform)
+  BlockPayload payload()
   {
-    fields.append(detail::valueField("transformType", PropValue::ofString(type)));
-    out.entries(std::span<const BlockEntry>(fields.data(), size_t(fields.size())));
-    out.entries(std::span<const BlockEntry>(entries.data(), size_t(entries.size())));
-    Result<BlockPayload> p = PayloadAccess::take(out, 1);
+    Result<FieldLayout> layout = FieldLayout::make(d.rt, record, defs);
+    must(layout.status());
+    BlockWriter out(*d.lib);
+    out.fields(*layout, view, kept);
+    Result<BlockPayload> p = PayloadAccess::take(out, 2);
     must(p.status());
-    return *p;
+    return p.ok() ? std::move(p).value() : BlockPayload();
   }
 };
+
+/* The record name of transform type `type` at `version`. */
+inline std::string typedRecord(const char *type, uint32_t version = 0)
+{
+  return detail::objectRecordName(type, version);
+}
+
+/* Whether a block's payload sets a field of the name: its own, or one kept. */
+inline bool hasField(Library &lib, BlockHandle h, const char *name)
+{
+  const Result<BlockPayload> p = writePayload(lib, h);
+  must(p.status());
+  const Result<FieldValues> v = readPayloadFields(lib, *p);
+  must(v.status());
+  return v.ok() && v->fields.field(name).has_value();
+}
 
 inline Status
 readInto(IoDoc &d, const char *type, const BlockPayload &p, BlockHandle *out = nullptr)

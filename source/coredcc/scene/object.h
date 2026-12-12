@@ -2,6 +2,7 @@
 
 #include "coredcc/api/context.h"
 #include "coredcc/lib/block_io.h"
+#include "coredcc/lib/field_layout.h"
 #include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/overrides.h"
 #include "coredcc/scene/transform_registry.h"
@@ -106,14 +107,17 @@ public:
   Status setFlags(uint32_t f);
   Status setLocks(uint64_t locks);
 
-  /* Files. What this build doesn't know is kept, and written again: entries of a newer
-   * build, channels of a transform type that isn't there or is of another version. The
-   * names `dataMatrix` (an offset of the data that children don't have) and `parentKey`
-   * (a part of the parent) are reserved. */
+  /* Files: fields of a schema, a layout per transform type and version
+   * (scene/object_layouts.h, docs/schemas.md). What this build doesn't know is kept, and
+   * written again: fields of a newer build, channels of a transform type that isn't there
+   * or is of another version. The names `dataMatrix` (an offset of the data that children
+   * don't have) and `parentKey` (a part of the parent) are reserved. */
 
-  void write(BlockWriter &out) const;
-  /** Fails the reader for a payload that is wrong. */
-  void readFrom(BlockReader &in);
+  /** An error only for unread values that can't be written (UnreadFields::withPlain). */
+  Status write(BlockWriter &out) const;
+  /** An error for a payload that is wrong, or of the form before objects had a schema
+   * (payload version 1). */
+  Status readFrom(BlockReader &in);
   /**
    * BlockProvider::assign: what write() wrote, read into this object. Everything the
    * payload holds is replaced. What a file had for another transform type than the one
@@ -126,16 +130,13 @@ public:
    * changed (an upgrade rewrote them): the caller reports that to the Library
    * (noteRefsChanged(block)). readObject does all of this. */
   bool resolve();
-  /** What a file has for the object, besides its channels, that this build doesn't know.
-   */
-  std::span<const BlockEntry> unreadFields() const
-  {
-    return file_ ? std::span<const BlockEntry>(file_->fields.data(),
-                                               size_t(file_->fields.size()))
-                 : std::span<const BlockEntry>();
-  }
+  /** The fields of a file that the object's layout doesn't take, kept whole: of a newer
+   * build, holding pointers, or values its own fields refuse. They stay through a change
+   * of transform type. */
+  const UnreadFields &unreadFields() const;
   /** What a file has for this transform type that no channel takes, or that waits for the
-   * type. */
+   * type: plain values, by channel name, an Enum as its item's key. After a save and a
+   * load, what no channel took is in unreadFields(). */
   std::span<const BlockEntry> unread() const
   {
     const FileData *f = fileOfType();
@@ -148,7 +149,7 @@ public:
     fn(parent.cell());
     fn(data.cell());
     if (file_) {
-      forEachCellOf(file_->fields, fn);
+      file_->fields.forEachCell(fn);
     }
     if (fileOfType()) {
       forEachCellOf(file_->unread, fn);
@@ -174,7 +175,7 @@ private:
   /* What few objects have. In the object itself it took 1.8 KB of each one, and
    * evaluating many was slower by half. */
   struct FileData {
-    litestl::util::Vector<BlockEntry> fields;
+    UnreadFields fields;
 
     /* The transform type that the rest is of. After a change to another type it is kept
      * for an undo, but isn't the object's. */
@@ -186,6 +187,9 @@ private:
     /* `unread` is all of the type's channels, not read yet. */
     bool pending = false;
     bool upgradeFailed = false;
+    /* While pending: the layout the file's channels were read with, and are written back
+     * with. */
+    std::shared_ptr<const FieldLayout> stored;
   };
   /* If there is something of the type that the object has now. */
   const FileData *fileOfType() const
@@ -198,6 +202,7 @@ private:
   bool resolveFile(bool keepRefs);
   void takeLocks(const TransformType *type);
   void dropFileData(bool versionKnown);
+  friend class ObjectReadView;
 
   Runtime *rt_;
   litestl::util::string typeName_;

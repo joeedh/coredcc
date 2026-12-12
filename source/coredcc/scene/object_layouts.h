@@ -74,6 +74,8 @@ struct ObjectReadPlan {
   /** `layout` is the current typed layout of `type` at `name.version`: its Enum fields are
    * numbered as the type's channels are. */
   bool current = false;
+  /** With `current`: the type. Transform types are never removed, so it stays valid. */
+  const TransformType *typeOf = nullptr;
   /** Per field of `layout`: an ObjectField, or -1 for a channel (typed) or `channels`
    * (numbered). */
   litestl::util::Vector<int8_t> role;
@@ -98,10 +100,10 @@ public:
   static constexpr const char *kExtName = "coredcc.ObjectLayouts";
   explicit ObjectLayouts(Runtime *rt);
 
-  /** The typed layout of a registered type at its version; null when there can't be one (a
-   * channel named like an own field, or a record name past 1,024 bytes): such objects are
-   * written numbered. */
-  std::shared_ptr<const FieldLayout> typed(const TransformType &type);
+  /** The plan of the typed layout of a registered type at its version, which `current`
+   * plans share; null when there can't be one (a channel named like an own field, or a
+   * record name past 1,024 bytes): such objects are written numbered. */
+  const detail::ObjectReadPlanPtr &typed(const TransformType &type);
   const std::shared_ptr<const FieldLayout> &numbered();
 
   /** How to read a payload of `schema`, which `in` reads: made the first time the schema is
@@ -120,10 +122,7 @@ private:
   void sweep();
 
   Runtime *rt_;
-  struct Typed {
-    std::shared_ptr<const FieldLayout> layout;
-  };
-  litestl::util::Map<uint64_t, Typed> typed_;
+  litestl::util::Map<uint64_t, detail::ObjectReadPlanPtr> typed_;
   std::shared_ptr<const FieldLayout> numbered_;
   struct Entry {
     std::weak_ptr<const PayloadSchema> schema;

@@ -54,6 +54,10 @@ inline custom::Data *customData(const Library &lib, BlockHandle h)
   return custom::dataOf(lib, h);
 }
 
+/** The schemas of a file's objects, which are all of one layout in these tests (the TRS
+ * type's): schemaCount less this is the custom properties'. */
+inline constexpr int kObjectSchemas = 1;
+
 /** How many schemas a file's SCHM holds; 0 for no SCHM. */
 inline int schemaCount(const Bytes &file)
 {

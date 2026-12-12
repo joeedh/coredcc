@@ -67,10 +67,12 @@ bool digitsOnly(std::string_view s)
 
 /* A stored layout's cost to a load: its defs, its schema made again, the plan. Measured
  * like DefSets::setCost, with its margin. */
-uint64_t planCost(int fields, uint64_t schemaBytes)
+uint64_t planCost(int defs, uint64_t schemaBytes)
 {
-  return 2048 + uint64_t(fields) * (sizeof(PropertyDef) + 512) + 4 * schemaBytes;
+  return 2048 + uint64_t(defs) * (sizeof(PropertyDef) + 512) + 4 * schemaBytes;
 }
+/* fieldDefs' def of a field, made before any is picked, and dropped after (DefSets'). */
+constexpr uint64_t kReadCostPerField = sizeof(PropertyDef) + 128;
 
 } // namespace
 
@@ -136,23 +138,43 @@ ObjectLayouts::ObjectLayouts(Runtime *rt) : rt_(rt)
 {
 }
 
-std::shared_ptr<const FieldLayout> ObjectLayouts::typed(const TransformType &type)
+const detail::ObjectReadPlanPtr &ObjectLayouts::typed(const TransformType &type)
 {
-  if (const Typed *t = typed_.lookup_ptr(type.id().value)) {
-    return t->layout;
+  using namespace detail;
+  if (const ObjectReadPlanPtr *found = typed_.lookup_ptr(type.id().value)) {
+    return *found;
   }
-  Vector<PropertyDef> defs = detail::ownDefs();
+  Vector<PropertyDef> defs = ownDefs();
   for (const PropertyDef &def : type.channelDefs()) {
     defs.append(def);
   }
-  Result<FieldLayout> made = FieldLayout::make(
-      *rt_, detail::objectRecordName(type.name().c_str(), type.version()), std::move(defs));
-  Typed t;
+  Result<FieldLayout> made =
+      FieldLayout::make(*rt_, objectRecordName(type.name().c_str(), type.version()), std::move(defs));
+  ObjectReadPlanPtr out;
   if (made.ok()) {
-    t.layout = std::make_shared<const FieldLayout>(std::move(made).value());
+    auto plan = std::make_shared<ObjectReadPlan>();
+    plan->name.numbered = false;
+    plan->name.type = type.name().c_str();
+    plan->name.version = type.version();
+    plan->type = plan->name.type;
+    plan->layout = std::make_shared<const FieldLayout>(std::move(made).value());
+    plan->current = true;
+    plan->typeOf = &type;
+    assignRoles(*plan);
+    int32_t first = 0;
+    for (int i = 0; i < kObjOwnFields; i++) {
+      plan->channelDef.append(-1);
+      plan->firstChannel.append(-1);
+    }
+    for (int k = 0; k < int(type.channelDefs().size()); k++) {
+      plan->channelDef.append(k);
+      plan->firstChannel.append(first);
+      first += channelsOf(type.channelDefs()[k].kind());
+    }
+    out = std::move(plan);
   }
-  typed_.add(type.id().value, t);
-  return t.layout;
+  typed_.add(type.id().value, out);
+  return *typed_.lookup_ptr(type.id().value);
 }
 
 const std::shared_ptr<const FieldLayout> &ObjectLayouts::numbered()
@@ -220,22 +242,9 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schem
   plan->type = std::string(canonicalTypeName(*rt_, TypeNameKind::Transform, name->type));
   const TransformType *type = rt_->ext<TransformRegistry>().find(std::string_view(plan->type));
   if (type && type->version() == name->version) {
-    std::shared_ptr<const FieldLayout> current = typed(*type);
-    if (current && sameSchema(current->schema(), schema)) {
-      plan->layout = std::move(current);
-      plan->current = true;
-      assignRoles(*plan);
-      int32_t first = 0;
-      for (int i = 0; i < kObjOwnFields; i++) {
-        plan->channelDef.append(-1);
-        plan->firstChannel.append(-1);
-      }
-      for (int k = 0; k < int(type->channelDefs().size()); k++) {
-        plan->channelDef.append(k);
-        plan->firstChannel.append(first);
-        first += channelsOf(type->channelDefs()[k].kind());
-      }
-      return ObjectReadPlanPtr(std::move(plan));
+    const ObjectReadPlanPtr &current = typed(*type);
+    if (current && sameSchema(current->layout->schema(), schema)) {
+      return current;
     }
   }
   /* A stored layout: what the file's own defs say. */
@@ -244,8 +253,11 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schem
   for (int i = 0; i < rt.fieldCount(); i++) {
     metaBytes += uint64_t(rt.field(i).meta().size());
   }
-  if (!in.charge(planCost(rt.fieldCount(), uint64_t(schema->bytes().size())) + 2 * metaBytes)) {
+  const auto pastLimit = []() {
     return Status::error(StatusCode::OutOfRange, "coredcc.Object: past the load's limit");
+  };
+  if (!in.charge(uint64_t(rt.fieldCount()) * kReadCostPerField + 2 * metaBytes)) {
+    return pastLimit();
   }
   auto names = std::make_shared<NameTable>();
   const Vector<FieldDefInfo> infos = fieldDefs(*rt_, *schema, names.get());
@@ -266,6 +278,9 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schem
     if (!later) {
       picked.append(i);
     }
+  }
+  if (!in.charge(planCost(int(picked.size()), uint64_t(schema->bytes().size())))) {
+    return pastLimit();
   }
   Vector<PropertyDef> defs;
   Vector<PropValue> data;

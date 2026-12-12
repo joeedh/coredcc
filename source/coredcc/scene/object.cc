@@ -130,7 +130,8 @@ lbt::Struct<Object> *Object::defineBindings()
 
 namespace {
 
-constexpr uint32_t kObjectPayload = 1;
+/* 2: fields of a schema (object_io.cc). 1, named entries, isn't read. */
+constexpr uint32_t kObjectPayload = 2;
 
 struct ObjectProvider {
   void *data(const Datablock &b) const
@@ -152,13 +153,16 @@ struct ObjectProvider {
     if (!b.clientData()) {
       return failed("an object without data");
     }
-    static_cast<Object *>(b.clientData())->write(out);
-    return Status(); /* or the writer's */
+    return static_cast<Object *>(b.clientData())->write(out); /* or the writer's */
   }
   Status deserialize(const Datablock &, BlockReader &in)
   {
     Object *o = litestl::alloc::New<Object>("coredcc::Object", &in.library().runtime());
-    o->readFrom(in);
+    const Status s = o->readFrom(in);
+    if (!s.ok()) {
+      litestl::alloc::Delete(o);
+      return s;
+    }
     in.setData(o);
     return Status(); /* or the reader's: `destroy` gets it back */
   }

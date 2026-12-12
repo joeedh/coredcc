@@ -330,7 +330,7 @@ static void test_a_set_per_block()
   const int base = CustomProperties::liveDefinitionSetCount(d.rt);
   {
     const Bytes file = distinctSets(d, 10000, 0);
-    test_assert(schemaCount(file) == 10000);
+    test_assert(schemaCount(file) == kObjectSchemas + 10000);
     Library lib(&d.rt);
     Context ctx(&d.rt, &lib, d.ctx->root());
     LoadOptions options;

@@ -15,46 +15,13 @@ using detail::parseObjectRecord;
 
 namespace {
 
-/* Values by field, given back as set. */
-class ValuesView final : public FieldView {
-public:
-  explicit ValuesView(int n)
-  {
-    values.resize(size_t(n));
-  }
-  Vector<PropValue> values;
-  int count() const override
-  {
-    return int(values.size());
-  }
-  bool isSet(int i) const override
-  {
-    return !values[i].isUndefined();
-  }
-  PropValue stored(int i) const override
-  {
-    return values[i];
-  }
-  std::span<const RefCell> cells(int) const override
-  {
-    return {};
-  }
-  bool set(int i, const PropValue &v) override
-  {
-    values[i] = v;
-    return true;
-  }
-  void unset(int i) override
-  {
-    values[i] = PropValue();
-  }
-};
-
 /* A payload of `layout` with the type's name in its own field, and each channel at its
  * default. */
 BlockPayload payloadOf(IoDoc &d, const FieldLayout &layout, const char *type)
 {
-  ValuesView v(layout.size());
+  ValuesView v;
+  v.values.resize(size_t(layout.size()));
+  v.cellOf.resize(size_t(layout.size()));
   v.values[detail::kObjTransformType] = PropValue::ofString(type);
   for (int i = detail::kObjOwnFields; i < layout.size(); i++) {
     v.values[i] = layout.def(i).defaultValue();
@@ -143,15 +110,15 @@ static void testLayouts()
   d.addEveryKind();
   ObjectLayouts &layouts = d.rt.ext<ObjectLayouts>();
   const TransformType &trs = typeOf(d, kTrsTransform);
-  std::shared_ptr<const FieldLayout> l = layouts.typed(trs);
-  test_assert(l && l == layouts.typed(trs));
+  std::shared_ptr<const FieldLayout> l = layouts.typed(trs)->layout;
+  test_assert(l && layouts.typed(trs) == layouts.typed(trs) && layouts.typed(trs)->current);
   test_assert(l->schema()->type().name() == "coredcc.Object:core.transform.trs:0");
   test_assert(l->size() == detail::kObjOwnFields + int(trs.channelDefs().size()));
   for (int i = 0; i < detail::kObjOwnFields; i++) {
     test_assert(named(l->def(i), detail::objectFieldName(i)));
   }
   test_assert(l->def(detail::kObjOwnFields).apiName() == trs.channelDefs()[0].apiName());
-  test_assert(layouts.typed(typeOf(d, "io.type"))->size() ==
+  test_assert(layouts.typed(typeOf(d, "io.type"))->layout->size() ==
               detail::kObjOwnFields + int(everyKind(0).channels.size()));
 
   addType(d, "test.flagged", "flags");
@@ -176,10 +143,11 @@ static void testPlans()
   d.addEveryKind();
   ObjectLayouts &layouts = d.rt.ext<ObjectLayouts>();
   const TransformType &every = typeOf(d, "io.type");
-  const std::shared_ptr<const FieldLayout> typed = layouts.typed(every);
+  const std::shared_ptr<const FieldLayout> typed = layouts.typed(every)->layout;
   const BlockPayload p = payloadOf(d, *typed, "io.type");
   Result<ObjectReadPlanPtr> plan = planOf(d, p);
-  test_assert(plan.ok() && (*plan)->current && (*plan)->layout == typed);
+  test_assert(plan.ok() && (*plan)->current && *plan == layouts.typed(every) &&
+              (*plan)->typeOf == &every);
   test_assert(!(*plan)->name.numbered && (*plan)->name.type == "io.type");
   test_assert((*plan)->role[detail::kObjFlags] == detail::kObjFlags &&
               (*plan)->role[detail::kObjOwnFields] == -1);

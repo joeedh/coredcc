@@ -349,14 +349,16 @@ void testOtherVersion()
   test_assert(o.channels.get(4) == 11.0 && o.channels.get(5) == 12.0 &&
               o.channels.get(13) == 2.0);
   test_assert(l.lib.validate().ok());
-  /* The old build gets them back, and those that were set here. */
+  /* The old build gets them back, and those that were set here. What no channel took
+   * here was saved as fields without a def: `extra` is kept whole, in unreadFields(), and
+   * its channels are the defaults (docs/schemas.md, "Objects"). */
   {
     Loaded back(a, save(l.lib));
     Object &x = back.obj("odd");
     test_assert(x.channels.get(0) == 1.0 && x.channels.get(2) == 7.0 &&
-                x.unread().size() <= 2);
-    test_assert(x.channels.get(4) == 8.0 && x.channels.get(5) == 9.0 &&
-                x.channels.get(6) == 10.0);
+                x.channels.get(3) == 2.0 && x.unread().empty());
+    test_assert(x.channels.get(4) == 0.0 && x.unreadFields().size() == 1 &&
+                strcmp(x.unreadFields()[0].name.c_str(), "extra") == 0);
   }
   must(setValue(
       l.ctx, "scene.objects[\"odd\"].transform.mode", PropValue::ofString("ONE")));
@@ -368,7 +370,7 @@ void testOtherVersion()
   test_assert(x.channels.get(1) == 4.0 && x.channels.get(3) == 1.0);
   test_assert(x.channels.get(2) == 0.0 &&
               x.unread().size() == 1); /* the count isn't an Int now */
-  test_assert(x.channels.get(4) == 8.0);
+  test_assert(x.channels.get(4) == 0.0 && x.unreadFields().size() == 1);
   /* Whole numbers become Ints. */
   a.obj(h).channels.set(1, -3.0);
   a.obj(h).channels.set(3, 2.0);
@@ -379,43 +381,45 @@ void testOtherVersion()
   Loaded large(b, save(*a.lib));
   test_assert(large.obj("odd").channels.get(1) == 0.0 &&
               large.obj("odd").unread().size() == 2);
-  /* Numbers that a channel can't hold, and a zero that isn't one of an Int. */
-  Fields f(b);
-  f.entry("size", PropValue::ofFloat(-0.0));
-  f.entry("count", PropValue::ofInt((int64_t(1) << 53) + 1));
-  f.entry("size", PropValue::ofInt((int64_t(1) << 53) + 2));
+  /* Numbers that a channel can't hold, and a zero that isn't one of an Int. The first
+   * `size` is another build's, kept before the fields. */
+  ObjectFields first(b);
+  first.value("size", PropValue::ofFloat(-0.0));
+  ObjectFields f(b, typedRecord("io.type"));
+  f.keep(first)
+      .value("transformType", PropValue::ofString("io.type"))
+      .value("count", PropValue::ofInt((int64_t(1) << 53) + 1))
+      .value("size", PropValue::ofInt((int64_t(1) << 53) + 2));
   b.lib->setAuditRelations(false);
   BlockHandle read;
-  must(readInto(b, kObjectType, f.payload("io.type"), &read));
+  must(readInto(b, kObjectType, f.payload(), &read));
   test_assert(sameBits(b.obj(read).channels.get(1), 0.0) &&
               b.obj(read).channels.get(2) == 0.0);
   test_assert(b.obj(read).unread().size() == 2);
 }
 
+/* Fields this build doesn't know: values of channels it refuses are the type's, in
+ * unread(); the rest are the object's, kept whole in unreadFields(), references and all. */
 void testUnread()
 {
   IoDoc d;
   d.lib->setAuditRelations(false);
   const BlockHandle target = d.loose("target");
-  Fields f(d);
-  f.entry("location", PropValue::ofVec3(1, 2, 3));
-  f.entry("new", PropValue::ofString("text"));
-  BlockEntry &strong = f.entry("strong", PropValue::ofFloat(1));
-  strong.refs.append(RefCell(RefKind::Strong));
-  strong.refs[0].target = d.idOf(target);
-  BlockEntry &raw = f.entry("rotation", PropValue());
-  raw.unknownTag = 200;
-  raw.raw.append(7);
-  f.entry("location", PropValue::ofVec3(4, 5, 6));
-  f.entry("scale", PropValue::ofVec2(4, 5));
-  /* A name of a channel, with a reference: not what this build means by it. */
-  BlockEntry &odd = f.entry("scale", PropValue::ofVec3(9, 9, 9));
-  odd.refs.append(RefCell(RefKind::Weak));
-  odd.refs[0].target = d.idOf(target);
+  ObjectFields other(d);
+  other.value("location", PropValue::ofVec3(1, 2, 3))
+      .pointer("strong", target, kSceneObjectStruct, RefKind::Strong)
+      .value("rotation", PropValue::ofString("x"))
+      /* A name of a channel, with a reference: not what this build means by it. */
+      .pointer("scale", target, kSceneObjectStruct, RefKind::Weak);
+  ObjectFields f(d);
+  f.keep(other).plain("new", PropValue::ofString("text"));
+  f.value("transformType", PropValue::ofString(kTrsTransform))
+      .value("location", PropValue::ofVec3(4, 5, 6))
+      .value("scale", PropValue::ofVec2(4, 5));
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   Object &o = d.obj(h);
-  test_assert(o.unread().size() == 5);
+  test_assert(o.unread().size() == 2 && o.unreadFields().size() == 3);
   ChannelBlock want = d.trs->defaults();
   put(want, trs::kLocation, double3(4, 5, 6));
   test_assert(sameChannels(o.channels, want));
@@ -425,16 +429,18 @@ void testUnread()
   test_assert(again->refs.size() == 2);
   BlockHandle h2;
   must(readInto(d, kObjectType, *again, &h2));
-  test_assert(d.obj(h2).unread().size() == 5 && d.obj(h2).unread()[2].raw.size() == 1);
+  /* What no channel took was written without a def: offered to the channel of its name
+   * again (`scale`), or kept whole when no channel has the name (`rotation`). */
+  test_assert(d.obj(h2).unread().size() == 1 && d.obj(h2).unreadFields().size() == 4);
   test_assert(same(writePayload(*d.lib, h2)->bytes, again->bytes));
-  /* They keep their targets, while they are the object's. */
+  /* They keep their targets, also through another transform type and back. */
   d.lib->setFlag(h2, BlockFlags::Root, true);
   must(d.lib->collect().status());
   test_assert(d.lib->get(target) && d.lib->usersOf(target).size() == 1);
   must(writeTransformType(*d.ctx, h2, d.matrix->id(), d.matrix->defaults()));
-  test_assert(d.lib->usersOf(target).size() == 0);
+  test_assert(d.lib->usersOf(target).size() == 1);
   must(writeTransformType(*d.ctx, h2, d.trs->id(), want));
-  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unread().size() == 5);
+  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields().size() == 4);
   d.lib->setFlag(h2, BlockFlags::Root, false);
 }
 
@@ -583,11 +589,15 @@ void testHostile()
     }
   }
   test_assert(refused > 500 && read > 500);
-  /* What isn't read leaves no name behind. */
+  /* What isn't read leaves no name behind: an old payload, and fields that disagree
+   * with their schema's name. */
   BlockWriter out(*d.lib);
   out.entry(detail::valueField("transformType", PropValue::ofString("io.nothing")));
   test_assert(!readInto(d, kObjectType, *PayloadAccess::take(out, 1)).ok());
-  test_assert(!d.rt.nameOf(TypeId::of("io.nothing")));
+  ObjectFields f(d, typedRecord("io.nothing"));
+  f.value("transformType", PropValue::ofString("io.other"));
+  test_assert(isError(readInto(d, kObjectType, f.payload()), StatusCode::InvalidArgument));
+  test_assert(!d.rt.nameOf(TypeId::of("io.nothing")) && !d.rt.nameOf(TypeId::of("io.other")));
   d.lib->setQuarantine(false);
 }
 

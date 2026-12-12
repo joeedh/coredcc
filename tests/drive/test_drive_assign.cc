@@ -6,6 +6,7 @@
 #include "coredcc/command/block_snapshot.h"
 #include "coredcc/lib/block_io.h"
 #include "coredcc/lib/payload_access.h"
+#include "coredcc/scene/object_layouts.h"
 #include "coredcc/scene/payload_fields.h"
 
 test_init;
@@ -25,12 +26,42 @@ BlockPayload payloadOf(DriveDoc &d, BlockHandle h)
  * channel of that type, named `channel`. */
 BlockPayload objectOfType(DriveDoc &d, const char *type, const char *channel)
 {
+  Vector<PropertyDef> defs;
+  defs.append(PropertyDef::stringProp("transformType"));
+  defs.append(PropertyDef::floatProp(channel));
+  Result<FieldLayout> layout =
+      FieldLayout::make(d.rt, detail::objectRecordName(type, 0), std::move(defs));
+  must(layout.status());
   BlockWriter out(*d.lib);
-  const BlockEntry field = detail::valueField("transformType", PropValue::ofString(type));
-  out.entries(std::span<const BlockEntry>(&field, 1));
-  const BlockEntry value = detail::valueField(channel, PropValue::ofFloat(3.0));
-  out.entries(std::span<const BlockEntry>(&value, 1));
-  Result<BlockPayload> p = detail::PayloadAccess::take(out, 1);
+  struct View final : FieldView {
+    const char *type;
+    int count() const override
+    {
+      return 2;
+    }
+    bool isSet(int) const override
+    {
+      return true;
+    }
+    PropValue stored(int i) const override
+    {
+      return i == 0 ? PropValue::ofString(type) : PropValue::ofFloat(3.0);
+    }
+    std::span<const RefCell> cells(int) const override
+    {
+      return {};
+    }
+    bool set(int, const PropValue &) override
+    {
+      return false;
+    }
+    void unset(int) override
+    {
+    }
+  } view;
+  view.type = type;
+  out.fields(*layout, view);
+  Result<BlockPayload> p = detail::PayloadAccess::take(out, 2);
   must(p.status());
   return p.ok() ? std::move(p).value() : BlockPayload();
 }

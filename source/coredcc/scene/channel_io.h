@@ -31,6 +31,10 @@ void appendChannels(const TransformType &type,
                     const ChannelBlock &channels,
                     litestl::util::Vector<BlockEntry> &out);
 
+/** Whether `v` is one of the def's values exactly (numbers may have become of another
+ * type; an Enum is its item's key, or one of its items' values), set at `first` when it
+ * is. */
+bool takeValue(const PropertyDef &def, const PropValue &v, int32_t first, ChannelBlock &out);
 /** Sets the channel that the entry is of, if it is one's value exactly (numbers may have
  * become of another type). */
 bool takeChannel(const TransformType &type, const BlockEntry &e, ChannelBlock &out);

@@ -528,16 +528,26 @@ bool sameValue(const PropValue &got,
   return false;
 }
 
-/* Every block of the fixture, as `w` loaded it. */
-void checkFixture(World &w, const LoadReport &report)
+/* The words of the issue of an object in the form before objects had a schema. */
+constexpr const char *kOldObject = "this object was saved before objects had a schema: this "
+                                   "build keeps it and saves it unchanged but can't show it";
+
+/* Every block of the fixture, as `w` loaded it. `objectsLive`: the objects are of the form
+ * this build reads (the generator's), not the fixture's own, which are placeholders. */
+void checkFixture(World &w, const LoadReport &report, bool objectsLive)
 {
+  const char *const objects[] = {"Root", "Child", "Grandchild", "Loose"};
   test_assert(report.records == 10 && w.lib.size() == 10);
-  test_assert(report.missingType == 1 && report.missingBlock == 0);
-  /* The two types the test doesn't register, and nothing else. */
+  test_assert(report.missingType == (objectsLive ? 1 : 5) && report.missingBlock == 0);
+  /* The two types the test doesn't register, the objects of the old form, and nothing
+   * else. */
   const std::string issues = issueText(report.issues);
-  test_assert(report.issues.total == 2 &&
+  test_assert(report.issues.total == (objectsLive ? 2 : 6) &&
               has(issues, "Lost: no block type 'fixture.Lost'") &&
               has(issues, "PropsA: attachment 'fixture.LostTag'"));
+  for (const char *name : objects) {
+    test_assert(has(issues, (std::string(name) + ": " + kOldObject).c_str()) == !objectsLive);
+  }
   const std::pair<const char *, const char *> blocks[] = {
       {"Scene", kSceneType},
       {"Root", kObjectType},
@@ -552,7 +562,11 @@ void checkFixture(World &w, const LoadReport &report)
   test_assert(std::size(blocks) + 1 == size_t(w.lib.size())); /* and the placeholder */
   for (const auto &[name, type] : blocks) {
     const Datablock *b = w.lib.get(w.named(name));
-    test_assert(b && b->state() == BlockState::Live && b->type() == TypeId::of(type));
+    const bool live = objectsLive || type != std::string_view(kObjectType);
+    test_assert(b && b->type() == TypeId::of(type));
+    test_assert(b && b->state() == (live ? BlockState::Live : BlockState::Placeholder));
+    test_assert(b && (live || (b->placeholderReason() == PlaceholderReason::MissingType &&
+                               b->placeholderData().version == 1)));
   }
 
   /* The scene and its objects. */
@@ -563,19 +577,21 @@ void checkFixture(World &w, const LoadReport &report)
   for (int i = 0; i < 3 && i < int(scene->cells().size()); i++) {
     test_assert(scene->cells()[i].target == w.id(inScene[i]));
   }
-  test_assert(w.object("Root").parent.target().isNull());
-  test_assert(w.object("Child").parent.target() == w.id("Root"));
-  test_assert(w.object("Grandchild").parent.target() == w.id("Child"));
-  test_assert(w.object("Loose").parent.target().isNull());
   test_assert(w.lib.get(w.named("Loose"))->hasFlag(BlockFlags::FakeUser));
-  for (const char *name : {"Root", "Child", "Grandchild", "Loose"}) {
-    const Object &o = w.object(name);
-    test_assert(strcmp(o.transformType().c_str(), kTrsTransform) == 0);
-    test_assert(o.channels.size() > 0 && o.unreadFields().empty() && o.unread().empty());
+  if (objectsLive) {
+    test_assert(w.object("Root").parent.target().isNull());
+    test_assert(w.object("Child").parent.target() == w.id("Root"));
+    test_assert(w.object("Grandchild").parent.target() == w.id("Child"));
+    test_assert(w.object("Loose").parent.target().isNull());
+    for (const char *name : objects) {
+      const Object &o = w.object(name);
+      test_assert(strcmp(o.transformType().c_str(), kTrsTransform) == 0);
+      test_assert(o.channels.size() > 0 && o.unreadFields().empty() && o.unread().empty());
+    }
+    /* Channel 1 is a location's y, made 0.5 + 1 for all but the first object. */
+    test_assert(w.object("Root").channels.get(1) == 0.5);
+    test_assert(w.object("Child").channels.get(1) == 1.5);
   }
-  /* Channel 1 is a location's y, made 0.5 + 1 for all but the first object. */
-  test_assert(w.object("Root").channels.get(1) == 0.5);
-  test_assert(w.object("Child").channels.get(1) == 1.5);
 
   /* The bags: every value, and which are unset. */
   const BlockId a = w.id("PropsA"), b = w.id("PropsB");
@@ -691,7 +707,7 @@ void test_fixture_is_version_1()
 void test_load_fixture()
 {
   World w;
-  checkFixture(w, w.load({kFixture, sizeof(kFixture)}));
+  checkFixture(w, w.load({kFixture, sizeof(kFixture)}), false);
 }
 
 /* The header's version and minReader. */
@@ -718,29 +734,31 @@ void test_save_and_load_again()
   World first;
   first.load({kFixture, sizeof(kFixture)});
   const Bytes saved = first.save();
-  /* Version 2, which a version 1 reader opens: nothing else changed. */
+  /* Version 2, which a version 1 reader opens: nothing else changed. The objects are
+   * placeholders here, written back as they were. */
   test_assert(versions(saved) == std::make_pair(uint32_t(2), uint32_t(1)));
   Bytes fixture;
   fixture.resize(sizeof(kFixture));
   memcpy(fixture.data(), kFixture, sizeof(kFixture));
   test_assert(sameBytes(saved, withVersion(fixture, 2)));
   World second;
-  checkFixture(second, second.load(view(saved)));
+  checkFixture(second, second.load(view(saved)), false);
   checkSame(first, second);
   test_assert(sameBytes(saved, second.save()));
   /* What this build reads as version 1, strictly, takes it whole. */
   World third;
-  checkFixture(third, third.load(view(withVersion(saved, 1))));
+  checkFixture(third, third.load(view(withVersion(saved, 1))), false);
   checkSame(first, third);
 }
 
-/* The generator that made the fixture: now it makes version 2, with the same blocks. */
+/* The generator that made the fixture: now it makes version 2, with the same blocks, and
+ * objects with a schema, which a version 1 reader can't open. */
 void test_generator()
 {
   const Bytes bytes = makeFixture();
-  test_assert(versions(bytes) == std::make_pair(uint32_t(2), uint32_t(1)));
+  test_assert(versions(bytes) == std::make_pair(uint32_t(2), uint32_t(2)));
   World check;
-  checkFixture(check, check.load(view(bytes)));
+  checkFixture(check, check.load(view(bytes)), true);
 }
 
 } // namespace

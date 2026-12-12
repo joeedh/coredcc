@@ -122,34 +122,31 @@ void addOdd(Fields &f, Vector<BlockEntry> &to, BlockHandle strong, BlockHandle w
   to.append(std::move(raw));
 }
 
+/* Fields of other builds: pointers among them (one strong, one weak), a value without a
+ * def, own fields of another kind or with values their defs refuse, and a name twice. All
+ * of them are kept whole in unreadFields(), are references like others, and are written
+ * back. */
 void testObjectFields()
 {
   IoDoc d;
   d.lib->setAuditRelations(false);
   const BlockHandle kept = d.loose("kept"), gone = d.loose("gone"),
                     p = d.loose("p", double3(5, 0, 0));
-  Fields f(d);
-  addOdd(f, f.fields, kept, gone);
-  RefCell two[] = {RefCell(RefKind::OptStrong), RefCell(RefKind::OptStrong)};
-  two[0].target = two[1].target = d.idOf(kept);
-  f.fields.append(detail::refField("parent", two));
-  RefCell parent(RefKind::Strong); /* the file's kind doesn't matter */
-  parent.target = d.idOf(p);
-  f.fields.append(detail::refField("parent", std::span<const RefCell>(&parent, 1)));
-  f.fields.append(detail::valueField("data", PropValue::ofInt(3)));
-  f.fields.append(detail::valueField("transformVersion", PropValue::ofInt(-1)));
-  f.fields.append(
-      detail::valueField("transformVersion", PropValue::ofInt(int64_t(1) << 40)));
-  f.fields.append(detail::valueField("flags", PropValue::ofFlags(1)));
-  f.fields.append(detail::valueField("flags", PropValue::ofFlags(4)));
-  f.fields[int(f.fields.size()) - 1].refs.append(parent);
-  f.fields.append(detail::refField("parent", std::span<const RefCell>(&parent, 1)));
-  f.fields[int(f.fields.size()) - 1].unknownTag = 201;
-  f.fields.append(detail::valueField("flags", PropValue::ofFlags(2)));
+  ObjectFields newer(d);
+  newer.pointer("newer", kept)
+      .pointer("older", gone, kSceneObjectStruct, RefKind::Weak)
+      .value("data", PropValue::ofInt(3))
+      .value("transformVersion", PropValue::ofInt(-1))
+      .value("flags", PropValue::ofInt(int64_t(1) << 40));
+  ObjectFields f(d);
+  f.keep(newer).plain("dataMatrix", PropValue::ofString("later"));
+  f.value("transformType", PropValue::ofString(kTrsTransform))
+      .value("flags", PropValue::ofInt(2))
+      .pointer("parent", p, kSceneObjectStruct, RefKind::Strong); /* its kind doesn't matter */
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   Object &o = d.obj(h);
-  test_assert(o.unreadFields().size() == 9 && o.unread().empty());
+  test_assert(o.unreadFields().size() == 6 && o.unread().empty());
   test_assert(o.flags == ObjectFlags::Unselectable && o.parent.target() == d.idOf(p));
   test_assert(o.data.target().isNull() && o.parent.cell().kind == RefKind::OptStrong);
   test_assert(sameChannels(o.channels, d.trs->defaults()));
@@ -164,58 +161,40 @@ void testObjectFields()
   BlockHandle h2;
   must(readInto(d, kObjectType, *again, &h2));
   test_assert(same(writePayload(*d.lib, h2)->bytes, again->bytes) &&
-              d.obj(h2).unreadFields().size() == 9);
+              d.obj(h2).unreadFields().size() == 6);
   Result<IdMap> ids = duplicateBlocks(*d.lib, std::span<const BlockHandle>(&h, 1));
   must(ids.status());
   const BlockHandle copy = d.lib->find(ids->find(d.idOf(h)));
-  test_assert(d.obj(copy).unreadFields().size() == 9);
-  test_assert(d.obj(copy).byteSize() >= sizeof(Object) + 9 * sizeof(BlockEntry));
+  test_assert(d.obj(copy).unreadFields().size() == 6);
+  test_assert(d.obj(copy).byteSize() >= sizeof(Object) + 6 * sizeof(BlockEntry));
   d.lib->setFlag(h2, BlockFlags::Root, true);
   Loaded l(d, save(*d.lib)); /* with the copy, whose FakeUser flag is a copy too */
   int found = 0;
   l.lib.forEach([&](BlockHandle x, const Datablock &b) {
     if (b.type() == TypeId::of(kObjectType) && b.state() == BlockState::Live) {
       const Object &y = *static_cast<Object *>(l.lib.get(x)->clientData());
-      found += y.unreadFields().size() == 9 && y.unreadFields()[2].raw.size() == 1;
+      found += y.unreadFields().size() == 6 && y.unreadFields()[0].refs.size() == 1;
     }
   });
   test_assert(found == 3);
 }
 
-/* An old or malformed payload's ref field held as a Pointer value whose owner form is
- * Null. That reads as Undefined without refs, so the field isn't taken: it stays unread.
- */
-void testOldNullPointerField()
+/* A `parent` whose pointer names no block is not set, and nothing is kept of it. */
+void testNullPointerField()
 {
   IoDoc d;
-  Fields f(d);
-  BlockEntry raw = detail::valueField("parent", PropValue());
-  raw.unknownTag = 200; /* made a Pointer's tag below: a writer refuses raw known tags */
-  raw.raw.append(0);    /* the owner form Null */
-  f.fields.append(std::move(raw));
-  BlockPayload p = f.payload();
-  bool patched = false;
-  for (size_t i = 0; !patched && i + 7 <= size_t(p.bytes.size()); i++) {
-    if (memcmp(p.bytes.data() + i, "parent", 6) == 0 && p.bytes[int(i + 6)] == 200) {
-      p.bytes[int(i + 6)] = uint8_t(ValueTag::Pointer);
-      patched = true;
-    }
-  }
-  test_assert(patched);
+  ObjectFields f(d);
+  StableRef none;
+  none.type = StructId::of(kSceneObjectStruct);
+  f.value("transformType", PropValue::ofString(kTrsTransform))
+      .field(PropertyDef::pointerProp("parent", StructId::of(kSceneObjectStruct))
+                 .access(PropAccess::Optional),
+             PropValue::ofPointer(none));
   BlockHandle h;
-  must(readInto(d, kObjectType, p, &h));
+  must(readInto(d, kObjectType, f.payload(), &h));
   const Object &o = d.obj(h);
-  test_assert(o.parent.target().isNull() && o.unreadFields().size() == 1);
-  test_assert(o.unreadFields()[0].value.isUndefined() &&
-              o.unreadFields()[0].refs.size() == 0);
-  /* Written again, it is an Undefined value: tag 0. */
-  Result<BlockPayload> again = writePayload(*d.lib, h);
-  must(again.status());
-  BlockReader in(*d.lib, *again);
-  Vector<BlockEntry> all;
-  in.entries(all);
-  test_assert(all.size() >= 1 && strcmp(all[0].name.c_str(), "parent") == 0 &&
-              all[0].value.isUndefined() && all[0].unknownTag == 0);
+  test_assert(o.parent.target().isNull() && o.unreadFields().empty());
+  test_assert(!hasField(*d.lib, h, "parent"));
 }
 
 void testSceneFields()
@@ -389,43 +368,36 @@ struct VersionDoc : IoDoc {
   }
 };
 
-/* Whether the payload has an entry of the name, in either list. */
-bool hasEntry(Library &lib, BlockHandle h, const char *name)
-{
-  const BlockPayload p = *writePayload(lib, h);
-  BlockReader in(lib, p);
-  Vector<BlockEntry> all;
-  in.entries(all);
-  in.entries(all);
-  test_assert(in.bytes().ok() && in.bytes().atEnd());
-  return detail::hasField(all, name);
-}
-
 /* What is kept although there are no unread entries. */
 void testLittleOfAFile()
 {
   VersionDoc d;
   must(d.addType(2, "scale", true));
   const auto read = [&](const char *type, int version, int numbers, const char *locks) {
-    Fields f(d);
+    ObjectFields f(d, numbers ? std::string(detail::kObjectRecord) : typedRecord(type, version));
+    f.value("transformType", PropValue::ofString(type));
     if (version) {
-      f.fields.append(detail::valueField("transformVersion", PropValue::ofInt(version)));
+      f.value("transformVersion", PropValue::ofInt(version));
     }
     if (*locks) {
-      f.fields.append(detail::valueField("locks", PropValue::ofString(locks)));
+      f.value("locks", PropValue::ofString(locks));
     }
+    Vector<PropValue> items;
     for (int i = 0; i < numbers; i++) {
-      f.entry(("#" + std::to_string(i)).c_str(), PropValue::ofFloat(1.5));
+      items.append(PropValue::ofFloat(1.5));
+    }
+    if (numbers) {
+      f.value("channels", PropValue::ofList(std::move(items)));
     }
     BlockHandle h;
-    must(readInto(d, kObjectType, f.payload(type), &h));
+    must(readInto(d, kObjectType, f.payload(), &h));
     return h;
   };
   const BlockHandle locked = read(kTrsTransform, 0, 0, "ghost");
-  test_assert(hasEntry(*d.lib, locked, "locks") &&
-              !hasEntry(*d.lib, locked, "transformVersion"));
-  test_assert(hasEntry(*d.lib, read("no.type", 3, 1, ""), "transformVersion"));
-  test_assert(hasEntry(*d.lib, read("io.versioned", 2, 3, ""), "transformVersion"));
+  test_assert(hasField(*d.lib, locked, "locks") &&
+              !hasField(*d.lib, locked, "transformVersion"));
+  test_assert(hasField(*d.lib, read("no.type", 3, 1, ""), "transformVersion"));
+  test_assert(hasField(*d.lib, read("io.versioned", 2, 3, ""), "transformVersion"));
   /* No channels at all, until the type is there. */
   const BlockHandle late = read("io.late", 0, 0, "");
   TransformTypeInfo info;
@@ -479,9 +451,9 @@ void testVersions()
     test_assert(xOf(l.lib, l.byName("v")) == 0.0 && l.obj("v").unread().size() == 1);
     test_assert(l.obj("v").channels.get(1) == 5.0);
     /* The old value is `size` of no version in particular: it stays, and the file is of
-     * this one. */
+     * this one. It was written without a def, and no channel has its name: kept whole. */
     Loaded again(middle, save(l.lib));
-    test_assert(again.obj("v").unread().size() == 1 &&
+    test_assert(again.obj("v").unread().empty() && again.obj("v").unreadFields().size() == 1 &&
                 again.obj("v").channels.get(1) == 5.0);
   }
   /* A newer file's are kept, unread. */
@@ -506,7 +478,7 @@ void testVersions()
   }
   /* Also next to channels that are put there directly, which are no named ones then. */
   l.obj("v").channels = ChannelBlock(2);
-  test_assert(hasEntry(l.lib, l.byName("v"), "#0"));
+  test_assert(hasField(l.lib, l.byName("v"), "channels"));
   l.obj("v").channels = ChannelBlock();
   {
     /* Another type, and back. */
@@ -514,12 +486,12 @@ void testVersions()
     const TypeId id = l.obj("v").transformTypeId();
     must(writeTransformType(
         l.ctx, l.byName("v"), TypeId::of(kTrsTransform), old.trs->defaults()));
-    test_assert(hasEntry(l.lib, l.byName("v"), "location"));
-    test_assert(!hasEntry(l.lib, l.byName("v"), "transformVersion"));
+    test_assert(hasField(l.lib, l.byName("v"), "location"));
+    test_assert(!hasField(l.lib, l.byName("v"), "transformVersion"));
     Loaded trs(old, save(l.lib));
     test_assert(trs.obj("v").channels.size() == old.trs->channelCount());
     l.obj("v").setTransformType("io.nothing");
-    test_assert(!hasEntry(l.lib, l.byName("v"), "transformVersion"));
+    test_assert(!hasField(l.lib, l.byName("v"), "transformVersion"));
     must(writeTransformType(l.ctx, l.byName("v"), id, ChannelBlock()));
     test_assert(same(save(l.lib), v2));
     /* Channels of this build's replace them. */
@@ -533,7 +505,7 @@ void testVersions()
   IoDoc none;
   Loaded without(none, v2);
   test_assert(same(save(without.lib), v2));
-  test_assert(hasEntry(without.lib, without.byName("v"), "transformVersion"));
+  test_assert(hasField(without.lib, without.byName("v"), "transformVersion"));
   ChannelBlock two(2);
   two.set(0, 4.0);
   must(writeTransform(without.ctx, without.byName("v"), two));
@@ -590,21 +562,23 @@ void testFailedUpgrade()
 /* ---- references in what waits for its transform type (plan §3.5, the Object suspects)
  * ---- */
 
-/* An object of a file whose type isn't there, with a reference among its channels. */
+/* An object of a file whose type isn't there, with a pointer field of a name no own field
+ * has: kept whole in unreadFields(), not one of the channels that wait. */
 BlockHandle waitingObject(IoDoc &d, BlockHandle target, const char *type)
 {
-  Fields f(d);
-  BlockEntry &linked = f.entry("linked", PropValue::ofFloat(1));
-  linked.refs.append(RefCell(RefKind::OptStrong));
-  linked.refs[0].target = d.idOf(target);
+  ObjectFields f(d, typedRecord(type));
+  f.value("transformType", PropValue::ofString(type))
+      .value("x", PropValue::ofFloat(1))
+      .pointer("linked", target);
   BlockHandle h;
-  must(readInto(d, kObjectType, f.payload(type), &h));
-  test_assert(d.objRaw(h).unread().size() == 1 && d.lib->usersOf(target).size() == 1);
+  must(readInto(d, kObjectType, f.payload(), &h));
+  test_assert(d.objRaw(h).unread().size() == 1 && d.objRaw(h).unreadFields().size() == 1);
+  test_assert(d.lib->usersOf(target).size() == 1);
   return h;
 }
 
-/* Channels written to such an object replace what waited, its reference too. */
-void testWriteDropsWaitingRefs()
+/* Channels written to such an object replace what waited; the pointer field stays. */
+void testWriteKeepsWaitingRefs()
 {
   IoDoc d;
   const BlockHandle target = d.loose("target");
@@ -613,36 +587,33 @@ void testWriteDropsWaitingRefs()
   ChannelBlock two(2);
   two.set(0, 4.0);
   must(writeTransform(*d.ctx, h, two));
-  test_assert(d.objRaw(h).unread().empty() && d.lib->usersOf(target).size() == 0);
-  watch.check("writeTransform", 0, 1);
+  test_assert(d.objRaw(h).unread().empty() && d.objRaw(h).unreadFields().size() == 1);
+  test_assert(d.lib->usersOf(target).size() == 1);
+  watch.check("writeTransform", 0, 0);
 }
 
-/* The type comes, and its upgrade drops the entry with the reference. A read through the
- * Transformable, which is const, doesn't keep that; readObject does, and reports it. */
-void testResolveRewritesRefs()
+/* The type comes, and its upgrade sees the channels, not the pointer field: no read
+ * changes references. */
+void testResolveKeepsRefs()
 {
   VersionDoc d;
   const BlockHandle target = d.loose("target");
   const BlockHandle h = waitingObject(d, target, "io.versioned");
   must(d.addType(2, "scale", true));
-  d.upgrader->fn = [](uint32_t, ChannelEntries &c) {
-    c.remove("linked");
+  bool sawLinked = true;
+  d.upgrader->fn = [&](uint32_t, ChannelEntries &c) {
+    sawLinked = !c.get("linked").isUndefined();
+    c.remove("x");
     return Status();
   };
   RelationsWatch watch(*d.lib);
   ObjectInfo info;
   ChannelBlock channels;
   d.objRaw(h).read(info, channels);
-  test_assert(d.objRaw(h).unread().size() == 1 && d.upgrader->calls == 1);
-  watch.check("a read", 0, 0);
+  test_assert(!sawLinked && d.upgrader->calls == 1 && channels.size() == 2);
+  test_assert(d.objRaw(h).unread().empty() && d.objRaw(h).unreadFields().size() == 1);
   must(computeState(*d.lib, h, 0.0).status());
-  test_assert(d.objRaw(h).unread().empty() && d.lib->usersOf(target).size() == 0);
-  watch.check("readObject", 0, 1);
-  /* One that leaves the references is kept by any read. */
-  const BlockHandle other = waitingObject(d, target, "io.versioned");
-  d.upgrader->fn = [](uint32_t, ChannelEntries &) { return Status(); };
-  d.objRaw(other).read(info, channels);
-  test_assert(d.objRaw(other).unread().size() == 1 && channels.size() == 2);
+  test_assert(d.lib->usersOf(target).size() == 1);
   watch.check("a read that resolves", 0, 0);
 }
 
@@ -692,11 +663,12 @@ void testLoadCost()
     Result<LoadReport> r = loadLibrary(ctx, view(bytes), options);
     (r.ok() && r->issues.total == 0 ? high : low) = at;
   }
-  /* Entries that are kept count. */
-  Fields f(d);
+  /* Fields that are kept count. */
+  ObjectFields f(d);
   for (int i = 0; i < 3000; i++) {
-    f.entry("x", PropValue::ofFloat(i));
+    f.plain("x", PropValue::ofFloat(i));
   }
+  f.value("transformType", PropValue::ofString(kTrsTransform));
   BlockHandle h;
   d.lib->setAuditRelations(false);
   must(readInto(d, kObjectType, f.payload(), &h));
@@ -710,8 +682,10 @@ void testLoadCost()
     Result<LoadReport> r = loadLibrary(ctx, view(large), options);
     return r.ok() && r->issues.total == 0;
   };
+  /* A kept field costs its entry, its part of the schema, and the def a read of the schema
+   * makes for it (ObjectLayouts::planFor): about 8 entries. */
   const uint64_t kept = 3000 * sizeof(BlockEntry);
-  test_assert(!loads(high + kept) && loads(high + 8 * kept));
+  test_assert(!loads(high + kept) && loads(high + 16 * kept));
   printf("a load takes %d bytes of its limit for an object\n", int(high / kObjects));
   test_assert(high / kObjects < 5000);
 }
@@ -723,12 +697,12 @@ int main()
   testLooseParents();
   testDeletedParent();
   testObjectFields();
-  testOldNullPointerField();
+  testNullPointerField();
   testSceneFields();
   testVersions();
   testFailedUpgrade();
-  testWriteDropsWaitingRefs();
-  testResolveRewritesRefs();
+  testWriteKeepsWaitingRefs();
+  testResolveKeepsRefs();
   testEntries();
   testLoadCost();
   return test_end();

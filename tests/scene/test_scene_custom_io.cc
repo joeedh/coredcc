@@ -104,7 +104,7 @@ static void test_every_kind()
   }
   const std::string was = describe(*d.ctx, *d.lib, d.o, "O");
   const Bytes bytes = save(*d.lib);
-  test_assert(schemaCount(bytes) == 1);
+  test_assert(schemaCount(bytes) == kObjectSchemas + 1);
 
   CustomIoDoc other; /* another Runtime */
   for (IoDoc *in : {static_cast<IoDoc *>(&d), static_cast<IoDoc *>(&other)}) {
@@ -142,7 +142,7 @@ static void test_one_schema()
     d.put(name.c_str(), "size", PropValue::ofFloat(double(i)));
   }
   const Bytes bytes = save(*d.lib);
-  test_assert(schemaCount(bytes) == 1);
+  test_assert(schemaCount(bytes) == kObjectSchemas + 1);
   CustomIoDoc other;
   custom::DefSets::Stats stats;
   other.rt.ext<custom::DefSets>().countInto(&stats);
@@ -154,7 +154,7 @@ static void test_one_schema()
 
   d.add(d.o, PropertyDef::floatProp("size").range(0, 2000).uiName("Size of O"));
   d.add(d.o, PropertyDef::stringProp("label"));
-  test_assert(schemaCount(save(*d.lib)) == 2);
+  test_assert(schemaCount(save(*d.lib)) == kObjectSchemas + 2);
 }
 
 /* Undo and redo of add, a write, rename and remove, each state saved and loaded. */
