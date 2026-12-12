@@ -59,6 +59,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   step 5. A serializer in litestl, payloads with a schema that a file holds once, migrators, reading a block
   without its kit, and properties the user defines. Built; "F5 results" at its end has the measurements and
   the report on `coredcc.Object` for the owner.
+- [`coredcc.Object` with a schema](plans/2026-12-12-object-schema.md): the owner's decision on that report. An
+  object's payload becomes fields of a schema, one layout per transform type and version; objects in files
+  from before it load as placeholders that are kept and saved unchanged. Plan, not built.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
