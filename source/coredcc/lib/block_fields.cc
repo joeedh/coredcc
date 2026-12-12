@@ -119,12 +119,12 @@ struct FieldMatches {
   size_t sweepAt = 64;
   /* Schemas written for kept fields and a layout, by the layout's schema and the fields'
    * types: objects whose kept fields are alike write one schema, which reads of their
-   * payloads then share (idleMatches_'s only). */
+   * payloads then share (idleMatches_'s only). An entry goes with its schema's last
+   * holder (written's deleter), so the keys take no memory past the schemas' lives. */
   struct Interned {
     std::weak_ptr<const PayloadSchema> schema, layout;
   };
   std::map<std::string, Interned> interned;
-  size_t internSweepAt = 64;
 
   /* The schema of `unread`, each a kept field, followed by `layout`'s. */
   static Result<SchemaPtr> written(Library &lib,
@@ -149,22 +149,37 @@ struct FieldMatches {
       lib.idleMatches_ = std::make_shared<FieldMatches>();
     }
     FieldMatches &m = *lib.idleMatches_;
-    if (m.interned.size() >= m.internSweepAt) {
-      std::erase_if(m.interned, [](const auto &kv) {
-        return kv.second.schema.expired() || kv.second.layout.expired();
-      });
-      m.internSweepAt = std::max<size_t>(64, 2 * m.interned.size());
-    }
-    Interned &at = m.interned[key];
-    if (SchemaPtr found = at.schema.lock(); found && !at.layout.expired()) {
-      return found;
+    const auto [at, fresh] = m.interned.try_emplace(std::move(key));
+    if (!fresh) {
+      /* Its schema is alive (its deleter drops the entry); its layout may have gone, and
+       * an address of the key with it: then this one isn't interned. */
+      SchemaPtr found = at->second.schema.lock();
+      return found && !at->second.layout.expired() ? Result<SchemaPtr>(std::move(found))
+                                                   : schemaWithUnread(layout, unread);
     }
     Result<SchemaPtr> made = schemaWithUnread(layout, unread);
-    if (made.ok()) {
-      at.schema = *made;
-      at.layout = layout.schema();
+    if (!made.ok()) {
+      m.interned.erase(at);
+      return made;
     }
-    return made;
+    /* The schema, with a deleter that drops its entry, which no other schema has. */
+    const std::weak_ptr<FieldMatches> owner = lib.idleMatches_;
+    SchemaPtr inner = std::move(made).value();
+    const PayloadSchema *raw = inner.get();
+    SchemaPtr out(raw, [inner = std::move(inner), owner, at](const PayloadSchema *) mutable {
+      if (const std::shared_ptr<FieldMatches> live = owner.lock()) {
+        live->interned.erase(at);
+      }
+      inner.reset();
+    });
+    at->second.schema = out;
+    at->second.layout = layout.schema();
+    return out;
+  }
+
+  static size_t internedOf(const Library &lib)
+  {
+    return lib.idleMatches_ ? lib.idleMatches_->interned.size() : 0;
   }
 
   static std::string aliasKey(const FieldLayout &layout)
@@ -223,6 +238,11 @@ struct FieldMatches {
     return *at;
   }
 };
+
+size_t internedSchemas(const Library &lib)
+{
+  return FieldMatches::internedOf(lib);
+}
 
 } // namespace detail
 

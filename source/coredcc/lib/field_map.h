@@ -94,6 +94,10 @@ bool defFieldType(const TypeNames &t, const PropertyDef &def, litestl::io::Recor
 /** The schema of `unread` and then the layout's fields. */
 Result<SchemaPtr> schemaWithUnread(const FieldLayout &layout, std::span<const BlockEntry> unread);
 
+/** How many schemas written for kept fields `lib` holds interned (block_fields.cc): for
+ * tests, which check that an entry goes with its schema. */
+size_t internedSchemas(const Library &lib);
+
 /** What writing a record needs beside the writer. */
 struct FieldWrite {
   const Runtime &rt;

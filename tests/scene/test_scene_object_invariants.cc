@@ -15,6 +15,7 @@
 
 #include "coredcc/command/block_snapshot.h"
 #include "coredcc/lib/duplicate.h"
+#include "coredcc/lib/field_map.h"
 
 #include "relations_watch.h"
 
@@ -300,6 +301,43 @@ void testSameBytes()
   test_assert(same(save(again.lib), mine));
 }
 
+/* The schema written for kept fields: shared by objects whose kept fields are alike,
+ * counted in each one's byteSize by its share, and let go of with its last object. */
+void testSchemaShare()
+{
+  IoDoc d;
+  const size_t before = detail::internedSchemas(*d.lib);
+  /* Read from a payload of only `transformType` and the field: its schema isn't the
+   * one a write gives, so the first write makes one. */
+  const auto withKept = [&](const char *field) {
+    ObjectFields f(d);
+    f.plain(field, PropValue::ofString(std::string(400, 'v').c_str()));
+    f.value("transformType", PropValue::ofString(kTrsTransform));
+    BlockHandle h;
+    must(readInto(d, kObjectType, f.payload(), &h));
+    return h;
+  };
+  const BlockHandle a = withKept(std::string(500, 'a').c_str());
+  const uint64_t alone = d.obj(a).byteSize();
+  must(writePayload(*d.lib, a).status());
+  const uint64_t written = d.obj(a).byteSize();
+  test_assert(written > alone + 500 && detail::internedSchemas(*d.lib) == before + 1);
+  /* Another alike shares it, and each counts half. */
+  const BlockHandle b = withKept(std::string(500, 'a').c_str());
+  must(writePayload(*d.lib, b).status());
+  test_assert(detail::internedSchemas(*d.lib) == before + 1);
+  test_assert(d.obj(a).byteSize() < written && d.obj(a).byteSize() > alone);
+  /* One of other fields has its own; each goes with its last object. */
+  const BlockHandle c = withKept(std::string(500, 'c').c_str());
+  must(writePayload(*d.lib, c).status());
+  test_assert(detail::internedSchemas(*d.lib) == before + 2);
+  for (const BlockHandle h : {a, b, c}) {
+    must(d.lib->markDeleted(h));
+    must(d.lib->destroyFromHistory(h));
+  }
+  test_assert(detail::internedSchemas(*d.lib) == before);
+}
+
 /* The best of three reads of an object with `n` fields no channel takes, in seconds. */
 double readTime(IoDoc &d, int n)
 {
@@ -348,6 +386,7 @@ int main()
   testNothingLostWaiting();
   testSameBytes();
   testConstPaths();
+  testSchemaShare();
   testLinearRead();
   return test_end();
 }

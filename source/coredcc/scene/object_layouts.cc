@@ -124,6 +124,12 @@ ObjectLayouts::ObjectLayouts(Runtime *rt) : rt_(rt)
 {
 }
 
+void ObjectLayouts::nameType(detail::ObjectReadPlan &plan)
+{
+  plan.typeName = litestl::util::string(plan.type.c_str());
+  plan.typeId = TypeId::of(plan.type);
+}
+
 const detail::ObjectReadPlanPtr &ObjectLayouts::typed(const TransformType &type)
 {
   using namespace detail;
@@ -146,6 +152,7 @@ const detail::ObjectReadPlanPtr &ObjectLayouts::typed(const TransformType &type)
     plan->name.type = type.name().c_str();
     plan->name.version = type.version();
     plan->type = plan->name.type;
+    nameType(*plan);
     plan->layout = std::make_shared<const FieldLayout>(std::move(made).value());
     plan->current = true;
     plan->typeOf = &type;
@@ -186,6 +193,19 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::planFor(const SchemaPtr &schema
                                                          BlockReader &in)
 {
   using namespace detail;
+  for (const Recent &r : recent_) {
+    if (r.schema == schema.get() && !r.alive.expired()) {
+      return r.plan;
+    }
+  }
+  const auto remember = [&](const ObjectReadPlanPtr &plan) {
+    Recent &r = recent_[nextRecent_];
+    nextRecent_ = (nextRecent_ + 1) % kRecent;
+    r.schema = schema.get();
+    r.alive = schema;
+    r.plan = plan;
+    return plan;
+  };
   const std::string_view recordName = schema->type().name();
   std::optional<ObjectRecordName> name = parseObjectRecord(recordName);
   if (!name) {
@@ -196,13 +216,13 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::planFor(const SchemaPtr &schema
   }
   if (name->numbered) {
     numbered();
-    return numberedPlan_;
+    return remember(numberedPlan_);
   }
   const std::string type(canonicalTypeName(*rt_, TypeNameKind::Transform, name->type));
   const TransformType *known = rt_->ext<TransformRegistry>().find(std::string_view(type));
   if (known && known->version() == name->version) {
     if (const ObjectReadPlanPtr &current = typed(*known)) {
-      return current;
+      return remember(current);
     }
   }
   return pending(recordName, std::move(*name), type, in);
@@ -233,6 +253,7 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::pending(std::string_view record
   auto plan = std::make_shared<ObjectReadPlan>();
   plan->name = std::move(name);
   plan->type = type;
+  nameType(*plan);
   plan->layout = std::make_shared<const FieldLayout>(std::move(made).value());
   assignRoles(*plan);
   /* Entries whose plan has gone are swept once they are as many as when last swept. */

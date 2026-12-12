@@ -183,6 +183,7 @@ public:
   }
   std::string type, locks;
   bool typeSet = false;
+  bool typeIsPlans = false; /* `transformType` is the plan's type: `type` left empty */
   int64_t version = 0;
   Vector<double> numbers;
 
@@ -216,8 +217,11 @@ public:
   {
     switch (plan_.role[i]) {
     case detail::kObjTransformType:
-      type = v.asString().c_str();
       typeSet = true;
+      typeIsPlans = !plan_.name.numbered && std::string_view(v.asString().c_str()) == plan_.type;
+      if (!typeIsPlans) {
+        type = v.asString().c_str();
+      }
       return true;
     case detail::kObjTransformVersion:
       if (v.asInt() < 0 || v.asInt() > INT32_MAX) {
@@ -366,57 +370,75 @@ Status Object::readFrom(BlockReader &in)
   Result<detail::ObjectReadPlanPtr> made = rt_->ext<ObjectLayouts>().planFor(in.schema(), in);
   CDCC_TRY(made.status());
   const ObjectReadPlan &plan = **made;
-  TransformRegistry &types = rt_->ext<TransformRegistry>();
   const TransformType *known = plan.current ? plan.typeOf : nullptr;
   if (known) {
     channels = known->defaults();
   }
-  file_.make();
+  /* FileData only for an object that keeps something of the file. */
+  UnreadFields kept;
   ObjectReadView view(*this, plan, known);
-  in.fields(*plan.layout, view, file_->fields);
+  in.fields(*plan.layout, view, kept);
   CDCC_TRY(in.finished());
 
-  std::string type = plan.type;
   uint32_t version = plan.name.version;
-  if (plan.name.numbered && view.type.empty()) {
-    return Status::error(StatusCode::InvalidArgument,
-                         "an object payload without a transform type: the file is damaged");
-  }
   if (plan.name.numbered) {
-    type = std::string(canonicalTypeName(*rt_, TypeNameKind::Transform, view.type));
+    if (view.type.empty()) {
+      return Status::error(StatusCode::InvalidArgument,
+                           "an object payload without a transform type: the file is damaged");
+    }
+    const std::string type(canonicalTypeName(*rt_, TypeNameKind::Transform, view.type));
     version = uint32_t(view.version);
-    known = types.find(std::string_view(type));
+    known = rt_->ext<TransformRegistry>().find(std::string_view(type));
     known = known && known->version() == version ? known : nullptr;
     if (known) {
       channels = known->defaults();
     }
-  } else if ((view.typeSet &&
-              canonicalTypeName(*rt_, TypeNameKind::Transform, view.type) != type) ||
+    setTransformType(type);
+  } else if ((view.typeSet && !view.typeIsPlans &&
+              canonicalTypeName(*rt_, TypeNameKind::Transform, view.type) != plan.type) ||
              uint32_t(view.version) != version)
   {
     return Status::error(StatusCode::InvalidArgument,
                          ("an object payload whose fields disagree with its schema's name '" +
                           std::string(in.schema()->type().name()) + "'")
                              .c_str());
+  } else {
+    if (plan.typeId != type_) {
+      locks_ = 0;
+    }
+    typeName_ = plan.typeName;
+    type_ = plan.typeId;
+    if (!plan.registered) { /* for setTransformTypeId, as setTransformType does */
+      rt_->registerId<IdDomain::Type>(plan.type).status().ignore();
+      plan.registered = true;
+    }
   }
-  setTransformType(type);
-  file_->type = typeName_;
-  file_->version = version;
-  file_->pending = plan.name.numbered ? view.numbers.size() == 0 && !known : !plan.current;
-  file_->locks = string(view.locks.c_str());
-  if (file_->pending && !plan.name.numbered) {
-    file_->plan = *made;
-  }
-  if (!file_->pending) {
-    takeLocks(known);
-  }
+  const bool pending = plan.name.numbered ? view.numbers.size() == 0 && !known : !plan.current;
+  const bool versionKnown = known && view.numbers.size() == 0;
   if (view.numbers.size() > 0) {
     channels.resize(int32_t(view.numbers.size()));
     for (int32_t i = 0; i < int32_t(view.numbers.size()); i++) {
       channels.set(i, view.numbers[i]);
     }
   }
-  dropFileData(known && view.numbers.size() == 0);
+  if (!pending && kept.empty() && view.locks.empty() && (versionKnown || version == 0)) {
+    file_.reset(); /* what dropFileData would leave */
+    locks_ = 0;
+    return Status();
+  }
+  file_.make();
+  file_->fields = std::move(kept);
+  file_->type = typeName_;
+  file_->version = version;
+  file_->pending = pending;
+  file_->locks = string(view.locks.c_str());
+  if (pending && !plan.name.numbered) {
+    file_->plan = *made;
+  }
+  if (!pending) {
+    takeLocks(known);
+  }
+  dropFileData(versionKnown);
   return Status();
 }
 

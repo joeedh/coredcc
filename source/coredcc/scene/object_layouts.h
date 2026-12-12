@@ -70,8 +70,13 @@ std::string objectRecordName(std::string_view type, uint32_t version);
 /** How a payload is read and written back: typed, numbered or waiting. */
 struct ObjectReadPlan {
   ObjectRecordName name;
-  /** The canonical transform type of a typed or waiting one. */
+  /** The canonical transform type of a typed or waiting one, as an object holds it, and
+   * its id. `registered`: the Runtime has the name for the id (the first object read with
+   * the plan registers it, as Object::setTransformType does). */
   std::string type;
+  litestl::util::string typeName;
+  TypeId typeId;
+  mutable bool registered = false;
   /** The layout the payload is read with. */
   std::shared_ptr<const FieldLayout> layout;
   /** `layout` is the current typed layout of `type` at `name.version`: its Enum fields are
@@ -127,10 +132,24 @@ public:
   }
 
 private:
+  /* Fills `typeName` and `typeId` from `type`. */
+  static void nameType(detail::ObjectReadPlan &plan);
   Result<detail::ObjectReadPlanPtr> pending(std::string_view recordName,
                                             detail::ObjectRecordName name,
                                             const std::string &type,
                                             BlockReader &in);
+
+  /* The plans last given for schemas, typed or numbered (never a waiting one, which a
+   * type's arrival makes stale): a load's objects share a few schemas, so most reads find
+   * theirs here without parsing the record name. */
+  struct Recent {
+    const void *schema = nullptr;
+    std::weak_ptr<const PayloadSchema> alive;
+    detail::ObjectReadPlanPtr plan;
+  };
+  static constexpr int kRecent = 4;
+  Recent recent_[kRecent];
+  int nextRecent_ = 0;
 
   Runtime *rt_;
   litestl::util::Map<uint64_t, detail::ObjectReadPlanPtr> typed_;

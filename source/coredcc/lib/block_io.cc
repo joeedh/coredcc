@@ -6,6 +6,7 @@
 #include "coredcc/lib/payload_access.h"
 #include "coredcc/props/pointer_walk.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -114,6 +115,12 @@ uint64_t UnreadFields::byteSize() const
     {
       n += uint64_t(e.value.deepBytes());
     }
+  }
+  /* The share of the schema kept for writing them, and of its key if it is interned
+   * (block_fields.cc: about the kept fields' types again), by the holders it has. */
+  if (schema_) {
+    uint64_t shared = sizeof(PayloadSchema) + 2 * uint64_t(schema_->bytes().size());
+    n += shared / uint64_t(std::max<long>(1, schema_.use_count()));
   }
   return n;
 }
