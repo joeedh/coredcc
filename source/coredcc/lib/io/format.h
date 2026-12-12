@@ -1,7 +1,8 @@
 #pragma once
 
 /** \file
- * The library section's layout, version 2. Little-endian.
+ * The library section's layout, version 2. Little-endian. docs/file-format.md is the
+ * reference, byte for byte; this is the summary the code works from.
  *
  *   "CDCCLIB\n"  u32 version  u32 minReader  u64 totalBytes  u32 chunkCount
  *   chunk:       u32 tag  u32 flags  u64 raw  u64 stored  bytes
@@ -19,6 +20,10 @@
  *           u32 count of attachments (type, u32 version, blob, rows), blob,
  *           extension
  *   DATA  u32 count, then blobs: u8 lz4, u64 raw, u64 stored, bytes
+ *   KITS  not critical: u8 layout (0), u32 count, then sections, kinds ascending: u8 kind,
+ *         u32 length, body. Kinds 0 and 1 list block and attachment types by kit; a later
+ *         kind is kept and written back (lib/io/kits.h).
+
  *
  *   rows: u32 count, then rows; a row: u8 kind, client, u64 hi, u64 lo
  *   client, type, source, namespace: u32, 0 for none, else an index into NAME plus 1

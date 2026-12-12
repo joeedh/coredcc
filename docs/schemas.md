@@ -4,7 +4,8 @@ How a block's or an attachment's payload is written as fields of a schema, and e
 file, the provider's side, what a read forgives, renames and migrators, defs as data, reading a block
 without its kit, and what older and newer builds make of each other's files. This is the one place for the
 file side. [values.md](values.md) has the values themselves, [custom-properties.md](custom-properties.md)
-the user's own properties, and [kits.md](kits.md) the kits.
+the user's own properties, and [kits.md](kits.md) the kits. [file-format.md](file-format.md) has the
+file's bytes, for a reader written without coredcc's code.
 
 The plan is [A5](plans/2026-12-11-a5-schemas-and-custom-props.md). Its §4 is the design. Where the build
 differs, its section "What was built differs from §4 here" lists it, and this document follows the code.
@@ -38,6 +39,8 @@ differs, its section "What was built differs from §4 here" lists it, and this d
 | `scene/custom/io.cc` | custom properties' payload: the largest user of all of the above |
 
 ## In a file
+The bytes of each chunk and field are in [file-format.md](file-format.md); this section says what they are for.
+
 - **`SCHM`** is a chunk that holds the file's schemas: a count, then each schema's bytes with their length.
   - Each distinct schema is written once, by its bytes, in the order payloads first use it (a block's
     payload, then its attachments'). So 100,000 blocks of one type with the same defs write their field
@@ -330,7 +333,6 @@ Each is in the task list's "Tracked, without a plan yet" ([implementation-taskli
 - Reading a def from a script costs about 60 KB of stack at the nesting limit.
 - `canRun` of the custom-property commands builds a definition set on every call.
 - `coredcc.Object` keeps named entries until the owner decides on F5's report.
-- `lib/io/format.h`'s layout comment doesn't list `KITS` (it is in `lib/io/kits.h`).
 
 ## Worked examples
 The snippets below aren't compiled. Each mirrors a provider in the tests, which is:

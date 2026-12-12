@@ -15,7 +15,9 @@
  * per block gives a FieldView instead.
  *
  * How each def kind maps onto a field type is in lib/field_map.h; lib/field_map/ is the only
- * code of coredcc that names one. docs/values.md ("In files") says what a read forgives.
+ * code of coredcc that names one. docs/schemas.md ("What a read forgives") says what a read
+ * forgives, and docs/file-format.md gives the bytes.
+
  */
 
 #include "coredcc/lib/block.h"

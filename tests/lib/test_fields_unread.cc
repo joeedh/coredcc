@@ -311,8 +311,11 @@ static void test_unread_fields_type()
 
   UnreadFields copy = f.unread;
   test_assert(copy == f.unread);
-  unreadOf(g)[1].raw.append(0);
-  test_assert(!(g.unread == f.unread)); /* the kept bytes differ */
+  Vector<uint8_t> &raw = unreadOf(g)[1].raw;
+  raw[raw.size() - 1] ^= 1;
+  test_assert(!(g.unread == f.unread)); /* a kept byte differs */
+  raw.append(0);
+  test_assert(!(g.unread == f.unread)); /* and their count */
   UnreadFields moved = std::move(copy);
   test_assert(moved == f.unread && moved.size() == 2);
   int named = 0;

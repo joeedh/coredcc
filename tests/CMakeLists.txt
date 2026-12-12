@@ -233,6 +233,10 @@ if(NOT EMSCRIPTEN)
   # is shared between checkouts, and an object file would carry another checkout's path.
   set_property(TEST test_optional_inventory APPEND PROPERTY ENVIRONMENT
     "COREDCC_INVENTORY_GOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/bind/optional_inventory.txt")
+  # docs/file-format.md's example, which it reads the same way.
+  coredcc_test(test_file_format_doc SOURCES lib/test_file_format_doc.cc DEPS coredcc_lib)
+  set_property(TEST test_file_format_doc APPEND PROPERTY ENVIRONMENT
+    "COREDCC_FORMAT_DOC=${PROJECT_SOURCE_DIR}/docs/file-format.md")
 endif()
 coredcc_test(test_bind_layout SOURCES bind/test_bind_layout.cc DEPS coredcc_bind)
 coredcc_test(test_bind_run SOURCES bind/test_bind_run.cc DEPS coredcc_bind)

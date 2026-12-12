@@ -172,10 +172,6 @@ then.
 - **litestl's record serializer was never built with a WASI sysroot or a sanitizer** (A5's L1 and L3).
   Both PRs say so; coredcc's WASM presets build and test it through coredcc only. One size check (a block
   against a 32-bit `size_t`) has no test, since a 64-bit build can't reach it.
-- **Three code comments are out of date after A5** (found by F5's documentation pass; "F5 results"):
-  `lib/field_map.h` has a literal tab in "the \type field's meta", `lib/io/format.h`'s layout doesn't list
-  `KITS`, and `lib/payload_migrators.h` and `lib/field_layout.h` send readers to values.md "In files" for
-  what is now in `docs/schemas.md`.
 - **The nested-command test has almost no stack to spare in a Debug build** (found 2026-12-11 building A5's
   U1). `testapp_napi`'s "a command that runs itself fails at the nesting cap" relies on V8 reporting
   "Maximum call stack size exceeded" before the C++ frames between script levels overflow the stack. Eight
