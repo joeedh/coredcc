@@ -8,6 +8,7 @@
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_migrate.h"
 #include "coredcc/props/pointer_walk.h"
+#include "coredcc/lib/unread_access.h"
 
 #include <map>
 #include <memory>
@@ -355,6 +356,9 @@ void BlockWriter::writeFields(const FieldLayout &layout,
     return;
   }
   Status s = checkLayout(layout, lib_.runtime(), "fields");
+  if (s.ok()) {
+    s = detail::checkMigrators(lib_.runtime(), subjectKind_, subjectType_, subjectVersion_, layout);
+  }
   if (s.ok() && view.count() != layout.size()) {
     s = internal("fields: the view's count isn't the layout's");
   }

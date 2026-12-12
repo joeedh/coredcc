@@ -323,6 +323,26 @@ static void test_unread_fields_type()
     named += e.name.size() > 0 ? 1 : 0;
   }
   test_assert(named == 2);
+
+  /* Copies, moves and assignments over a non-empty one, in a live block: the Library sees
+   * the references the block reports after noteRefsChanged, and its relations audit agrees. */
+  const BlockHandle b = w.make("b");
+  const auto usersOfA = [&] { return w.lib.usersOf(a).size(); };
+  test_assert(usersOfA() == 1 && w.lib.auditRelations().ok());
+  UnreadFields saved = w.f(h).unread; /* copy: h still reports its own */
+  w.f(h).unread = UnreadFields(); /* move-assigned over a non-empty one */
+  w.lib.noteRefsChanged();
+  test_assert(usersOfA() == 0 && w.lib.auditRelations().ok());
+  w.f(h).unread = saved; /* copy-assigned over an empty one */
+  w.lib.noteRefsChanged();
+  test_assert(usersOfA() == 1 && w.lib.auditRelations().ok());
+  w.f(b).unread = std::move(saved); /* a second block reports the same target */
+  w.lib.noteRefsChanged();
+  test_assert(usersOfA() == 2 && w.lib.auditRelations().ok());
+  w.f(h).unread = w.f(b).unread; /* copy-assigned over a non-empty one */
+  w.lib.noteRefsChanged();
+  test_assert(usersOfA() == 2 && w.lib.auditRelations().ok());
+  test_assert(writePayload(w.lib, h).ok() && writePayload(w.lib, b).ok());
 }
 
 int main()

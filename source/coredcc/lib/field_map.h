@@ -58,10 +58,10 @@ bool setExactly(const Runtime &rt,
  * this build doesn't know, or a List or Struct kept whole). The type's body is the
  * entry's value tag; the value is the entry's body, with the entry's refs as its Refs.
  *
- * It is in the range litestl reserves for clients (0xF0 to 0xFF, kFirstClientTag to
- * kLastClientTag, joeedh/litestl PR #50): litestl never defines it, and every litestl
- * reader reads it as a later type's (FieldKind::Unknown). Stated here, not taken from
- * litestl, so that coredcc builds against a litestl from before that PR.
+ * It is in the range litestl reserves for clients, 0xF0 to 0xFF (litestl's
+ * kFirstClientTag to kLastClientTag): litestl never defines it, and every litestl reader
+ * reads it as a later type's (FieldKind::Unknown). Stated here, not taken from litestl,
+ * because the litestl that coredcc pins doesn't have those constants yet.
  */
 inline constexpr uint8_t kEntryFieldTag = 0xfe;
 

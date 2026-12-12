@@ -345,7 +345,8 @@ private:
     addItemMembers(s, data_.active);
     s.addField(PropertyDef::floatProp("level").range(0, 1).dynamic(
                    [](PropertyDef &d, const void *owner) {
-                     d.range(0, std::max(1, static_cast<const Data *>(owner)->count));
+                     const int n = owner ? static_cast<const Data *>(owner)->count : 1;
+                     d.range(0, std::max(1, n));
                    }),
                &Data::level);
     s.addField(PropertyDef::enumProp("focus").item("NONE", 0).ui(

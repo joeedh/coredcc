@@ -487,6 +487,46 @@ void test_later_kind_damaged()
   test_assert(readKits(in2, enough, kits, kept).ok() && kept.size() == 3);
 }
 
+/* A known section damaged inside an intact frame drops that section only: the other known
+ * one and the kept one stand. */
+void test_one_section_damaged()
+{
+  const Bytes file = savedWithKit();
+  const Bytes outOfOrder = kitSection("acme", 1, {"b.T", "a.T"});
+  const Bytes later{1, 2, 3};
+  for (const bool blockDamaged : {false, true}) {
+    const Bytes good = kitSection("acme", kAcmeVersion, {"test.Fld"});
+    const Bytes body = blockDamaged ? kitsOf({{0, outOfOrder}, {1, good}, {7, later}})
+                                    : kitsOf({{0, good}, {1, outOfOrder}, {7, later}});
+    KitWorld w(false);
+    LoadReport report;
+    test_assert(w.load(withKits(file, body), &report).ok());
+    const std::string issues = issueText(report.issues);
+    test_assert(has(issues, blockDamaged ? "the section of kind 0" : "the section of kind 1"));
+    test_assert(!has(issues, "loads without saying which kits"));
+    test_assert((w.lib.fileKits().find(PayloadKind::Block, "test.Fld") != nullptr) == !blockDamaged);
+    test_assert((w.lib.fileKits().find(PayloadKind::Attachment, "test.Fld") != nullptr) == blockDamaged);
+    test_assert(w.lib.fileKits().keptSections().size() == 1 &&
+                sameBytes(w.lib.fileKits().keptSections()[0].bytes, later));
+  }
+}
+
+/* A kept section of a kind already kept: the later file's replaces it, as a later file's
+ * entry for a known type does. */
+void test_kept_section_later_wins()
+{
+  FileKits k;
+  const Bytes first{1}, second{2, 2};
+  k.keepSection(7, view(first));
+  k.keepSection(5, view(first));
+  k.keepSection(7, view(second));
+  test_assert(k.keptSections().size() == 2 && k.keptSections()[0].kind == 5 && k.keptSections()[1].kind == 7);
+  test_assert(sameBytes(k.keptSections()[1].bytes, second));
+  k.note(PayloadKind::Block, "a.T", "acme", 1);
+  k.note(PayloadKind::Block, "a.T", "other", 1);
+  test_assert(strcmp(k.find(PayloadKind::Block, "a.T")->kit.c_str(), "other") == 0);
+}
+
 /* KITS in the layout before sections (its first byte the kit count), or a later layout: an
  * issue, the load goes on, and a save doesn't write it back. */
 void test_other_layouts()
@@ -514,6 +554,8 @@ void test_other_layouts()
 int main()
 {
   test_written();
+  test_one_section_damaged();
+  test_kept_section_later_wins();
   test_reader_without_kits();
   test_damaged();
   test_messages();

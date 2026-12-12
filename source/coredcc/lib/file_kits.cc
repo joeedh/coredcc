@@ -36,13 +36,14 @@ void FileKits::keepSection(uint8_t kind, std::span<const uint8_t> bytes)
   while (at < int(sections_.size()) && sections_[at].kind < kind) {
     at++;
   }
-  if (at < int(sections_.size()) && sections_[at].kind == kind) {
-    return;
-  }
   Section s;
   s.kind = kind;
   for (uint8_t b : bytes) {
     s.bytes.append(b);
+  }
+  if (at < int(sections_.size()) && sections_[at].kind == kind) {
+    sections_[at] = std::move(s); /* the later file's, as note() keeps for a known kind */
+    return;
   }
   sections_.append(std::move(s));
   for (int i = int(sections_.size()) - 1; i > at; i--) {

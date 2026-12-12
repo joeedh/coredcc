@@ -765,6 +765,7 @@ Result<BlockPayload> detail::PayloadAccess::write(const Library &lib, BlockHandl
     return type.status();
   }
   BlockWriter out(lib);
+  setSubject(out, PayloadKind::Block, (*type)->id, (*type)->info.payloadVersion);
   CDCC_TRY(outcome(lib, (*type)->provider.get().serialize(*b, out)));
   Result<BlockPayload> p = take(out, (*type)->info.payloadVersion);
   if (p.ok() && lib.auditsRelations()) {
@@ -780,6 +781,7 @@ detail::PayloadAccess::writeAttachment(const Library &lib,
                                        const void *data)
 {
   BlockWriter out(lib);
+  setSubject(out, PayloadKind::Attachment, type.id, type.info.payloadVersion);
   CDCC_TRY(outcome(lib, type.provider.get().serialize(*lib.get(h), data, out)));
   Result<BlockPayload> p = take(out, type.info.payloadVersion);
   if (p.ok() && lib.auditsRelations()) {

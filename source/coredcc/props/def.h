@@ -104,7 +104,9 @@ struct BytesMeta {
 
 /** Patches a copy of a def at read time, for owner-dependent ranges, items or flags.
  * `owner` is the struct instance the property belongs to (a PropertyBag for bag
- * entries); never null: validate() checks the static def without calling the hook. */
+ * entries). It may be null: BlockReader::fields through a FieldView passes
+ * FieldView::owner(), which is null unless the view returns its object, so a hook checks.
+ * validate() checks the static def without calling the hook. */
 using PropDynamicFn = litestl::util::function<void(PropertyDef &def, const void *owner)>;
 
 /**

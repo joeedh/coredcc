@@ -204,6 +204,9 @@ void test_reads_change_nothing()
               nameIn((*tagDefs)[1].names, kTagged));
   Result<FieldValues> tag = readAttachmentFields(w.lib, a, "acme.Tag");
   test_assert(tag.ok() && tag->fields.field("n") == PropValue::ofInt(5) && tag->typed[0]);
+  /* byField for an attachment: by position, as for a block. */
+  test_assert(tag->byField.size() == tagDefs->size() && tag->byField[0].value == PropValue::ofInt(5) &&
+              tag->byField[0].typed);
   test_assert(Names(w) == before);
 
   /* Live: a block and an attachment read through their providers, whose Runtime knows the

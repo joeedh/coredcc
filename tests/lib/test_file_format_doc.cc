@@ -79,10 +79,34 @@ Bytes example()
   return w.save();
 }
 
+/* FNV-1a 64 written out again, apart from base/id.h, over the bytes the document names. */
+uint64_t fnv(const char *bytes)
+{
+  uint64_t h = 0xcbf29ce484222325ull;
+  for (const char *c = bytes; *c; c++) {
+    h = (h ^ uint8_t(*c)) * 0x100000001b3ull;
+  }
+  return h;
+}
+
+/* docs/file-format.md's worked examples of ids, one per prefix. */
+void test_ids()
+{
+  test_assert(fnv("type:coredcc.Object") == 0x97fc5ece87720a05ull);
+  test_assert(fnv("struct:coredcc.Object") == 0x840d303c64aafb4eull);
+  test_assert(fnv("client:coredcc") == 0xc14e25e66670ce5bull);
+  test_assert(TypeId::of("coredcc.Object").value == 0x97fc5ece87720a05ull);
+  test_assert(StructId::of("coredcc.Object").value == 0x840d303c64aafb4eull);
+  test_assert(ClientId::of("coredcc").value == 0xc14e25e66670ce5bull);
+  /* As an Int (def data's `target`), two's complement. */
+  test_assert(PropValue::ofInt(int64_t(0x840d303c64aafb4eull)).asInt() == -8931429450060727474ll);
+}
+
 } // namespace
 
 int main()
 {
+  test_ids();
   const std::string dump = hexDump(example());
   if (getenv("COREDCC_UPDATE_FORMAT_DOC")) {
     printf("%s%s%s\n", kBegin, dump.c_str(), kEnd);

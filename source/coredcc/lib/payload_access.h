@@ -30,6 +30,14 @@ struct PayloadAccess {
     in.subjectType_ = type;
     in.subjectVersion_ = version;
   }
+  /** The same for a writer: BlockWriter::fields then refuses what the reader would
+   * (checkMigrators, lib/payload_migrate.h). */
+  static void setSubject(BlockWriter &out, PayloadKind kind, TypeId type, uint32_t version)
+  {
+    out.subjectKind_ = kind;
+    out.subjectType_ = type;
+    out.subjectVersion_ = version;
+  }
   /** The reader's bytes, without BlockReader::bytes's check that fields() hasn't run. */
   static const BytesReader &bytes(const BlockReader &in)
   {

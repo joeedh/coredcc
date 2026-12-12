@@ -4,6 +4,8 @@
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/type_names.h"
 
+#include <string>
+
 namespace coredcc::detail::libio {
 
 using litestl::util::Vector;
@@ -106,7 +108,11 @@ Status readTypes(BytesReader &in, PayloadKind kind, Budget &budget, Vector<Parse
 
 } // namespace
 
-Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out, Vector<ParsedKitSection> &kept)
+Status readKits(BytesReader &in,
+                Budget &budget,
+                Vector<ParsedKitType> &out,
+                Vector<ParsedKitSection> &kept,
+                Vector<Status> *damagedSections)
 {
   const uint8_t layout = in.u8();
   if (in.ok() && layout != kKitsLayout) {
@@ -132,7 +138,15 @@ Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out, Vec
       continue;
     }
     BytesReader section(body);
-    CDCC_TRY(readTypes(section, PayloadKind(kind), budget, out));
+    const size_t before = size_t(out.size());
+    Status r = readTypes(section, PayloadKind(kind), budget, out);
+    if (!r.ok() && damagedSections && r.code() != StatusCode::OutOfRange) {
+      out.resize(before); /* the section's types, none of the others' */
+      damagedSections->append(Status::error(
+          r.code(), ("the section of kind " + std::to_string(kind) + ": " + r.message()).c_str()));
+      continue;
+    }
+    CDCC_TRY(r);
   }
   return in.status();
 }

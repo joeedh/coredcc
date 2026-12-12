@@ -47,11 +47,12 @@ class Runtime;
  * A type without migrators reads every older payload by name and by its layout's former
  * names only.
  *
- * A type with migrators has no former names: BlockReader::fields fails with
- * FailedPrecondition for a layout with formerly() names, at any payload version. Rename
- * the field in a migrator instead (fieldedit::renameField), in the one from the version that renamed
- * it; or, when the first migrator comes after the rename, in the lowest one, which also
- * sees the payloads from before it.
+ * A type with migrators has no former names: BlockReader::fields and BlockWriter::fields
+ * fail with FailedPrecondition for a layout with formerly() names, at any payload version.
+ * Rename the field in a migrator instead (fieldedit::renameField), in the one from the
+ * version that renamed it; or, when the first migrator comes after the rename, in the
+ * lowest one, which also sees the payloads from before it. Both also refuse a lowest
+ * migrator at or above the registered version, which would never run.
  *
  * A migrator belongs to the kit in scope when it is added (docs/kits.md), as a type does.
  */

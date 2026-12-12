@@ -30,7 +30,6 @@ struct KitNeed {
   uint32_t version = 0;
 };
 
-/** Of a type in a file: a block type or an attachment type. The values are the format's. */
 /**
  * What the files a Library loaded or appended said of their types' kits, by type name. It
  * grows by a few entries a type, and a later file's entry for a type replaces an earlier
@@ -57,8 +56,10 @@ public:
     uint8_t kind = 0;
     litestl::util::Vector<uint8_t> bytes;
   };
-  /** Keeps a file's section of `kind`, unless one of that kind is kept already: the first
-   * file's stays, as for a type under two kits. */
+  /** Keeps a file's section of `kind`, replacing one of that kind kept from an earlier
+   * file: later file wins, as note() has it for the kinds this build knows. A kept section
+   * can't be merged, since this build can't read it. Kept sections are never pruned, and
+   * only clear() (a fresh load) drops them. */
   void keepSection(uint8_t kind, std::span<const uint8_t> bytes);
   /** The kept sections, by kind ascending. */
   std::span<const Section> keptSections() const

@@ -8,6 +8,7 @@
 
 #include "coredcc/lib/field_layout.h"
 #include "coredcc/props/pointer_walk.h"
+#include "coredcc/lib/unread_access.h"
 
 #include "io_fixture.h"
 

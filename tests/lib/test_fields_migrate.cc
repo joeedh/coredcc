@@ -160,6 +160,46 @@ static void test_former_names_with_migrators()
     test_assert(has(issuesOf(report), "has migrators and its layout has former names (rough for roughness)") &&
                 has(issuesOf(report), "fieldedit::renameField, and drop formerly()"));
   }
+  /* A write is refused alike, so a save can't make a file that no read takes. */
+  FldWorld w(defsV2(), 2);
+  w.fld.layout.formerly("roughness", "rough");
+  Log log;
+  test_assert(w.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", 1, m12(log)).ok());
+  const BlockHandle h = w.make("h");
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(!p.ok() && p.status().code() == StatusCode::FailedPrecondition &&
+              has(p.status().message(), "drop formerly()"));
+}
+
+/* A lowest migrator at or above the version the type registered would never run: refused
+ * on read and on write, naming the type and both versions. */
+static void test_migrator_above_the_version()
+{
+  V1 v;
+  const Bytes file = v.w.save();
+  for (const uint32_t from : {2u, 3u}) {
+    Log log;
+    LoadReport report;
+    std::unique_ptr<FldWorld> w = loadInto(
+        file,
+        defsV2(),
+        2,
+        [&](FldWorld &x) {
+          test_assert(x.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", from, m12(log)).ok());
+        },
+        &report);
+    const BlockHandle h = w->lib.find(v.id);
+    test_assert(log.is({}) && w->lib.get(h)->state() == BlockState::Placeholder);
+    const std::string why = "the block type 'test.Fld' has its lowest migrator from version " +
+                            std::to_string(from) + ", not below the version it registered, 2";
+    test_assert(has(issuesOf(report), why.c_str()));
+
+    FldWorld fresh(defsV2(), 2);
+    test_assert(fresh.rt.ext<PayloadMigrators>().add(PayloadKind::Block, "test.Fld", from, m12(log)).ok());
+    Result<BlockPayload> p = writePayload(fresh.lib, fresh.make("n"));
+    test_assert(!p.ok() && p.status().code() == StatusCode::FailedPrecondition &&
+                has(p.status().message(), why.c_str()));
+  }
 }
 
 /* The second migrator fails: the block stays a placeholder, with the error, and keeps the
@@ -609,6 +649,7 @@ int main()
   test_gap();
   test_enters_at_lowest();
   test_former_names_with_migrators();
+  test_migrator_above_the_version();
   test_failing();
   test_added_field();
   test_no_subject();

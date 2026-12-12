@@ -179,6 +179,38 @@ bool fileValues(detail::FieldRead &c,
 
 } // namespace
 
+Status detail::checkMigrators(const Runtime &rt,
+                              PayloadKind kind,
+                              TypeId type,
+                              uint32_t version,
+                              const FieldLayout &layout)
+{
+  const PayloadMigrators *m = rt.findExt<PayloadMigrators>();
+  const uint32_t lowest = m && version != 0 ? m->lowest(kind, type) : 0;
+  if (lowest == 0) {
+    return Status();
+  }
+  const char *name = rt.nameOf(IdDomain::Type, type.value);
+  const std::string what = std::string(kindName(kind)) + " type '" + (name ? name : "?") + "'";
+  if (layout.aliases().size() > 0) {
+    return Status::error(
+        StatusCode::FailedPrecondition,
+        ("fields: the " + what + " has migrators and its layout has former names (" +
+         layout.aliases()[0].formerly.c_str() + " for " + layout.aliases()[0].field.c_str() +
+         "): rename the field in the migrator of the version that renamed it, with "
+         "fieldedit::renameField, and drop formerly()")
+            .c_str());
+  }
+  if (lowest >= version) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         ("fields: the " + what + " has its lowest migrator from version " +
+                          std::to_string(lowest) + ", not below the version it registered, " +
+                          std::to_string(version) + ", so it would never run")
+                             .c_str());
+  }
+  return Status();
+}
+
 bool BlockReader::chainOf(const FieldLayout &layout, detail::MigrationChain &out)
 {
   if (subjectVersion_ == 0) {
@@ -194,19 +226,17 @@ bool BlockReader::chainOf(const FieldLayout &layout, detail::MigrationChain &out
         ("fields: the payload was written by a newer version of the " + what).c_str());
     return false;
   }
-  const PayloadMigrators *m = lib_.runtime().findExt<PayloadMigrators>();
-  const uint32_t lowest = m ? m->lowest(subjectKind_, subjectType_) : 0;
-  if (lowest != 0 && layout.aliases().size() > 0) {
-    /* Whatever the payload's version: one rule for every read of the type. */
-    bytes_.fail(StatusCode::FailedPrecondition,
-                ("fields: the " + what + " has migrators and its layout has former names (" +
-                 layout.aliases()[0].formerly.c_str() + " for " + layout.aliases()[0].field.c_str() +
-                 "): rename the field in the migrator of the version that renamed it, with "
-                 "fieldedit::renameField, and drop formerly()")
-                    .c_str());
+  /* Whatever the payload's version: one rule for every read and write of the type. */
+  if (Status s = detail::checkMigrators(lib_.runtime(), subjectKind_, subjectType_,
+                                        subjectVersion_, layout);
+      !s.ok())
+  {
+    bytes_.fail(std::move(s));
     return false;
   }
-  if (stored == subjectVersion_ || lowest == 0 || lowest >= subjectVersion_) {
+  const PayloadMigrators *m = lib_.runtime().findExt<PayloadMigrators>();
+  const uint32_t lowest = m ? m->lowest(subjectKind_, subjectType_) : 0;
+  if (stored == subjectVersion_ || lowest == 0) {
     return true;
   }
   /* A payload older than the lowest migrator enters the chain there: that migrator reads

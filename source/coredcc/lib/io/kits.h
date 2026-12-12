@@ -104,11 +104,16 @@ private:
  * other kinds into `kept`. InvalidArgument when damaged (a layout it doesn't know, a section
  * whose length passes the chunk, kinds out of order or twice, a kit or type twice or out of
  * order, an empty name), OutOfRange past the budget.
+ *
+ * With `damagedSections`, a known section damaged inside an intact frame (a kit or type
+ * twice or out of order, an empty name, bytes after its kits) isn't a failure: its types are
+ * dropped, its reason appended there, and the other sections, kept ones included, read on.
  */
 Status readKits(BytesReader &in,
                 Budget &budget,
                 litestl::util::Vector<ParsedKitType> &out,
-                litestl::util::Vector<ParsedKitSection> &kept);
+                litestl::util::Vector<ParsedKitSection> &kept,
+                litestl::util::Vector<Status> *damagedSections = nullptr);
 
 /** Notes what `kits` say in lib.fileKits(), under the types' current names, and keeps the
  * sections of kinds this build doesn't know there. */

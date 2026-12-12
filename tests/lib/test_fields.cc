@@ -253,7 +253,8 @@ static void test_view_owner()
   test_assert(in.value == PropValue::ofFlags(1));
 }
 
-/* A payload of named entries reads through fields, with its unread entries. */static void test_entries_through_fields()
+/* A payload of named entries reads through fields, with its unread entries. */
+static void test_entries_through_fields()
 {
   FldWorld w;
   const BlockHandle a = w.doc(1, "a"), b = w.doc(2, "b");

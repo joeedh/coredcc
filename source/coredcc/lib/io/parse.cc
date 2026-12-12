@@ -205,8 +205,9 @@ private:
   }
 
   /* KITS isn't critical: damaged, even in its chunk header or its compression, it is an
-   * issue and the file loads without it. Only readKits's refusal of more entries than the
-   * load allows fails the load. */
+   * issue and the file loads without it. A known section damaged inside an intact frame
+   * drops only that section. Only readKits's refusal of more entries than the load allows
+   * fails the load. */
   Status kits()
   {
     if (!kits_.found) {
@@ -215,9 +216,10 @@ private:
     std::span<const uint8_t> bytes;
     Status s = open(kits_, "KITS", file_->kitBytes, bytes);
     bool overBudget = false;
+    Vector<Status> damagedSections; /* each an issue; the other sections stand */
     if (s.ok()) {
       s = section("KITS", bytes, [&](BytesReader &in) {
-        Status r = readKits(in, file_->budget, file_->kits, file_->keptKits);
+        Status r = readKits(in, file_->budget, file_->kits, file_->keptKits, &damagedSections);
         overBudget = r.code() == StatusCode::OutOfRange;
         return r;
       });
@@ -226,6 +228,14 @@ private:
       return s;
     }
     if (s.ok()) {
+      for (const Status &d : damagedSections) {
+        issues_.add(BlockId(),
+                    {},
+                    Status::error(d.code(),
+                                  (std::string("the library section: KITS: ") + d.message() +
+                                   "; the file loads without that section's kits")
+                                      .c_str()));
+      }
       keepFirstKit();
     }
     if (!s.ok()) {

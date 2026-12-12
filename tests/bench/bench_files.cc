@@ -33,6 +33,7 @@
 #include "coredcc/lib/registry.h"
 #include "coredcc/props/bag.h"
 #include "coredcc/props/def.h"
+#include "coredcc/lib/unread_access.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"

@@ -7,6 +7,7 @@
 #include "custom_io_doc.h"
 
 #include "coredcc/lib/payload_access.h"
+#include "coredcc/lib/unread_access.h"
 
 #include "litestl/util/alloc.h"
 

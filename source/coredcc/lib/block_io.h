@@ -125,23 +125,6 @@ private:
 };
 
 namespace detail {
-/** lib/'s way in: the reads that fill an UnreadFields and the writes that use it. */
-struct UnreadAccess {
-  static litestl::util::Vector<BlockEntry> &entries(UnreadFields &u)
-  {
-    return u.entries_;
-  }
-  static const litestl::util::Vector<BlockEntry> &entries(const UnreadFields &u)
-  {
-    return u.entries_;
-  }
-  static std::span<const BlockEntry> view(const UnreadFields &u)
-  {
-    return {u.entries_.data(), size_t(u.entries_.size())};
-  }
-};
-} // namespace detail
-namespace detail {
 /** Writes a block id as an index into the entry's own refs: 0, 1, 2 and so on, one for
  * each pointer into a block in the order they are written. */
 class EntryCodec : public ValueCodec {
@@ -265,6 +248,10 @@ private:
   /** After fields(): the bytes and rows it wrote, which must be all there is. -1 before. */
   int64_t fieldsBytes_ = -1;
   int64_t fieldsRows_ = 0;
+  /* What the writer writes for (PayloadAccess::setSubject): fields() checks its migrators. */
+  PayloadKind subjectKind_ = PayloadKind::Block;
+  uint32_t subjectVersion_ = 0;
+  TypeId subjectType_;
 };
 
 /** What BlockProvider::deserialize and AttachmentProvider::deserialize read from. */

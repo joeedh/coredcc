@@ -12,6 +12,7 @@
 #include "coredcc/lib/read_fields.h"
 #include "coredcc/props/def_data.h"
 #include "coredcc/scene/commands.h"
+#include "coredcc/lib/unread_access.h"
 
 #include "litestl/binding/binding.h"
 
