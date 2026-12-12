@@ -3,6 +3,7 @@
 
 #include "coredcc/base/text.h"
 #include "coredcc/lib/read_fields.h"
+#include "coredcc/props/def_data.h"
 #include "coredcc/props/pointer_walk.h"
 #include "coredcc/props/value_io.h"
 
@@ -839,6 +840,67 @@ std::optional<PropValue> plainKeptValue(const BlockEntry &kept)
   }
   if (r.failed() || !r.finish()) {
     return std::nullopt;
+  }
+  return out;
+}
+
+
+Result<BlockEntry> renamedKeptField(const Runtime &rt, const BlockEntry &kept, std::string_view name)
+{
+  namespace io = litestl::io;
+  std::span<const uint8_t> typeBytes, value;
+  io::RecordType t;
+  if (!detail::isKeptField(kept) ||
+      !detail::splitKept(std::span<const uint8_t>(kept.raw.data(), kept.raw.size()), typeBytes,
+                         value) ||
+      !io::RecordType::read(typeBytes, t) || t.fieldCount() != 1)
+  {
+    return Status::error(StatusCode::InvalidArgument, "renamedKeptField: not a field kept whole");
+  }
+  if (name.empty() || name.size() > io::kMaxNameBytes || name.find('\0') != name.npos) {
+    return Status::error(StatusCode::InvalidArgument, "renamedKeptField: a name a field can't have");
+  }
+  const io::Field f = t.field(0);
+  /* The def's name part, replaced; anything else in the meta as it was. */
+  litestl::util::Vector<uint8_t> meta;
+  detail::putBytes(meta, f.meta());
+  if (!f.meta().empty()) {
+    Result<PropValue> def = defValueFromBytes(f.meta(), rt, nullptr);
+    if (def.ok() && def->fieldIndex("name") >= 0) {
+      litestl::util::Vector<PropValue::Field> parts;
+      for (size_t i = 0; i < def->structSize(); i++) {
+        PropValue v = std::string_view(def->structName(i).c_str()) == "name" ? PropValue::ofString(std::string(name).c_str())
+                                                   : def->structValue(i);
+        parts.append(PropValue::Field{def->structName(i), std::move(v)});
+      }
+      Result<PropValue> renamed = PropValue::makeStruct(std::move(parts));
+      BytesWriter w;
+      ValueCodec codec(rt, nullptr);
+      if (renamed.ok()) {
+        writeValue(w, *renamed, codec);
+      }
+      if (renamed.ok() && w.status().ok()) {
+        meta = w.take();
+      }
+    }
+  }
+  io::TypeBuilder b("kept");
+  b.field(name, std::span<const uint8_t>(meta.data(), meta.size())).type(f.type());
+  io::RecordType made;
+  if (!b.finish(made)) {
+    return Status::error(StatusCode::InvalidArgument, "renamedKeptField: a type that can't be made");
+  }
+  BlockEntry out;
+  out.name = lsString(name);
+  out.unknownTag = kKeptFieldTag;
+  out.value = kept.value;
+  const std::span<const uint8_t> tb = made.bytes();
+  out.raw.reserve_exact(size_t(4 + tb.size() + value.size()));
+  detail::putU32(out.raw, uint32_t(tb.size()));
+  detail::putBytes(out.raw, tb);
+  detail::putBytes(out.raw, value);
+  for (const RefCell &c : kept.refs) {
+    out.refs.append(c);
   }
   return out;
 }

@@ -424,12 +424,17 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
   written back with it.
   - **Nothing drops a kept field:** not an edit of the channels, a change of transform type, a save, a
     snapshot, a copy or an undo. Const paths (a save, a snapshot, `readPayloadFields`) change nothing.
-  - **Kept pointer fields keep their targets alive for the object's life,** also while another transform
-    type hides them, since an undo can bring the type back. Before 2026-12-12 such a field was an entry of
-    `unread()`, whose references a change of type stopped reporting, so its target could be collected.
-  - `unreadFields()` follows the type: after a change to another type the fields are kept for an undo, but
-    neither shown nor written until the type comes back (master didn't write its `unread()` entries then
-    either).
+  - **Every write writes them, whatever the transform type** (2026-12-12, the fourth review). After a
+    change to another type they are shown and written as before, the new type's channels after them, and
+    their references are reported. The next load under that type consumes a kept field its channel of the
+    same name accepts (the type's own value, written last, stands); every other one stays. An undo
+    (`assign`) takes the file data the payload holds, so a payload without kept fields leaves none.
+    - Master had two lists: its object-level unknown fields, written whatever the type, and the channel
+      section's unread entries, hidden while another type was set and lost by a save in that state. This
+      build keeps both, which is better than master for the channel section's entries.
+  - **Kept pointer fields keep their targets alive for the object's life,** whatever its type. Before
+    2026-12-12 such a field was an entry of `unread()`, whose references a change of type stopped
+    reporting, so its target could be collected.
   - `unread()` holds only what an upgrade added or rewrote that no channel takes.
 - **When the type arrives** (an object that waited for it, or a type at another version):
   - At the file's version, each plain kept field is offered to the channel of its name, which consumes the
@@ -439,18 +444,25 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
     kept field, as master offered its entries: a plain one as its value, any other whole (`get` gives None
     for it, but it can be removed). Then the channels consume what they accept. A field the upgrade left
     as it was stays kept whole, def and type intact; one it added or rewrote is in `unread()`, written
-    plain. A field kept whole can be removed but not renamed: a renamed one stays under its old name.
+    plain. A field kept whole that the upgrade renames is kept whole under the new name: its type, bytes
+    and references as they were, and its def, when it has one, renamed too (`UnreadFields::rename`), so
+    a reader without the type sees a field and a def of the new name.
   - An upgrade that removes a field holding references changes what the object reports. `readObject`
     tells the Library (`noteRefsChanged`); `read()`, which is const, doesn't resolve such an object.
 - **A save of what a load gave changes no byte,** schema included: a typed object, one that waits for its
   type, one whose type arrived after the load, and one with fields kept whole. A write whose kept fields
   are the same set reuses its schema: lib keeps it with the `UnreadFields`, and interns it per Library by
   layout and kept types. An interned schema and its key go with the last object that holds them, and
-  `byteSize()` counts each object's share.
+  `byteSize()` counts the whole schema for each object that holds it, so one object's size doesn't
+  depend on others.
 - **The load limit covers the peak.** A kept field is charged its entry three times over (a `Vector`
   growing by half holds 2.5 times its count while it moves), its bytes, name and references, and the type
-  made for it. `testLoadCost` (`tests/scene/test_scene_formats.cc`) measures charge, held and peak for
-  names of 8, 100 and 1,000 bytes, and checks that a limit under the peak refuses the load.
+  made for it. A read plan the Object provider shares between the objects of a load (one per waiting
+  record name) is charged once per load (`BlockReader::chargeOnce`), whether or not another Library
+  holds it; lib charges each new field plan the same way. `testLoadCost`
+  (`tests/scene/test_scene_object_load_cost.cc`) measures charge, held and peak for names of 8, 100 and
+  1,000 bytes, with the Scene record before its objects and after them, and checks that a limit under
+  the peak refuses the load and that the charge isn't more than a quarter over what was measured.
 - **Payload version 2.** Version 1 was named entries; this build doesn't read it. Such an object stays a
   `MissingType` placeholder holding its payload, with the issue "this object was saved before objects had
   a schema, and only a build from before that change can read it: ...", and is saved unchanged. A version

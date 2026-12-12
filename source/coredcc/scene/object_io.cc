@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace coredcc {
 
@@ -413,6 +414,10 @@ Status Object::readFrom(BlockReader &in)
       plan.registered = true;
     }
   }
+  /* The object's copies of its type's name: its own, and its file data's. */
+  if (!in.charge(2 * uint64_t(typeName_.size()))) {
+    return Status::error(StatusCode::OutOfRange, "coredcc.Object: past the load's limit");
+  }
   const bool pending = plan.name.numbered ? view.numbers.size() == 0 && !known : !plan.current;
   const bool versionKnown = known && view.numbers.size() == 0;
   if (view.numbers.size() > 0) {
@@ -446,7 +451,9 @@ Status Object::assign(BlockReader &in)
 {
   Object read(rt_);
   CDCC_TRY(read.readFrom(in));
-  const bool keepFile = !read.file_ && file_ && file_->type != read.typeName_;
+  /* All of it, file data too: every write holds the kept fields, whatever the type, so a
+   * payload without them is of a state that had none (master kept the old file data, which
+   * a snapshot taken under another type didn't hold). */
   type_ = read.type_;
   typeName_ = std::move(read.typeName_);
   locks_ = read.locks_;
@@ -454,9 +461,7 @@ Status Object::assign(BlockReader &in)
   parent = std::move(read.parent);
   data = std::move(read.data);
   channels = std::move(read.channels);
-  if (!keepFile) {
-    file_ = std::move(read.file_);
-  }
+  file_ = std::move(read.file_);
   return Status();
 }
 
@@ -579,6 +584,7 @@ bool Object::resolveFile(bool keepRefs)
   ChannelBlock read = type->defaults();
   Vector<int> used; /* consumed or removed, ascending */
   Vector<BlockEntry> rest;
+  std::vector<std::pair<int, std::string>> renames;
   bool changed = false;
   int32_t first = 0;
   if (file_->version == type->version()) {
@@ -617,45 +623,57 @@ bool Object::resolveFile(bool keepRefs)
     if (!upgrade(*type, entries)) {
       return false;
     }
-    /* Each original is kept if an entry left as it was is still there, untaken. */
-    Vector<bool> stays;
+    /* Each original stays whole if an untaken entry is it as it was: first under its own
+     * name, then under another (a rename, which keeps its type, bytes and references). */
+    Vector<int> stays; /* per original: -1, or the entry that keeps it */
     stays.resize(fields.size());
     for (int j = 0; j < fields.size(); j++) {
-      stays[j] = false;
+      stays[j] = -1;
     }
-    for (BlockEntry &e : entries) {
-      if (offerChannel(*type, e, read)) {
-        continue;
-      }
-      int found = -1;
-      for (int j = 0; j < fields.size() && found < 0; j++) {
-        if (stays[j] || isAbsent(fields[j])) {
-          continue;
+    Vector<bool> left; /* per entry: untaken, and not yet matched */
+    left.resize(entries.size());
+    for (int k = 0; k < int(entries.size()); k++) {
+      left[k] = !offerChannel(*type, entries[k], read);
+    }
+    const auto same = [&](const BlockEntry &e, int j) {
+      return e.unknownTag == kKeptFieldTag
+                 ? sameKept(e, fields[j])
+                 : e.unknownTag == 0 && e.refs.size() == 0 && plainKeptValue(fields[j]) == e.value;
+    };
+    for (const bool renamed : {false, true}) {
+      for (int k = 0; k < int(entries.size()); k++) {
+        for (int j = 0; left[k] && j < fields.size(); j++) {
+          if (stays[j] < 0 && !isAbsent(fields[j]) &&
+              (entries[k].name == fields[j].name) != renamed && same(entries[k], j))
+          {
+            stays[j] = k;
+            left[k] = false;
+          }
         }
-        if (e.unknownTag == kKeptFieldTag ? sameKept(e, fields[j])
-                                          : e.name == fields[j].name && e.unknownTag == 0 &&
-                                                plainKeptValue(fields[j]) == e.value)
-        {
-          found = j;
-        }
       }
-      if (found >= 0) {
-        stays[found] = true;
-      } else if (e.unknownTag == 0 && e.refs.size() == 0) {
-        rest.append(std::move(e)); /* added or rewritten: a plain value */
+    }
+    for (int k = 0; k < int(entries.size()); k++) {
+      if (left[k] && entries[k].unknownTag == 0 && entries[k].refs.size() == 0) {
+        rest.append(std::move(entries[k])); /* added or rewritten: a plain value */
       }
     }
     for (int j = 0; j < fields.size(); j++) {
       const bool absentChannel =
           isAbsent(fields[j]) && channelOf(*type, fields[j].name.c_str(), first) >= 0;
-      if (absentChannel || (!stays[j] && !isAbsent(fields[j]))) {
+      if (absentChannel || (stays[j] < 0 && !isAbsent(fields[j]))) {
         used.append(j);
         changed = changed || fields[j].refs.size() > 0;
+      } else if (stays[j] >= 0 && !(entries[stays[j]].name == fields[j].name)) {
+        renames.emplace_back(j, std::string(entries[stays[j]].name.c_str()));
       }
     }
   }
   if (changed && keepRefs) {
     return false;
+  }
+  for (const auto &[j, name] : renames) {
+    /* A name no field can have (the upgrade's own error) leaves it under the old one. */
+    fields.rename(j, *rt_, name).ignore();
   }
   fields.remove(std::span<const int>(used.data(), size_t(used.size())));
   channels = std::move(read);

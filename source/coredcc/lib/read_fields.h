@@ -126,6 +126,15 @@ Result<FieldValues> readAttachmentFields(Library &lib,
  */
 std::optional<PropValue> plainKeptValue(const BlockEntry &kept);
 
+/**
+ * A field kept whole, under another name: its field type, value bytes and references as
+ * they were. Its def, when its meta has one, is renamed too (the def's `name` part; its other
+ * parts, those this build doesn't know included, stay), so a reader sees a field and a def
+ * of the new name. InvalidArgument for an entry that isn't a field kept whole, or a name a
+ * field can't have; a meta that isn't a def is kept as it is.
+ */
+Result<BlockEntry> renamedKeptField(const Runtime &rt, const BlockEntry &kept, std::string_view name);
+
 /** fieldDefs and readFields of a payload: what those find, given the payload. */
 Result<litestl::util::Vector<FieldDefInfo>> payloadFieldDefs(Library &lib,
                                                              const BlockPayload &payload);

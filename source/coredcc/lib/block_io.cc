@@ -4,6 +4,7 @@
 #include "coredcc/lib/io/fill.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_access.h"
+#include "coredcc/lib/read_fields.h"
 #include "coredcc/props/pointer_walk.h"
 
 #include <algorithm>
@@ -116,13 +117,26 @@ uint64_t UnreadFields::byteSize() const
       n += uint64_t(e.value.deepBytes());
     }
   }
-  /* The share of the schema kept for writing them, and of its key if it is interned
-   * (block_fields.cc: about the kept fields' types again), by the holders it has. */
+  /* The schema kept for writing them, and its intern key if it is interned (block_fields.cc:
+   * about the kept fields' types again), whole: what holds it with them is not counted, so
+   * the size of one object doesn't depend on others, and a budget errs high. */
   if (schema_) {
-    uint64_t shared = sizeof(PayloadSchema) + 2 * uint64_t(schema_->bytes().size());
-    n += shared / uint64_t(std::max<long>(1, schema_.use_count()));
+    n += sizeof(PayloadSchema) + 2 * uint64_t(schema_->bytes().size());
   }
   return n;
+}
+
+Status UnreadFields::rename(int at, const Runtime &rt, std::string_view name)
+{
+  if (at < 0 || at >= int(entries_.size())) {
+    return Status::error(StatusCode::InvalidArgument, "UnreadFields::rename: no such field");
+  }
+  Result<BlockEntry> renamed = renamedKeptField(rt, entries_[at], name);
+  CDCC_TRY(renamed.status());
+  entries_[at] = std::move(renamed).value();
+  schema_.reset();
+  layout_.reset();
+  return Status();
 }
 
 Result<UnreadFields> UnreadFields::withPlain(std::span<const BlockEntry> plain) const

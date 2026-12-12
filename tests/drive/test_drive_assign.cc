@@ -94,8 +94,9 @@ void testScene()
   test_assert(d.sc().lastChanges().version > version);
 }
 
-/* The channels and the type come back, in place. File data the payload doesn't hold (of
- * another transform type, kept for an undo of a type change) stays. */
+/* The channels and the type come back, in place, and the file data the payload holds: a
+ * payload without any leaves none, since every write holds the kept fields (master kept
+ * the old file data, which a snapshot under another type didn't hold). */
 void testObject()
 {
   DriveDoc d;
@@ -113,7 +114,15 @@ void testObject()
   test_assert(strcmp(d.objRaw(a).transformType().c_str(), kTrsTransform) == 0);
   test_assert(d.stateAt(a)[0] == 1.0);
   test_assert(d.objRaw(a).unreadFields().size() == 0);
-  d.objRaw(a).setTransformType("test.Gone"); /* back: what it had is there */
+  d.objRaw(a).setTransformType("test.Gone");
+  test_assert(d.objRaw(a).unreadFields().size() == 0);
+  /* Type changed while it has them: they stay, and a payload of that state has them. */
+  must(assignPayload(*d.lib, a, objectOfType(d, "test.Gone", "x")));
+  d.objRaw(a).setTransformType(kTrsTransform);
+  const BlockPayload withX = payloadOf(d, a);
+  must(assignPayload(*d.lib, a, p));
+  test_assert(d.objRaw(a).unreadFields().size() == 0);
+  must(assignPayload(*d.lib, a, withX));
   test_assert(d.objRaw(a).unreadFields().size() == 1);
   test_assert(strcmp(d.objRaw(a).unreadFields()[0].name.c_str(), "x") == 0);
   must(assignPayload(*d.lib, a, objectOfType(d, "test.Gone", "y")));

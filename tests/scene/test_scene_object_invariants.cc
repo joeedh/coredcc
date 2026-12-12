@@ -334,7 +334,8 @@ void testSameBytes()
 }
 
 /* The schema written for kept fields: shared by objects whose kept fields are alike,
- * counted in each one's byteSize by its share, and let go of with its last object. */
+ * counted whole in each one's byteSize whoever else holds it, and let go of with its last
+ * object. */
 void testSchemaShare()
 {
   IoDoc d;
@@ -354,11 +355,11 @@ void testSchemaShare()
   must(writePayload(*d.lib, a).status());
   const uint64_t written = d.obj(a).byteSize();
   test_assert(written > alone + 500 && detail::internedSchemas(*d.lib) == before + 1);
-  /* Another alike shares it, and each counts half. */
+  /* Another alike shares it; each counts it whole, as before. */
   const BlockHandle b = withKept(std::string(500, 'a').c_str());
   must(writePayload(*d.lib, b).status());
   test_assert(detail::internedSchemas(*d.lib) == before + 1);
-  test_assert(d.obj(a).byteSize() < written && d.obj(a).byteSize() > alone);
+  test_assert(d.obj(a).byteSize() == written && d.obj(b).byteSize() == written);
   /* One of other fields has its own; each goes with its last object. */
   const BlockHandle c = withKept(std::string(500, 'c').c_str());
   must(writePayload(*d.lib, c).status());

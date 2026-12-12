@@ -125,6 +125,8 @@ struct FieldMatches {
     std::weak_ptr<const PayloadSchema> schema, layout;
   };
   std::map<std::string, Interned> interned;
+  /* While loading: what BlockReader::chargeOnce has charged this load, held. */
+  std::map<const void *, std::shared_ptr<const void>> chargedOnce;
 
   /* The schema of `unread`, each a kept field, followed by `layout`'s. */
   static Result<SchemaPtr> written(Library &lib,
@@ -162,7 +164,12 @@ struct FieldMatches {
       m.interned.erase(at);
       return made;
     }
-    /* The schema, with a deleter that drops its entry, which no other schema has. */
+    /* The schema, with a deleter that drops its entry, which no other schema has. It runs
+     * where the last holder lets go, which is the document's thread: a schema is held by
+     * UnreadFields and payloads (objects, snapshots in the History, a save's table), and
+     * coredcc reads, writes, saves and undoes only on the Library's one thread; the
+     * evaluator's threads read channels, never payloads. A holder on another thread would
+     * need a lock here. */
     const std::weak_ptr<FieldMatches> owner = lib.idleMatches_;
     SchemaPtr inner = std::move(made).value();
     const PayloadSchema *raw = inner.get();
@@ -175,6 +182,18 @@ struct FieldMatches {
     at->second.schema = out;
     at->second.layout = layout.schema();
     return out;
+  }
+
+  /* Whether `key` is charged to the load already; if not, it is from now on. */
+  static bool seen(Library &lib, const std::shared_ptr<const void> &key)
+  {
+    if (!lib.loading_) {
+      return false;
+    }
+    if (!lib.fieldMatches_) {
+      lib.fieldMatches_ = std::make_shared<FieldMatches>();
+    }
+    return !lib.fieldMatches_->chargedOnce.try_emplace(key.get(), key).second;
   }
 
   static size_t internedOf(const Library &lib)
@@ -193,7 +212,7 @@ struct FieldMatches {
   }
 
   /* The entry of `file` read with `layout`, planned. */
-  static Entry &find(Library &lib, const SchemaPtr &file, const FieldLayout &layout)
+  static Entry &find(Library &lib, const SchemaPtr &file, const FieldLayout &layout, bool *made = nullptr)
   {
     const bool loading = lib.loading_;
     std::shared_ptr<FieldMatches> &slot = loading ? lib.fieldMatches_ : lib.idleMatches_;
@@ -234,6 +253,9 @@ struct FieldMatches {
       at->clean = at->same || cleanNames(*file);
       at->ok = at->same || planFields(*file, layout, at->plans);
       at->planned = true;
+      if (made) {
+        *made = true;
+      }
     }
     return *at;
   }
@@ -506,6 +528,11 @@ void BlockWriter::writeFields(const FieldLayout &layout,
 
 /* ---- BlockReader ---- */
 
+bool BlockReader::chargeOnce(const std::shared_ptr<const void> &key, uint64_t bytes)
+{
+  return detail::FieldMatches::seen(lib_, key) || charge(bytes);
+}
+
 void BlockReader::fields(const FieldLayout &layout,
                          PropertyBag &bag,
                          BagRefs &refs,
@@ -649,9 +676,19 @@ void BlockReader::readFields(const FieldLayout &layout,
   const Vector<FieldPlan> *plans = nullptr;
   detail::FieldMatches::Entry *at = nullptr;
   if (payload_.schema != layout.schema()) {
-    at = &detail::FieldMatches::find(lib_, payload_.schema, layout);
+    bool made = false;
+    at = &detail::FieldMatches::find(lib_, payload_.schema, layout, &made);
     if (!at->ok || !at->clean) {
       failPlan(at->clean);
+      return;
+    }
+    /* A new plan, kept for the load: the entry, the map's node, its plans, and a slot per
+     * field for its type kept alone (FieldRead::keptTypes; keepField charges the types). */
+    if (made && !charge(sizeof(detail::FieldMatches::Entry) + 128 +
+                        uint64_t(at->plans.size()) * sizeof(FieldPlan) +
+                        uint64_t(at->aliases.size()) +
+                        uint64_t(payload_.schema->type().fieldCount()) * sizeof(Vector<uint8_t>)))
+    {
       return;
     }
     plans = at->same ? nullptr : &at->plans;

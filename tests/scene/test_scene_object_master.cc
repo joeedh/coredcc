@@ -205,6 +205,77 @@ void testUndoBytes()
   test_assert(same(save(inB.lib), before));
 }
 
+/* Kept fields through a change of transform type: written, and their references reported,
+ * whatever the type (the fourth review's bug 1). `tag` and a pointer `material` of a newer
+ * build: master kept both through matrix, a save and back to TRS; the branch before this
+ * failed the whole save with `material`, and lost `tag` without it. */
+void testKeptThroughTypeChange()
+{
+  for (const bool pointer : {true, false}) {
+    IoDoc d;
+    const BlockHandle target = d.loose("target");
+    ObjectFields ptr(d);
+    ptr.pointer("material", target);
+    ObjectFields f(d);
+    f.plain("tag", PropValue::ofString("t"));
+    if (pointer) {
+      f.keep(ptr);
+    }
+    f.value("transformType", PropValue::ofString(kTrsTransform));
+    d.lib->setAuditRelations(false);
+    BlockHandle h;
+    must(readInto(d, kObjectType, f.payload(), &h));
+    d.lib->setAuditRelations(true);
+    d.lib->setFlag(h, BlockFlags::Root, true);
+    const UnreadFields kept = d.obj(h).unreadFields();
+    test_assert(kept.size() == (pointer ? 2 : 1));
+    must(writeTransformType(*d.ctx, h, d.matrix->id(), d.matrix->defaults()));
+    test_assert(d.obj(h).unreadFields() == kept);
+    const Result<BlockPayload> p = writePayload(*d.lib, h);
+    must(p.status());
+    must(checkPayloadRefs(*d.lib, h, *p));
+    Loaded l(d, save(*d.lib));
+    const BlockHandle lh = l.byName("read");
+    test_assert(l.obj("read").unreadFields() == kept);
+    test_assert(sameChannels(l.obj("read").channels, d.matrix->defaults()));
+    test_assert(!pointer || l.lib.usersOf(l.byName("target")).size() == 1);
+    must(writeTransformType(l.ctx, lh, d.trs->id(), d.trs->defaults()));
+    Loaded back(d, save(l.lib));
+    test_assert(back.obj("read").unreadFields() == kept);
+    test_assert(sameChannels(back.obj("read").channels, d.trs->defaults()));
+  }
+}
+
+/* A kept field named like a channel of the type changed to (TRS has no `translation`;
+ * matrix has a Vec3 one, which accepts it). Under matrix it is kept and written, before
+ * the type's own channel, whose value therefore stands at the next load. That load
+ * consumes the kept field, as a read consumes every field of a channel's name the channel
+ * accepts (master's takeChannels did the same); from then on the bytes are stable. Master
+ * hid the field under matrix and lost it at the save. */
+void testKeptNamedLikeNewChannel()
+{
+  IoDoc d;
+  ObjectFields f(d);
+  f.plain("translation", PropValue::ofVec3(5, 6, 7));
+  f.value("transformType", PropValue::ofString(kTrsTransform));
+  BlockHandle h;
+  must(readInto(d, kObjectType, f.payload(), &h));
+  d.lib->setFlag(h, BlockFlags::Root, true);
+  test_assert(d.obj(h).unreadFields().size() == 1);
+  must(writeTransformType(*d.ctx, h, d.matrix->id(), d.matrix->defaults()));
+  test_assert(d.obj(h).unreadFields().size() == 1);
+  Loaded l(d, save(*d.lib));
+  test_assert(sameChannels(l.obj("read").channels, d.matrix->defaults()));
+  test_assert(l.obj("read").unreadFields().empty());
+  const Bytes first = save(l.lib);
+  Loaded again(d, first);
+  test_assert(same(save(again.lib), first));
+  must(writeTransformType(again.ctx, again.byName("read"), d.trs->id(), d.trs->defaults()));
+  Loaded back(d, save(again.lib));
+  test_assert(sameChannels(back.obj("read").channels, d.trs->defaults()));
+  test_assert(back.obj("read").unreadFields().empty());
+}
+
 } // namespace
 
 int main()
@@ -214,5 +285,7 @@ int main()
   testChannelOneBuildHasnt();
   testKeptPointerAndList();
   testUndoBytes();
+  testKeptThroughTypeChange();
+  testKeptNamedLikeNewChannel();
   return test_end();
 }

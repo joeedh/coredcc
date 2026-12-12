@@ -140,6 +140,11 @@ public:
    * Indices out of order or of range do nothing. */
   void remove(std::span<const int> at);
 
+  /** Gives field `at`, a field kept whole, another name (renamedKeptField: its def's name
+   * too; its type, bytes and references as they were). InvalidArgument, with nothing
+   * changed, for an index out of range, a field that isn't kept whole, or a bad name. */
+  Status rename(int at, const Runtime &rt, std::string_view name);
+
 private:
   friend struct detail::UnreadAccess;
   litestl::util::Vector<BlockEntry> entries_;
@@ -356,6 +361,11 @@ public:
   /** Counts memory that is about to be allocated, so that the load's LoadLimits bound it.
    * False, and a failure, when there isn't that much left. */
   bool charge(uint64_t bytes);
+  /** charge, once per load for `key` (memory a provider shares between the blocks of a
+   * load, such as a read plan): a second block of the same load that uses it is charged
+   * nothing, whatever other Libraries hold. Outside a load, each call charges. The load
+   * holds `key` until it ends, so its address isn't reused meanwhile. */
+  bool chargeOnce(const std::shared_ptr<const void> &key, uint64_t bytes);
   /** The new data, on success: what the record's clientData becomes. Not null. */
   void setData(void *data)
   {

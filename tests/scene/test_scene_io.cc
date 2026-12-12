@@ -260,17 +260,19 @@ void testMissingType()
   Object &copy =
       *static_cast<Object *>(l.lib.get(l.lib.find(ids->find(a.idOf(h))))->clientData());
   test_assert(copy.unreadFields() == o.unreadFields() && copy.byteSize() > sizeof(Object));
-  /* Changing the type, and back as an undo does. */
+  /* Changing the type, and back as an undo does. The fields stay and are written under
+   * the other type too, its channels after them (master hid its channel entries then, and
+   * a save in that state lost them). */
   ObjectInfo info;
   ChannelBlock none;
   o.read(info, none);
   test_assert(none.size() == 0);
   must(writeTransformType(l.ctx, odd, TypeId::of(kTrsTransform), b.trs->defaults()));
-  test_assert(o.unreadFields().empty() && o.channels.size() == b.trs->channelCount());
+  test_assert(o.unreadFields().size() == 8 && o.channels.size() == b.trs->channelCount());
   {
     Loaded trs(b, save(l.lib));
     test_assert(sameChannels(trs.obj("odd").channels, b.trs->defaults()));
-    test_assert(trs.obj("odd").unreadFields().empty());
+    test_assert(trs.obj("odd").unreadFields() == o.unreadFields());
   }
   must(writeTransformType(l.ctx, odd, TypeId::of("io.type"), none));
   test_assert(o.unreadFields().size() == 8);
@@ -459,15 +461,16 @@ void testUnread()
   }
   test_assert(back.refs.size() == 0 && back.raw.size() > 0 &&
               back.raw[int(back.raw.size()) - 1] == 7);
-  /* They keep their targets, also through another transform type (which neither shows
-   * nor writes them) and back, and all five stay (master kept all five too, but stopped
+  /* They keep their targets, also through another transform type (which shows and
+   * writes them too) and back, and all five stay (master kept all five too, but stopped
    * reporting the targets while the type was another). */
   const UnreadFields kept = d.obj(h2).unreadFields(); /* the collect frees `h` */
   d.lib->setFlag(h2, BlockFlags::Root, true);
   must(d.lib->collect().status());
   test_assert(d.lib->get(target) && d.lib->usersOf(target).size() == 1);
   must(writeTransformType(*d.ctx, h2, d.matrix->id(), d.matrix->defaults()));
-  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields().empty());
+  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields() == kept);
+  must(checkPayloadRefs(*d.lib, h2, writePayload(*d.lib, h2).value()));
   must(writeTransformType(*d.ctx, h2, d.trs->id(), want));
   test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields() == kept);
   d.lib->setFlag(h2, BlockFlags::Root, false);

@@ -235,13 +235,22 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::pending(std::string_view record
 {
   using namespace detail;
   const std::string key(recordName);
+  /* A load is charged for each plan it uses once, whether or not another Library holds
+   * the plan already: its limit doesn't depend on what else is open. */
+  const uint64_t cost = pendingCost(recordName.size());
+  const auto refused = [] {
+    return Status::error(StatusCode::OutOfRange, "coredcc.Object: past the load's limit");
+  };
   if (auto held = pending_.find(key); held != pending_.end()) {
     if (ObjectReadPlanPtr plan = held->second.lock()) {
+      if (!in.chargeOnce(plan, cost)) {
+        return refused();
+      }
       return plan;
     }
   }
-  if (!in.charge(pendingCost(recordName.size()))) {
-    return Status::error(StatusCode::OutOfRange, "coredcc.Object: past the load's limit");
+  if (!in.charge(cost)) {
+    return refused();
   }
   Result<FieldLayout> made = FieldLayout::make(*rt_, recordName, ownDefs());
   if (!made.ok()) {
@@ -262,6 +271,7 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::pending(std::string_view record
     sweepAt_ = std::max<size_t>(16, 2 * pending_.size());
   }
   pending_[key] = plan;
+  static_cast<void>(in.chargeOnce(plan, 0)); /* charged above; the rest of the load isn't */
   return ObjectReadPlanPtr(std::move(plan));
 }
 

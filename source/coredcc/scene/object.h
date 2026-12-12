@@ -122,9 +122,8 @@ public:
   Status readFrom(BlockReader &in);
   /**
    * BlockProvider::assign: what write() wrote, read into this object. Everything the
-   * payload holds is replaced. What a file had for another transform type than the one
-   * read, kept for an undo of a type change, stays unless the payload has file data of
-   * its own. On an error nothing has changed.
+   * payload holds is replaced, the fields kept whole too (every write holds them, so a
+   * payload without them is of a state without them). On an error nothing has changed.
    */
   Status assign(BlockReader &in);
   /** Reads the file's channels, if the transform type is there and can
@@ -140,30 +139,29 @@ public:
    * the type's channels. A channel consumes each field of its name that it accepts (the
    * last one stands); everything else is kept. They are written back first, in their
    * order, before the object's own fields, so a reader that takes the last field of a name
-   * takes the object's. They are of the transform type they were read with: after a change
-   * to another type they are neither shown nor written (as master's unread entries
-   * weren't), and come back with the type. Nothing drops them: not an edit, a change of
-   * transform type, a save, a copy or an undo. Only the transform type's arrival consumes
-   * the fields it accepts, and its upgrade may remove or rewrite fields.
+   * takes the object's. They stay with the object whatever its transform type, and every
+   * write writes them: after a change to another type too, where the new type's channels
+   * are written after them. Nothing drops them: not an edit, a change of transform type, a
+   * save, a copy or an undo. Only a read consumes fields: the transform type's arrival
+   * consumes those it accepts, its upgrade may remove or rewrite fields, and a typed read
+   * consumes those its channels accept (so a field kept from one type and accepted by
+   * another's channel of its name goes at the next load, that channel's own value standing).
    *
    * A pointer field among them counts the object as a user of its target for as long as
-   * the object has it, whatever its type: the target survives garbage collection and
-   * save-time pruning.
+   * the object has it: the target survives garbage collection and save-time pruning.
    */
   const UnreadFields &unreadFields() const
   {
     static const UnreadFields none;
-    const FileData *f = fileOfType();
-    return f ? f->fields : none;
+    return file_ ? file_->fields : none;
   }
-  /** What an upgrade of the file's channels (TransformModel::upgrade) left that no channel
-   * takes: plain values by name. Everything else this build doesn't consume is in
-   * unreadFields(). */
+  /** What an upgrade of the file's channels (TransformModel::upgrade) added or rewrote that
+   * no channel takes: plain values by name, written plain whatever the type. Everything else
+   * this build doesn't consume is in unreadFields(). */
   std::span<const BlockEntry> unread() const
   {
-    const FileData *f = fileOfType();
-    return f ? std::span<const BlockEntry>(f->unread.data(), size_t(f->unread.size()))
-             : std::span<const BlockEntry>();
+    return file_ ? std::span<const BlockEntry>(file_->unread.data(), size_t(file_->unread.size()))
+                 : std::span<const BlockEntry>();
   }
   /** Every reference, for the provider. */
   template <class Fn> void forEachCell(Fn &&fn)
