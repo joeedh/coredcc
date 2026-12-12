@@ -117,7 +117,7 @@ struct PlainObject {
   RefCell data{RefKind::OptStrong};
   ChannelBlock channels;
   uint32_t set = 0;
-  Vector<BlockEntry> unread;
+  UnreadFields unread;
 };
 
 /** A PlainObject's fields, in standInDefs' order. */
@@ -230,11 +230,7 @@ struct StandInProvider {
     PlainObject *o = static_cast<PlainObject *>(b.clientData());
     v.visit(o->parent);
     v.visit(o->data);
-    for (BlockEntry &e : o->unread) {
-      for (RefCell &c : e.refs) {
-        v.visit(c);
-      }
-    }
+    o->unread.forEachCell([&v](RefCell &c) { v.visit(c); });
   }
   void destroy(const Datablock &b)
   {
@@ -243,7 +239,7 @@ struct StandInProvider {
   Status serialize(const Datablock &b, BlockWriter &out) const
   {
     PlainObject *o = static_cast<PlainObject *>(b.clientData());
-    out.fields(layout, PlainView(*o, *type), {o->unread.data(), size_t(o->unread.size())});
+    out.fields(layout, PlainView(*o, *type), o->unread);
     return Status();
   }
   Status deserialize(const Datablock &, BlockReader &in)
