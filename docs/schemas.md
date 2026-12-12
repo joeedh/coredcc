@@ -121,8 +121,9 @@ in.fields(layout, data->bag, data->refs, data->unread);    // was in.bag(...)
 - **A `FieldView`** stands in for a bag and its `BagRefs` when the provider keeps its values another way
   (C++ members, custom properties' slots): `count`, `isSet`, `stored`, `cells`, `set` and `unset` per
   field. `set` gets the value already coerced by the def, and returns false to send it to unread. `unset`
-  is called for a required pointer the payload holds as set to null. `owner()`, for a view that keeps
-  its values in another block's data, returns null unless the view overrides it.
+  is called for a required pointer the payload holds as set to null. `owner()` is what a dynamic def's
+  hook gets as its owner, and is null unless the view overrides it, so such a hook must take null (no
+  hook in coredcc reads one through a view; the test app's checks).
 - **`FieldLayout::make` refuses** (InvalidArgument, naming the def): a def that doesn't validate, a
   Collection, two defs of one name, a list of struct values without fields, Flags of more than 64 items,
   a type name litestl refuses, a def nested deeper than 12 levels, and a def whose data passes the 64 KiB
@@ -166,23 +167,28 @@ The same as for named entries ([values.md](values.md), "In files"):
 - **Unread fields are an `UnreadFields`** (`lib/block_io.h`), which the provider keeps with its data and
   hands back to `fields()`. It can be made empty, copied, moved and compared (`==`), and has `empty()`,
   `size()`, `byteSize()`, read-only iteration over its `BlockEntry`s, and `forEachCell` for `forEachRef`.
-  Only lib/ adds to it, so no provider can make an entry that breaks the conventions below.
+  Only lib/ adds to it, through `detail::UnreadAccess` in the internal `lib/unread_access.h`, so no provider
+  can make an entry that breaks the conventions below.
+  - A copy holds the same references as the original, so a provider that copies its data reports both
+    copies' cells from `forEachRef`, as for any other reference it copies. The Library tracks users by
+    those reports, not by the object.
   - Each is a `BlockEntry`. One kept whole has tag `kKeptFieldTag` (0xFF): its `raw` is the field's
     one-field type (a u32 length and its bytes) and then the value's bytes; its `refs` are its rows; its
     value is Bool true, which marks it.
-  - An entry of named entries with tag 0xFF or 0xFE has no value, so it is kept as an entry of an unknown
-    tag: no file can make an entry that a save takes for a kept field. A kept field damaged in memory fails
-    the save with InvalidArgument, naming it.
+  - An entry of named entries with tag 0xFF or 0xFE has no value. `bag()` and `entries()` keep it as an
+    entry of an unknown tag. `fields()` reads an 0xFF entry whose bytes are a kept field as that field
+    (below); any other is kept as an unknown tag, so no file can make an entry that a save takes for a kept
+    field. A kept field damaged in memory fails the save with InvalidArgument, naming it.
   - **The schema that is written** is the unread fields, then the layout's. So a block with unread fields
     has a schema of its own (shared with blocks whose unread fields have the same types).
   - **An unread entry read from named entries** (a provider's first save after its move) is written as a
     field typed from its value. When no type fits (an item of a later tag, a list whose items differ in
     type) it is written under litestl's later-type tag 0xFE, holding the entry's tag and bytes; a reader
     offers it to the defs as an entry.
-- **Going back from `fields()` to `bag()` isn't supported.** `bag()` takes no `UnreadFields`. A provider
-  that copies the entries into `bag()`'s unread list anyway writes a kept field as an entry of tag 0xFF:
-  every build keeps it and writes it back, but no def is offered it again, not even the newer build's that
-  wrote it (`test_back_to_bag`).
+- **Going back from `fields()` to `bag()`** loses nothing. `bag()` takes no `UnreadFields`, but a provider
+  that copies the entries into `bag()`'s unread list writes a kept field as an entry of tag 0xFF. `fields()`
+  reads that entry as the field again: a def of its name takes it, and a save of fields writes it as the
+  field it was (`test_back_to_bag`). A read with migrators keeps it as an entry, unseen by the chain.
 - **A name that appears twice** in a payload: a newer build changed a field's type, this build kept the
   newer value unread, and the user then set the field here. Both are written. A reader offers each field
   of the name to the def in the payload's order:
@@ -234,6 +240,8 @@ Four levels, cheapest first:
      payload older than the type's lowest migrator, version 0 included, enters the chain there, so the
      lowest migrator reads every older payload too. A type that adds its first migrator at version 5
      writes that migrator to take payloads of versions 0 to 5.
+   - **A lowest migrator at or above the registered version** would never run, so `fields()` refuses it
+     with FailedPrecondition, naming the type and both versions, on read and on write.
    - **A gap above the lowest migrator fails the read.** Every version from there to the registered one
      needs a migrator, even one that returns ok and changes nothing. The whole chain is checked before any
      migrator runs. A failed read (a gap, an error, a result that isn't a struct value) leaves the block a
@@ -248,7 +256,8 @@ Four levels, cheapest first:
 **A type that has migrators renames in a migrator,** at the version that renamed the field
 (`fieldedit::renameField`), or in its lowest migrator when the rename came before it. `fields()` with a
 layout that has former names, for a type that has migrators, fails with FailedPrecondition, at any payload
-version: "fields: the block type 'T' has migrators and its layout has former names (...): rename the field
+version and on write as well as read, so a save can't write what no read takes: "fields: the block type 'T'
+has migrators and its layout has former names (...): rename the field
 in the migrator of the version that renamed it, with fieldedit::renameField, and drop formerly()". Former
 names would apply after the whole chain and have no version, so a later migrator wouldn't see the field by
 its new name (`test_former_names_with_migrators`).
@@ -357,7 +366,6 @@ row says so.
 
 ## Known open points
 Each is in the task list's "Tracked, without a plan yet" ([implementation-tasklist.md](implementation-tasklist.md)):
-- Going back from `fields()` to `bag()` hides a kept field from every def (above, "What a read forgives").
 - A migrated read's copies aren't charged to the load limit; a null pointer under a name no def has can't
   be renamed by a migrator.
 - A pointer target with no name is written to a schema by its id.

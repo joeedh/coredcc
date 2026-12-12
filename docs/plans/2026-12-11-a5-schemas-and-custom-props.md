@@ -2045,8 +2045,8 @@ failing test first, and a planted fault afterwards.
   kind is kept in `FileKits` and written back unchanged. F4's layout (no layout byte) is skipped with an
   issue and not written back.
 - **A4, tag spaces.** litestl PR #50 reserves field-type tags 0xF0 to 0xFF for clients
-  (`kFirstClientTag`, `kLastClientTag`). coredcc states its own `kEntryFieldTag` (0xFE) with a comment
-  naming the PR, so it builds against the current pin.
+  (`kFirstClientTag`, `kLastClientTag`). coredcc states its own `kEntryFieldTag` (0xFE), citing those
+  constants by name, so it builds against the current pin, which doesn't have them yet.
 - **A5, the format document.** [docs/file-format.md](../file-format.md) gives the file byte for byte
   without citing code for meaning. Its hex dump is written by `test_file_format_doc`, which fails when the
   bytes change. The three stale comments F5 listed are fixed.
@@ -2108,3 +2108,54 @@ Each was planted after its commit, one at a time, and reverted; `git status` was
 | C6 | `byField` not filled | `test_lib_read_fields` |
 | C7 | a non-owning `shared_ptr` from `def`, then from `find` | missed at first; with `use_count` checks added, `test_scene_custom` |
 | A5 | a byte of the dump changed | `test_file_format_doc` |
+
+### Review
+An independent review of the branch (2026-12-11) found one bug, gaps in the format about to be frozen, and
+three design objections. Each was fixed on the branch, a failing test first where behaviour changed:
+- **1, a migrator's enum and flags (a bug).** The chain was given the stored def's item numbers, which the
+  current def then read as its own: a rename that renumbered items swapped them. The chain now sees a
+  static item as its key (`A`, `A|B`); a value no item names, Flags 0, and a def whose items come at run
+  time (stored as keys already) keep what they have. `test_enum_renamed_renumbered` covers renumbering,
+  numbers that don't overlap, Flags, and an enum in a list and in a struct.
+- **2, ids.** file-format.md gives the hash (FNV-1a 64 over a prefix and the name), which prefix applies
+  where, a worked example per prefix, and an Int's two's complement; `test_file_format_doc` pins the
+  examples with its own FNV.
+- **3, `default`'s format constant.** `defdata::formatDefault` gives each kind's, by literal value; the
+  writer leaves `default` out only when it equals it, and the reader fills it in. Pinned in
+  `test_format_constants`. No file's bytes moved: every code default equals its format constant today.
+- **4, tags 0xFF and 0xFE in named entries** are reserved in the document. `fields()` reads an 0xFF entry
+  whose bytes are a kept field as that field, so going back from `fields()` to `bag()` and forward again
+  loses nothing; `test_back_to_bag` pins the round trip, and the task-list bullet is gone. A read with
+  migrators still keeps such an entry as an entry.
+- **5.** `field_map.h` cites `kFirstClientTag`..`kLastClientTag` by name, not the PR.
+- **6.** The document says a record may hold two top-level fields of one name, the later stands, and a
+  writer writes its kept fields before its own.
+- **7, KITS.** A known section damaged inside an intact frame drops only itself, with an issue; the other
+  sections, kept ones included, stand. A kept section of a kind already kept is replaced by the later
+  file's, the rule known kinds follow. The document says kept sections are never pruned and only a fresh
+  load clears them, and that a layout byte other than 0 drops the chunk with an issue.
+- **8, def data round trip:** stated as rules, not changed. `dynamic` means something only on ENUM and
+  FLAGS; an empty `uiName` reads as the name. COLLECTION has a field-type row saying a field never is one.
+- **9.** `kEveryPropAccess` and two `static_assert`s fail the build for a `PropAccess` flag without a bit in
+  `kAccessBits`. The document says a reader drops an unknown bit and says so.
+- **10 and 11, one check for read and write.** `detail::checkMigrators` refuses former names with migrators,
+  and a lowest migrator at or above the registered version (which would never run), with
+  FailedPrecondition naming the type and versions. `BlockReader::fields` and `BlockWriter::fields` both
+  call it; the writer learns its subject through `PayloadAccess::setSubject`, as the reader does.
+- **12.** `detail::UnreadAccess` is in the internal `lib/unread_access.h`; tests and the benchmark include
+  it by name. No public conversion was needed.
+- **Nits.** The orphaned comment in `file_kits.h` is gone; a test's comment and signature are on two lines.
+- **Checked:** `UnreadFields` copied, moved and assigned over a non-empty one in live blocks, with
+  `usersOf` and `auditRelations` (`test_lib_fields_unread`); `byField` for an attachment
+  (`test_lib_read_fields_checks`). `FieldView::owner()` reaches a hook as null: no coredcc hook reads an
+  owner through a view, `PropDynamicFn`'s comment no longer says "never null", and the test app's one
+  hook that dereferenced its owner now checks.
+
+| Item | Fault | Caught by |
+|---|---|---|
+| 1 | the chain given numbers again | `test_lib_fields_migrate` |
+| 3 | the writer compares with the code default, and the format's QUAT default 0, 0, 0, 0 | `test_props_def_data` |
+| 4 | `fields()` doesn't read 0xFF entries as kept fields | `test_lib_schema_walkthroughs` |
+| 7 | a damaged known section drops the chunk again; a kept section stays first-file-wins | `test_lib_kits_chunk` |
+| 10 | the writer doesn't call `checkMigrators` | `test_lib_fields_migrate` |
+| 11 | `checkMigrators` lets a lowest migrator at or above the version pass | `test_lib_fields_migrate` |

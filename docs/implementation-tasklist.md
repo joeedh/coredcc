@@ -152,12 +152,6 @@ then.
 - **Reading a def from script costs about 60 KB of stack at the nesting limit** (A5's F4, 2026-12-11):
   `fieldDefs` on a def nested 12 deep, native Debug; 46 KB in WASM Debug. `test_props_def_data` fails above
   128 KB. It adds to the thin margin of the entry below when called from deep inside nested commands.
-- **Going back from `fields()` to `bag()` hides a kept field from every def** (A5's F2; explained and
-  tested by A5's feature review fixes, `test_back_to_bag`). `bag()` takes no `UnreadFields`; a provider that
-  copies the entries over anyway writes a kept field as an entry of tag 0xFF, which every build keeps and
-  writes back, but which no def is offered again. Refusing such an entry in `bag()` would settle it;
-  nothing goes back today. (The other loose end, a later pointer with no parts leaving an earlier value of
-  its name, was settled in F3: the null now unsets it; A5's "F3 results".)
 - **Two limits of payload migration** (A5's F3, 2026-12-11; "F3 results"). A migrated read copies each
   value the chain is shown, to compare it afterwards, and that copy isn't charged to the load limit, so a
   migrated payload can use about twice its budget. And a null pointer stored under a name no def has can't

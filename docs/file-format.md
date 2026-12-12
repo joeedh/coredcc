@@ -12,6 +12,37 @@ uses schemas and migrators, and [custom-properties.md](custom-properties.md) wha
   - `blob` is a `u32` byte length and that many bytes.
 - The last section, [An example](#an-example), is a whole file as a hex dump.
 
+## Ids
+
+Where a writer knew a thing only by its 64-bit id, the file holds that id in place of the name. An id is
+FNV-1a 64 over a **prefix** and then the name: no separator, no length, no NUL.
+
+- **FNV-1a 64:** start from 0xcbf29ce484222325; for each byte, XOR it in, then multiply by 0x100000001b3
+  modulo 2^64.
+- **The bytes hashed:** the prefix's ASCII bytes, then the name's UTF-8 bytes, as one string.
+- **Which prefix, where:**
+
+  | Where the id appears | Prefix |
+  |---|---|
+  | `NAME` form 1, for a client (a block id's, a row's) | `client:` |
+  | `NAME` form 1, for a block type, an attachment type or a slot namespace | `type:` |
+  | the pointer struct's `ownerId` (a runtime object's type) | `type:` |
+  | the pointer struct's `typeId`, and byte 2 of the `type` field's meta | `struct:` |
+  | def data's `target` as an Int | `struct:` |
+  | a value's name form 2: a pointer's owner type / its struct / a block's client | `type:` / `struct:` / `client:` |
+
+- **Worked examples** (a test pins each):
+
+  | Bytes hashed | Id | As stored, little-endian |
+  |---|---|---|
+  | `type:coredcc.Object` | 0x97fc5ece87720a05 | `05 0a 72 87 ce 5e fc 97` |
+  | `struct:coredcc.Object` | 0x840d303c64aafb4e | `4e fb aa 64 3c 30 0d 84` |
+  | `client:coredcc` | 0xc14e25e66670ce5b | `5b ce 70 66 e6 25 4e c1` |
+
+- **An id in an Int** (def data's `target`) is the `u64`'s bits as an `i64`, two's complement:
+  0x840d303c64aafb4e is the Int -8931429450060727474.
+- The id 0 means "none" and is never a name's.
+
 ## The container
 
 ```text
@@ -136,9 +167,16 @@ per section, kinds ascending, each kind once:
     per type, by name ascending:          str name
   ```
   - Ids and names ascend strictly, so none repeats, and none is empty. A section that breaks this, or has bytes
-    after its kits, is damaged: a reader goes on without the chunk and tells the user.
+    after its kits, is damaged: a reader drops that section, tells the user, and reads the other sections.
+- **Damaged framing** (a section length past the chunk, kinds out of order or twice) or a `layout` other than
+  0: a reader goes on without the whole chunk and tells the user.
 - **Other kinds** are for kinds of type a later version adds. A reader that doesn't know a kind keeps the
   section's bytes, unread, and a writer writes them back unchanged, after the sections it writes itself.
+  - Kept sections are never pruned, even when no block of the file still needs them. Only a fresh load into
+    an empty library clears them.
+  - A library that appends a second file keeps one section per kind, and the later file's wins. That is the
+    same rule as for a type the reader knows: a later file's kit for it replaces an earlier one's (unless the
+    earlier named a later version of the same kit).
 - A `KITS` chunk from before this layout starts with its kit count, not a 0, and so is skipped as a later
   layout would be.
 
@@ -161,6 +199,16 @@ per entry:  str name, u8 tag, u32 ref count, ref count x u32 row, blob body
 
 - The tag is a value's (0 to 15, [Values](#values)), and the body that value's body. Any other tag is a later
   version's: a reader that doesn't know it keeps the entry's bytes and writes them back.
+- **Tags 0xFE and 0xFF are reserved** and are never a value's tag.
+  - **0xFF, a kept field:** a field of a record that a reader couldn't read, which a type that went back from
+    records of fields to named entries wrote as an entry. The entry's name is the field's; its body is `u32
+    length`, that many bytes of a one-field litestl record type (the field's type and meta), then the field's
+    value as that type's record would hold it; its references are the field's Refs, in order. A reader of
+    records of fields reads it as that field: a definition of its name takes it, and it is written back as
+    the field. A reader of named entries keeps it like any unknown tag. One whose bytes aren't such a field
+    is kept as an unknown tag.
+  - **0xFE** is not written in named entries; it is the field type of [Records of fields](#records-of-fields)
+    that holds an entry.
 - The `u32 row`s are the entry's references, each an index into the payload's ref table. Every row of the
   table is some entry's, in order.
 - Of two entries with the same name, the later stands.
@@ -181,6 +229,7 @@ per entry:  str name, u8 tag, u32 ref count, ref count x u32 row, blob body
   | LIST | an Array of the item's type, whose items may be absent |
   | STRUCT_VALUE | a Struct of its fields' types |
   | POINTER | the pointer struct, below |
+  | COLLECTION | none: a field is never a COLLECTION, at any depth. The kind is in def data's `kind` list only because def data describes definitions in general |
 
 - **The pointer struct** has six fields, in this order, each present only when it holds something:
   1. `block`, a Ref: the row of the block it points into;
@@ -202,6 +251,10 @@ per entry:  str name, u8 tag, u32 ref count, ref count x u32 row, blob body
     which are the entry's body as in [Named entries](#named-entries);
   - the Refs are the entry's references, in order.
 - **Absent fields:** a field the writer didn't set is absent from the record.
+- **Two top-level fields of one name** may be in a record: the reader reads them in order and the later
+  stands, as for named entries. A writer writes one field of each name of its own, but a field it kept
+  unread may share a name with one of its own; it writes the kept ones first, so its own comes later and
+  stands.
 - **Fields this build can't read** (a later version's, or of a type it doesn't know) are kept as their type and
   bytes, and written back unchanged, before the fields it writes itself.
 
@@ -258,7 +311,7 @@ a reader ignores a part it doesn't know.
 | `subtype` | String: NONE, COLOR, COLOR_GAMMA, ANGLE, DISTANCE, FACTOR, PERCENTAGE, TIME, DIRECTION, EULER, XYZ, FILE_PATH, PASSWORD | NONE |
 | `access` | Int: bits, below | 0 |
 | `ui` | Struct of `iconsOnly`, `expand`, `multiline` (Bool) and `slider` (String: DEFAULT, SLIDER, NUMBER) | all false, slider DEFAULT |
-| `default` | a value of the definition's kind | the default is the kind's own |
+| `default` | a value of the definition's kind | it equals the kind's default, below |
 | `context` | String: a path the value is read from | empty |
 | `itemsAtRunTime` | Bool | false |
 | `dynamic` | Bool: the writer computed parts of the definition at run time | false |
@@ -276,12 +329,38 @@ a reader ignores a part it doesn't know.
 | `maxSize` | Int | 67,108,864 |
 | `format` | String | empty |
 
+- **Each kind's default,** what a left-out `default` means:
+
+  | Kind | Default |
+  |---|---|
+  | BOOL | false |
+  | INT | 0 |
+  | FLOAT | 0.0 |
+  | STRING | empty |
+  | VEC2, VEC3, VEC4 | all zeros |
+  | QUAT | x, y, z, w = 0, 0, 0, 1 |
+  | MAT4 | the identity |
+  | ENUM | the first item's value in `items`; 0 when there are none |
+  | FLAGS | 0 |
+  | POINTER | null (tag 0) |
+  | LIST, BYTES | empty |
+  | STRUCT_VALUE | a Struct of each field's default, in the order of `fields`, leaving out the optional ones |
+
+  A writer leaves `default` out only when the definition's default equals this. A writer may still write it
+  when it is equal.
 - **`access` bits:** 1 read-only, 2 private, 4 no undo, 8 optional, 16 remember the last value, 32 animatable,
-  64 not remembered. A reader ignores a bit it doesn't know.
+  64 not remembered. A reader ignores a bit it doesn't know: the definition reads without that flag, and the
+  reader says so. Writing the definition again from what was read drops the bit; writing the meta it read
+  back unchanged keeps it.
 - **Ranges** (`hardMin` to `step`, `precision`, `unit`, `displayUnit`) belong to INT, FLOAT, VEC2, VEC3, VEC4,
   QUAT and MAT4; `maxLength` to STRING; `maxSize` and `format` to BYTES; `minCount` and `maxCount` to LIST.
 - A `subtype`, `unit` or `slider` key a reader doesn't know reads as NONE, NONE or DEFAULT. A `kind` it doesn't
   know makes the definition unreadable; the field is then read without one.
+- **`dynamic`** means something to a reader only on an ENUM or FLAGS, where it reads as `itemsAtRunTime`. On
+  any other kind a reader keeps nothing of it: writing the definition again from what was read leaves it
+  out.
+- **An empty `uiName`** reads as `name`, the same as a left-out one: a definition can't have an empty UI
+  name in a file.
 
 ## An example
 
