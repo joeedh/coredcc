@@ -118,6 +118,21 @@ uint64_t UnreadFields::byteSize() const
   return n;
 }
 
+Result<UnreadFields> UnreadFields::withPlain(std::span<const BlockEntry> plain) const
+{
+  UnreadFields out = *this;
+  for (const BlockEntry &e : plain) {
+    if (e.unknownTag != 0 || e.name.size() == 0) {
+      return Status::error(StatusCode::InvalidArgument,
+                           ("withPlain: the entry '" + std::string(e.name.c_str()) +
+                            "' isn't a plain value (an unknown tag, or no name)")
+                               .c_str());
+    }
+    out.entries_.append(e);
+  }
+  return out;
+}
+
 bool UnreadFields::operator==(const UnreadFields &other) const
 {
   if (entries_.size() != other.entries_.size()) {

@@ -119,6 +119,17 @@ public:
    * and target. */
   bool operator==(const UnreadFields &other) const;
 
+  /**
+   * A copy, followed by `plain`: entries a provider decoded itself and keeps beside what a
+   * read kept (a transform type's channel values that no channel took). Each must have a
+   * value and no unknown tag; its `refs` are the rows of the pointers into blocks its value
+   * holds, in visitPointers' order. BlockWriter::fields writes each as a field typed from its
+   * value, with no def in its meta, so a later read keeps it as any field without a def.
+   * InvalidArgument, naming the entry, for one with an unknown tag (only lib/ makes those:
+   * a field kept whole has kKeptFieldTag) or an empty name.
+   */
+  Result<UnreadFields> withPlain(std::span<const BlockEntry> plain) const;
+
 private:
   friend struct detail::UnreadAccess;
   litestl::util::Vector<BlockEntry> entries_;

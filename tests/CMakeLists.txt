@@ -121,6 +121,7 @@ coredcc_test(test_lib_relations_index SOURCES lib/test_relations_index.cc DEPS c
 coredcc_test(test_lib_payload_schema SOURCES lib/test_payload_schema.cc DEPS coredcc_lib)
 coredcc_test(test_lib_fields SOURCES lib/test_fields.cc DEPS coredcc_lib)
 coredcc_test(test_lib_fields_unread SOURCES lib/test_fields_unread.cc DEPS coredcc_lib)
+coredcc_test(test_lib_fields_stored SOURCES lib/test_fields_stored.cc DEPS coredcc_lib)
 coredcc_test(test_lib_fields_hostile SOURCES lib/test_fields_hostile.cc DEPS coredcc_lib)
 coredcc_test(test_lib_fields_alias SOURCES lib/test_fields_alias.cc DEPS coredcc_lib)
 coredcc_test(test_lib_schema_walkthroughs SOURCES lib/test_schema_walkthroughs.cc DEPS coredcc_lib)

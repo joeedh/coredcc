@@ -249,6 +249,9 @@ struct ViewTarget final : BlockReader::FieldTarget {
   }
   bool take(int at, const PropValue &value) override
   {
+    if (view.takesStored(at)) {
+      return view.set(at, value);
+    }
     const PropertyDef &def = layout.def(at);
     std::unique_ptr<PropertyDef> resolved; /* a def is 680 bytes: off the stack */
     if (def.isDynamic()) {

@@ -199,6 +199,18 @@ public:
    * gets set() with Undefined.)
    */
   virtual void unset(int i) = 0;
+  /**
+   * Whether a read gives field i to set() as stored: decoded by the field's type alone (a
+   * number as its bits, NaN and values outside the def's range included; a vector as its
+   * components; a static Enum matched by key to the layout def's item value, or its key as a
+   * String when no item has it), without the def's coercion and its check that nothing was
+   * lost. The view then decides what it takes. False by default.
+   */
+  virtual bool takesStored(int i) const
+  {
+    (void)i;
+    return false;
+  }
   /** What a dynamic def's hook gets as its owner: the object the fields are of, as a bag's
    * owner is. Null by default, which a hook must take (it gets null for a def it resolves
    * with no owner too); a view of a type with dynamic defs returns its object. */
