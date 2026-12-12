@@ -344,8 +344,8 @@ bool loadsWithin(IoDoc &d, const Bytes &bytes, uint64_t limit, StatusCode *code 
   return r.ok() && r->issues.total == 0;
 }
 
-/* A numbered `channels` list of 2^20 items and a String of 64 MiB (8 MiB where pointers are
- * 32 bits) in a field no channel takes: they load within the default limit, are charged at
+/* A numbered `channels` list of 2^20 items and a String of 64 MiB (2^16 and 8 MiB where
+ * pointers are 32 bits, whose default limit is 128 MiB) in a field no channel takes: they load within the default limit, are charged at
  * least their bytes, and a limit below that refuses them, the object a placeholder. There
  * is no limit on items of their own: the load's is the one. */
 void testLargeValues()
@@ -353,16 +353,18 @@ void testLargeValues()
   IoDoc d;
   const BlockHandle n = d.object("numbered");
   d.lib->setFlag(n, BlockFlags::Root, true);
-  d.obj(n).channels = ChannelBlock(1 << 20);
-  d.obj(n).channels.set((1 << 20) - 1, 4.5);
+  const int32_t items = sizeof(void *) == 8 ? 1 << 20 : 1 << 16;
+  d.obj(n).channels = ChannelBlock(items);
+  d.obj(n).channels.set(items - 1, 4.5);
   const Bytes list = save(*d.lib);
   {
     Loaded l(d, list);
-    test_assert(l.obj("numbered").channels.size() == (1 << 20) &&
-                l.obj("numbered").channels.get((1 << 20) - 1) == 4.5);
+    test_assert(l.obj("numbered").channels.size() == items &&
+                l.obj("numbered").channels.get(items - 1) == 4.5);
   }
   StatusCode code = StatusCode::Ok;
-  test_assert(!loadsWithin(d, list, uint64_t(8) << 20, &code) && code == StatusCode::OutOfRange);
+  test_assert(!loadsWithin(d, list, uint64_t(items) * sizeof(double), &code) &&
+              code == StatusCode::OutOfRange);
   d.lib->setFlag(n, BlockFlags::Root, false);
   must(d.lib->collect().status());
 

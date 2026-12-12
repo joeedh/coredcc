@@ -327,7 +327,12 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schem
       picked.append(i);
     }
   }
-  if (!in.charge(planCost(int(picked.size()), uint64_t(schema->bytes().size())))) {
+  /* The layout's schema is of the picked fields: their names, meta and types. */
+  uint64_t pickedBytes = 0;
+  for (int i : picked) {
+    pickedBytes += uint64_t(rt.field(i).name().size() + rt.field(i).meta().size()) + 16;
+  }
+  if (!in.charge(planCost(int(picked.size()), pickedBytes))) {
     return pastLimit();
   }
   Vector<PropertyDef> defs;

@@ -497,11 +497,12 @@ files above.
   damage. The old-file message now says only a build from before the change can read it. A numbered
   payload without a type name is damage.
 - **`testLoadCost`'s bound** is now measured: per field, what a load charges against the litestl heap held
-  after it. A value: 1,484 charged, 238 held (+ a stored layout's 911 while the load lasts); waiting:
-  2,523 / 1,149; kept whole: 703 / 320, waiting 793 / 320. Two charges were cut: a field without meta
-  is no longer charged a def (`kReadCostNoDef`), and lib's kept field is charged twice its bytes, not four
-  times (it was 1,834 and 1,194 before). The test asserts charge ≥ held and ≤ 2 × (held + the read's
-  transient defs).
+  after it (native; WASM's are smaller and pass the same bound). A value: 1,536 charged, 238 held (+ a
+  stored layout's 911 while the load lasts); waiting: 2,676 / 1,149; kept whole: 766 / 320, waiting
+  755 / 320. Three charges were cut: a field without meta is no longer charged a def (`kReadCostNoDef`),
+  lib's kept field is charged twice its bytes, not four times, and a stored layout's schema is charged for
+  the fields it picks, not the whole file schema (kept whole: 1,834 and 1,194 before). The test asserts
+  charge ≥ held and ≤ 2 × (held + the read's transient FieldDefInfos and defs).
 - **Load bar.** After the fixes the load was 389 ms against the stand-in's 370: the read view's
   `std::map`, which MSVC's library allocates in its default constructor, once per object. Made lazily
   (`96bb62e`).

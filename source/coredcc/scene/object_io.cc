@@ -383,19 +383,19 @@ Status Object::write(BlockWriter &out) const
     for (const BlockEntry &e : plain) {
       const int i = plan->layout->indexOf(e.name.c_str());
       const int k = i >= detail::kObjOwnFields ? plan->channelDef[i] : -1;
-      bool kept = k < 0;
+      bool keep = k < 0;
       if (k >= 0 && same) {
         const int32_t first = plan->firstChannel[i];
-        kept = true;
+        keep = true;
         for (int32_t c = first; c < first + detail::channelsOf(type->channelDefs()[k].kind());
              c++)
         {
-          kept = kept && std::bit_cast<uint64_t>(channels.get(c)) ==
+          keep = keep && std::bit_cast<uint64_t>(channels.get(c)) ==
                              std::bit_cast<uint64_t>(file->asRead.get(c));
         }
-        inPlace[i] = kept;
+        inPlace[i] = keep;
       }
-      if (kept) {
+      if (keep) {
         rest.append(e);
       }
     }

@@ -714,13 +714,14 @@ void testLoadCost()
     must(d.lib->collect().status());
   }
   /* At most twice what a read holds at its peak: what stays, the FieldDefInfo fieldDefs
-   * makes of each field and the def of its meta (pending: a stored layout's fields have
-   * defs), and the stored layout, which goes after the load unless the object waits. */
+   * makes of each field (in a Vector: up to two) and the def of its meta (pending: a stored
+   * layout's fields have defs), and the stored layout, which goes after the load unless the
+   * object waits. */
   const double layout = held[2] - held[0];
   test_assert(layout > 500);
   for (int form = 0; form < 4; form++) {
     const bool whole = form & 1, pending = form & 2;
-    const double peak = held[form] + sizeof(FieldDefInfo) +
+    const double peak = held[form] + 2 * sizeof(FieldDefInfo) + /* a Vector's, grown */
                         (pending && !whole ? sizeof(PropertyDef) : 0) +
                         (!pending && !whole ? layout : 0);
     test_assert(charged[form] >= held[form] && charged[form] <= 2 * peak);
