@@ -1,6 +1,8 @@
 # A7: aspects of a datapath write
 
-Status: plan, not yet pressure-tested. Track A, step 7 of
+Status: plan, revised after its pressure test (the last section but one), which broke the claim that the
+waste is large. Only W0, the measurement, is proposed now; W1 to W3 wait on its numbers and on the owner.
+Track A, step 7 of
 [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md); row 12c of
 [the task list](../implementation-tasklist.md).
 
@@ -42,6 +44,18 @@ Status: plan, not yet pressure-tested. Track A, step 7 of
 - **Who asks for fewer than all:** no kernel in coredcc, forgedcc or UberTopo. Only
   `tests/scene/test_scene_aspects.cc` does. So today's saving in graphs is nothing until kernels ask; the
   evaluator's saving is immediate.
+- **What already forces a full pass, whatever the aspects** (found by the pressure test):
+  - The evaluator's lookup key holds the Library's epoch (`scene/evaluator.cc:117-124`). A new epoch forgets
+    every kept box and runs a full pass (`:740-751`).
+  - A rename moves the epoch (`lib/placeholder.cc:105-118`). So does the first custom property on a block,
+    which attaches `coredcc.CustomProperties` (`lib/library.cc`, `attach`).
+  - A type without `Invalidation` has its bounds asked for in every pass (`boundsEachPass`,
+    `scene/evaluator.h:166-169`): no box is kept for it at all.
+- **The `name` member has no setter** (`scene/object_struct.cc:67-76`). A name is written only by the rename
+  command.
+- **A script's object type is promised every aspect** for coredcc's own changes of the object
+  (`bind/foreign_object.h:17-19`, `bind/ts/object.ts:39-41`), and its `localBounds` may read anything of
+  the block, a custom property included.
 - **A member of the data model** is an `ApiMember` (`api/struct.h:165-248`): a `PropertyDef` plus its
   accessors and three hooks that only the datapath uses (`update`, `dynamic`, `undoHandler`).
 - **`PropertyDef` is 680 bytes** and is copied on resolver stacks; A5 measured those frames by hand and it
@@ -55,7 +69,7 @@ Status: plan, not yet pressure-tested. Track A, step 7 of
 - `inline constexpr ChangeAspects kOtherAspect = 1u << 14;` in `api/change_bus.h`, beside `kDrivenAspect`.
 - **Meaning:** stored data of the owner changed that is none of the `InvalidateKinds`, and that no coredcc
   capability is made from: not `Spatial`, `RenderGeometry` or `Transformable`, and nothing the scene
-  evaluator reads. A name, a lock, a custom property, a material's roughness.
+  evaluator reads. A name, a lock, a material's roughness.
 - **Why a bit and not zero aspects:** a kernel that follows a block with every aspect (the default) reads
   anything, a name included, and has to run again. It shares the bit; a kernel that follows only Positions
   doesn't.
@@ -98,11 +112,9 @@ capability reads what changed, and wherever the caller can't know.
 
 | Call | What changed | Posts after this plan |
 |---|---|---|
-| `command/block_edits.cc:113` | a block's name | `kOtherAspect` |
-| the `name` member (`scene/object_struct.cc:75`) | the same, through the datapath | `kOtherAspect` |
+| `command/block_edits.cc:113` | a block's name | `kOtherAspect`: for graphs only, since the new epoch already runs a full pass |
 | `scene/object.cc:573` and the `locks` member | an object's locks | `kOtherAspect` |
-| `scene/custom/api.cc:279` (the `update` hook), and its `value` member | a custom property's value | `kOtherAspect` |
-| `scene/custom/data.cc:474` | custom properties added, removed, renamed, redefined | `kOtherAspect` |
+| `scene/custom/api.cc:279` (the `update` hook), its `value` member, and `scene/custom/data.cc:474` | a custom property's value; properties added, removed, renamed, redefined | all, unless the owner's block type says its capabilities don't read custom properties (below) |
 | `scene/custom/data.cc:472` | the custom-properties attachment came or went | all |
 | `scene/object.cc:517`, `555`, `592` | an object's transform, flags, parent | all |
 | `command/attachment_commands.cc:153-156` | an attachment added, removed, reordered | all |
@@ -113,8 +125,14 @@ capability reads what changed, and wherever the caller can't know.
 | `api/library_io.cc:22`, `command/block_snapshot.cc:344`, `bind/scene_facades.cc:285` | a block loaded, restored, or written by a facade | all |
 | `scene/evaluator.cc:858` | the evaluated scene | all |
 
-- **Why so few:** a wrong tag gives stale results with no error. Names, locks and custom properties are the
-  ones written often that the evaluator provably doesn't read (§5's test).
+- **Why so few:** a wrong tag gives stale results with no error.
+- **Custom properties are not tagged by coredcc** (changed by the pressure test). A script's object type, or
+  a host data type that inherits `coredcc.ObjectData`, may compute its bounds or its transform from a
+  custom property; coredcc can't know, the type can't untag a member it inherits, and the first draft's tag
+  would have left its box, the BVH and picking stale with no error.
+  - If W0 shows the saving is worth having: a block type opts in
+    (`BlockTypeInfo::customIsOther`, say), and a script's object type never does.
+  - The tag goes in `decorate()` (`scene/custom/api.cc:262`), so that every kind's struct gets it.
 - **Attachments' members** need no rule of their own: an attachment type's data struct is an `ApiStruct`,
   and each member says for itself. A kit's material slot posts all until the kit tags it.
 
@@ -126,18 +144,25 @@ capability reads what changed, and wherever the caller can't know.
 - **This also ignores a change that has only client bits, or none.** Today those mark the block dirty. A
   host that posts only its own bit is saying no coredcc aspect changed; neither host posts one today.
 - **The safety test,** which is what makes a tag trustworthy:
-  - For every member of every struct coredcc registers whose `postedAspects()` isn't all: build a scene that
-    uses it, write the member, evaluate incrementally, and compare the whole output (worlds, bounds,
-    visibility, order) with a full pass on a second evaluator. The test walks the registry, so a member
-    tagged later is covered without editing it.
-  - The same for the direct calls of §4 that change: rename, locks, each custom-property edit.
+  - An explicit list, one case for each tag (a walk of the registry can't make a valid value for any def,
+    or an owner for an attachment's struct): locks on an object; a rename; and, for a type that opted in, a
+    custom value on an object, on a data block and on a scene.
+  - Each case writes, evaluates incrementally, and compares the whole output (worlds, bounds, visibility,
+    order) with a full pass on a second evaluator.
   - Run with a data block shared by several objects, and with a driven object.
+  - A test that fails when a member is tagged and has no case: it lists the tagged members of the registry
+    and compares them with the cases' names.
+- **Still heard:** after each tagged write a watcher of the member fires, and a kernel that follows the
+  block with the default aspects runs again.
+- **What the test can't see:** a host's or a script's capability that reads a tagged member. That is why
+  coredcc tags only what its own types own (locks, the name), and why custom properties are opt-in.
 
 ### 6. Scripts
 
-- **A script-defined property is a custom property,** and those post `kOtherAspect` (§4). A script can't
-  add members to a block's struct (`registerForeignObjectType` makes a struct with no members of its own),
-  so there is nothing else for a script to tag.
+- **A script-defined property is a custom property,** and those keep posting every aspect unless the
+  block's type opts in (§4); a script's object type never does. A script can't add members to a block's
+  struct (`registerForeignObjectType` makes a struct with no members of its own), so there is nothing for
+  a script to tag.
 - **A script kernel can already ask for fewer aspects** (`useBlock(param, aspects)`,
   `bind/ts/graph.ts:124`), but has no names for the bits. Add them as constants beside it, `kOtherAspect`
   included.
@@ -153,29 +178,41 @@ capability reads what changed, and wherever the caller can't know.
 
 | Stage | What | Gate |
 |---|---|---|
-| W0 | A benchmark and counters of the waste: rows in `tests/bench/bench_scene.cc` (see "What to measure"). No library change. | pre-commit |
+| W0 | A benchmark of the waste, in time (see "What to measure"). No library change. | pre-commit |
 | W1 | `kOtherAspect`, `ApiMember::posts`, the two write paths. No member is tagged, so nothing behaves differently. | pre-commit |
-| W2 | The evaluator's rule (§5) and its safety test, run over an empty set of tags plus a test-only tagged member. | pre-commit, clang-debug |
-| W3 | The tags of §4, the script constants (§6), the documents. | all four presets |
+| W2 | The evaluator's rule (§5) and its safety test, with a test-only tagged member. | pre-commit, clang-debug |
+| W3 | The tags of §4, the opt-in for custom properties, the script constants (§6), the documents. | all four presets |
 
-- W1 to W3 are one branch and one review. W0 goes first and alone, because its numbers decide whether the
-  rest is worth building.
+- **Only W0 is proposed now.** The pressure test expects it to meet the stop condition below. W1 to W3 are
+  one branch and one review, and are built only if W0's bar is met or the owner asks for the mechanism
+  anyway (open question 5).
+- **Documents W3 changes:** the aspects comment in `api/change_bus.h`; `bind/foreign_object.h:17-19` and
+  `bind/ts/object.ts:39-41` (what a script's type is promised); the header of `scene/evaluator_dirty.cc`;
+  `invalidateData` in `scene/capabilities.h`; `docs/embedding.md`.
 
 ## What to measure
 
-- **W0, before any change,** with `node tools/bench.mjs scene`:
-  - A scene of 10,000 objects, 1,000 of them sharing one data block whose bounds cost a known amount (the
-    bench's shape type with a counter and a loop).
-  - Per write, then one evaluation: rename an object; set a custom property on an object; set a custom
-    property on the shared data block; set a lock.
-  - Recorded: time per write-and-evaluate, bounds calls, `Spatial` lookups, objects evaluated, and runs of a
-    kernel that follows the data block with Positions only and of one that follows everything.
-- **The bar to go on:** the counters are the criterion, since times depend on what a host's bounds cost.
-  Go on if a non-geometry write on the shared data block makes at least one bounds call or `Spatial`
-  lookup that W2 would remove. If it makes none (the evaluator already keeps them some other way), stop and
-  report: the plan would then save only kernel runs, and no kernel asks for fewer aspects yet.
-- **After W3:** the same rows. Expected: zero bounds calls, zero lookups and zero objects evaluated for the
-  four writes; the Positions-only kernel doesn't run; the follow-everything kernel runs once per write.
+- **W0, before any change,** as rows of a new `tests/bench/bench_aspects.cc` (it needs `coredcc_graph`,
+  which `bench_scene` doesn't link), run with `node tools/bench.mjs aspects`:
+  - A scene of 10,000 objects, 1,000 of them sharing one data block. The data type has `Invalidation`, so
+    that the evaluator keeps its box (`bench_scene`'s shape has none, and its bounds are asked for every
+    pass whatever is posted). Its `localBounds` is run twice: cheap (kept by a stamp, as UberTopo's is,
+    `complex_spatial.h:269-276`) and costly (a loop of a known length, as a host without a cache).
+  - **Rows, each a write followed by one evaluation:** set a lock; set a custom property that exists, on an
+    object; the same on the shared data block; a rename; and `invalidateData(Selection)` on the shared
+    block, which is what a write would cost if W2 ignored it (it marks the block dirty and keeps the box).
+  - **The floor:** an evaluation with no write before it.
+  - **A kernel** that follows the shared block with Positions only, and one that follows everything: runs
+    of each per row.
+- **The bar to go on to W1,** in time, since the first draft's counter bar could not fail (an all-aspects
+  post always drops the box):
+  - Go on if some row with the cheap bounds costs at least 100 µs more than the floor, or more than twice
+    the `invalidateData(Selection)` row. That is a cost a user would see when a property sheet drags a
+    value at 60 writes a second over a few hundred blocks.
+  - Otherwise stop and report. The pressure test estimates tens of microseconds for a write on the shared
+    block and under one for an object, and no saving for a rename.
+- **After W3, if it is built:** the same rows. Expected: the lock row at the floor; a rename unchanged; the
+  Positions-only kernel doesn't run for a lock or a rename.
 - **Not slower:** the geometry rows of `bench_scene` and `bench_tool_drag`, within noise of before.
 
 ## Claims this plan depends on
@@ -210,14 +247,71 @@ capability reads what changed, and wherever the caller can't know.
    for the four reasons there.
 2. **One bit now** (`kOtherAspect`, bit 14), finer ones later beside it. The alternative is to design the
    finer set now (transform, visibility, name), which needs kernels that would use them, and there are none.
-3. **Only names, locks and custom properties are tagged in coredcc** (§4). Active attributes wait for row
-   12d's plan; attachments' members are the kits' to tag.
+3. **Only names and locks are tagged in coredcc; custom properties are opt-in for each block type** (§4).
+   Active attributes wait for row 12d's plan; attachments' members are the kits' to tag.
 4. **The evaluator ignores a change with only client bits** (§5). The cautious alternative is to ignore
    only `kOtherAspect` exactly and keep marking the block dirty for a client bit.
 
+5. **Whether to build any of it now** (new, from the pressure test). The choices:
+   - **Run W0 only** (recommended): one small stage, no library change, and it replaces an estimate with
+     numbers.
+   - **Put step 7 off** until a kernel exists that follows a block with fewer than all aspects (step 6, or
+     milestone 4's shading networks), and keep this plan as the record.
+   - **Build W1 alone,** the bit and `ApiMember::posts` with nothing tagged, so that hosts and kits can
+     start saying; it changes no behaviour and saves nothing by itself.
+
 ## Pressure test
 
-Not yet run.
+Run 2026-12-12 by a fresh subagent given this file and the code, not the author's reasoning. It worked by
+reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredcc. It ran no timings.
+
+### Claims that survived
+
+- **1, the two write paths are the only ones.** Every `notify` is in §4's table; pending writes go through
+  the `write*` helpers, and undo through `setStoredValue` and `written()`.
+- **2, three listeners,** with one addition: the incremental graph evaluator also filters by aspects, through
+  the graph system's journal (`graph/incremental.cc:61,143`). Neither host listens with aspects.
+- **4, 5, 6, 7, 9, 12:** as stated. A rename is followed through the epoch and the Library's renames.
+- **8, custom properties post twice;** the tag has to go in `decorate()` to reach every kind's struct.
+- **10, a change of only client bits:** no host posts one, and nothing but tests calls
+  `invalidateData(None)`. The formula and the text agree; a change of Selection, Attributes or Materials
+  alone still marks the block dirty.
+
+### Claims that broke
+
+- **11, the waste is real: mostly broke.**
+  - A rename moves the epoch, which is in the evaluator's key: every box is forgotten and a full pass runs,
+    whatever the rename posts.
+  - So does the first custom property on a block.
+  - A lock, or a later custom property, on an object: one object evaluated again, under a microsecond and
+    at most one bounds call.
+  - A custom property on a shared data block with `Invalidation`: one `localBounds` call (kept by a stamp
+    in UberTopo, so cheap) and a bounds-only step for each user.
+  - A type without `Invalidation` gets its bounds every pass anyway.
+  - Estimated in all: tens of microseconds for a write.
+- **3, the evaluator reads no custom property: broke for script and host types.** A script's object type
+  whose `localBounds` reads `custom.size`, or a host data type that inherits `coredcc.ObjectData` and
+  computes `Spatial` from a custom property, would keep a stale box, BVH and picking after a write tagged
+  `kOtherAspect`, with no error. No host does this today. The safety test couldn't see it.
+- **Unstated:**
+  - The `name` member has no setter, so its row in §4 did nothing.
+  - W0's counters (`Spatial` lookups, objects evaluated) can't be read without a library change, and its
+    kernels need `coredcc_graph`, which `bench_scene` doesn't link.
+  - W0's bar couldn't fail: an all-aspects post always drops a kept box, and the bench's shape has no
+    `Invalidation`, so no box is kept for it at all.
+  - The safety test as a walk of the registry can't be built.
+
+### How the plan changed
+
+- **Custom properties are no longer tagged by coredcc;** a block type opts in (§4).
+- **The `name` member's row is gone,** and the rename's tag is said to help graphs only.
+- **W0 is a new bench with a bar in time** and a data type that has `Invalidation`.
+- **The safety test is an explicit list,** with a check that no tagged member lacks a case, and a
+  "still heard" test for watchers and default kernels.
+- **The documents W3 must change are listed,** the scripts' promise of every aspect among them.
+- **Only W0 is proposed,** and open question 5 asks whether to do even that.
+- **Not changed:** the bit, `ApiMember::posts`, the two write paths, the evaluator's rule. The test found
+  nothing wrong with the mechanism, only with what it would save and what coredcc may safely tag.
 
 ## Results
 
