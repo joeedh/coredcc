@@ -38,11 +38,20 @@ class Runtime;
  * Migrators of payloads (`rt.ext<PayloadMigrators>()`), by the kind of type (a block or
  * an attachment type), the type and the version they migrate from.
  *
- * Once a type has a migrator, it needs one for every version from the oldest payload it
- * reads up to the registered one: a read whose chain has a gap fails, as for a damaged
+ * Once a type has a migrator, it needs one for every version from its lowest migrator up
+ * to the registered one: a read whose chain has a gap there fails, as for a damaged
  * payload, and runs none of them. A version that changed nothing a migrator would see
- * gets a migrator that returns ok. A type without migrators reads every older payload by
- * name and by its layout's former names only.
+ * gets a migrator that returns ok. A payload older than the lowest migrator (version 0
+ * included) enters the chain at the lowest one, so that migrator reads every older
+ * payload too: a type that adds its first migrator late writes it to take all of them.
+ * A type without migrators reads every older payload by name and by its layout's former
+ * names only.
+ *
+ * A type with migrators has no former names: BlockReader::fields fails with
+ * FailedPrecondition for a layout with formerly() names, at any payload version. Rename
+ * the field in a migrator instead (renameField), in the one from the version that renamed
+ * it; or, when the first migrator comes after the rename, in the lowest one, which also
+ * sees the payloads from before it.
  *
  * A migrator belongs to the kit in scope when it is added (docs/kits.md), as a type does.
  */
@@ -65,10 +74,30 @@ public:
    * and the like) and returns an error rather than assume a shape; the helpers below
    * answer one too, never asserting.
    *
-   * It sees each field under the name it was stored with: FieldLayout::formerly applies
-   * only after the whole chain. So a type that has migrators renames a field in the
-   * migrator of the version that renamed it (renameField), and formerly() is for a type
-   * without migrators.
+   * **What it sees depends on the file alone,** never on the type's current layout, so a
+   * migrator gives the same result after a later version drops or retypes a field it
+   * reads. A payload of fields (one with a schema) shows each field as readFields
+   * (lib/read_fields.h) reads it: by the field's own type and the def its schema stores,
+   * coerced by that def where that keeps the value. Per kind:
+   *
+   *   - Bool, Int, Float, String: the value. An integer field is an Int whatever its width.
+   *   - Enum, Flags: the number the stored def's items give the stored keys; the keys as a
+   *     String ("A", "A|B") where the stored def has no such item or no def is stored.
+   *   - Vec2, Vec3, Vec4, Quat, Mat4: the components, Quat by the stored def.
+   *   - Bytes: the bytes.
+   *   - Pointer: a pointer naming the block its ref-table row holds, or its runtime owner
+   *     and key. A pointer whose row a save nulled isn't shown.
+   *   - List: a List of the items, each by these rules; a struct value: its fields, so.
+   *   - A field of a type this build doesn't know isn't shown, and is kept as stored.
+   *
+   * A payload of named entries (from before the provider read fields) shows each entry's
+   * value as value_io stored it. Of a name stored more than once, only the last is shown.
+   * A field the chain leaves as it was reaches the type as a read without migration
+   * gives it, and is kept as stored when the type doesn't take it.
+   *
+   * It sees each field under the name it was stored with. A type that has migrators
+   * renames a field in the migrator of the version that renamed it (renameField):
+   * formerly() is for a type without migrators, and fields() refuses the two together.
    */
   using Fn = litestl::util::function<Status(PropValue &fields, const Library &lib)>;
 
@@ -91,6 +120,8 @@ public:
 
   /** Whether `type` has any migrator. */
   bool has(TypeNameKind kind, TypeId type) const;
+  /** The lowest version `type` has a migrator from; 0 for none. */
+  uint32_t lowest(TypeNameKind kind, TypeId type) const;
   /** The migrator from `fromVersion`, or null. */
   const Fn *find(TypeNameKind kind, TypeId type, uint32_t fromVersion) const;
   /** How many there are. */

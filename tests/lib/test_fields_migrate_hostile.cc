@@ -8,9 +8,10 @@ test_init;
 
 using namespace migrate_test;
 
-/* Versions in a placeholder that a type registered later fills. 0 (no migrator starts
- * there), the type's next and the largest (newer) each fail that block's fill and run no
- * migrator; a type without migrators still reads version 0. And 1 on a payload whose
+/* Versions in a placeholder that a type registered later fills. 0 is older than the
+ * lowest migrator, so it enters the chain there and runs both; the type's next and the
+ * largest (newer) each fail that block's fill and run no migrator; a type without
+ * migrators still reads version 0. And 1 on a payload whose
  * fields are version 3's: nothing can tell (a file's checksum is no secret), so the chain
  * runs on fields it wasn't written for. Here m12 finds no `rough` and m23 sets `chars`
  * from `label`, and the block reads; test_wrong_shape has migrators that refuse. */
@@ -34,15 +35,14 @@ static void test_hostile_versions()
     Result<LoadReport> r = detail::resolvePlaceholders(w.lib);
     test_assert(r.ok());
     const Datablock &b = *w.lib.get(w.lib.find(id));
-    if (version == 1) {
+    if (version <= 1) {
       test_assert(r->issues.total == 0 && b.state() == BlockState::Live &&
                   log.is({1, 2}));
       continue;
     }
     test_assert(r->issues.total == 1 && b.state() == BlockState::Placeholder &&
                 log.is({}));
-    test_assert(
-        has(issueText(r->issues), version == 0 ? "no migrator from version 0" : "newer"));
+    test_assert(has(issueText(r->issues), "newer"));
     test_assert(b.placeholderData().version == version);
   }
   /* No migrators: version 0 reads by name, as before migrators existed. */

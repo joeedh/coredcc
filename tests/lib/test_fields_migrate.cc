@@ -77,8 +77,9 @@ static void test_chain_start()
               w->get(wh, "chars") == PropValue::ofInt(2));
 }
 
-/* A gap in the chain fails the fill, and runs none of the chain's migrators, not even
- * those before the gap. So does a type with only a later migrator. */
+/* A gap in the chain above its lowest migrator fails the fill, and runs none of the
+ * chain's migrators, not even those before the gap. A payload older than the lowest
+ * migrator is no gap: it enters the chain there (test_enters_at_lowest). */
 static void test_gap()
 {
   V1 v;
@@ -99,19 +100,66 @@ static void test_gap()
   test_assert(has(issuesOf(report), "no migrator from version 2"));
   const BlockHandle h = w->lib.find(v.id);
   test_assert(h && w->lib.get(h)->state() == BlockState::Placeholder);
+}
 
-  LoadReport later;
-  std::unique_ptr<FldWorld> w2 = loadInto(
-      file,
-      defsV3(),
-      3,
-      [&](FldWorld &x) {
-        test_assert(x.rt.ext<PayloadMigrators>()
-                        .add(TypeNameKind::Block, "test.Fld", 2, m23(log))
-                        .ok());
-      },
-      &later);
-  test_assert(log.is({}) && has(issuesOf(later), "no migrator from version 1"));
+/* The lowest migrator is from the registered version minus 1: a version 1 payload enters
+ * the chain there, and only m23 runs. A version 0 payload, and one that says 1 but holds
+ * version 3's fields, enter there too. in.version() is the registered one after. */
+static void test_enters_at_lowest()
+{
+  V1 v;
+  Log log;
+  std::unique_ptr<FldWorld> w = loadInto(v.w.save(), defsV3(), 3, [&](FldWorld &x) {
+    test_assert(x.rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "test.Fld", 2, m23(log)).ok());
+  });
+  test_assert(log.is({2}));
+  const BlockHandle h = w->lib.find(v.id);
+  test_assert(h && w->lib.get(h)->state() == BlockState::Live);
+  test_assert(w->get(h, "owner") == pointerTo(v.ida) && w->get(h, "chars") == PropValue::ofInt(4));
+  test_assert(!w->isSet(h, "roughness")); /* m12 never ran: `rough` stays unread */
+  for (const uint32_t version : {0u, 1u}) {
+    Result<BlockPayload> p = writePayload(w->lib, h);
+    test_assert(p.ok());
+    p->version = version;
+    BlockReader in(w->lib, *p);
+    detail::PayloadAccess::setSubject(in, TypeNameKind::Block, kFld, 3);
+    Fld f;
+    f.bag = bagOf(w->fld.layout);
+    log.ran.clear();
+    in.fields(w->fld.layout, f.bag, f.refs, f.unread);
+    test_assert(in.finished().ok() && in.version() == 3 && log.is({2}));
+  }
+}
+
+/* Former names and migrators together: refused for every payload, with what to write
+ * instead; the same type without migrators reads by the former name. */
+static void test_former_names_with_migrators()
+{
+  V1 v;
+  const Bytes file = v.w.save();
+  for (const bool withMigrator : {false, true}) {
+    Log log;
+    LoadReport report;
+    std::unique_ptr<FldWorld> w = loadInto(
+        file,
+        defsV2(),
+        2,
+        [&](FldWorld &x) {
+          x.fld.layout.formerly("roughness", "rough");
+          if (withMigrator) {
+            test_assert(x.rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "test.Fld", 1, m12(log)).ok());
+          }
+        },
+        &report);
+    const BlockHandle h = w->lib.find(v.id);
+    if (!withMigrator) {
+      test_assert(report.issues.total == 0 && w->get(h, "roughness") == PropValue::ofFloat(0.25));
+      continue;
+    }
+    test_assert(log.is({}) && w->lib.get(h)->state() == BlockState::Placeholder);
+    test_assert(has(issuesOf(report), "has migrators and its layout has former names (rough for roughness)") &&
+                has(issuesOf(report), "renameField, and drop formerly()"));
+  }
 }
 
 /* The second migrator fails: the block stays a placeholder, with the error, and keeps the
@@ -497,6 +545,8 @@ int main()
   test_chain_of_two();
   test_chain_start();
   test_gap();
+  test_enters_at_lowest();
+  test_former_names_with_migrators();
   test_failing();
   test_added_field();
   test_no_subject();

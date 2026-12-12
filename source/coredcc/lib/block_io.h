@@ -329,8 +329,9 @@ private:
 
   /* Migration (lib/payload_migrate.cc). */
   /** The migrators to run, none when there is nothing to migrate; false, failing the
-   * reader, for a gap in the chain or a newer payload. */
-  bool chainOf(detail::MigrationChain &out);
+   * reader, for a gap in the chain, a newer payload, or a layout with former names for a
+   * type with migrators. */
+  bool chainOf(const FieldLayout &layout, detail::MigrationChain &out);
   void migrateEntries(const detail::MigrationChain &chain,
                       FieldTarget &target,
                       litestl::util::Vector<BlockEntry> &unread);

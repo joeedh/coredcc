@@ -174,15 +174,23 @@ struct Collected {
   /** The layout's def that takes it by name or former name, or -1. */
   int def = -1;
   litestl::util::string name;
-  /** Read by its def, if one takes it, so a dynamic enum's number reads as one. */
+  /** What the chain sees: the value as the file alone gives it, read by the field's own
+   * type and the def its schema stores (readFields, lib/read_fields.h), never by the
+   * layout. Of named entries, the entry's value. */
   PropValue value;
+  /** What a read without migration gives the layout's def: read by that def, so a
+   * dynamic enum's number reads as one. Given in place of `value` when the chain leaves
+   * the field as it was. */
+  PropValue asRead;
   /** Its rows, in order: the kinds a changed value's references keep by position. */
   litestl::util::Vector<RefCell> rows;
 };
 
 /**
  * Reads the record for migration: one Collected per field of the record's type, in order,
- * with its value if this build can read it as one, and `spans[i]`, field i's bytes and
+ * with its value as the layout reads it (in both `value` and `asRead`: the caller puts
+ * the file's own in `value`) if this build can read it as one, and `spans[i]`, field i's
+ * bytes and
  * rows, for keepRecordField. Roles are Kept or Offered; the caller picks those it shows.
  * `c.offerEntry` only answers whether an entry kept in a field is one a def could take.
  * False, with `c.status`, when damaged.

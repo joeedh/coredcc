@@ -5,7 +5,8 @@
  * Both payload shapes are read the same way, and the rule is that a field the chain
  * didn't change comes out as it would from a read without migration. Every field is
  * collected in the payload's order. The last field of each name that this build reads as
- * a value is shown to the chain, by the name it was stored under. The others are not
+ * a value is shown to the chain, by the name it was stored under, as the file alone gives
+ * it (fileValues); a field it leaves as it was gets the layout's read. The others are not
  * shown: an earlier field of a name, a null pointer and a value nested too deep are
  * offered to their def in their place, as without migration; a type this build can't read
  * and an entry kept whole are kept unread as stored. After the chain, the fields are
@@ -16,10 +17,15 @@
 #include "coredcc/lib/payload_migrate.h"
 
 #include "coredcc/lib/field_map.h"
+#include "coredcc/lib/field_map/common.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/payload_schema.h"
+#include "coredcc/lib/read_fields.h"
 #include "coredcc/props/pointer_walk.h"
 
+#include <algorithm>
 #include <map>
+#include <span>
 #include <optional>
 #include <string>
 #include <utility>
@@ -81,9 +87,52 @@ void pickShown(Vector<detail::Collected> &items)
   }
 }
 
+/* What the chain sees of a record: each field read by its own type and the def its schema
+ * stores, coerced by that def where that keeps the value, as readFields gives it. The
+ * layout plays no part, so a migrator's input depends on the file alone. */
+bool fileValues(detail::FieldRead &c,
+                const FieldLayout &layout,
+                const PayloadSchema &schema,
+                std::span<const uint8_t> bytes,
+                Vector<detail::Collected> &items)
+{
+  const Vector<FieldDefInfo> defs = fieldDefs(c.rt, schema, c.names);
+  Vector<const PropertyDef *> byIndex;
+  for (const FieldDefInfo &d : defs) {
+    byIndex.append(d.def.get());
+  }
+  Vector<PropValue> values;
+  if (!detail::readRecordValues(c,
+                                layout,
+                                schema,
+                                std::span<const PropertyDef *const>(byIndex.data(), byIndex.size()),
+                                bytes,
+                                values))
+  {
+    return false;
+  }
+  for (detail::Collected &item : items) {
+    const int i = item.field;
+    if (item.role == detail::Collected::Role::Kept ||
+        detail::fmap::formOf(schema.type().field(i).type()) != 0)
+    {
+      continue; /* kept whole, or a named entry: its value is the file's already */
+    }
+    PropValue v = std::move(values[i]);
+    if (const PropertyDef *def = byIndex[i]; def && !v.isUndefined()) {
+      Result<PropValue> t = coerce(c.rt, *def, v);
+      if (t.ok() && detail::keptValue(v, *t)) {
+        v = std::move(*t);
+      }
+    }
+    item.value = std::move(v);
+  }
+  return true;
+}
+
 } // namespace
 
-bool BlockReader::chainOf(detail::MigrationChain &out)
+bool BlockReader::chainOf(const FieldLayout &layout, detail::MigrationChain &out)
 {
   if (subjectVersion_ == 0) {
     return true; /* a reader the library didn't say anything to: no migrators */
@@ -99,10 +148,24 @@ bool BlockReader::chainOf(detail::MigrationChain &out)
     return false;
   }
   const PayloadMigrators *m = lib_.runtime().findExt<PayloadMigrators>();
-  if (stored == subjectVersion_ || !m || !m->has(subjectKind_, subjectType_)) {
+  const uint32_t lowest = m ? m->lowest(subjectKind_, subjectType_) : 0;
+  if (lowest != 0 && layout.aliases().size() > 0) {
+    /* Whatever the payload's version: one rule for every read of the type. */
+    bytes_.fail(StatusCode::FailedPrecondition,
+                ("fields: the " + what + " has migrators and its layout has former names (" +
+                 layout.aliases()[0].formerly.c_str() + " for " + layout.aliases()[0].field.c_str() +
+                 "): rename the field in the migrator of the version that renamed it, with "
+                 "renameField, and drop formerly()")
+                    .c_str());
+    return false;
+  }
+  if (stored == subjectVersion_ || lowest == 0 || lowest >= subjectVersion_) {
     return true;
   }
-  for (uint32_t v = stored; v < subjectVersion_; v++) {
+  /* A payload older than the lowest migrator enters the chain there: that migrator reads
+   * every older payload. A gap above it is still an error. */
+  const uint32_t start = std::max(stored, lowest);
+  for (uint32_t v = start; v < subjectVersion_; v++) {
     const PayloadMigrators::Fn *fn = m->find(subjectKind_, subjectType_, v);
     if (!fn) {
       bytes_.fail(StatusCode::FailedPrecondition,
@@ -115,7 +178,7 @@ bool BlockReader::chainOf(detail::MigrationChain &out)
     }
     out.steps.append(fn);
   }
-  out.from = stored;
+  out.from = start;
   return true;
 }
 
@@ -178,19 +241,23 @@ bool BlockReader::runChain(
     detail::Collected &c = items[k];
     bool ok = true;
     if (c.role == Role::Kept) {
-      ok = keepStored(k, std::move(c.value));
+      ok = keepStored(k, std::move(c.asRead));
     } else if (c.role == Role::Offered) {
-      if (c.def < 0 || !target.take(c.def, c.value)) {
-        ok = keepStored(k, std::move(c.value));
+      if (c.def < 0 || !target.take(c.def, c.asRead)) {
+        ok = keepStored(k, std::move(c.asRead));
       }
     } else if (const auto at = byName.find(std::string_view(c.name.c_str()));
                at != byName.end())
     {
       given[int(at->second)] = true;
       const PropValue v = value.structValue(at->second);
-      if (!give(c.name, v)) {
-        ok = v == c.value ? keepStored(k, std::move(c.value))
-                          : (unread.append(asUnread(c.name, v, c.rows)), true);
+      if (v == c.value) {
+        /* Left as it was: as a read without migration gives it. */
+        if (c.def < 0 || !target.take(c.def, c.asRead)) {
+          ok = keepStored(k, std::move(c.asRead));
+        }
+      } else if (!give(c.name, v)) {
+        unread.append(asUnread(c.name, v, c.rows));
       }
     } /* else the chain removed it, or renamed it: the new name comes below */
     if (!ok) {
@@ -229,7 +296,8 @@ void BlockReader::migrateEntries(const detail::MigrationChain &chain,
     c.role = plain ? detail::Collected::Role::Offered : detail::Collected::Role::Kept;
     c.def = plain ? target.indexOf(it.e.name.c_str()) : -1;
     c.name = it.e.name;
-    c.value = std::move(it.e.value); /* given back to the entry if it is kept as stored */
+    c.asRead = std::move(it.e.value); /* given back to the entry if it is kept as stored */
+    c.value = c.asRead;               /* an entry's value is the file's alone */
     for (const RefCell &from : it.e.refs) {
       RefCell cell(
           from.kind); /* a RefCell isn't copied: it may be linked to its target */
@@ -258,6 +326,10 @@ void BlockReader::migrateRecord(const detail::MigrationChain &chain,
   Vector<litestl::io::Skipped> spans;
   const std::span<const uint8_t> bytes(payload_.bytes.data(), payload_.bytes.size());
   if (!detail::collectRecord(c, layout, *payload_.schema, plans, bytes, items, spans)) {
+    bytes_.fail(c.status);
+    return;
+  }
+  if (!fileValues(c, layout, *payload_.schema, bytes, items)) {
     bytes_.fail(c.status);
     return;
   }

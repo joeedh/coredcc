@@ -424,7 +424,7 @@ void BlockReader::readFields(const FieldLayout &layout,
     return;
   }
   detail::MigrationChain chain; /* lib/payload_migrate.cc */
-  if (!chainOf(chain)) {
+  if (!chainOf(layout, chain)) {
     return;
   }
   const bool migrate = chain.steps.size() > 0;

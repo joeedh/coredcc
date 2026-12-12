@@ -73,6 +73,17 @@ bool PayloadMigrators::has(TypeNameKind kind, TypeId type) const
   return false;
 }
 
+uint32_t PayloadMigrators::lowest(TypeNameKind kind, TypeId type) const
+{
+  uint32_t low = 0;
+  for (const Entry *e : entries_) {
+    if (e->kind == kind && e->type == type && (low == 0 || e->from < low)) {
+      low = e->from;
+    }
+  }
+  return low;
+}
+
 const PayloadMigrators::Fn *
 PayloadMigrators::find(TypeNameKind kind, TypeId type, uint32_t fromVersion) const
 {

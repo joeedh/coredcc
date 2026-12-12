@@ -5,6 +5,8 @@
  * the chain, and in.version(). */
 #include "migrate_fixture.h"
 
+#include "coredcc/lib/read_fields.h"
+
 test_init;
 
 using namespace migrate_test;
@@ -90,13 +92,19 @@ bool sameRead(const Read &a, const Read &b)
   return same;
 }
 
-/* `p` read with and without an identity chain, into each target: the same. */
+/* `p` read with and without an identity chain, into each target: the same. A layout with
+ * former names can't be read with a chain (FailedPrecondition). */
 void sameBothWays(FldWorld &w, const FieldLayout &layout, const BlockPayload &p)
 {
   for (const Shape target : {Shape::Fields, Shape::View}) {
     Read plain, migrated;
     readWith(w, layout, p, target, false, plain);
     readWith(w, layout, p, target, true, migrated);
+    if (layout.aliases().size() > 0) {
+      test_assert(plain.status.ok() && migrated.status.code() == StatusCode::FailedPrecondition);
+      test_assert(has(migrated.status.message(), "rename the field in the migrator"));
+      continue;
+    }
     test_assert(sameRead(plain, migrated));
     test_assert(plain.version == 1 && migrated.version == 2);
   }
@@ -226,9 +234,9 @@ static void test_null_after_former_name()
       Read plain, migrated;
       readWith(w, layout, *p, target, false, plain);
       readWith(w, layout, *p, target, true, migrated);
-      test_assert(sameRead(plain, migrated));
-      test_assert(!migrated.f.refs.isSet(migrated.f.bag, 0) &&
-                  migrated.f.unread.size() == 0);
+      test_assert(migrated.status.code() == StatusCode::FailedPrecondition); /* former names */
+      test_assert(plain.status.ok() && !plain.f.refs.isSet(plain.f.bag, 0) &&
+                  plain.f.unread.size() == 0);
     }
   }
 }
@@ -345,10 +353,9 @@ static void test_version()
   test_assert(!r.status.ok() && r.version == 1);
 }
 
-/* Former names apply after the whole chain, so a later migrator doesn't see a field by
- * its new name: v2 renamed `a` to `b`, v3 doubles `b`. With formerly("b", "a") a v1
- * payload ends with b = 1, which this pins so that a change to it is deliberate; renaming
- * in the v1 migrator, as the docs say a type with migrators does, gives 2. */
+/* A type with migrators renames in a migrator: v2 renamed `a` to `b`, v3 doubles `b`.
+ * Renaming in the v1 migrator gives 2. formerly("b", "a") as well fails the read
+ * (FailedPrecondition), at any payload version, rather than give 1 silently. */
 static void test_former_name_and_chain()
 {
   for (const bool inMigrator : {false, true}) {
@@ -375,8 +382,14 @@ static void test_former_name_and_chain()
     Vector<BlockEntry> e;
     e.append(entryOf("a", PropValue::ofFloat(1)));
     Result<BlockHandle> t = w.lib.create(kFld, "t", nullptr);
-    test_assert(t.ok() && readPayload(w.lib, *t, entriesOf(w.lib, e)).ok());
-    test_assert(w.get(*t, "b") == PropValue::ofFloat(inMigrator ? 2 : 1));
+    test_assert(t.ok());
+    const Status read = readPayload(w.lib, *t, entriesOf(w.lib, e));
+    if (!inMigrator) {
+      test_assert(read.code() == StatusCode::FailedPrecondition && has(read.message(), "drop formerly()"));
+      test_assert(readPayload(w.lib, *t, entriesOf(w.lib, e, 3)).code() == StatusCode::FailedPrecondition);
+      continue;
+    }
+    test_assert(read.ok() && w.get(*t, "b") == PropValue::ofFloat(2));
   }
 }
 
@@ -499,6 +512,93 @@ static void test_nulled_pointer()
     }
 }
 
+/* A migrator's input depends on the file alone: the v1 migrator sees the same fields
+ * whether the layout keeps, drops, retypes or renumbers the fields it reads. Read by the
+ * layout, a dropped enum read as its key ("C") and a renumbered one as the new number. */
+static void test_input_from_file_alone()
+{
+  Vector<PropertyDef> v1;
+  v1.append(PropertyDef::enumProp("mode").item("A", 0).item("B", 1).item("C", 5));
+  v1.append(PropertyDef::floatProp("rough"));
+  v1.append(PropertyDef::stringProp("label"));
+  FldWorld n(std::move(v1), 1);
+  const BlockHandle h = n.make("h");
+  n.root(h);
+  n.set(h, "mode", PropValue::ofEnum(5));
+  n.set(h, "rough", PropValue::ofFloat(0.25));
+  n.set(h, "label", PropValue::ofString("lamp"));
+  const Bytes file = n.save();
+
+  const auto layout = [](int which) {
+    Vector<PropertyDef> d;
+    if (which == 0) { /* as v1 */
+      d.append(PropertyDef::enumProp("mode").item("A", 0).item("B", 1).item("C", 5));
+      d.append(PropertyDef::floatProp("rough"));
+    } else if (which == 2) { /* retyped */
+      d.append(PropertyDef::stringProp("mode"));
+      d.append(PropertyDef::intProp("rough"));
+    } else if (which == 3) { /* renumbered */
+      d.append(PropertyDef::enumProp("mode").item("A", 10).item("B", 11).item("C", 15));
+      d.append(PropertyDef::floatProp("rough"));
+    } /* 1: both dropped */
+    d.append(PropertyDef::stringProp("label"));
+    return d;
+  };
+  Vector<PropValue> seen;
+  for (int which = 0; which < 4; which++) {
+    std::unique_ptr<FldWorld> w = loadInto(file, layout(which), 2, [&](FldWorld &x) {
+      test_assert(x.rt.ext<PayloadMigrators>()
+                      .add(TypeNameKind::Block, "test.Fld", 1, [&](PropValue &f, const Library &) {
+                        seen.append(f);
+                        return Status();
+                      })
+                      .ok());
+    });
+    test_assert(int(seen.size()) == which + 1 && seen[which] == seen[0]);
+  }
+  test_assert(seen[0].field("mode") == PropValue::ofEnum(5) && seen[0].field("rough") == PropValue::ofFloat(0.25) &&
+              seen[0].field("label") == PropValue::ofString("lamp"));
+
+  /* Of every kind: what the chain sees is what readFields gives, read by a layout that
+   * takes none of the fields and by one that takes all. */
+  FldWorld e(everyKind(), 2);
+  const BlockHandle a = e.doc(1, "a");
+  const BlockHandle b = e.doc(2, "b");
+  const BlockHandle k = e.make("k");
+  e.set(k, "count", PropValue::ofInt(7));
+  e.set(k, "size", PropValue::ofFloat(2.5));
+  e.set(k, "label", PropValue::ofString("lamp"));
+  e.set(k, "mode", PropValue::ofEnum(5));
+  e.set(k, "bits", PropValue::ofFlags(5));
+  e.set(k, "kind", PropValue::ofEnum(7));
+  e.set(k, "target", pointerTo(e.id(a)));
+  e.set(k, "links", list({pointerTo(e.id(b)), PropValue(), pointerTo(e.id(a))}));
+  e.set(k, "pair", structOf({{"a", pointerTo(e.id(b))}, {"n", PropValue::ofInt(4)}}));
+  e.set(k, "need", pointerTo(e.id(a)));
+  e.lib.noteRefsChanged();
+  Result<BlockPayload> p = writePayload(e.lib, k);
+  test_assert(p.ok() && p->schema);
+  p->version = 1;
+  Result<FieldValues> fv = readPayloadFields(e.lib, *p);
+  test_assert(fv.ok());
+  PropValue got;
+  test_assert(e.rt.ext<PayloadMigrators>()
+                  .add(TypeNameKind::Block, "test.Fld", 1, [&](PropValue &f, const Library &) {
+                    got = f;
+                    return Status();
+                  })
+                  .ok());
+  Vector<PropertyDef> none;
+  none.append(PropertyDef::boolProp("unrelated"));
+  for (const FieldLayout *l : {static_cast<const FieldLayout *>(&e.fld.layout), static_cast<const FieldLayout *>(nullptr)}) {
+    const FieldLayout other = layoutOf(e.rt, Vector<PropertyDef>(none));
+    Read r;
+    got = PropValue();
+    readWith(e, l ? *l : other, *p, Shape::Fields, true, r);
+    test_assert(r.status.ok() && got == fv->fields);
+  }
+}
+
 int main()
 {
   test_same_as_unmigrated();
@@ -509,5 +609,6 @@ int main()
   test_former_name_and_chain();
   test_name_twice();
   test_nulled_pointer();
+  test_input_from_file_alone();
   return test_end();
 }

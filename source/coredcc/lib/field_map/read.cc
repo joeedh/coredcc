@@ -623,6 +623,9 @@ bool collectRecord(FieldRead &c,
   if (!ok) {
     return false;
   }
+  for (Collected &got : out) {
+    got.asRead = got.value;
+  }
   /* Each field's bytes and rows, now that the record is known to be whole. */
   spans.resize(size_t(type.fieldCount()));
   io::RecordReader *again = heapNew<io::RecordReader>(type, bytes);
