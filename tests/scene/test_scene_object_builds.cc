@@ -51,23 +51,26 @@ bool agrees(Library &lib, BlockHandle h)
 }
 
 /* A, whose type has `extra`, and B, whose type of the same name and version hasn't, saving
- * one file in turn: A's values come back to A each time, also those B refuses (2.5 isn't
- * B's Int, THREE isn't B's), nothing grows, and each build's save of its own load is the
- * same bytes. */
+ * one file in turn (master's rule): `extra` comes back to A each time; for what B refuses
+ * (2.5 isn't B's Int, THREE isn't B's), B writes its own value after A's, and A, which
+ * accepts B's, reads B's (0, TWO), as master did. Nothing grows after the first round, and
+ * each build's save of its own load is the same bytes. */
 void testTwoBuilds()
 {
   IoDoc a, b;
   a.addEveryKind();
   b.addEveryKind(1);
   const BlockHandle h = addOdd(a);
-  const ChannelBlock want = a.obj(h).channels;
+  ChannelBlock want = a.obj(h).channels;
+  want.set(1, 0.0); /* B's size */
+  want.set(3, 2.0); /* B's mode TWO, A's 2 */
   Bytes bytes = save(*a.lib);
   size_t sizeA = 0, sizeB = 0;
   for (int round = 0; round < 10; round++) {
     Loaded inB(b, bytes);
     const Object &ob = inB.obj("odd");
-    /* size 2.5, mode THREE, extra: what B has no channel for, kept whole. */
-    test_assert(ob.unread().empty() && ob.unreadFields().size() == 3);
+    /* size 2.5, mode THREE, extra the first time; then only extra. */
+    test_assert(ob.unread().empty() && ob.unreadFields().size() == (round == 0 ? 3 : 1));
     const Bytes fromB = save(inB.lib);
     {
       Loaded again(b, fromB);
@@ -77,11 +80,12 @@ void testTwoBuilds()
     const Object &oa = inA.obj("odd");
     test_assert(sameChannels(oa.channels, want));
     test_assert(oa.unread().empty() && oa.unreadFields().empty());
-    if (round == 0) {
+    if (round == 1) {
       sizeA = payloadSize(inA, "odd");
       sizeB = payloadSize(inB, "odd");
     }
-    test_assert(payloadSize(inA, "odd") == sizeA && payloadSize(inB, "odd") == sizeB);
+    test_assert(round < 1 ||
+                (payloadSize(inA, "odd") == sizeA && payloadSize(inB, "odd") == sizeB));
     bytes = save(inA.lib);
   }
 }

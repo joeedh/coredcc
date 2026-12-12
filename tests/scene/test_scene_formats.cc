@@ -518,11 +518,12 @@ void testVersions()
   /* Without the slot, by name. */
   {
     Loaded l(middle, v0);
-    test_assert(xOf(l.lib, l.byName("v")) == 0.0 && l.obj("v").unread().size() == 1);
+    /* No upgrade, so `size` is left as it was: it stays kept whole, its def and type
+     * intact (master had it in unread(), a plain value). */
+    test_assert(xOf(l.lib, l.byName("v")) == 0.0 && l.obj("v").unread().empty() &&
+                l.obj("v").unreadFields().size() == 1);
     test_assert(l.obj("v").channels.get(1) == 5.0);
-    /* The old value is `size` of no version in particular: it stays, and the file is of
-     * this one. It was written without a def, and is read as a field no channel takes,
-     * kept whole. */
+    /* The file is of this version then, `size` still kept. */
     Loaded again(middle, save(l.lib));
     test_assert(again.obj("v").unread().empty() && again.obj("v").unreadFields().size() == 1 &&
                 again.obj("v").channels.get(1) == 5.0);
@@ -546,7 +547,8 @@ void testVersions()
     test_assert(c.unreadFields().size() == 2);
     must(c.writeChannels(ChannelBlock(2)));
     const Object &first = *static_cast<Object *>(two.lib.get(v)->clientData());
-    test_assert(c.unreadFields().empty() && first.unreadFields().size() == 2);
+    /* Channels end the copy's wait; nothing is dropped (master dropped its entries). */
+    test_assert(c.unreadFields().size() == 2 && first.unreadFields().size() == 2);
   }
   /* Also next to channels that are put there directly, which are no named ones then. */
   l.obj("v").channels = ChannelBlock(2);
@@ -566,13 +568,15 @@ void testVersions()
     test_assert(!hasField(l.lib, l.byName("v"), "transformVersion"));
     must(writeTransformType(l.ctx, l.byName("v"), id, ChannelBlock()));
     test_assert(same(save(l.lib), v2));
-    /* Channels of this build's replace them. */
+    /* Channels of this build's are written after them, and read: `extra` the last one
+     * this build accepts, `scale` kept (master dropped it). */
     ChannelBlock two(2);
     two.set(0, 9.0);
     must(writeTransform(l.ctx, l.byName("v"), two));
     Loaded mine(old, save(l.lib));
     test_assert(xOf(mine.lib, mine.byName("v")) == 9.0 && mine.obj("v").unread().empty() &&
-                mine.obj("v").unreadFields().empty());
+                mine.obj("v").unreadFields().size() == 1 &&
+                strcmp(mine.obj("v").unreadFields()[0].name.c_str(), "scale") == 0);
   }
   /* A build without the type keeps the version. */
   IoDoc none;
@@ -650,7 +654,9 @@ BlockHandle waitingObject(IoDoc &d, BlockHandle target, const char *type)
   return h;
 }
 
-/* Channels written to such an object replace what waited; the pointer field stays. */
+/* Channels written to such an object end the wait; what waited stays kept, the pointer
+ * field and its target too (master dropped both: nothing is dropped by an edit now, and
+ * the channels written after the kept fields are the ones a reader takes). */
 void testWriteKeepsWaitingRefs()
 {
   IoDoc d;
@@ -660,33 +666,40 @@ void testWriteKeepsWaitingRefs()
   ChannelBlock two(2);
   two.set(0, 4.0);
   must(writeTransform(*d.ctx, h, two));
-  test_assert(d.objRaw(h).unread().empty() && d.objRaw(h).unreadFields().size() == 1);
+  test_assert(d.objRaw(h).unread().empty() && d.objRaw(h).unreadFields().size() == 2);
   test_assert(d.lib->usersOf(target).size() == 1);
   watch.check("writeTransform", 0, 0);
 }
 
-/* The type comes, and its upgrade sees the channels, not the pointer field: no read
- * changes references. */
-void testResolveKeepsRefs()
+/* The type comes, and its upgrade drops the field with the reference (master's
+ * testResolveRewritesRefs). A read through the Transformable, which is const, doesn't keep
+ * that; readObject does, and reports it. */
+void testResolveRewritesRefs()
 {
   VersionDoc d;
   const BlockHandle target = d.loose("target");
   const BlockHandle h = waitingObject(d, target, "io.versioned");
   must(d.addType(2, "scale", true));
-  bool sawLinked = true;
-  d.upgrader->fn = [&](uint32_t, ChannelEntries &c) {
-    sawLinked = !c.get("linked").isUndefined();
-    c.remove("x");
+  d.upgrader->fn = [](uint32_t, ChannelEntries &c) {
+    c.remove("linked");
     return Status();
   };
   RelationsWatch watch(*d.lib);
   ObjectInfo info;
   ChannelBlock channels;
   d.objRaw(h).read(info, channels);
-  test_assert(!sawLinked && d.upgrader->calls == 1 && channels.size() == 2);
-  test_assert(d.objRaw(h).unread().empty() && d.objRaw(h).unreadFields().size() == 1);
+  test_assert(d.objRaw(h).unreadFields().size() == 2 && d.upgrader->calls == 1);
+  watch.check("a read", 0, 0);
   must(computeState(*d.lib, h, 0.0).status());
-  test_assert(d.lib->usersOf(target).size() == 1);
+  test_assert(d.objRaw(h).unreadFields().size() == 1 && d.lib->usersOf(target).size() == 0);
+  watch.check("readObject", 0, 1);
+  /* One that leaves the references is kept by any read, the pointer field whole. */
+  const BlockHandle other = waitingObject(d, target, "io.versioned");
+  d.upgrader->fn = [](uint32_t, ChannelEntries &) { return Status(); };
+  d.objRaw(other).read(info, channels);
+  test_assert(channels.size() == 2 && d.objRaw(other).unreadFields().size() == 2);
+  test_assert(strcmp(d.objRaw(other).unreadFields()[1].name.c_str(), "linked") == 0 &&
+              d.objRaw(other).unreadFields()[1].refs.size() == 1);
   watch.check("a read that resolves", 0, 0);
 }
 
@@ -813,7 +826,7 @@ int main()
   testVersions();
   testFailedUpgrade();
   testWriteKeepsWaitingRefs();
-  testResolveKeepsRefs();
+  testResolveRewritesRefs();
   testEntries();
   testLoadCost();
   return test_end();

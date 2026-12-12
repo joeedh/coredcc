@@ -39,8 +39,7 @@ std::string numberName(int i)
 }
 
 /* What an object writes: the fields of the layout it is written with. Typed: its channels
- * by the plan's first channels, but those whose refused value stands in their place.
- * Numbered: `channels`. Waiting: its own fields alone. */
+ * by the plan's first channels. Numbered: `channels`. Waiting: its own fields alone. */
 class ObjectWriteView final : public FieldView {
 public:
   enum class Form { Typed, Numbered, Waiting };
@@ -51,10 +50,9 @@ public:
                   const ObjectReadPlan *plan,
                   uint32_t version,
                   const std::string &locks,
-                  const std::string &type,
-                  std::span<const bool> inPlace = {})
+                  const std::string &type)
       : o_(o), layout_(layout), form_(form), plan_(plan), version_(version), locks_(locks),
-        type_(type), inPlace_(inPlace)
+        type_(type)
   {
   }
   int count() const override
@@ -81,7 +79,7 @@ public:
     }
     switch (form_) {
     case Form::Typed:
-      return !(i < int(inPlace_.size()) && inPlace_[i]);
+      return true;
     case Form::Numbered:
       return o_.channels.size() > 0;
     case Form::Waiting:
@@ -155,7 +153,6 @@ private:
   uint32_t version_;
   const std::string &locks_;
   const std::string &type_;
-  std::span<const bool> inPlace_; /* Typed: channels whose refused value is written */
 };
 
 /* The channel def of `type` called `name`, and its first channel; -1 for none. Linear in
@@ -173,18 +170,6 @@ int channelOf(const TransformType &type, std::string_view name, int32_t &first)
   return -1;
 }
 
-/* Whether channels [first, first + n) of `now` are those of `type`'s defaults, bit for bit. */
-bool atDefault(const TransformType &type, const ChannelBlock &now, int32_t first, int32_t n)
-{
-  const ChannelBlock &d = type.defaults();
-  for (int32_t c = first; c < first + n; c++) {
-    if (std::bit_cast<uint64_t>(now.get(c)) != std::bit_cast<uint64_t>(d.get(c))) {
-      return false;
-    }
-  }
-  return true;
-}
-
 } // namespace
 
 /* What a payload's fields set in an object. Own fields are coerced by their defs; channel
@@ -200,13 +185,6 @@ public:
   bool typeSet = false;
   int64_t version = 0;
   Vector<double> numbers;
-  /* Per field of the layout: a value was taken. Bits, so a read allocates nothing. */
-  uint64_t takenLow = 0;
-  Vector<bool> takenHigh;
-  bool wasTaken(int i) const
-  {
-    return i < 64 ? (takenLow >> i) & 1 : i - 64 < int(takenHigh.size()) && takenHigh[i - 64];
-  }
 
   int count() const override
   {
@@ -307,14 +285,6 @@ private:
     {
       return false;
     }
-    if (i < 64) {
-      takenLow |= uint64_t(1) << i;
-    } else {
-      while (int(takenHigh.size()) <= i - 64) {
-        takenHigh.append(false);
-      }
-      takenHigh[i - 64] = true;
-    }
     return true;
   }
 
@@ -360,10 +330,6 @@ Status Object::write(BlockWriter &out) const
     out.fields(*file->plan->layout, view, file->fields);
     return Status();
   }
-  Vector<bool> inPlace;
-  if (file_ && file_->refused.size() > 0) {
-    dropRefused(named && file ? type : nullptr, channels, plan, &inPlace);
-  }
   const UnreadFields &kept = unreadFields();
   const std::span<const BlockEntry> plain = unread();
   Result<UnreadFields> both = plain.empty() ? Result<UnreadFields>(UnreadFields())
@@ -371,14 +337,8 @@ Status Object::write(BlockWriter &out) const
   CDCC_TRY(both.status());
   const UnreadFields &unread = plain.empty() ? kept : *both;
   if (named) {
-    const ObjectWriteView view(*this,
-                               *plan->layout,
-                               Form::Typed,
-                               plan,
-                               version,
-                               locks,
-                               typeName,
-                               std::span<const bool>(inPlace.data(), size_t(inPlace.size())));
+    const ObjectWriteView view(
+        *this, *plan->layout, Form::Typed, plan, version, locks, typeName);
     out.fields(*plan->layout, view, unread);
     return Status();
   }
@@ -386,39 +346,6 @@ Status Object::write(BlockWriter &out) const
   const ObjectWriteView view(*this, numbered, Form::Numbered, nullptr, version, locks, typeName);
   out.fields(numbered, view, unread);
   return Status();
-}
-
-/* FileData is the object's own, also when it is const: dropping a refused value is what
- * any later write would do, and a snapshot written before has it. */
-void Object::dropRefused(const TransformType *type,
-                         const ChannelBlock &now,
-                         const ObjectReadPlan *layout,
-                         Vector<bool> *inPlace) const
-{
-  FileData &f = *file_.get();
-  if (inPlace && layout) {
-    inPlace->resize(layout->layout->size());
-  }
-  Vector<int> drop;
-  Vector<int32_t> stay;
-  for (int32_t j : f.refused) {
-    int32_t first = 0;
-    const int k = type ? channelOf(*type, f.fields[j].name.c_str(), first) : -1;
-    const bool keep =
-        k >= 0 && atDefault(*type, now, first, detail::channelsOf(type->channelDefs()[k].kind()));
-    if (!keep) {
-      drop.append(j);
-      continue;
-    }
-    if (inPlace && layout) {
-      (*inPlace)[layout->layout->indexOf(f.fields[j].name.c_str())] = true;
-    }
-    stay.append(j - int32_t(drop.size()));
-  }
-  if (drop.size() > 0) {
-    f.fields.remove(std::span<const int>(drop.data(), size_t(drop.size())));
-    f.refused = std::move(stay);
-  }
 }
 
 Status Object::readFrom(BlockReader &in)
@@ -489,16 +416,6 @@ Status Object::readFrom(BlockReader &in)
       channels.set(i, view.numbers[i]);
     }
   }
-  if (plan.current) {
-    /* Kept fields of a channel's name that gave it nothing: refused values. */
-    const UnreadFields &f = file_->fields;
-    for (int32_t j = 0; j < f.size(); j++) {
-      const int i = plan.layout->indexOf(f[j].name.c_str());
-      if (i >= 0 && plan.role[i] < 0 && !view.wasTaken(i)) {
-        file_->refused.append(j);
-      }
-    }
-  }
   dropFileData(known && view.numbers.size() == 0);
   return Status();
 }
@@ -519,13 +436,6 @@ Status Object::assign(BlockReader &in)
     file_ = std::move(read.file_);
   }
   return Status();
-}
-
-const UnreadFields &Object::unreadFields() const
-{
-  static const UnreadFields none;
-  const FileData *f = fileOfType();
-  return f ? f->fields : none;
 }
 
 /* If there is nothing in it. `versionKnown`: the type's own version is what would be
@@ -574,77 +484,168 @@ bool Object::upgrade(const TransformType &type, Vector<BlockEntry> &entries)
 
 bool Object::resolve()
 {
-  resolveFile();
-  return false;
+  return resolveFile(false);
 }
 
-/* The waiting fields offered to the type's channels: each of a plain type
- * (plainKeptValue) and without references. At the type's version those a channel takes go,
- * and the rest stay as they came. From an older version all such fields go through the
- * upgrade as values, and what no channel then takes is unread(). */
-void Object::resolveFile()
+namespace {
+
+/* A kept field the record left out (kKeptFieldTag's absent form): it carries no value. */
+bool isAbsent(const BlockEntry &e)
+{
+  return e.unknownTag == kKeptFieldTag && e.value.type() == PropValue::Type::Bool &&
+         !e.value.asBool();
+}
+
+/* takeChannel for a value a kept field gave: a Quat's four numbers come as a Vec4, as a
+ * fixed array of four is stored. False for a kept field whole (no value to give). */
+bool offerChannel(const TransformType &type, const BlockEntry &e, ChannelBlock &out)
+{
+  if (e.unknownTag != 0 || e.refs.size() > 0) {
+    return false;
+  }
+  int32_t first = 0;
+  const int k = channelOf(type, e.name.c_str(), first);
+  if (k < 0) {
+    return false;
+  }
+  const PropertyDef &def = type.channelDefs()[k];
+  if (def.kind() == PropKind::Quat && e.value.type() == PropValue::Type::Vec4) {
+    const double q[4] = {
+        e.value.component(0), e.value.component(1), e.value.component(2), e.value.component(3)};
+    return detail::takeValue(def, PropValue::ofComponents(PropValue::Type::Quat, q), first, out);
+  }
+  return detail::takeValue(def, e.value, first, out);
+}
+
+bool sameKept(const BlockEntry &a, const BlockEntry &b)
+{
+  if (a.raw.size() != b.raw.size() || a.refs.size() != b.refs.size()) {
+    return false;
+  }
+  for (int k = 0; k < int(a.raw.size()); k++) {
+    if (a.raw[k] != b.raw[k]) {
+      return false;
+    }
+  }
+  for (int k = 0; k < int(a.refs.size()); k++) {
+    if (a.refs[k].kind != b.refs[k].kind || !(a.refs[k].target == b.refs[k].target)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+/* Master's rule, on the fields kept while the object waited. At the type's version each
+ * plain field is offered to the channel of its name, which consumes those it accepts (the
+ * last stands). From another version every field goes to the upgrade (ChannelEntries) as
+ * master offered it: a plain one as its value, any other whole (its value None); then the
+ * channels consume what they accept. A field the upgrade left as it was stays kept whole,
+ * definition and type intact; one it added or rewrote is unread(), written plain. A field
+ * the record left out that is named like a channel is consumed: it has no value. */
+bool Object::resolveFile(bool keepRefs)
 {
   if (!fileOfType() || !file_->pending || file_->upgradeFailed) {
-    return;
+    return false;
   }
   const TransformType *type = rt_->ext<TransformRegistry>().find(type_);
   if (!type) {
-    return;
+    return false;
   }
   UnreadFields &fields = file_->fields;
-  Vector<int> used;
+  ChannelBlock read = type->defaults();
+  Vector<int> used; /* consumed or removed, ascending */
+  Vector<BlockEntry> rest;
+  bool changed = false;
+  int32_t first = 0;
   if (file_->version == type->version()) {
-    ChannelBlock read = type->defaults();
-    Vector<bool> given;
-    given.resize(int(type->channelDefs().size()));
     for (int j = 0; j < fields.size(); j++) {
-      int32_t first = 0;
-      const int k = channelOf(*type, fields[j].name.c_str(), first);
-      std::optional<PropValue> v = k >= 0 ? plainKeptValue(fields[j]) : std::nullopt;
-      const PropertyDef *def = k >= 0 ? &type->channelDefs()[k] : nullptr;
-      if (v && def->kind() == PropKind::Quat && v->type() == PropValue::Type::Vec4) {
-        const double q[4] = {v->component(0), v->component(1), v->component(2), v->component(3)};
-        v = PropValue::ofComponents(PropValue::Type::Quat, q); /* as a read gives it */
+      const BlockEntry &f = fields[j];
+      bool take = isAbsent(f) && channelOf(*type, f.name.c_str(), first) >= 0;
+      if (!take && !isAbsent(f)) {
+        if (std::optional<PropValue> v = plainKeptValue(f)) {
+          BlockEntry e;
+          e.name = f.name;
+          e.value = std::move(*v);
+          take = offerChannel(*type, e, read);
+        }
       }
-      if (v && detail::takeValue(*def, *v, first, read)) {
+      if (take) {
         used.append(j);
-        given[k] = true;
-      }
-    }
-    fields.remove(std::span<const int>(used.data(), size_t(used.size())));
-    channels = std::move(read);
-    for (int32_t j = 0; j < fields.size(); j++) {
-      int32_t first = 0;
-      const int k = channelOf(*type, fields[j].name.c_str(), first);
-      if (k >= 0 && !given[k]) {
-        file_->refused.append(j);
       }
     }
   } else {
     Vector<BlockEntry> entries;
     for (int j = 0; j < fields.size(); j++) {
-      if (std::optional<PropValue> v = plainKeptValue(fields[j])) {
+      const BlockEntry &f = fields[j];
+      if (isAbsent(f)) {
+        continue;
+      }
+      std::optional<PropValue> v = plainKeptValue(f);
+      if (v) {
         BlockEntry e;
-        e.name = fields[j].name;
+        e.name = f.name;
         e.value = std::move(*v);
         entries.append(std::move(e));
-        used.append(j);
+      } else {
+        entries.append(f);
       }
     }
     if (!upgrade(*type, entries)) {
-      return;
+      return false;
     }
-    channels = detail::takeChannels(*type, entries);
-    fields.remove(std::span<const int>(used.data(), size_t(used.size())));
-    file_->unread.clear();
-    file_->unread.reserve_exact(size_t(entries.size()));
+    /* Each original is kept if an entry left as it was is still there, untaken. */
+    Vector<bool> stays;
+    stays.resize(fields.size());
+    for (int j = 0; j < fields.size(); j++) {
+      stays[j] = false;
+    }
     for (BlockEntry &e : entries) {
-      file_->unread.append(std::move(e));
+      if (offerChannel(*type, e, read)) {
+        continue;
+      }
+      int found = -1;
+      for (int j = 0; j < fields.size() && found < 0; j++) {
+        if (stays[j] || isAbsent(fields[j])) {
+          continue;
+        }
+        if (e.unknownTag == kKeptFieldTag ? sameKept(e, fields[j])
+                                          : e.name == fields[j].name && e.unknownTag == 0 &&
+                                                plainKeptValue(fields[j]) == e.value)
+        {
+          found = j;
+        }
+      }
+      if (found >= 0) {
+        stays[found] = true;
+      } else if (e.unknownTag == 0 && e.refs.size() == 0) {
+        rest.append(std::move(e)); /* added or rewritten: a plain value */
+      }
     }
+    for (int j = 0; j < fields.size(); j++) {
+      const bool absentChannel =
+          isAbsent(fields[j]) && channelOf(*type, fields[j].name.c_str(), first) >= 0;
+      if (absentChannel || (!stays[j] && !isAbsent(fields[j]))) {
+        used.append(j);
+        changed = changed || fields[j].refs.size() > 0;
+      }
+    }
+  }
+  if (changed && keepRefs) {
+    return false;
+  }
+  fields.remove(std::span<const int>(used.data(), size_t(used.size())));
+  channels = std::move(read);
+  file_->unread.clear();
+  file_->unread.reserve_exact(size_t(rest.size()));
+  for (BlockEntry &e : rest) {
+    file_->unread.append(std::move(e));
   }
   file_->pending = false;
   takeLocks(type);
   dropFileData(true);
+  return changed;
 }
 
 /* Those that are in the file's locks and that this build knows. */
@@ -678,8 +679,7 @@ uint64_t Object::byteSize() const
 {
   return sizeof(Object) + uint64_t(channels.size()) * sizeof(double) +
          (file_ ? sizeof(FileData) + detail::fieldsMemSize(file_->unread) +
-                      file_->fields.byteSize() +
-                      uint64_t(file_->refused.size()) * sizeof(int32_t)
+                      file_->fields.byteSize()
                 : 0);
 }
 

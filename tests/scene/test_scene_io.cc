@@ -400,8 +400,8 @@ void testOtherVersion()
 
 /* Fields this build doesn't know: values (with a def or without) are offered to the
  * channel of their name, and every field nothing takes is kept whole in unreadFields(),
- * references and all, in the file's order. Those a channel refused go with a change of
- * type; the others stay with the object and come back with its type. */
+ * references and all, in the file's order. They stay with the object through any change of
+ * transform type. */
 void testUnread()
 {
   IoDoc d;
@@ -459,19 +459,17 @@ void testUnread()
   }
   test_assert(back.refs.size() == 0 && back.raw.size() > 0 &&
               back.raw[int(back.raw.size()) - 1] == 7);
-  /* They keep their targets, also through another transform type and back, but for the
-   * pointer `scale`, a value the channel refused, which the change of type drops. */
+  /* They keep their targets, also through another transform type (which neither shows
+   * nor writes them) and back, and all five stay (master kept all five too, but stopped
+   * reporting the targets while the type was another). */
+  const UnreadFields kept = d.obj(h2).unreadFields(); /* the collect frees `h` */
   d.lib->setFlag(h2, BlockFlags::Root, true);
   must(d.lib->collect().status());
   test_assert(d.lib->get(target) && d.lib->usersOf(target).size() == 1);
   must(writeTransformType(*d.ctx, h2, d.matrix->id(), d.matrix->defaults()));
   test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields().empty());
   must(writeTransformType(*d.ctx, h2, d.trs->id(), want));
-  const char *stay[] = {"strong", "rotation", "new"};
-  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields().size() == 3);
-  for (int i = 0; i < d.obj(h2).unreadFields().size() && i < 3; i++) {
-    test_assert(strcmp(d.obj(h2).unreadFields()[i].name.c_str(), stay[i]) == 0);
-  }
+  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields() == kept);
   d.lib->setFlag(h2, BlockFlags::Root, false);
 }
 

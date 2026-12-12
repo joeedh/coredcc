@@ -1,13 +1,22 @@
 /* What a coredcc.Object payload's read and write promise, whatever the builds (the object
- * schema plan's "Second review"):
+ * schema plan's "Second review" and "Third review"):
  * - I1: a field nothing consumes is written back as it came: its bytes, its type, its def
- *   or none. Two fields of a name both stay unless a channel of the name and kind takes one.
- * - I2: once a channel was seen to differ from what the read left, a value the read
- *   refused for it never comes back.
- * - I3: a save that changes nothing changes no byte, the schema included.
+ *   or none, absent or present. A channel consumes each field of its name it accepts (the
+ *   last stands); every other field is kept. For typed objects, waiting ones, after the
+ *   type arrives and after an upgrade.
+ * - I3: a save that changes nothing changes no byte, the schema included, on the first
+ *   re-save.
  * - I4: a read is linear in its fields, or n log n at worst.
- * I5 (the load limit covers the peak) is testLoadCost in test_scene_formats. */
+ * - Const paths change nothing: a save, a snapshot, a copy and readPayloadFields leave the
+ *   object's kept fields and the Library's relations as they were.
+ * I5 (the load limit covers the peak) is testLoadCost in test_scene_formats. Master's
+ * results for sequences across builds are in test_scene_object_master. */
 #include "io_doc.h"
+
+#include "coredcc/command/block_snapshot.h"
+#include "coredcc/lib/duplicate.h"
+
+#include "relations_watch.h"
 
 #include <chrono>
 #include <initializer_list>
@@ -16,6 +25,7 @@
 test_init;
 
 using namespace scene_test;
+using coredcc_test::RelationsWatch;
 
 namespace {
 
@@ -51,14 +61,18 @@ UnreadFields keptOf(IoDoc &d, const BlockPayload &p, std::initializer_list<const
 
 /* A payload for io.type of another build (version 1: `size` an Int, no `extra`), whose
  * kept fields are `kept`: `extra` twice (a Vec3 with a def, a String without), `size` 2.5
- * (a Float, which version 1 refuses), `flags` as a pointer, and a later type's field (tag
- * 201, a reference in it). After them, `size` 4, which version 1 takes. */
+ * (a Float, which version 1 refuses), `flags` as a pointer, `tone` an Enum of its own, and
+ * a later type's field (tag 201, a reference in it). After them, `size` 4, which version 1
+ * takes. */
 BlockPayload mixed(IoDoc &d, BlockHandle target, UnreadFields *kept)
 {
   ObjectFields first(d);
   first.value("extra", PropValue::ofVec3(1, 2, 3))
       .value("size", PropValue::ofFloat(2.5))
       .pointer("flags", target);
+  PropertyDef tone = PropertyDef::enumProp("tone");
+  tone.item("LOW", 1).item("HIGH", 2);
+  first.field(std::move(tone), PropValue::ofEnum(2));
   ObjectFields f(d, typedRecord("io.type"));
   f.keep(first).plain("extra", PropValue::ofString("text"));
   BlockEntry later = detail::valueField("later", PropValue());
@@ -71,6 +85,18 @@ BlockPayload mixed(IoDoc &d, BlockHandle target, UnreadFields *kept)
   *kept = f.kept;
   f.value("transformType", PropValue::ofString("io.type")).value("size", PropValue::ofInt(4));
   return f.payload();
+}
+
+/* Registers `info` with a model that changes nothing. */
+void addInfo(IoDoc &d, TransformTypeInfo info)
+{
+  const std::string impl = std::string(info.name.c_str()) + "#v" + std::to_string(info.version);
+  must(registerImpl<TransformModel, FnModel>(d.rt, impl.c_str()));
+  FnModel *m = litestl::alloc::New<FnModel>("FnModel");
+  m->fn = [](const EvalContext &, const TransformState &p) { return p; };
+  Result<Owned<TransformModel>> owned = own<TransformModel>(d.rt, impl.c_str(), m);
+  must(owned.status());
+  must(d.rt.ext<TransformRegistry>().add(std::move(info), std::move(owned).value()).status());
 }
 
 size_t countNamed(const UnreadFields &u, const char *name)
@@ -116,44 +142,106 @@ void testNothingLost()
   test_assert(a.obj(k).channels.get(4) == 1.0 && a.obj(k).channels.get(6) == 3.0);
 }
 
-/* `size` 2.5, which B refuses, and the channel set away from what the read left and back:
- * by writeTransform, or directly with a save between. */
-void testNoResurrection()
+/* The same payload where the type isn't there (every field but the own ones kept), after
+ * it arrives at the file's version (the fields it accepts consumed), and after it arrives
+ * at another version, through an upgrade that changes nothing (the plain values offered,
+ * the rest kept whole, definitions and types intact). */
+void testNothingLostWaiting()
 {
-  IoDoc a, b;
-  a.addEveryKind(0);
-  b.addEveryKind(1);
-  {
-    const BlockHandle h = a.object("odd");
-    Object &o = a.obj(h);
-    o.setTransformType("io.type");
-    o.channels = a.rt.ext<TransformRegistry>().find("io.type")->defaults();
-    o.channels.set(1, 2.5);
+  for (const int version : {0, 1}) {
+    IoDoc b;
+    b.lib->setAuditRelations(false);
+    const BlockHandle target = b.loose("target");
+    UnreadFields made;
+    const BlockPayload p = mixed(b, target, &made);
+    BlockHandle h;
+    must(readInto(b, kObjectType, p, &h));
+    test_assert(b.obj(h).unreadFields() == keptOf(b, p, {"transformType"}));
+    /* The waiting form re-saves byte for byte (from its own write: the hand-made payload's
+     * own fields aren't the six a writer writes). */
+    Result<BlockPayload> w = writePayload(*b.lib, h);
+    must(w.status());
+    BlockHandle hw;
+    must(readInto(b, kObjectType, *w, &hw));
+    const Result<BlockPayload> w2 = writePayload(*b.lib, hw);
+    must(w2.status());
+    test_assert(same(w2->bytes, w->bytes) && sameSchema(w2->schema, w->schema));
+    test_assert(b.obj(hw).unreadFields() == b.obj(h).unreadFields());
+    TransformTypeInfo info = everyKind(1); /* `size` an Int, at version 0 or 1 */
+    info.version = uint32_t(version);
+    addInfo(b, std::move(info));
+    must(readObject(*b.lib, h).status());
+    const UnreadFields after = keptOf(b, p, {"transformType", "size"});
+    test_assert(b.obj(h).unreadFields() == after && b.obj(h).channels.get(1) == 4.0);
+    /* An Enum stays an Enum, of its def (an upgrade that converted it gave a String). */
+    const Result<BlockPayload> typed = writePayload(*b.lib, h);
+    must(typed.status());
+    const Result<Vector<FieldDefInfo>> defs = payloadFieldDefs(*b.lib, *typed);
+    must(defs.status());
+    bool enumTone = false;
+    for (const FieldDefInfo &x : defs.ok() ? *defs : Vector<FieldDefInfo>()) {
+      enumTone = enumTone || (strcmp(x.name.c_str(), "tone") == 0 && x.def &&
+                             x.def->kind() == PropKind::Enum);
+    }
+    test_assert(enumTone);
+    /* And the first re-save of that is what it reads back as. */
+    Result<BlockPayload> s1 = writePayload(*b.lib, h);
+    must(s1.status());
+    BlockHandle h2;
+    must(readInto(b, kObjectType, *s1, &h2));
+    test_assert(b.obj(h2).unreadFields() == after);
+    test_assert(same(writePayload(*b.lib, h2)->bytes, s1->bytes));
   }
-  const Bytes fromA = save(*a.lib);
-  for (const bool direct : {false, true}) {
-    Loaded inB(b, fromA);
-    const BlockHandle h = inB.byName("odd");
-    Object &o = inB.obj("odd");
-    test_assert(countNamed(o.unreadFields(), "size") == 1 && o.channels.get(1) == 0.0);
-    /* Untouched, the refused value stays. */
+}
+
+/* Save, snapshot, copy and readPayloadFields of objects with kept fields (a pointer among
+ * them), typed and waiting, change neither the object nor the relations. */
+void testConstPaths()
+{
+  for (const bool waiting : {false, true}) {
+    IoDoc d;
+    if (!waiting) {
+      d.addEveryKind(1);
+    }
+    const BlockHandle target = d.loose("target");
+    UnreadFields made;
+    d.lib->setAuditRelations(false);
+    BlockHandle h;
+    must(readInto(d, kObjectType, mixed(d, target, &made), &h));
+    d.lib->setAuditRelations(true);
+    d.lib->setFlag(h, BlockFlags::Root, true);
+    const UnreadFields fields = d.obj(h).unreadFields();
+    const size_t unread = d.obj(h).unread().size(), users = d.lib->usersOf(target).size();
+    size_t copies = 0; /* a copy holds the pointer field too */
+    const auto unchanged = [&](const char *what) {
+      test_assert(d.obj(h).unreadFields() == fields && d.obj(h).unread().size() == unread);
+      test_assert(d.lib->usersOf(target).size() == users + copies);
+      const Status s = d.lib->auditRelations();
+      if (!s.ok()) {
+        printf("%s: %s\n", what, s.message());
+      }
+      test_assert(s.ok());
+    };
+    RelationsWatch watch(*d.lib);
+    save(*d.lib);
+    unchanged("save");
     {
-      Loaded back(a, save(inB.lib));
-      test_assert(back.obj("odd").channels.get(1) == 2.5);
+      BlockSnapshot snap;
+      must(snap.willChange(*d.ctx, h));
+      unchanged("snapshot");
+      snap.discard();
     }
-    ChannelBlock changed = o.channels, read = o.channels;
-    changed.set(1, 3.0);
-    if (direct) {
-      o.channels = changed;
-      save(inB.lib);
-      o.channels = read;
-    } else {
-      must(writeTransform(inB.ctx, h, changed));
-      must(writeTransform(inB.ctx, h, read));
-    }
-    test_assert(countNamed(o.unreadFields(), "size") == 0);
-    Loaded back(a, save(inB.lib));
-    test_assert(back.obj("odd").channels.get(1) == 0.0);
+    Result<BlockPayload> p = writePayload(*d.lib, h);
+    must(p.status());
+    must(readPayloadFields(*d.lib, *p).status());
+    unchanged("readPayloadFields");
+    watch.check("const paths", 0, 0);
+    Result<IdMap> ids = duplicateBlocks(*d.lib, std::span<const BlockHandle>(&h, 1));
+    must(ids.status());
+    copies = users;
+    unchanged("duplicate");
+    const BlockHandle copy = d.lib->find(ids->find(d.idOf(h)));
+    test_assert(d.obj(copy).unreadFields() == fields);
   }
 }
 
@@ -187,9 +275,19 @@ void testSameBytes()
     Loaded again(b, fromB);
     test_assert(same(save(again.lib), fromB));
     Loaded waits(none, fromB);
-    /* B left its `size` out, for the value it refused (2.5) stands in: a build that keeps
-     * every field whole keeps that it was left out. */
     test_assert(same(save(waits.lib), fromB));
+  }
+  {
+    /* B's file in a build without the type, which then gets B's type: its first re-save
+     * reads back as itself, and A then reads B's `size` (0), the last it accepts. */
+    Loaded waits(none, fromB);
+    none.addEveryKind(1);
+    must(readObject(waits.lib, waits.byName("odd")).status());
+    const Bytes s1 = save(waits.lib);
+    Loaded again(none, s1);
+    test_assert(same(save(again.lib), s1));
+    Loaded inA(a, s1);
+    test_assert(inA.obj("odd").channels.get(1) == 0.0);
   }
   /* Fields kept whole, and two of a name, written by hand. */
   b.lib->setAuditRelations(false);
@@ -247,8 +345,9 @@ void testLinearRead()
 int main()
 {
   testNothingLost();
-  testNoResurrection();
+  testNothingLostWaiting();
   testSameBytes();
+  testConstPaths();
   testLinearRead();
   return test_end();
 }

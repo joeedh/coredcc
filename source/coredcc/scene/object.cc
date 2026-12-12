@@ -66,7 +66,9 @@ void Object::read(ObjectInfo &info, ChannelBlock &out) const
   info.data = data.target();
   info.flags = uint32_t(flags);
   if (file_ && file_->pending) {
-    const_cast<Object *>(this)->resolveFile(); /* the type came after the object */
+    /* The type came after the object. Not if references would change: a const read
+     * can't report them; readObject resolves those. */
+    const_cast<Object *>(this)->resolveFile(true);
   }
   out = channels;
   info.locks = locks_;
@@ -75,23 +77,11 @@ void Object::read(ObjectInfo &info, ChannelBlock &out) const
 Status Object::writeChannels(const ChannelBlock &in)
 {
   /* No channels are what read() gave of an object that waits for its type: an undo.
-   * Channels end the wait and replace the values that waited, as master dropped its
-   * unread entries; fields that hold more (pointers, lists, a later build's) stay. */
+   * Channels end the wait. What waited stays kept and is written before the channels,
+   * which a reader takes as the last of their names (master dropped it). */
   if (fileOfType() && file_->pending && in.size() > 0) {
     file_->pending = false;
     file_->plan.reset();
-    litestl::util::Vector<int> values;
-    for (int j = 0; j < file_->fields.size(); j++) {
-      if (plainKeptValue(file_->fields[j])) {
-        values.append(j);
-      }
-    }
-    file_->fields.remove(std::span<const int>(values.data(), size_t(values.size())));
-  }
-  if (file_ && file_->refused.size() > 0) {
-    const TransformType *type = rt_->ext<TransformRegistry>().find(type_);
-    const bool same = fileOfType() && type && in.size() == type->channelCount();
-    dropRefused(same ? type : nullptr, in, nullptr, nullptr);
   }
   channels = in;
   return Status();
@@ -286,13 +276,15 @@ Object *ownObject(const Library &lib, BlockHandle h)
              : nullptr;
 }
 
-/* The references in Object::unread, which writeChannels may drop. */
+/* The references of a file the object holds: every one it reports to the Library
+ * (Object::forEachCell), but its parent and data. */
 int unreadRefs(const Library &lib, BlockHandle h)
 {
-  const Object *o = ownObject(lib, h);
+  Object *o = ownObject(lib, h);
   int n = 0;
-  for (const BlockEntry &e : o ? o->unread() : std::span<const BlockEntry>()) {
-    n += int(e.refs.size());
+  if (o) {
+    o->forEachCell([&](const RefCell &) { n++; });
+    n -= 2;
   }
   return n;
 }
