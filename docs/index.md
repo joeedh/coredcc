@@ -63,6 +63,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   object's payload becomes fields of a schema, one layout per transform type and version; objects in files
   from before it load as placeholders that are kept and saved unchanged. Built 2026-12-12; the
   measured table and the decisions are in its results.
+- [A7: aspects of a datapath write](plans/2026-12-12-a7-write-aspects.md): Track A's step 7. A member of the
+  data model says which aspects a write to it changes, so that a write that isn't geometry stops costing
+  what a geometry edit costs.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
