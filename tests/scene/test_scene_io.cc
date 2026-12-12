@@ -410,20 +410,24 @@ void testUnread()
   ObjectFields other(d);
   other.value("location", PropValue::ofVec3(1, 2, 3))
       .pointer("strong", target, kSceneObjectStruct, RefKind::Strong)
-      .value("rotation", PropValue::ofString("x"))
       /* A name of a channel, with a reference: not what this build means by it. */
       .pointer("scale", target, kSceneObjectStruct, RefKind::Weak);
   ObjectFields f(d);
-  f.keep(other).plain("new", PropValue::ofString("text"));
+  f.keep(other);
+  BlockEntry raw = detail::valueField("rotation", PropValue()); /* a later tag */
+  raw.unknownTag = 200;
+  raw.raw.append(7);
+  detail::UnreadAccess::entries(f.kept).append(raw);
+  f.plain("new", PropValue::ofString("text"));
   f.value("transformType", PropValue::ofString(kTrsTransform))
       .value("location", PropValue::ofVec3(4, 5, 6))
       .value("scale", PropValue::ofVec2(4, 5));
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   Object &o = d.obj(h);
-  /* Both `location`s taken, the last standing; kept: strong, rotation, the pointer scale,
+  /* Both `location`s taken, the last standing; kept: strong, the pointer scale, rotation,
    * new, scale (4, 5). */
-  const char *names[] = {"strong", "rotation", "scale", "new", "scale"};
+  const char *names[] = {"strong", "scale", "rotation", "new", "scale"};
   test_assert(o.unread().empty() && o.unreadFields().size() == 5);
   for (int i = 0; i < o.unreadFields().size() && i < 5; i++) {
     test_assert(strcmp(o.unreadFields()[i].name.c_str(), names[i]) == 0);
@@ -438,9 +442,22 @@ void testUnread()
   test_assert(again->refs.size() == 2);
   BlockHandle h2;
   must(readInto(d, kObjectType, *again, &h2));
-  /* Read the same way again, and written the same. */
+  /* Read the same way again, and written the same; `rotation` is still an entry of its
+   * tag, with its byte. */
   test_assert(d.obj(h2).unreadFields() == o.unreadFields() && d.obj(h2).unread().empty());
   test_assert(same(writePayload(*d.lib, h2)->bytes, again->bytes));
+  const Result<Vector<FieldDefInfo>> defs = payloadFieldDefs(*d.lib, *again);
+  must(defs.status());
+  bool entry = false;
+  for (const FieldDefInfo &x : defs.ok() ? *defs : Vector<FieldDefInfo>()) {
+    entry = entry || (x.isNamedEntry && strcmp(x.name.c_str(), "rotation") == 0);
+  }
+  test_assert(entry);
+  BlockEntry back;
+  for (const BlockEntry &e : detail::UnreadAccess::view(o.unreadFields())) {
+    back = strcmp(e.name.c_str(), "rotation") == 0 ? e : back;
+  }
+  test_assert(back.refs.size() == 0 && back.raw.size() > 0 && back.raw[back.raw.size() - 1] == 7);
   /* They keep their targets, also through another transform type and back, but for the
    * pointer `scale`, a value the channel refused, which the change of type drops. */
   d.lib->setFlag(h2, BlockFlags::Root, true);

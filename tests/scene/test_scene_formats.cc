@@ -165,7 +165,7 @@ void addOdd(Fields &f, Vector<BlockEntry> &to, BlockHandle strong, BlockHandle w
 }
 
 /* Fields of other builds, kept whole in unreadFields(), each as it came: pointers (one
- * strong, one weak), a value without a def, own fields twice and of the wrong kind
+ * strong, one weak), a value without a def, a name twice, own fields of the wrong kind
  * (`parent` twice, `flags` three times, one of them a pointer), a version past 32 bits, and
  * a pointer in a field of a later type (a named entry of tag 201). The own fields read are
  * the last of each name that its def takes. They are references like others, and are
