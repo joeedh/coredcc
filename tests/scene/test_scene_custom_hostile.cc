@@ -80,7 +80,9 @@ BlockPayload richPayload(CustomIoDoc &d)
   gone.name = "gone";
   gone.value = PropValue::ofInt(9);
   BlockWriter out(*d.lib);
-  out.fields(*layout, v, std::span<const BlockEntry>(&gone, 1));
+  UnreadFields kept;
+  detail::UnreadAccess::entries(kept).append(gone); /* as a read would have kept it */
+  out.fields(*layout, v, kept);
   Result<BlockPayload> p = PayloadAccess::take(out, 1);
   must(p.status());
   return *p;

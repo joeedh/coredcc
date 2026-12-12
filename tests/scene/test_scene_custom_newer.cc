@@ -96,7 +96,9 @@ BlockPayload newerPayload(CustomIoDoc &d, BlockHandle target, double a = 2.5)
   unread.append(entry("gone", PropValue::ofInt(9)));
   unread.append(entry("mixed", PropValue::ofList({PropValue::ofInt(1), text("s")})));
   BlockWriter out(*d.lib);
-  out.fields(*layout, v, std::span<const BlockEntry>(unread.data(), size_t(unread.size())));
+  UnreadFields kept;
+  detail::UnreadAccess::entries(kept) = unread; /* as a newer build's read would have kept them */
+  out.fields(*layout, v, kept);
   Result<BlockPayload> p = PayloadAccess::take(out, 1);
   must(p.status());
   return *p;
@@ -124,7 +126,7 @@ bool samePayload(const BlockPayload &a, const BlockPayload &b)
 std::vector<std::string> unreadNames(custom::Data *d)
 {
   std::vector<std::string> out;
-  for (const BlockEntry &e : d && d->unread ? *d->unread : Vector<BlockEntry>()) {
+  for (const BlockEntry &e : d && d->unread ? *d->unread : UnreadFields()) {
     out.push_back(e.name.c_str());
   }
   return out;
@@ -157,13 +159,13 @@ static void test_unread_fields()
     usesT = usesT || u == o;
   }
   test_assert(usesT);
-  const Vector<BlockEntry> kept = *data->unread;
+  const UnreadFields kept = *data->unread;
 
   must(setValue(l.ctx, customAt("O", "a"), PropValue::ofFloat(3.5)));
   Loaded again(d, save(l.lib));
   const BlockHandle o2 = again.byName("O");
   test_assert(CustomProperties::stored(again.lib, o2, "a") == PropValue::ofFloat(3.5));
-  test_assert(sameEntries(kept, *customData(again.lib, o2)->unread));
+  test_assert(kept == *customData(again.lib, o2)->unread);
   /* With `a` as it was, the payload is the one the newer build wrote. */
   must(setValue(again.ctx, customAt("O", "a"), PropValue::ofFloat(2.5)));
   Result<BlockPayload> back = writeAttachmentPayload(again.lib, o2, kCustomType);
@@ -176,14 +178,14 @@ static void test_unread_fields()
   must(CustomProperties::remove(again.lib, o2, "b"));
   test_assert(again.lib.hasAttachment(o2, kCustomType) && CustomProperties::propertyCount(again.lib, o2) == 0);
   Loaded third(d, save(again.lib));
-  test_assert(sameEntries(kept, *customData(third.lib, third.byName("O"))->unread));
+  test_assert(kept == *customData(third.lib, third.byName("O"))->unread);
   test_assert(CustomProperties::propertyCount(third.lib, third.byName("O")) == 0);
   /* A duplicate of a block with only unread fields keeps them. */
   const BlockHandle only = third.byName("O");
   Result<IdMap> dup = duplicateBlocks(third.lib, std::span<const BlockHandle>(&only, 1));
   must(dup.status());
   const custom::Data *onlyCopy = customData(third.lib, third.lib.find(dup->find(d.idOf(d.o))));
-  test_assert(onlyCopy && onlyCopy->unread && sameEntries(kept, *onlyCopy->unread));
+  test_assert(onlyCopy && onlyCopy->unread && kept == *onlyCopy->unread);
 
   /* A duplicate keeps them: alone, its rows stay on T; with T, they move to T's copy. */
   const BlockHandle tt = l.byName("T");
@@ -191,7 +193,7 @@ static void test_unread_fields()
   must(one.status());
   const BlockHandle c1 = l.lib.find(one->find(d.idOf(d.o)));
   const custom::Data *copied = customData(l.lib, c1);
-  test_assert(copied && copied->unread && sameEntries(kept, *copied->unread));
+  test_assert(copied && copied->unread && kept == *copied->unread);
   const BlockHandle both[2] = {o, tt};
   Result<IdMap> two = duplicateBlocks(l.lib, std::span<const BlockHandle>(both, 2));
   must(two.status());
@@ -357,7 +359,7 @@ BlockEntry fieldOf(CustomIoDoc &d, PropertyDef def, PropValue value)
   Values none;
   none.add(PropValue());
   BlockReader in(*d.lib, *p);
-  Vector<BlockEntry> unread;
+  UnreadFields unread;
   in.fields(*b, none, unread);
   must(in.finished());
   test_assert(unread.size() == 1);
@@ -403,7 +405,9 @@ static void test_two_fields_one_name()
     Values v;
     v.add(c.b);
     BlockWriter out(*d.lib);
-    out.fields(*layout, v, std::span<const BlockEntry>(&earlier, 1)); /* unread ones go first */
+    UnreadFields kept;
+    detail::UnreadAccess::entries(kept).append(earlier);
+    out.fields(*layout, v, kept); /* unread ones go first */
     Result<BlockPayload> p = PayloadAccess::take(out, 1);
     must(p.status());
     test_assert(p->schema->type().fieldCount() == 2);

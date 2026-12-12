@@ -40,8 +40,8 @@ BlockHandle hostileBlock(FldWorld &w, BlockHandle a)
         "pair",
         structOf({{"n", PropValue::ofInt(4)},
                   {"inner", structOf({{"x", PropValue::ofFloat(2)}})}}));
-  w.f(h).unread.append(entryOf("mixed", list({PropValue::ofInt(1), PropValue::ofString("s")})));
-  w.f(h).unread.append(entryOf("gone", pointerTo(w.id(a))));
+  unreadOf(w.f(h)).append(entryOf("mixed", list({PropValue::ofInt(1), PropValue::ofString("s")})));
+  unreadOf(w.f(h)).append(entryOf("gone", pointerTo(w.id(a))));
   w.lib.noteRefsChanged();
   return h;
 }
@@ -210,7 +210,7 @@ static void test_kept_damaged()
   for (int damage = 0; damage < 4; damage++) {
     Result<BlockHandle> x = w.lib.create(kFld, ("x" + std::to_string(damage)).c_str(), nullptr);
     test_assert(x.ok() && readPayload(w.lib, *x, *p).ok());
-    BlockEntry &e = w.f(*x).unread[0];
+    BlockEntry &e = unreadOf(w.f(*x))[0];
     test_assert(w.f(*x).unread.size() == 1 && e.unknownTag == kKeptFieldTag);
     if (damage == 0) {
       test_assert(writePayload(w.lib, *x).ok()); /* undamaged, it saves */

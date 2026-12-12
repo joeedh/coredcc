@@ -85,9 +85,9 @@ static void test_damage_migrated()
     w.set(h, "target", pointerTo(w.id(a)));
     w.set(h, "links", list({pointerTo(w.id(a)), PropValue()}));
     w.set(h, "pair", structOf({{"n", PropValue::ofInt(4)}}));
-    w.f(h).unread.append(
+    unreadOf(w.f(h)).append(
         entryOf("mixed", list({PropValue::ofInt(1), PropValue::ofString("s")})));
-    w.f(h).unread.append(entryOf("gone", pointerTo(w.id(a))));
+    unreadOf(w.f(h)).append(entryOf("gone", pointerTo(w.id(a))));
     w.lib.noteRefsChanged();
     w.fld.write = write;
     Result<BlockPayload> good = writePayload(w.lib, h);

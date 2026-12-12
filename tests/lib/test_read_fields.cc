@@ -214,7 +214,7 @@ void test_schema_by_hand()
   for (int i : {1, 2, 3}) {
     later.raw.append(uint8_t(i));
   }
-  w.f(h).unread.append(later);
+  unreadOf(w.f(h)).append(later);
   Result<BlockPayload> p = writePayload(w.lib, h);
   test_assert(p.ok());
   const io::RecordType &type = p->schema->type();

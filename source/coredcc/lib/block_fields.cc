@@ -313,8 +313,9 @@ Status checkLayout(const FieldLayout &layout, const Runtime &rt, const char *wha
 void BlockWriter::fields(const FieldLayout &layout,
                          const PropertyBag &bag,
                          const BagRefs &refs,
-                         std::span<const BlockEntry> unread)
+                         const UnreadFields &unreadFields)
 {
+  const std::span<const BlockEntry> unread = detail::UnreadAccess::view(unreadFields);
   if (Status s = checkBag(layout, bag, "fields"); !s.ok()) {
     bytes_.fail(std::move(s));
     return;
@@ -336,9 +337,9 @@ void BlockWriter::fields(const FieldLayout &layout,
 
 void BlockWriter::fields(const FieldLayout &layout,
                          const FieldView &view,
-                         std::span<const BlockEntry> unread)
+                         const UnreadFields &unread)
 {
-  writeFields(layout, view, nullptr, unread);
+  writeFields(layout, view, nullptr, detail::UnreadAccess::view(unread));
 }
 
 void BlockWriter::writeFields(const FieldLayout &layout,
@@ -384,24 +385,24 @@ void BlockWriter::writeFields(const FieldLayout &layout,
 void BlockReader::fields(const FieldLayout &layout,
                          PropertyBag &bag,
                          BagRefs &refs,
-                         Vector<BlockEntry> &unread)
+                         UnreadFields &unread)
 {
   if (Status s = checkBag(layout, bag, "fields"); !s.ok()) {
     bytes_.fail(std::move(s));
     return;
   }
   BagTarget target(lib_.runtime(), layout, bag, refs);
-  readFields(layout, target, unread);
+  readFields(layout, target, detail::UnreadAccess::entries(unread));
 }
 
-void BlockReader::fields(const FieldLayout &layout, FieldView &view, Vector<BlockEntry> &unread)
+void BlockReader::fields(const FieldLayout &layout, FieldView &view, UnreadFields &unread)
 {
   if (view.count() != layout.size()) {
     bytes_.fail(internal("fields: the view's count isn't the layout's"));
     return;
   }
   ViewTarget target(lib_.runtime(), layout, view);
-  readFields(layout, target, unread);
+  readFields(layout, target, detail::UnreadAccess::entries(unread));
 }
 
 void BlockReader::readFields(const FieldLayout &layout,

@@ -52,7 +52,7 @@ struct TagProvider {
   Status serialize(const Datablock &, const void *data, BlockWriter &out) const
   {
     Fld *f = const_cast<Fld *>(static_cast<const Fld *>(data));
-    out.fields(host->layout, f->bag, f->refs, std::span<const BlockEntry>(f->unread.data(), f->unread.size()));
+    out.fields(host->layout, f->bag, f->refs, f->unread);
     return Status();
   }
   Status deserialize(const Datablock &, BlockReader &in)

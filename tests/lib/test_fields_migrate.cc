@@ -326,7 +326,7 @@ struct FNoteProvider {
     out.fields(host->layout,
                f->bag,
                f->refs,
-               std::span<const BlockEntry>(f->unread.data(), size_t(f->unread.size())));
+               f->unread);
     return Status();
   }
   Status deserialize(const Datablock &, BlockReader &in)

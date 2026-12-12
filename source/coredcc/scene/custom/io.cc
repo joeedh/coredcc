@@ -80,7 +80,7 @@ Data *Data::clone() const
     }
   }
   if (hasUnread()) {
-    made->unread = std::make_unique<litestl::util::Vector<BlockEntry>>(*unread);
+    made->unread = std::make_unique<UnreadFields>(*unread);
   }
   return made;
 }
@@ -88,15 +88,12 @@ Data *Data::clone() const
 Status writeData(Runtime &rt, const Data &data, BlockWriter &out)
 {
   const FieldLayout &layout = data.defs ? data.defs->layout : rt.ext<DefSets>().emptyLayout();
-  std::span<const BlockEntry> unread;
-  if (data.hasUnread()) {
-    unread = std::span<const BlockEntry>(data.unread->data(), size_t(data.unread->size()));
-  } else if (data.defs) {
+  if (!data.hasUnread() && data.defs) {
     rt.ext<DefSets>().wrote(data.defs);
   }
   /* The view only reads through a write. */
   const SlotView view(const_cast<Data &>(data));
-  out.fields(layout, view, unread);
+  out.fields(layout, view, data.hasUnread() ? *data.unread : UnreadFields());
   return Status();
 }
 
@@ -125,7 +122,7 @@ Result<Data *> readData(Runtime &rt, BlockReader &in)
     made->slots.append(std::move(s));
   }
   made->makeCells();
-  made->unread = std::make_unique<litestl::util::Vector<BlockEntry>>();
+  made->unread = std::make_unique<UnreadFields>();
   SlotView view(*made);
   in.fields(made->defs ? made->defs->layout : sets.emptyLayout(), view, *made->unread);
   if (made->unread->size() == 0) {

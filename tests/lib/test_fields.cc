@@ -213,7 +213,7 @@ static void test_itemless_values()
   for (const FieldLayout *l : {&older, &newer}) {
     BlockReader reader(w.lib, *p);
     BitsView in;
-    Vector<BlockEntry> unread;
+    UnreadFields unread;
     reader.fields(*l, in, unread);
     test_assert(reader.finished().ok());
     if (l == &newer) {
@@ -247,7 +247,7 @@ static void test_view_owner()
   test_assert(p.ok());
   BlockReader reader(w.lib, *p);
   BitsView in;
-  Vector<BlockEntry> unread;
+  UnreadFields unread;
   reader.fields(layout, in, unread);
   test_assert(reader.finished().ok() && calls > 0 && seen == nullptr);
   test_assert(in.value == PropValue::ofFlags(1));
@@ -258,7 +258,7 @@ static void test_view_owner()
   FldWorld w;
   const BlockHandle a = w.doc(1, "a"), b = w.doc(2, "b");
   const BlockHandle h = fillEvery(w, "h", a, b);
-  w.f(h).unread.append(entryOf("gone", pointerTo(w.id(a))));
+  unreadOf(w.f(h)).append(entryOf("gone", pointerTo(w.id(a))));
   w.lib.noteRefsChanged();
   w.fld.write = Shape::Entries;
   for (const Shape read : {Shape::Fields, Shape::View}) {
@@ -656,7 +656,7 @@ static void test_reader_order()
   const BlockHandle h = w.make("h");
   w.set(h, "count", PropValue::ofInt(2));
   w.set(h, "target", pointerTo(w.id(a)));
-  w.f(h).unread.append(entryOf("old", PropValue::ofInt(5)));
+  unreadOf(w.f(h)).append(entryOf("old", PropValue::ofInt(5)));
   for (const Shape write : {Shape::Fields, Shape::Entries}) {
     w.fld.write = write;
     Result<BlockPayload> p = writePayload(w.lib, h);
@@ -671,8 +671,8 @@ static void test_reader_order()
           RefCell c(RefKind::OptStrong);
           in.ref(c);
         },
-        [](BlockReader &in, Fld &f) { in.entries(f.unread); },
-        [](BlockReader &in, Fld &f) { in.bag(f.bag, f.refs, f.unread); },
+        [](BlockReader &in, Fld &f) { in.entries(unreadOf(f)); },
+        [](BlockReader &in, Fld &f) { in.bag(f.bag, f.refs, unreadOf(f)); },
         fields,
     };
     /* Whether `first` alone read without failing, and the status after both. */
@@ -749,7 +749,7 @@ static void test_reserved_tags()
       fprintf(stderr, "save: %s\n", again.status().message());
     }
     test_assert(again.ok() && q.schema);
-    const Vector<BlockEntry> &u = w.f(*again).unread;
+    const UnreadFields &u = w.f(*again).unread;
     test_assert(u.size() == 2 && w.get(*again, "count") == PropValue::ofInt(4));
     test_assert(strcmp(u[0].name.c_str(), "odd") == 0 && strcmp(u[1].name.c_str(), "odder") == 0);
     /* Saved again, the same bytes. */

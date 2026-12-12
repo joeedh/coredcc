@@ -101,6 +101,49 @@ BlockWriter::BlockWriter(const Library &lib) : lib_(lib), codec_(lib.runtime(), 
 {
 }
 
+uint64_t UnreadFields::byteSize() const
+{
+  uint64_t n = sizeof(UnreadFields);
+  for (const BlockEntry &e : entries_) {
+    n += sizeof(BlockEntry) + uint64_t(e.name.size()) + uint64_t(e.raw.size());
+    if (e.refs.size() > 1) {
+      n += uint64_t(e.refs.size()) * sizeof(RefCell); /* past the inline one */
+    }
+    if (e.value.depth() > 0 || e.value.type() == PropValue::Type::Bytes ||
+        e.value.type() == PropValue::Type::String)
+    {
+      n += uint64_t(e.value.deepBytes());
+    }
+  }
+  return n;
+}
+
+bool UnreadFields::operator==(const UnreadFields &other) const
+{
+  if (entries_.size() != other.entries_.size()) {
+    return false;
+  }
+  for (int i = 0; i < int(entries_.size()); i++) {
+    const BlockEntry &a = entries_[i], &b = other.entries_[i];
+    if (!(a.name == b.name) || !(a.value == b.value) || a.unknownTag != b.unknownTag ||
+        a.raw.size() != b.raw.size() || a.refs.size() != b.refs.size())
+    {
+      return false;
+    }
+    for (int k = 0; k < int(a.raw.size()); k++) {
+      if (a.raw[k] != b.raw[k]) {
+        return false;
+      }
+    }
+    for (int k = 0; k < int(a.refs.size()); k++) {
+      if (a.refs[k].kind != b.refs[k].kind || !(a.refs[k].target == b.refs[k].target)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 void BlockWriter::ref(const RefCell &cell)
 {
   bytes_.u32(uint32_t(refs_.size()));

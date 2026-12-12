@@ -82,11 +82,7 @@ struct Provider {
     if (!d.unread) {
       return;
     }
-    for (BlockEntry &e : *d.unread) {
-      for (RefCell &c : e.refs) {
-        v.visit(c);
-      }
-    }
+    d.unread->forEachCell([&](RefCell &c) { v.visit(c); });
   }
   static lbt::Struct<Provider> *defineBindings()
   {

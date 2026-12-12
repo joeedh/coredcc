@@ -8,6 +8,7 @@
 #include "fields_fixture.h"
 
 #include <cstring>
+#include <type_traits>
 
 test_init;
 
@@ -244,9 +245,9 @@ static void test_two_schemas()
   const BlockHandle x = w.make("x"), y = w.make("y");
   w.root(x);
   w.root(y);
-  w.f(x).unread.append(entryOf("old", pointerTo(w.id(a))));
-  w.f(y).unread.append(entryOf("older", PropValue::ofInt(3)));
-  w.f(y).unread.append(entryOf("oldest", PropValue::ofString("s")));
+  unreadOf(w.f(x)).append(entryOf("old", pointerTo(w.id(a))));
+  unreadOf(w.f(y)).append(entryOf("older", PropValue::ofInt(3)));
+  unreadOf(w.f(y)).append(entryOf("oldest", PropValue::ofString("s")));
   w.lib.noteRefsChanged();
   /* Their fields sit at other indices in the two schemas: each needs its own mapping. */
   w.set(x, "count", PropValue::ofInt(10));
@@ -269,6 +270,58 @@ static void test_two_schemas()
   test_assert(sameBytes(w.save(), r->save()));
 }
 
+/* UnreadFields as a value: made empty, copied, moved and compared; what a read kept, read
+ * back by position, its size in memory, and its cells for forEachRef. */
+static void test_unread_fields_type()
+{
+  static_assert(std::is_default_constructible_v<UnreadFields> && std::is_copy_constructible_v<UnreadFields> &&
+                std::is_move_constructible_v<UnreadFields> && std::is_copy_assignable_v<UnreadFields>);
+  const UnreadFields none;
+  test_assert(none.empty() && none.size() == 0 && none.begin() == none.end() && none == UnreadFields());
+  test_assert(none.byteSize() == sizeof(UnreadFields));
+
+  FldWorld w(everyKind(), 2);
+  const BlockHandle a = w.doc(1, "a");
+  const BlockHandle h = w.make("h");
+  unreadOf(w.f(h)).append(entryOf("gone", pointerTo(w.id(a))));
+  unreadOf(w.f(h)).append(entryOf("old", PropValue::ofInt(5)));
+  w.lib.noteRefsChanged();
+  Result<BlockPayload> p = writePayload(w.lib, h);
+  test_assert(p.ok() && p->schema);
+  BlockReader in(w.lib, *p);
+  Fld f;
+  f.bag = bagOf(w.fld.layout);
+  in.fields(w.fld.layout, f.bag, f.refs, f.unread);
+  test_assert(in.finished().ok() && f.unread.size() == 2 && !f.unread.empty());
+  /* Kept whole, as their types and bytes: not the entries they were made from. */
+  test_assert(strcmp(f.unread[0].name.c_str(), "gone") == 0 && strcmp(f.unread[1].name.c_str(), "old") == 0);
+  test_assert(f.unread[1].unknownTag == kKeptFieldTag && !(f.unread == w.f(h).unread));
+  BlockReader again(w.lib, *p);
+  Fld g;
+  g.bag = bagOf(w.fld.layout);
+  again.fields(w.fld.layout, g.bag, g.refs, g.unread);
+  test_assert(again.finished().ok() && g.unread == f.unread);
+  test_assert(f.unread.byteSize() > none.byteSize());
+  int cells = 0;
+  f.unread.forEachCell([&](RefCell &c) {
+    cells++;
+    test_assert(c.target == w.id(a));
+  });
+  test_assert(cells == 1);
+
+  UnreadFields copy = f.unread;
+  test_assert(copy == f.unread);
+  unreadOf(g)[1].raw.append(0);
+  test_assert(!(g.unread == f.unread)); /* the kept bytes differ */
+  UnreadFields moved = std::move(copy);
+  test_assert(moved == f.unread && moved.size() == 2);
+  int named = 0;
+  for (const BlockEntry &e : moved) {
+    named += e.name.size() > 0 ? 1 : 0;
+  }
+  test_assert(named == 2);
+}
+
 int main()
 {
   test_unread_survives();
@@ -276,5 +329,6 @@ int main()
   test_nulled_row();
   test_thousand_pointers();
   test_two_schemas();
+  test_unread_fields_type();
   return test_end();
 }

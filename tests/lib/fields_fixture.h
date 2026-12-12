@@ -22,8 +22,15 @@ using litestl::util::Vector;
 struct Fld {
   PropertyBag bag;
   BagRefs refs{RefKind::OptStrong};
-  Vector<BlockEntry> unread;
+  /* What fields() kept, or (the Entries shape) what bag() kept, through UnreadAccess. */
+  UnreadFields unread;
 };
+
+/* Entries a test puts among the unread ones, as a read would have kept them. */
+inline Vector<BlockEntry> &unreadOf(Fld &f)
+{
+  return detail::UnreadAccess::entries(f.unread);
+}
 
 enum class Shape { Fields, Entries, View };
 
@@ -123,11 +130,7 @@ struct FldProvider {
       return; /* a record made for readPayload, not read yet */
     }
     f->refs.forEachRef(v);
-    for (BlockEntry &e : f->unread) {
-      for (RefCell &c : e.refs) {
-        v.visit(c);
-      }
-    }
+    f->unread.forEachCell([&](RefCell &c) { v.visit(c); });
   }
   void destroy(const Datablock &b)
   {
@@ -136,7 +139,7 @@ struct FldProvider {
   Status serialize(const Datablock &b, BlockWriter &out) const
   {
     Fld *f = static_cast<Fld *>(b.clientData());
-    const std::span<const BlockEntry> unread(f->unread.data(), size_t(f->unread.size()));
+    const UnreadFields &unread = f->unread;
     if (host->onSerialize) {
       host->onSerialize(out);
     }
@@ -145,7 +148,7 @@ struct FldProvider {
       out.fields(host->layout, f->bag, f->refs, unread);
       break;
     case Shape::Entries:
-      out.bag(f->bag, f->refs, unread);
+      out.bag(f->bag, f->refs, detail::UnreadAccess::view(unread));
       break;
     case Shape::View: {
       const FldView view(*f);
@@ -168,7 +171,7 @@ struct FldProvider {
       in.fields(host->layout, f->bag, f->refs, f->unread);
       break;
     case Shape::Entries:
-      in.bag(f->bag, f->refs, f->unread);
+      in.bag(f->bag, f->refs, unreadOf(*f));
       break;
     case Shape::View: {
       FldView view(*f);

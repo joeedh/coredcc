@@ -25,7 +25,7 @@ const TypeId kFieldsType = TypeId::of("testapp.Fields");
 struct FieldsData {
   PropertyBag bag;
   BagRefs refs{RefKind::OptStrong};
-  Vector<BlockEntry> unread;
+  UnreadFields unread;
 };
 
 Vector<PropertyDef> fieldDefs()
@@ -53,11 +53,7 @@ struct FieldsProvider {
       return;
     }
     f->refs.forEachRef(v);
-    for (BlockEntry &e : f->unread) {
-      for (RefCell &c : e.refs) {
-        v.visit(c);
-      }
-    }
+    f->unread.forEachCell([&](RefCell &c) { v.visit(c); });
   }
   void destroy(const Datablock &b)
   {
@@ -66,7 +62,7 @@ struct FieldsProvider {
   Status serialize(const Datablock &b, BlockWriter &out) const
   {
     const FieldsData *f = static_cast<const FieldsData *>(b.clientData());
-    out.fields(layout, f->bag, f->refs, {f->unread.data(), size_t(f->unread.size())});
+    out.fields(layout, f->bag, f->refs, f->unread);
     return Status();
   }
   Status deserialize(const Datablock &, BlockReader &in)

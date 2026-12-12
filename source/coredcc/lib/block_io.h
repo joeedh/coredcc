@@ -62,6 +62,86 @@ struct BlockEntry {
 };
 
 namespace detail {
+struct UnreadAccess;
+}
+
+/**
+ * The fields of a payload that a read through BlockReader::fields gave no def: of a later
+ * version's, of a type this build doesn't know, or of a value its def wouldn't take. A
+ * provider keeps it with its data, reports its references from forEachRef (forEachCell),
+ * and gives it to BlockWriter::fields, which writes each field back as it was read.
+ *
+ * It is opaque. A provider reads it, as BlockEntry, but can't add to it or change it: some
+ * of what it holds follows conventions only lib/ knows (a field kept whole, as its type and
+ * bytes, has `unknownTag` kKeptFieldTag and those bytes in `raw`), and an entry made
+ * outside could break them. Only its references' targets change, by the library.
+ */
+class UnreadFields {
+public:
+  UnreadFields() = default;
+
+  bool empty() const
+  {
+    return entries_.size() == 0;
+  }
+  /** How many fields it holds. */
+  int size() const
+  {
+    return int(entries_.size());
+  }
+  /** About what it takes in memory, in bytes, itself included. */
+  uint64_t byteSize() const;
+
+  const BlockEntry &operator[](int i) const
+  {
+    return entries_[i];
+  }
+  const BlockEntry *begin() const
+  {
+    return entries_.data();
+  }
+  const BlockEntry *end() const
+  {
+    return entries_.data() + entries_.size();
+  }
+
+  /** Calls `fn(RefCell &)` for each reference the fields hold: what forEachRef reports. */
+  template <class Fn> void forEachCell(Fn &&fn)
+  {
+    for (BlockEntry &e : entries_) {
+      for (RefCell &c : e.refs) {
+        fn(c);
+      }
+    }
+  }
+
+  /** The same fields, in order: names, values, tags, kept bytes, and each reference's kind
+   * and target. */
+  bool operator==(const UnreadFields &other) const;
+
+private:
+  friend struct detail::UnreadAccess;
+  litestl::util::Vector<BlockEntry> entries_;
+};
+
+namespace detail {
+/** lib/'s way in: the reads that fill an UnreadFields and the writes that use it. */
+struct UnreadAccess {
+  static litestl::util::Vector<BlockEntry> &entries(UnreadFields &u)
+  {
+    return u.entries_;
+  }
+  static const litestl::util::Vector<BlockEntry> &entries(const UnreadFields &u)
+  {
+    return u.entries_;
+  }
+  static std::span<const BlockEntry> view(const UnreadFields &u)
+  {
+    return {u.entries_.data(), size_t(u.entries_.size())};
+  }
+};
+} // namespace detail
+namespace detail {
 /** Writes a block id as an index into the entry's own refs: 0, 1, 2 and so on, one for
  * each pointer into a block in the order they are written. */
 class EntryCodec : public ValueCodec {
@@ -128,7 +208,7 @@ public:
 
   /**
    * The bag's set entries as fields of `layout`'s schema (lib/field_layout.h), with `unread`
-   * (what BlockReader::fields or bag gave) before them. The bag holds the layout's defs, in
+   * (what BlockReader::fields gave) before them. The bag holds the layout's defs, in
    * its order. The payload then has a schema: the layout's, or, with unread fields, one of
    * those fields and then the layout's.
    *
@@ -139,11 +219,11 @@ public:
   void fields(const FieldLayout &layout,
               const PropertyBag &bag,
               const BagRefs &refs,
-              std::span<const BlockEntry> unread = {});
+              const UnreadFields &unread = UnreadFields());
   /** The same from a view in place of a bag and its refs (lib/field_layout.h). */
   void fields(const FieldLayout &layout,
               const FieldView &view,
-              std::span<const BlockEntry> unread = {});
+              const UnreadFields &unread = UnreadFields());
 
 private:
   friend struct detail::PayloadAccess;
@@ -235,7 +315,7 @@ public:
    * bag() reads it, so a provider that moved from bag() to fields() reads its older files
    * with no branch. bag() and entries() on a payload with a schema fail with Unsupported.
    *
-   * What isn't taken lands in `unread`, as for bag(): a field no def has (by name), one
+   * What isn't taken lands in `unread` (UnreadFields): a field no def has (by name), one
    * whose value its def wouldn't take as it is, and one of a type this build doesn't know.
    * Keep them, report their refs from forEachRef, and give them to BlockWriter::fields.
    * A name that appears twice is tried in order: the last that its def takes is the value.
@@ -250,15 +330,10 @@ public:
    * It must be the only read of the payload: called after anything else read from it, or a
    * second time, it fails with Internal, and so does any read after it. C++ only.
    */
-  void fields(const FieldLayout &layout,
-              PropertyBag &bag,
-              BagRefs &refs,
-              litestl::util::Vector<BlockEntry> &unread);
+  void fields(const FieldLayout &layout, PropertyBag &bag, BagRefs &refs, UnreadFields &unread);
   /** The same into a view (lib/field_layout.h). Each value is coerced by the layout's def
    * before FieldView::set gets it. */
-  void fields(const FieldLayout &layout,
-              FieldView &view,
-              litestl::util::Vector<BlockEntry> &unread);
+  void fields(const FieldLayout &layout, FieldView &view, UnreadFields &unread);
   /** The defs the schema's fields carry as meta (lib/read_fields.h), in its order; empty
    * for a payload without a schema. For a provider that reads an older or newer layout by
    * what the writer's defs said, beside fields(). Doesn't read the payload. */

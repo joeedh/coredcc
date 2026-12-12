@@ -155,11 +155,11 @@ static void test_same_as_unmigrated()
   w.set(h, "pair", structOf({{"a", pointerTo(w.id(b))}, {"n", PropValue::ofInt(4)}}));
   w.set(h, "need", pointerTo(w.id(a)));
   w.f(h).refs.cell("need").target = BlockId(); /* set, then its row nulled */
-  w.f(h).unread.append(entryOf("watch", pointerTo(w.id(a)), RefKind::Weak));
-  w.f(h).unread.append(entryOf("own", pointerTo(w.id(a)), RefKind::Strong));
-  w.f(h).unread.append(
+  unreadOf(w.f(h)).append(entryOf("watch", pointerTo(w.id(a)), RefKind::Weak));
+  unreadOf(w.f(h)).append(entryOf("own", pointerTo(w.id(a)), RefKind::Strong));
+  unreadOf(w.f(h)).append(
       entryOf("mixed", list({PropValue::ofInt(1), PropValue::ofString("s")})));
-  w.f(h).unread.append(entryOf("count", PropValue::ofString("seven")));
+  unreadOf(w.f(h)).append(entryOf("count", PropValue::ofString("seven")));
   w.lib.noteRefsChanged();
 
   Vector<PropertyDef> part = everyKind();

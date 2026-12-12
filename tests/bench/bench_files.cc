@@ -144,7 +144,7 @@ Vector<PropertyDef> widgetDefs(Defs defs = Defs::Same)
 struct Widget {
   PropertyBag bag;
   BagRefs refs;
-  Vector<BlockEntry> unread;
+  UnreadFields unread; /* bag()'s too, through UnreadAccess */
 };
 
 PropertyBag newBag(Defs defs = Defs::Same)
@@ -200,7 +200,7 @@ struct PlainWidget {
   RefCell link{RefKind::OptStrong};
   Vector<double> weights;
   uint32_t set = 0;
-  Vector<BlockEntry> unread;
+  UnreadFields unread;
 };
 
 /** A PlainWidget's fields, in widgetDefs' order. */
@@ -332,7 +332,7 @@ struct WidgetProvider {
   }
   void forEachRef(const Datablock &b, RefVisitor &v) const
   {
-    Vector<BlockEntry> *unread = nullptr;
+    UnreadFields *unread = nullptr;
     if (shape == Shape::View) {
       PlainWidget *w = static_cast<PlainWidget *>(b.clientData());
       v.visit(w->link);
@@ -342,11 +342,7 @@ struct WidgetProvider {
       w->refs.forEachRef(v);
       unread = &w->unread;
     }
-    for (BlockEntry &e : *unread) {
-      for (RefCell &c : e.refs) {
-        v.visit(c);
-      }
-    }
+    unread->forEachCell([&](RefCell &c) { v.visit(c); });
   }
   void destroy(const Datablock &b)
   {
@@ -360,15 +356,14 @@ struct WidgetProvider {
   {
     if (shape == Shape::View) {
       PlainWidget *w = static_cast<PlainWidget *>(b.clientData());
-      out.fields(layout, PlainView(*w), {w->unread.data(), size_t(w->unread.size())});
+      out.fields(layout, PlainView(*w), w->unread);
       return Status();
     }
     const Widget *w = static_cast<const Widget *>(b.clientData());
-    const std::span<const BlockEntry> unread(w->unread.data(), size_t(w->unread.size()));
     if (shape == Shape::Entries) {
-      out.bag(w->bag, w->refs, unread);
+      out.bag(w->bag, w->refs, detail::UnreadAccess::view(w->unread));
     } else {
-      out.fields(layout, w->bag, w->refs, unread);
+      out.fields(layout, w->bag, w->refs, w->unread);
     }
     return Status();
   }
@@ -380,7 +375,7 @@ struct WidgetProvider {
   void read(BlockReader &in, Widget &w) const
   {
     if (shape == Shape::Entries) {
-      in.bag(w.bag, w.refs, w.unread);
+      in.bag(w.bag, w.refs, detail::UnreadAccess::entries(w.unread));
     } else {
       in.fields(reading(), w.bag, w.refs, w.unread);
     }

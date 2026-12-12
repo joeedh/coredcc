@@ -84,6 +84,7 @@ static void test_cpp_calls()
   /* A def shares its set: it outlives the edits that make the block another set. */
   const std::shared_ptr<const PropertyDef> held = CustomProperties::find(*d.lib, d.object_, "size");
   test_assert(held && CustomProperties::def(*d.lib, d.object_, 0) == held && !CustomProperties::def(*d.lib, d.object_, 2));
+  test_assert(held.use_count() >= 2); /* the attachment's and this one */
   must(CustomProperties::remove(*d.lib, d.object_, "size"));
   test_assert(d.read(d.at("count")) == PropValue::ofInt(0));
   must(CustomProperties::remove(*d.lib, d.object_, "count"));

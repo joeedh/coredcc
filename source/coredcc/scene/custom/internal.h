@@ -246,7 +246,7 @@ struct Data {
   DefSetPtr defs;
   litestl::util::Vector<Slot, 1> slots;
   /** Null for none, which is the common case: 8 bytes, not a Vector's. */
-  std::unique_ptr<litestl::util::Vector<BlockEntry>> unread;
+  std::unique_ptr<UnreadFields> unread;
   /** By slot index, the cells of each slot whose kind holds pointers, null for the others;
    * null when the set has no such kind. Beside the slots, not in them, so a property of
    * another kind costs nothing for it (plan §8: 5 scalars under 512 bytes). */
