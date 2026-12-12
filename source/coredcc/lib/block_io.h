@@ -342,6 +342,13 @@ public:
   /** Counts memory that is about to be allocated, so that the load's LoadLimits bound it.
    * False, and a failure, when there isn't that much left. */
   bool charge(uint64_t bytes);
+  /**
+   * A provider's cache for the load or append this read is part of: one per `key` (an
+   * address the provider owns), empty the first time, and dropped with everything in it
+   * when the load ends. Null outside a load (an undo, a copy, a payload read on its own),
+   * where nothing is kept. What it holds is the provider's to charge.
+   */
+  std::shared_ptr<void> *loadCache(const void *key);
   /** The new data, on success: what the record's clientData becomes. Not null. */
   void setData(void *data)
   {

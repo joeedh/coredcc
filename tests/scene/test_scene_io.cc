@@ -349,16 +349,15 @@ void testOtherVersion()
   test_assert(o.channels.get(4) == 11.0 && o.channels.get(5) == 12.0 &&
               o.channels.get(13) == 2.0);
   test_assert(l.lib.validate().ok());
-  /* The old build gets them back, and those that were set here. What no channel took
-   * here was saved as fields without a def: `extra` is kept whole, in unreadFields(), and
-   * its channels are the defaults (docs/schemas.md, "Objects"). */
+  /* The old build gets them back, and those that were set here. */
   {
     Loaded back(a, save(l.lib));
     Object &x = back.obj("odd");
     test_assert(x.channels.get(0) == 1.0 && x.channels.get(2) == 7.0 &&
-                x.channels.get(3) == 2.0 && x.unread().empty());
-    test_assert(x.channels.get(4) == 0.0 && x.unreadFields().size() == 1 &&
-                strcmp(x.unreadFields()[0].name.c_str(), "extra") == 0);
+                x.unread().size() <= 2);
+    test_assert(x.channels.get(4) == 8.0 && x.channels.get(5) == 9.0 &&
+                x.channels.get(6) == 10.0);
+    test_assert(x.unread().empty() && x.unreadFields().empty());
   }
   must(setValue(
       l.ctx, "scene.objects[\"odd\"].transform.mode", PropValue::ofString("ONE")));
@@ -370,7 +369,7 @@ void testOtherVersion()
   test_assert(x.channels.get(1) == 4.0 && x.channels.get(3) == 1.0);
   test_assert(x.channels.get(2) == 0.0 &&
               x.unread().size() == 1); /* the count isn't an Int now */
-  test_assert(x.channels.get(4) == 0.0 && x.unreadFields().size() == 1);
+  test_assert(x.channels.get(4) == 8.0);
   /* Whole numbers become Ints. */
   a.obj(h).channels.set(1, -3.0);
   a.obj(h).channels.set(3, 2.0);
@@ -398,8 +397,9 @@ void testOtherVersion()
   test_assert(b.obj(read).unread().size() == 2);
 }
 
-/* Fields this build doesn't know: values of channels it refuses are the type's, in
- * unread(); the rest are the object's, kept whole in unreadFields(), references and all. */
+/* Fields this build doesn't know: values (with a def or without) are offered to the
+ * channel of their name, and those refused are the type's, in unread(); fields that hold
+ * references are the object's, kept whole in unreadFields(), references and all. */
 void testUnread()
 {
   IoDoc d;
@@ -419,7 +419,8 @@ void testUnread()
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   Object &o = d.obj(h);
-  test_assert(o.unread().size() == 2 && o.unreadFields().size() == 3);
+  /* unread(): rotation, new, scale (4, 5); kept: strong, the other scale. */
+  test_assert(o.unread().size() == 3 && o.unreadFields().size() == 2);
   ChannelBlock want = d.trs->defaults();
   put(want, trs::kLocation, double3(4, 5, 6));
   test_assert(sameChannels(o.channels, want));
@@ -429,9 +430,9 @@ void testUnread()
   test_assert(again->refs.size() == 2);
   BlockHandle h2;
   must(readInto(d, kObjectType, *again, &h2));
-  /* What no channel took was written without a def: offered to the channel of its name
-   * again (`scale`), or kept whole when no channel has the name (`rotation`). */
-  test_assert(d.obj(h2).unread().size() == 1 && d.obj(h2).unreadFields().size() == 4);
+  /* What no channel took was written without a def, `rotation` and `scale` in their
+   * channels' places: read the same way again. */
+  test_assert(d.obj(h2).unread().size() == 3 && d.obj(h2).unreadFields().size() == 2);
   test_assert(same(writePayload(*d.lib, h2)->bytes, again->bytes));
   /* They keep their targets, also through another transform type and back. */
   d.lib->setFlag(h2, BlockFlags::Root, true);
@@ -440,7 +441,7 @@ void testUnread()
   must(writeTransformType(*d.ctx, h2, d.matrix->id(), d.matrix->defaults()));
   test_assert(d.lib->usersOf(target).size() == 1);
   must(writeTransformType(*d.ctx, h2, d.trs->id(), want));
-  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields().size() == 4);
+  test_assert(d.lib->usersOf(target).size() == 1 && d.obj(h2).unreadFields().size() == 2);
   d.lib->setFlag(h2, BlockFlags::Root, false);
 }
 

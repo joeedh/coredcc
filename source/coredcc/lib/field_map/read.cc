@@ -442,8 +442,8 @@ bool keepField(FieldRead &c, io::Field f, const io::Skipped &s, Vector<BlockEntr
     return false;
   }
   const std::span<const uint8_t> tb = type.bytes();
-  if (!c.charge(tb.size() + s.bytes.size() + s.refs * sizeof(RefCell) * 4 +
-                sizeof(BlockEntry) * 4))
+  /* Twice what is kept: a Vector of them may hold twice their count. */
+  if (!c.charge(2 * (tb.size() + s.bytes.size() + s.refs * sizeof(RefCell) + sizeof(BlockEntry))))
   {
     c.status = Status::error(StatusCode::OutOfRange, "the fields need more memory than allowed");
     return false;

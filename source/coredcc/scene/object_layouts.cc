@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 namespace coredcc {
 
@@ -71,8 +72,38 @@ uint64_t planCost(int defs, uint64_t schemaBytes)
 {
   return 2048 + uint64_t(defs) * (sizeof(PropertyDef) + 512) + 4 * schemaBytes;
 }
-/* fieldDefs' def of a field, made before any is picked, and dropped after (DefSets'). */
+/* The def of a field written without one (UnreadFields::withPlain): of the type its value
+ * was written with, when a channel could be of it (a Bool, Int, Float, String, or 2 to 4
+ * Floats). Other values stay kept whole. */
+std::optional<PropertyDef> plainDef(std::string_view name, litestl::io::FieldType t)
+{
+  using litestl::io::FieldKind;
+  switch (t.kind()) {
+  case FieldKind::Bool:
+    return PropertyDef::boolProp(name);
+  case FieldKind::I64:
+    return PropertyDef::intProp(name);
+  case FieldKind::F64:
+    return PropertyDef::floatProp(name);
+  case FieldKind::String:
+    return PropertyDef::stringProp(name);
+  case FieldKind::Array:
+    if (t.fixedCount() && t.count() >= 2 && t.count() <= 4 && !t.itemsCanBeAbsent() &&
+        t.item().kind() == FieldKind::F64)
+    {
+      return PropertyDef::vecProp(name, int(t.count()));
+    }
+    return std::nullopt;
+  default:
+    return std::nullopt;
+  }
+}
+
+/* fieldDefs' def of a field with meta, made before any is picked, and dropped after
+ * (DefSets'). */
 constexpr uint64_t kReadCostPerField = sizeof(PropertyDef) + 128;
+/* The same of a field without meta (a value written without a def): no def is made. */
+constexpr uint64_t kReadCostNoDef = sizeof(FieldDefInfo) + 64;
 
 } // namespace
 
@@ -189,35 +220,39 @@ const std::shared_ptr<const FieldLayout> &ObjectLayouts::numbered()
   return numbered_;
 }
 
+namespace {
+
+/* One load's plans, by schema: BlockReader::loadCache's. The schemas are held, so an
+ * address isn't reused while the load lasts. */
+struct LoadPlans {
+  struct Entry {
+    SchemaPtr schema;
+    detail::ObjectReadPlanPtr plan;
+  };
+  litestl::util::Map<const void *, Entry> plans;
+};
+
+} // namespace
+
 Result<detail::ObjectReadPlanPtr> ObjectLayouts::planFor(const SchemaPtr &schema,
                                                          BlockReader &in)
 {
-  if (Entry *e = plans_.lookup_ptr(schema.get()); e && !e->schema.expired()) {
-    return e->plan;
-  }
-  Result<detail::ObjectReadPlanPtr> made = makePlan(schema, in);
-  if (!made.ok()) {
-    return made;
-  }
-  plans_.add_overwrite(schema.get(), Entry{schema, *made});
-  if (int(plans_.size()) >= sweepAt_) {
-    sweep();
-  }
-  return made;
-}
-
-void ObjectLayouts::sweep()
-{
-  Vector<const void *> gone;
-  for (const void *const &key : plans_.keys()) {
-    if (plans_.lookup_ptr(key)->schema.expired()) {
-      gone.append(key);
+  std::shared_ptr<void> *slot = in.loadCache(this);
+  LoadPlans *table = nullptr;
+  if (slot) {
+    if (!*slot) {
+      *slot = std::make_shared<LoadPlans>();
+    }
+    table = static_cast<LoadPlans *>(slot->get());
+    if (const LoadPlans::Entry *e = table->plans.lookup_ptr(schema.get())) {
+      return e->plan;
     }
   }
-  for (const void *key : gone) {
-    plans_.remove(key);
+  Result<detail::ObjectReadPlanPtr> made = makePlan(schema, in);
+  if (made.ok() && table) {
+    table->plans.add_overwrite(schema.get(), LoadPlans::Entry{schema, *made});
   }
-  sweepAt_ = std::max(64, 2 * int(plans_.size()));
+  return made;
 }
 
 Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schema,
@@ -249,33 +284,46 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schem
   }
   /* A stored layout: what the file's own defs say. */
   const litestl::io::RecordType &rt = schema->type();
-  uint64_t metaBytes = 0;
+  uint64_t metaBytes = 0, withMeta = 0;
   for (int i = 0; i < rt.fieldCount(); i++) {
     metaBytes += uint64_t(rt.field(i).meta().size());
+    withMeta += rt.field(i).meta().size() > 0;
   }
   const auto pastLimit = []() {
     return Status::error(StatusCode::OutOfRange, "coredcc.Object: past the load's limit");
   };
-  if (!in.charge(uint64_t(rt.fieldCount()) * kReadCostPerField + 2 * metaBytes)) {
+  if (!in.charge(withMeta * kReadCostPerField +
+                 (uint64_t(rt.fieldCount()) - withMeta) * kReadCostNoDef + 2 * metaBytes))
+  {
     return pastLimit();
   }
   auto names = std::make_shared<NameTable>();
   const Vector<FieldDefInfo> infos = fieldDefs(*rt_, *schema, names.get());
-  Vector<int> picked;
+  /* Per field, the def it would be read with: the file's, or for a field written without
+   * one, a def of the type it was written with. The last field of a name with one gives
+   * it; every field of the name is offered to it. */
+  Vector<std::optional<PropertyDef>> defOf;
   for (int i = 0; i < int(infos.size()); i++) {
     const FieldDefInfo &f = infos[i];
-    if (!f.def || f.isLaterType || f.isNamedEntry) {
-      continue;
-    }
     const int own = objectFieldOf(f.name.c_str());
-    if (own >= 0 ? !ownKind(own, *f.def) : f.def->holdsPointer()) {
-      continue;
+    std::optional<PropertyDef> d;
+    if (f.isLaterType || f.isNamedEntry) {
+    } else if (f.def) {
+      if (own >= 0 ? ownKind(own, *f.def) : !f.def->holdsPointer()) {
+        d = *f.def;
+      }
+    } else if (own < 0 && f.why.code() == StatusCode::NotFound) {
+      d = plainDef(f.name.c_str(), rt.field(i).type());
     }
+    defOf.append(std::move(d));
+  }
+  Vector<int> picked;
+  for (int i = 0; i < int(infos.size()); i++) {
     bool later = false;
     for (int k = i + 1; k < int(infos.size()) && !later; k++) {
-      later = infos[k].name == f.name;
+      later = defOf[k].has_value() && infos[k].name == infos[i].name;
     }
-    if (!later) {
+    if (defOf[i] && !later) {
       picked.append(i);
     }
   }
@@ -285,9 +333,9 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schem
   Vector<PropertyDef> defs;
   Vector<PropValue> data;
   for (int i : picked) {
-    defs.append(*infos[i].def);
+    defs.append(std::move(*defOf[i]));
     PropValue d;
-    if (infos[i].ignored) {
+    if (infos[i].def && infos[i].ignored) {
       Result<PropValue> v = defValueFromBytes(rt.field(i).meta(), *rt_, names.get());
       if (!v.ok()) {
         return v.status();
@@ -307,7 +355,12 @@ Result<detail::ObjectReadPlanPtr> ObjectLayouts::makePlan(const SchemaPtr &schem
                           std::string(made.status().message()))
                              .c_str());
   }
-  plan->layout = std::make_shared<const FieldLayout>(std::move(made).value());
+  ++*alive_;
+  plan->layout = std::shared_ptr<const FieldLayout>(
+      new FieldLayout(std::move(made).value()), [alive = alive_](const FieldLayout *l) {
+        --*alive;
+        delete l;
+      });
   assignRoles(*plan);
   return ObjectReadPlanPtr(std::move(plan));
 }

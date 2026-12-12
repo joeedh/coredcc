@@ -190,6 +190,9 @@ private:
     /* While pending: the layout the file's channels were read with, and are written back
      * with. */
     std::shared_ptr<const FieldLayout> stored;
+    /* With `unread`, once the type read it: the channels as the read left them. A value a
+     * channel refused is written in its place while the channel still has them. */
+    ChannelBlock asRead;
   };
   /* If there is something of the type that the object has now. */
   const FileData *fileOfType() const

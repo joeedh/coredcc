@@ -25,10 +25,12 @@
 #include "coredcc/lib/io/library_io.h"
 #include "coredcc/lib/io/load.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/payload_access.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/scene/builtins.h"
 #include "coredcc/scene/channel_io.h"
 #include "coredcc/scene/object.h"
+#include "coredcc/scene/object_layouts.h"
 #include "coredcc/scene/transform_registry.h"
 
 #include "litestl/binding/binding.h"
@@ -291,6 +293,55 @@ TypeId addStandInType(Runtime &rt, const TransformType &trs)
   return TypeId::of(kStandIn);
 }
 
+/* Real objects like those of `src`, each with one value no channel takes, as a file of
+ * another build leaves it: `note`, or with `own`, a name of its own, which gives each
+ * object a schema of its own. Read from payloads made with the stand-in's view. */
+void addUnread(Runtime &rt,
+               const TransformType &trs,
+               Library &from,
+               const std::vector<BlockHandle> &src,
+               size_t n,
+               bool own,
+               Library &to,
+               std::vector<BlockHandle> &out)
+{
+  Result<FieldLayout> layout =
+      FieldLayout::make(rt, detail::objectRecordName(kTrsTransform, trs.version()), standInDefs(trs));
+  must(layout.status(), "FieldLayout::make");
+  for (size_t i = 0; i < n; i++) {
+    const Datablock &b = *from.get(src[i]);
+    const Object &o = *static_cast<const Object *>(b.clientData());
+    PlainObject p;
+    p.type = o.transformType();
+    p.version = int64_t(trs.version());
+    p.set = 1u << kTypeField | (p.version ? 1u << kVersionField : 0u);
+    p.channels = o.channels;
+    if (!o.parent.target().isNull()) {
+      p.parent.target = o.parent.target();
+      p.set |= 1u << kParentField;
+    }
+    BlockEntry e;
+    e.name = own ? ("n" + std::to_string(i)).c_str() : "note";
+    e.value = PropValue::ofFloat(double(i));
+    Result<UnreadFields> unread = UnreadFields().withPlain(std::span<const BlockEntry>(&e, 1));
+    must(unread.status(), "withPlain");
+    BlockWriter w(from);
+    w.fields(*layout, PlainView(p, trs), *unread);
+    Result<BlockPayload> payload = detail::PayloadAccess::take(w, 2);
+    must(payload.status(), "a payload");
+    Result<BlockHandle> h = to.createWithId(TypeId::of(kObjectType), b.id(), b.name().c_str(), nullptr);
+    must(h.status(), "createWithId");
+    must(readPayload(to, *h, *payload), "readPayload");
+    if (static_cast<const Object *>(to.get(*h)->clientData())->unread().size() != 1) {
+      fprintf(stderr, "an object without its value\n");
+      exit(1);
+    }
+    to.setFlag(*h, BlockFlags::Root, true);
+    out.push_back(*h);
+  }
+  to.noteRefsChanged();
+}
+
 /* ---- the file, taken apart ---- */
 
 uint64_t le(const uint8_t *p, int n)
@@ -515,5 +566,15 @@ int main(int argc, char **argv)
   printf("sizeof(Object) %zu\n", sizeof(Object));
   measure("coredcc.Object: fields of a schema, a layout per transform type", rt, objects, a, reps);
   measure("the same objects as fields of a schema (the stand-in)", rt, fields, b, reps);
+  /* The stored-layout path: one value no channel takes, in one schema for all, and the
+   * worst case, a schema per object (fewer of them: each is a stored layout while a load
+   * lasts). */
+  Library unread(&rt), ownSchemas(&rt);
+  std::vector<BlockHandle> c, d;
+  addUnread(rt, *trs, objects, a, count, false, unread, c);
+  measure("coredcc.Object with one value no channel takes (`note`)", rt, unread, c, reps);
+  const size_t few = std::min<size_t>(count, 20000);
+  addUnread(rt, *trs, objects, a, few, true, ownSchemas, d);
+  measure("coredcc.Object, each with a value of its own name: a schema per object", rt, ownSchemas, d, std::min(reps, 3));
   return 0;
 }

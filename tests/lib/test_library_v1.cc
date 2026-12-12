@@ -529,8 +529,10 @@ bool sameValue(const PropValue &got,
 }
 
 /* The words of the issue of an object in the form before objects had a schema. */
-constexpr const char *kOldObject = "this object was saved before objects had a schema: this "
-                                   "build keeps it and saves it unchanged but can't show it";
+constexpr const char *kOldObject =
+    "this object was saved before objects had a schema, and only a build from before that "
+    "change can read it: this build keeps it and saves it unchanged, so open the file in "
+    "such a build to work with it";
 
 /* Every block of the fixture, as `w` loaded it. `objectsLive`: the objects are of the form
  * this build reads (the generator's), not the fixture's own, which are placeholders. */

@@ -123,9 +123,9 @@ void addOdd(Fields &f, Vector<BlockEntry> &to, BlockHandle strong, BlockHandle w
 }
 
 /* Fields of other builds: pointers among them (one strong, one weak), a value without a
- * def, own fields of another kind or with values their defs refuse, and a name twice. All
- * of them are kept whole in unreadFields(), are references like others, and are written
- * back. */
+ * def, own fields of another kind or with values their defs refuse, and a name twice. The
+ * value without a def no channel takes is in unread(); the others are kept whole in
+ * unreadFields(). They are references like others, and are written back. */
 void testObjectFields()
 {
   IoDoc d;
@@ -146,7 +146,7 @@ void testObjectFields()
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   Object &o = d.obj(h);
-  test_assert(o.unreadFields().size() == 6 && o.unread().empty());
+  test_assert(o.unreadFields().size() == 5 && o.unread().size() == 1);
   test_assert(o.flags == ObjectFlags::Unselectable && o.parent.target() == d.idOf(p));
   test_assert(o.data.target().isNull() && o.parent.cell().kind == RefKind::OptStrong);
   test_assert(sameChannels(o.channels, d.trs->defaults()));
@@ -161,11 +161,11 @@ void testObjectFields()
   BlockHandle h2;
   must(readInto(d, kObjectType, *again, &h2));
   test_assert(same(writePayload(*d.lib, h2)->bytes, again->bytes) &&
-              d.obj(h2).unreadFields().size() == 6);
+              d.obj(h2).unreadFields().size() == 5 && d.obj(h2).unread().size() == 1);
   Result<IdMap> ids = duplicateBlocks(*d.lib, std::span<const BlockHandle>(&h, 1));
   must(ids.status());
   const BlockHandle copy = d.lib->find(ids->find(d.idOf(h)));
-  test_assert(d.obj(copy).unreadFields().size() == 6);
+  test_assert(d.obj(copy).unreadFields().size() == 5 && d.obj(copy).unread().size() == 1);
   test_assert(d.obj(copy).byteSize() >= sizeof(Object) + 6 * sizeof(BlockEntry));
   d.lib->setFlag(h2, BlockFlags::Root, true);
   Loaded l(d, save(*d.lib)); /* with the copy, whose FakeUser flag is a copy too */
@@ -173,7 +173,7 @@ void testObjectFields()
   l.lib.forEach([&](BlockHandle x, const Datablock &b) {
     if (b.type() == TypeId::of(kObjectType) && b.state() == BlockState::Live) {
       const Object &y = *static_cast<Object *>(l.lib.get(x)->clientData());
-      found += y.unreadFields().size() == 6 && y.unreadFields()[0].refs.size() == 1;
+      found += y.unreadFields().size() == 5 && y.unreadFields()[0].refs.size() == 1;
     }
   });
   test_assert(found == 3);
@@ -451,9 +451,9 @@ void testVersions()
     test_assert(xOf(l.lib, l.byName("v")) == 0.0 && l.obj("v").unread().size() == 1);
     test_assert(l.obj("v").channels.get(1) == 5.0);
     /* The old value is `size` of no version in particular: it stays, and the file is of
-     * this one. It was written without a def, and no channel has its name: kept whole. */
+     * this one. It was written without a def, and is read as a value no channel takes. */
     Loaded again(middle, save(l.lib));
-    test_assert(again.obj("v").unread().empty() && again.obj("v").unreadFields().size() == 1 &&
+    test_assert(again.obj("v").unread().size() == 1 && again.obj("v").unreadFields().empty() &&
                 again.obj("v").channels.get(1) == 5.0);
   }
   /* A newer file's are kept, unread. */
@@ -663,29 +663,68 @@ void testLoadCost()
     Result<LoadReport> r = loadLibrary(ctx, view(bytes), options);
     (r.ok() && r->issues.total == 0 ? high : low) = at;
   }
-  /* Fields that are kept count. */
-  ObjectFields f(d);
-  for (int i = 0; i < 3000; i++) {
-    f.plain("x", PropValue::ofFloat(i));
-  }
-  f.value("transformType", PropValue::ofString(kTrsTransform));
-  BlockHandle h;
-  d.lib->setAuditRelations(false);
-  must(readInto(d, kObjectType, f.payload(), &h));
-  d.lib->setFlag(h, BlockFlags::Root, true);
-  const Bytes large = save(*d.lib);
-  const auto loads = [&](uint64_t limit) {
+  /* Fields that are kept count, as values no channel takes (unread()) and whole
+   * (unreadFields()): what a load charges for each, against the litestl heap each holds
+   * after it. */
+  const auto limitOf = [&](const Bytes &file) {
+    uint64_t lo = 0, hi = uint64_t(1) << 30;
+    while (lo + 1000 < hi) {
+      const uint64_t at = (lo + hi) / 2;
+      Library lib(&d.rt);
+      Context ctx(&d.rt, &lib, d.ctx->root());
+      LoadOptions options;
+      options.limits.maxBytes = at;
+      Result<LoadReport> r = loadLibrary(ctx, view(file), options);
+      (r.ok() && r->issues.total == 0 ? hi : lo) = at;
+    }
+    return hi;
+  };
+  const auto heapOf = [&](const Bytes &file) {
     Library lib(&d.rt);
     Context ctx(&d.rt, &lib, d.ctx->root());
-    LoadOptions options;
-    options.limits.maxBytes = limit;
-    Result<LoadReport> r = loadLibrary(ctx, view(large), options);
-    return r.ok() && r->issues.total == 0;
+    const size_t before = litestl::alloc::getMemorySize();
+    must(loadLibrary(ctx, view(file)).status());
+    return uint64_t(litestl::alloc::getMemorySize() - before);
   };
-  /* A kept field costs its entry, its part of the schema, and the def a read of the schema
-   * makes for it (ObjectLayouts::planFor): about 8 entries. */
-  const uint64_t kept = 3000 * sizeof(BlockEntry);
-  test_assert(!loads(high + kept) && loads(high + 16 * kept));
+  constexpr int kKept = 3000;
+  const uint64_t baseLimit = limitOf(bytes), baseHeap = heapOf(bytes);
+  double charged[4], held[4]; /* by form: whole 1, pending 2 */
+  for (const int form : {0, 1, 2, 3}) {
+    const bool whole = form & 1, pending = form & 2;
+    ObjectFields f(d, pending ? "coredcc.Object:io.gone:0" : "coredcc.Object:core.transform.trs:0");
+    for (int i = 0; i < kKept; i++) {
+      const std::string name = (whole ? "l" : "x") + std::to_string(i);
+      Vector<PropValue> one;
+      one.append(PropValue::ofFloat(i));
+      f.plain(name.c_str(), whole ? PropValue::ofList(std::move(one)) : PropValue::ofFloat(i));
+    }
+    f.value("transformType", PropValue::ofString(pending ? "io.gone" : kTrsTransform));
+    BlockHandle h;
+    d.lib->setAuditRelations(false);
+    must(readInto(d, kObjectType, f.payload(), &h));
+    test_assert(whole ? d.obj(h).unreadFields().size() == kKept
+                      : d.obj(h).unread().size() == size_t(kKept));
+    d.lib->setFlag(h, BlockFlags::Root, true);
+    const Bytes large = save(*d.lib);
+    charged[form] = double(limitOf(large) - baseLimit) / kKept;
+    held[form] = double(heapOf(large) - baseHeap) / kKept;
+    printf("a field kept %s%s: %.0f bytes charged, %.0f held after the load\n",
+           whole ? "whole" : "as a value", pending ? ", pending" : "", charged[form], held[form]);
+    d.lib->setFlag(h, BlockFlags::Root, false);
+    must(d.lib->collect().status());
+  }
+  /* At most twice what a read holds at its peak: what stays, the FieldDefInfo fieldDefs
+   * makes of each field and the def of its meta (pending: a stored layout's fields have
+   * defs), and the stored layout, which goes after the load unless the object waits. */
+  const double layout = held[2] - held[0];
+  test_assert(layout > 500);
+  for (int form = 0; form < 4; form++) {
+    const bool whole = form & 1, pending = form & 2;
+    const double peak = held[form] + sizeof(FieldDefInfo) +
+                        (pending && !whole ? sizeof(PropertyDef) : 0) +
+                        (!pending && !whole ? layout : 0);
+    test_assert(charged[form] >= held[form] && charged[form] <= 2 * peak);
+  }
   printf("a load takes %d bytes of its limit for an object\n", int(high / kObjects));
   test_assert(high / kObjects < 5000);
 }

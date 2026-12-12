@@ -106,33 +106,68 @@ static void testExactValues()
   test_assert(same(save(l.lib), bytes));
 }
 
-/* A file whose channels this build's type refuses in part: the same channels and lists
- * whether the type registers before the load or after it. */
+/* A file whose channels this build's type refuses in part, with a NaN channel and a field
+ * kept whole: the same channels and lists, by content, whether the type registers before
+ * the load or after it. */
 static void testTypeBeforeOrAfter()
 {
   IoDoc a;
   a.addEveryKind();
-  const BlockHandle h = objectOf(a, "odd", "io.type");
-  /* on, size, count, mode, extra, at, four, turn */
-  const double v[] = {1, 2.5, 7, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0.5, -0.5, 0.5, 2.0};
-  for (int i = 0; i < int(std::size(v)); i++) {
-    a.obj(h).channels.set(i, v[i]);
-  }
+  a.lib->setAuditRelations(false);
+  ObjectFields other(a);
+  other.pointer("link", a.loose("target"));
+  ObjectFields f(a, typedRecord("io.type"));
+  f.keep(other)
+      .value("transformType", PropValue::ofString("io.type"))
+      .value("on", PropValue::ofBool(true))
+      .value("size", PropValue::ofFloat(2.5))
+      .value("count", PropValue::ofInt(7))
+      .value("mode", PropValue::ofString("THREE"))
+      .value("extra", PropValue::ofVec3(8, 9, 10))
+      .value("at", PropValue::ofVec2(nanWith(0x77), 12));
+  BlockHandle h;
+  must(readInto(a, kObjectType, f.payload(), &h));
+  must(a.sc().add(*a.lib, a.scene, h));
+  test_assert(a.obj(h).unread().empty() && a.obj(h).unreadFields().size() == 1);
   const Bytes bytes = save(*a.lib);
   IoDoc before, after;
   before.addEveryKind(1);
   Loaded b(before, bytes);
   Loaded l(after, bytes);
-  test_assert(l.obj("odd").channels.size() == 0 && l.obj("odd").unread().size() == 8);
+  test_assert(l.obj("read").channels.size() == 0 && l.obj("read").unread().size() == 8);
   after.addEveryKind(1);
   ObjectInfo info;
   ChannelBlock read;
-  l.obj("odd").read(info, read);
-  const Object &x = b.obj("odd"), &y = l.obj("odd");
+  l.obj("read").read(info, read);
+  const Object &x = b.obj("read"), &y = l.obj("read");
   test_assert(sameChannels(x.channels, y.channels) && x.channels.size() > 0);
+  test_assert(sameBits(x.channels.get(4), nanWith(0x77))); /* at.x, B's */
+  /* size 2.5, mode THREE, extra: refused; link kept whole. */
   test_assert(x.unread().size() == 3 && sameEntries(x.unread(), y.unread()));
-  test_assert(x.unreadFields().empty() && y.unreadFields().empty());
+  test_assert(x.unreadFields().size() == 1 && x.unreadFields() == y.unreadFields());
   test_assert(same(save(b.lib), save(l.lib)));
+}
+
+/* Bool, Int and Enum channels hold doubles that their kinds don't: a save writes them by
+ * the kind, as master's decodeChannels did, so 0.5 comes back 1, 2.5 comes back 3, and an
+ * Enum number no item has comes back as the first item. Pinned, not chosen here. */
+static void testLossyKinds()
+{
+  IoDoc d;
+  Vector<PropertyDef> c;
+  c.append(PropertyDef::boolProp("b"));
+  c.append(PropertyDef::intProp("i"));
+  PropertyDef e = PropertyDef::enumProp("e");
+  e.item("A", 5).item("B", 7).defaultValue(PropValue::ofEnum(7));
+  c.append(std::move(e));
+  addType(d, "io.lossy", std::move(c));
+  const BlockHandle h = objectOf(d, "o", "io.lossy");
+  d.obj(h).channels.set(0, 0.5);
+  d.obj(h).channels.set(1, 2.5);
+  d.obj(h).channels.set(2, 6.0);
+  Loaded l(d, save(*d.lib));
+  const ChannelBlock &got = l.obj("o").channels;
+  test_assert(got.get(0) == 1.0 && got.get(1) == 3.0 && got.get(2) == 5.0);
 }
 
 /* Names of transform types that a record name holds, and names it can't. */
@@ -172,7 +207,8 @@ static void testRecordNames()
 }
 
 /* A payload of the form before schemas fails with the words of the issue. A whole file of
- * them: test_library_v1. */
+ * them: test_library_v1. Version 0, or a version 1 with a schema, is damage (a later
+ * version lib refuses). */
 static void testOldForm()
 {
   IoDoc d;
@@ -181,15 +217,46 @@ static void testOldForm()
   const Status s = readInto(d, kObjectType, *PayloadAccess::take(out, 1));
   test_assert(s.code() == StatusCode::Unsupported &&
               strcmp(s.message(),
-                     "this object was saved before objects had a schema: this build keeps it "
-                     "and saves it unchanged but can't show it, and if you add objects and "
-                     "save, no build will show the whole file; open the file in an older "
-                     "build to keep working with this object") == 0);
-  /* Version 2 without a schema is damaged. */
+                     "this object was saved before objects had a schema, and only a build "
+                     "from before that change can read it: this build keeps it and saves it "
+                     "unchanged, so open the file in such a build to work with it") == 0);
+  const auto damaged = [&](const BlockPayload &p, const char *words) {
+    const Status r = readInto(d, kObjectType, p);
+    return r.code() == StatusCode::InvalidArgument && strcmp(r.message(), words) == 0;
+  };
   BlockWriter two(*d.lib);
   two.entry(detail::valueField("transformType", PropValue::ofString(kTrsTransform)));
-  test_assert(isError(readInto(d, kObjectType, *PayloadAccess::take(two, 2)),
-                      StatusCode::InvalidArgument));
+  test_assert(damaged(*PayloadAccess::take(two, 2),
+                      "an object payload without a schema: the file is damaged"));
+  BlockWriter zero(*d.lib);
+  zero.entry(detail::valueField("transformType", PropValue::ofString(kTrsTransform)));
+  test_assert(damaged(*PayloadAccess::take(zero, 0),
+                      "an object payload of version 0: the file is damaged"));
+  ObjectFields f(d);
+  f.value("transformType", PropValue::ofString(kTrsTransform));
+  BlockPayload one = f.payload();
+  one.version = 1;
+  test_assert(damaged(one, "an object payload of version 1, with a schema: the file is damaged"));
+}
+
+/* A numbered payload names its type: one without, or with an empty name, is damage, not
+ * an object of type "". */
+static void testNoTypeName()
+{
+  IoDoc d;
+  const char *words = "an object payload without a transform type: the file is damaged";
+  ObjectFields none(d, "coredcc.Object");
+  none.value("flags", PropValue::ofInt(1));
+  Status s = readInto(d, kObjectType, none.payload());
+  test_assert(s.code() == StatusCode::InvalidArgument && strcmp(s.message(), words) == 0);
+  ObjectFields empty(d, "coredcc.Object");
+  empty.value("transformType", PropValue::ofString(""));
+  s = readInto(d, kObjectType, empty.payload());
+  test_assert(s.code() == StatusCode::InvalidArgument && strcmp(s.message(), words) == 0);
+  /* Typed, the record names it: an empty field disagrees with it. */
+  ObjectFields typed(d);
+  typed.value("transformType", PropValue::ofString(""));
+  test_assert(isError(readInto(d, kObjectType, typed.payload()), StatusCode::InvalidArgument));
 }
 
 /* Numbered channels are Floats, or Ints a double holds; any other item refuses the list,
@@ -269,19 +336,20 @@ static void testPendingWrittenBack()
   BlockHandle p;
   must(readInto(none, kObjectType, f.payload(), &p));
   const Object &o = none.obj(p);
-  test_assert(o.unread().size() == 4 && o.unreadFields().size() == 2);
+  /* Values, with a def or without (`loose`), wait in unread(); `link` is kept whole. */
+  test_assert(o.unread().size() == 5 && o.unreadFields().size() == 1);
   const Result<BlockPayload> again = writePayload(*none.lib, p);
   must(again.status());
   BlockHandle p2;
   must(readInto(none, kObjectType, *again, &p2));
   test_assert(sameEntries(none.obj(p2).unread(), o.unread()) &&
-              none.obj(p2).unreadFields().size() == 2);
+              none.obj(p2).unreadFields().size() == 1);
   test_assert(same(writePayload(*none.lib, p2)->bytes, again->bytes));
   none.addEveryKind();
   ObjectInfo info;
   ChannelBlock read;
   none.obj(p2).read(info, read);
-  test_assert(read.get(1) == 6.0 && read.get(3) == 2.0 && none.obj(p2).unread().size() == 2);
+  test_assert(read.get(1) == 6.0 && read.get(3) == 2.0 && none.obj(p2).unread().size() == 3);
 }
 
 /* A Runtime that knows nothing of objects lists an object's fields by name. */
@@ -301,8 +369,8 @@ static void testForeignReader()
   test_assert(at && *at == PropValue::ofVec3(4, 0, 0));
 }
 
-/* Payloads of one object with fields of other builds, each of its own schema: the table of
- * read plans stays bounded. */
+/* Payloads of one object with fields of other builds, each of its own schema, read 10,000
+ * times outside a load: no stored layout stays. */
 static void testPlansBounded()
 {
   IoDoc d;
@@ -313,15 +381,14 @@ static void testPlansBounded()
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   ObjectLayouts &layouts = d.rt.ext<ObjectLayouts>();
-  const int before = layouts.tableSize();
-  int most = 0;
+  int64_t most = 0;
   for (int i = 0; i < 10000; i++) {
     const Result<BlockPayload> p = writePayload(*d.lib, h);
     must(p.status());
     must(assignPayload(*d.lib, h, *p));
-    most = std::max(most, layouts.tableSize());
+    most = std::max(most, layouts.storedLayouts());
   }
-  test_assert(most <= before + 64 + 2 && d.obj(h).unreadFields().size() == 1);
+  test_assert(most == 0 && d.obj(h).unread().size() == 1);
 }
 
 /* A stored layout's defs count toward a load's limit: 2,000 channels of a type that isn't
@@ -402,8 +469,10 @@ int main()
 {
   testExactValues();
   testTypeBeforeOrAfter();
+  testLossyKinds();
   testRecordNames();
   testOldForm();
+  testNoTypeName();
   testNumberedItems();
   testOwnName();
   testPendingWrittenBack();

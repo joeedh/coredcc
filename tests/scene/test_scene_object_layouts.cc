@@ -216,13 +216,13 @@ static void testStoredLayout()
   test_assert((*plan)->role[0] == detail::kObjTransformType && (*plan)->role[1] == -1);
 }
 
-/* Plans of schemas that are gone are swept: the table stays within twice the live ones and
- * 64. */
-static void testTableBounded()
+/* Outside a load nothing is kept: 2,000 schemas read one after another leave no stored
+ * layout behind, and a plan held is the only one alive. */
+static void testNothingKept()
 {
   IoDoc d;
   ObjectLayouts &layouts = d.rt.ext<ObjectLayouts>();
-  int most = 0;
+  ObjectReadPlanPtr held;
   for (int i = 0; i < 2000; i++) {
     Vector<PropertyDef> defs;
     defs.append(PropertyDef::stringProp("transformType"));
@@ -230,10 +230,14 @@ static void testTableBounded()
     Result<FieldLayout> l =
         FieldLayout::make(d.rt, "coredcc.Object:test.many:0", std::move(defs));
     must(l.status());
-    test_assert(planOf(d, payloadOf(d, *l, "test.many")).ok());
-    most = std::max(most, layouts.tableSize());
+    Result<ObjectReadPlanPtr> plan = planOf(d, payloadOf(d, *l, "test.many"));
+    test_assert(plan.ok());
+    held = i == 0 ? *plan : held;
+    test_assert(layouts.storedLayouts() <= 2);
   }
-  test_assert(most <= 2 * 2 + 64);
+  test_assert(layouts.storedLayouts() == 1);
+  held.reset();
+  test_assert(layouts.storedLayouts() == 0);
 }
 
 int main()
@@ -242,6 +246,6 @@ int main()
   testLayouts();
   testPlans();
   testStoredLayout();
-  testTableBounded();
+  testNothingKept();
   return test_end();
 }

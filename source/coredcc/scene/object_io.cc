@@ -9,6 +9,9 @@
 #include "coredcc/lib/type_names.h"
 
 #include <algorithm>
+#include <bit>
+#include <map>
+#include <optional>
 #include <string>
 
 namespace coredcc {
@@ -22,6 +25,11 @@ namespace {
 /* Version 2: fields of a schema. Version 1 was named entries, which this build doesn't
  * read. */
 constexpr uint32_t kSchemaPayload = 2;
+
+constexpr const char *kOldObject =
+    "this object was saved before objects had a schema, and only a build from before that "
+    "change can read it: this build keeps it and saves it unchanged, so open the file in "
+    "such a build to work with it";
 
 /* The name of channel `i` without a name, in `locks`. No def has one like it. */
 std::string numberName(int i)
@@ -51,9 +59,11 @@ public:
                   const ObjectReadPlan *plan,
                   std::span<const BlockEntry> entries,
                   uint32_t version,
-                  const std::string &locks)
+                  const std::string &locks,
+                  const std::string &type,
+                  std::span<const bool> inPlace = {})
       : o_(o), layout_(layout), form_(form), plan_(plan), entries_(entries),
-        version_(version), locks_(locks)
+        version_(version), locks_(locks), type_(type), inPlace_(inPlace)
   {
   }
   int count() const override
@@ -80,7 +90,7 @@ public:
     }
     switch (form_) {
     case Form::Typed:
-      return true;
+      return !(i < int(inPlace_.size()) && inPlace_[i]);
     case Form::Numbered:
       return o_.channels.size() > 0;
     case Form::Stored:
@@ -92,7 +102,7 @@ public:
   {
     switch (own(i)) {
     case detail::kObjTransformType:
-      return PropValue::ofString(o_.transformType().c_str());
+      return PropValue::ofString(type_.c_str());
     case detail::kObjTransformVersion:
       return PropValue::ofInt(int64_t(version_));
     case detail::kObjFlags:
@@ -172,6 +182,8 @@ private:
   std::span<const BlockEntry> entries_;
   uint32_t version_;
   const std::string &locks_;
+  const std::string &type_;
+  std::span<const bool> inPlace_; /* Typed: channels whose refused value is written */
 };
 
 } // namespace
@@ -294,13 +306,25 @@ private:
     if (known_ && !plan_.current && detail::takeChannel(*known_, e, o_.channels)) {
       return true;
     }
-    o_.file_->unread.append(std::move(e));
+    keep(std::move(e));
     return true;
+  }
+  /* In unread(): the last of a name replaces an earlier one, as a channel would take it. */
+  void keep(BlockEntry &&e)
+  {
+    Vector<BlockEntry> &unread = o_.file_->unread;
+    const auto [at, fresh] = unreadAt_.try_emplace(std::string(e.name.c_str()), int(unread.size()));
+    if (fresh) {
+      unread.append(std::move(e));
+    } else {
+      unread[at->second] = std::move(e);
+    }
   }
 
   Object &o_;
   const ObjectReadPlan &plan_;
   const TransformType *known_;
+  std::map<std::string, int> unreadAt_;
 };
 
 /* Typed when the type is there with the channels it has, numbered otherwise; a pending
@@ -332,36 +356,80 @@ Status Object::write(BlockWriter &out) const
 
   using Form = ObjectWriteView::Form;
   const UnreadFields &kept = unreadFields();
+  std::string typeName = typeName_.c_str();
   if (pending && file->stored && channels.size() == 0) {
+    /* The name its record has: a reader without this build's aliases checks the two. */
+    const std::optional<detail::ObjectRecordName> rec =
+        detail::parseObjectRecord(file->stored->schema()->type().name());
+    typeName = rec && !rec->numbered ? rec->type : typeName;
     const ObjectWriteView view(
-        *this, *file->stored, Form::Stored, nullptr, unread(), version, locks);
+        *this, *file->stored, Form::Stored, nullptr, unread(), version, locks, typeName);
     out.fields(*file->stored, view, kept);
     return Status();
   }
-  const std::span<const BlockEntry> plain = unread();
+  /* A value a channel refused, in its place while the channel is as the read left it;
+   * once the channel is set, the channel. */
+  std::span<const BlockEntry> plain = unread();
+  Vector<BlockEntry> rest;
+  Vector<bool> inPlace;
+  if (named && !plain.empty()) {
+    inPlace.resize(plan->layout->size());
+    const bool same = file->asRead.size() == channels.size();
+    for (const BlockEntry &e : plain) {
+      const int i = plan->layout->indexOf(e.name.c_str());
+      const int k = i >= detail::kObjOwnFields ? plan->channelDef[i] : -1;
+      bool kept = k < 0;
+      if (k >= 0 && same) {
+        const int32_t first = plan->firstChannel[i];
+        kept = true;
+        for (int32_t c = first; c < first + detail::channelsOf(type->channelDefs()[k].kind());
+             c++)
+        {
+          kept = kept && std::bit_cast<uint64_t>(channels.get(c)) ==
+                             std::bit_cast<uint64_t>(file->asRead.get(c));
+        }
+        inPlace[i] = kept;
+      }
+      if (kept) {
+        rest.append(e);
+      }
+    }
+    plain = std::span<const BlockEntry>(rest.data(), size_t(rest.size()));
+  }
   Result<UnreadFields> both = plain.empty() ? Result<UnreadFields>(UnreadFields())
                                             : kept.withPlain(plain);
   CDCC_TRY(both.status());
   const UnreadFields &unread = plain.empty() ? kept : *both;
   if (named) {
-    const ObjectWriteView view(*this, *plan->layout, Form::Typed, plan, {}, version, locks);
+    const ObjectWriteView view(*this,
+                               *plan->layout,
+                               Form::Typed,
+                               plan,
+                               {},
+                               version,
+                               locks,
+                               typeName,
+                               std::span<const bool>(inPlace.data(), size_t(inPlace.size())));
     out.fields(*plan->layout, view, unread);
     return Status();
   }
   const FieldLayout &numbered = *layouts.numbered();
-  const ObjectWriteView view(*this, numbered, Form::Numbered, nullptr, {}, version, locks);
+  const ObjectWriteView view(
+      *this, numbered, Form::Numbered, nullptr, {}, version, locks, typeName);
   out.fields(numbered, view, unread);
   return Status();
 }
 
 Status Object::readFrom(BlockReader &in)
 {
-  if (in.version() < kSchemaPayload) {
-    return Status::error(StatusCode::Unsupported,
-                         "this object was saved before objects had a schema: this build keeps "
-                         "it and saves it unchanged but can't show it, and if you add objects "
-                         "and save, no build will show the whole file; open the file in an "
-                         "older build to keep working with this object");
+  if (in.version() == 1 && !in.schema()) {
+    return Status::error(StatusCode::Unsupported, kOldObject);
+  }
+  if (in.version() != kSchemaPayload) {
+    return Status::error(StatusCode::InvalidArgument,
+                         ("an object payload of version " + std::to_string(in.version()) +
+                          (in.schema() ? ", with a schema" : "") + ": the file is damaged")
+                             .c_str());
   }
   if (!in.schema()) {
     return Status::error(StatusCode::InvalidArgument,
@@ -386,6 +454,10 @@ Status Object::readFrom(BlockReader &in)
 
   std::string type = plan.type;
   uint32_t version = plan.name.version;
+  if (plan.name.numbered && view.type.empty()) {
+    return Status::error(StatusCode::InvalidArgument,
+                         "an object payload without a transform type: the file is damaged");
+  }
   if (plan.name.numbered) {
     type = std::string(canonicalTypeName(*rt_, TypeNameKind::Transform, view.type));
     version = uint32_t(view.version);
@@ -419,6 +491,9 @@ Status Object::readFrom(BlockReader &in)
     for (int32_t i = 0; i < int32_t(view.numbers.size()); i++) {
       channels.set(i, view.numbers[i]);
     }
+  }
+  if (known && view.numbers.size() == 0 && file_->unread.size() > 0) {
+    file_->asRead = channels;
   }
   dropFileData(known && view.numbers.size() == 0);
   return Status();
@@ -547,6 +622,9 @@ bool Object::resolveFile(bool keepRefs)
   channels = std::move(read);
   file_->unread = std::move(entries);
   file_->pending = false;
+  if (file_->unread.size() > 0) {
+    file_->asRead = channels;
+  }
   takeLocks(type);
   dropFileData(true);
   return changed;

@@ -91,9 +91,11 @@ using ObjectReadPlanPtr = std::shared_ptr<const ObjectReadPlan>;
  * The Runtime's object layouts and read plans. A Runtime extension; one thread (the
  * document's) uses it.
  *
- * Read plans are kept per schema, held weakly: a plan is found again only while its schema
- * is alive, so an address a freed schema leaves can't find a stale plan, and the table is
- * swept of entries whose schema is gone whenever it doubles past 64 entries.
+ * The typed layouts of registered types are kept for the Runtime's life: one per type.
+ * Every other plan (a stored layout, made from a payload's own schema) is kept only for the
+ * load it was made in (BlockReader::loadCache), by the schema, which the table holds; it
+ * goes when the load ends, and a stored layout with it unless a pending object holds it.
+ * Outside a load (an undo, a copy) a plan is made for the read and dropped after it.
  */
 class ObjectLayouts {
 public:
@@ -107,29 +109,24 @@ public:
   const std::shared_ptr<const FieldLayout> &numbered();
 
   /** How to read a payload of `schema`, which `in` reads: made the first time the schema is
-   * met (a stored layout's cost charged to `in`). An error fails the read: a name that isn't
-   * an object's, or a stored layout that can't be made. */
+   * met in a load (a stored layout's cost charged to `in`). An error fails the read: a name
+   * that isn't an object's, or a stored layout that can't be made. */
   Result<detail::ObjectReadPlanPtr> planFor(const SchemaPtr &schema, BlockReader &in);
 
-  /** Entries in the table of plans, some of schemas that are gone: for tests. */
-  int tableSize() const
+  /** Stored layouts alive, wherever they are held: for tests. */
+  int64_t storedLayouts() const
   {
-    return int(plans_.size());
+    return *alive_;
   }
 
 private:
   Result<detail::ObjectReadPlanPtr> makePlan(const SchemaPtr &schema, BlockReader &in);
-  void sweep();
 
   Runtime *rt_;
   litestl::util::Map<uint64_t, detail::ObjectReadPlanPtr> typed_;
   std::shared_ptr<const FieldLayout> numbered_;
-  struct Entry {
-    std::weak_ptr<const PayloadSchema> schema;
-    detail::ObjectReadPlanPtr plan;
-  };
-  litestl::util::Map<const void *, Entry> plans_;
-  int sweepAt_ = 64;
+  /* Shared with each stored layout's deleter, which may outlive this. */
+  std::shared_ptr<int64_t> alive_ = std::make_shared<int64_t>(0);
 };
 
 } // namespace coredcc

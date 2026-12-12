@@ -155,6 +155,8 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fixtures/library_v1.inc" CONT
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_v1}")
 coredcc_test(test_lib_library_v1 SOURCES lib/test_library_v1.cc DEPS coredcc_scene)
 target_include_directories(test_lib_library_v1 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+coredcc_test(test_scene_object_builds SOURCES scene/test_scene_object_builds.cc DEPS coredcc_scene)
+target_include_directories(test_scene_object_builds PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 coredcc_test(test_api_ref_text SOURCES api/test_ref_text.cc DEPS coredcc_api)
 coredcc_test(test_api_library_io SOURCES api/test_library_io.cc DEPS coredcc_api)
 coredcc_test(test_api_resolve SOURCES api/test_resolve.cc DEPS coredcc_api)

@@ -108,6 +108,8 @@ struct FieldMatches {
   /* By the two schemas, which the entries hold, so their addresses aren't reused; one
    * entry per set of former names, since layouts of one schema may differ in those. */
   std::map<std::pair<const void *, const void *>, Vector<Entry>> byPair;
+  /* BlockReader::loadCache's, by the client's key. */
+  std::map<const void *, std::shared_ptr<void>> clients;
 
   static std::string aliasKey(const FieldLayout &layout)
   {
@@ -388,6 +390,12 @@ void BlockWriter::writeFields(const FieldLayout &layout,
 }
 
 /* ---- BlockReader ---- */
+
+std::shared_ptr<void> *BlockReader::loadCache(const void *key)
+{
+  detail::FieldMatches *cache = detail::FieldMatches::of(lib_);
+  return cache ? &cache->clients[key] : nullptr;
+}
 
 void BlockReader::fields(const FieldLayout &layout,
                          PropertyBag &bag,
