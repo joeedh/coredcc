@@ -408,29 +408,45 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
   (`detail::takeValue`), the same whether the type registered before the load or after it. Bool, Int and
   Enum channels hold doubles their kinds don't (0.5, 2.5, an Enum number no item has): a save writes them
   by the kind, as before this change.
+- **The rule between builds is master's** (before the schema, objects were named entries, and this is
+  what they did):
+  - **Write:** the kept fields first, in file order, each as it came; then the layout's own fields. A
+    record may hold two fields of one name.
+  - **Read:** for each channel, the last field of its name whose stored value the channel accepts is taken
+    (`detail::takeValue`), and a taken field is consumed. Every other field is kept whole, whatever its
+    kind.
+  - So build A's value that build B's channel refuses (2.5 for B's Int `size`) is kept by B and written
+    before B's own `size`. A then reads B's value if A accepts it (0 if B never changed it), or its own 2.5
+    if A refuses B's kind. Nothing grows over rounds.
 - **What the object keeps.** `unreadFields()` is every field of the file that nothing took, each kept whole
-  as it came: its type, its def or none, its bytes and its references, in the file's order. Two fields of a
-  name both stay unless a channel of that name and kind takes one. A field the record left out (its
-  presence bit clear) is kept as left out, so the schema is written back with it.
+  as it came: its type, its def or none, its bytes and its references, absent or present, in the file's
+  order. A field the record left out (its presence bit clear) is kept as left out, so the schema is
+  written back with it.
+  - **Nothing drops a kept field:** not an edit of the channels, a change of transform type, a save, a
+    snapshot, a copy or an undo. Const paths (a save, a snapshot, `readPayloadFields`) change nothing.
   - **Kept pointer fields keep their targets alive for the object's life,** also while another transform
-    type hides them, since an undo can bring the type back. Only a field a channel refused goes, with the
-    change of type. Before 2026-12-12 such a field was an entry of `unread()`, whose references a change
-    of type stopped reporting, so its target could be collected.
+    type hides them, since an undo can bring the type back. Before 2026-12-12 such a field was an entry of
+    `unread()`, whose references a change of type stopped reporting, so its target could be collected.
   - `unreadFields()` follows the type: after a change to another type the fields are kept for an undo, but
-    neither shown nor written until the type comes back.
-  - `unread()` holds only what an upgrade from an older version left that no channel takes.
-- **A value a channel refused** (2.5 for an Int, an Enum item this build hasn't) is kept whole. While the
-  channel holds the type's default, as the read left it, the kept field is written *in place of* the
-  channel, so the build that has the channel gets it back. Once the channel is seen to differ (a write, or a
-  save), the refused value is dropped and never comes back, even if the channel returns to its default.
-- **A save that changes nothing changes no byte,** schema included: an object that waits for its type, one
-  with values its type refused, and one with fields kept whole. A write whose kept fields are the same set
-  reuses its schema: lib keeps it with the `UnreadFields`, and interns it per Library by layout and kept
-  types.
-- **An object whose type isn't there** (or is at another version) waits: it is written back through its
-  waiting plan, its kept fields first in the file's order, so the payload and schema are the file's. When
-  the type comes at the file's version, each kept field named like a channel is offered to it; from another
-  version, the plain values go through the type's upgrade.
+    neither shown nor written until the type comes back (master didn't write its `unread()` entries then
+    either).
+  - `unread()` holds only what an upgrade added or rewrote that no channel takes.
+- **When the type arrives** (an object that waited for it, or a type at another version):
+  - At the file's version, each plain kept field is offered to the channel of its name, which consumes the
+    ones it accepts. A field the record left out that is named like a channel is consumed too: it has no
+    value, and a typed read doesn't keep one either.
+  - From another version, the upgrade (`TransformModel::upgrade`, through `ChannelEntries`) sees every
+    kept field, as master offered its entries: a plain one as its value, any other whole (`get` gives None
+    for it, but it can be removed). Then the channels consume what they accept. A field the upgrade left
+    as it was stays kept whole, def and type intact; one it added or rewrote is in `unread()`, written
+    plain. A field kept whole can be removed but not renamed: a renamed one stays under its old name.
+  - An upgrade that removes a field holding references changes what the object reports. `readObject`
+    tells the Library (`noteRefsChanged`); `read()`, which is const, doesn't resolve such an object.
+- **A save of what a load gave changes no byte,** schema included: a typed object, one that waits for its
+  type, one whose type arrived after the load, and one with fields kept whole. A write whose kept fields
+  are the same set reuses its schema: lib keeps it with the `UnreadFields`, and interns it per Library by
+  layout and kept types. An interned schema and its key go with the last object that holds them, and
+  `byteSize()` counts each object's share.
 - **The load limit covers the peak.** A kept field is charged its entry three times over (a `Vector`
   growing by half holds 2.5 times its count while it moves), its bytes, name and references, and the type
   made for it. `testLoadCost` (`tests/scene/test_scene_formats.cc`) measures charge, held and peak for

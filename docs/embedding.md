@@ -297,8 +297,9 @@ coredcc adds one global of its own, in N-API addons only:
   object costs more than the work in it.
 - **A transform type that changes its channels** raises `TransformTypeInfo::version`, and has an `upgrade`
   slot that changes what older files have. A newer file's channels are kept whole (`unreadFields()`). A
-  value no channel takes is kept whole too, with the def it came with, and saved in its channel's place
-  until that channel is set; from an older version, plain values are what `upgrade` sees.
+  value no channel takes is kept whole too, with the def it came with, and saved before the object's own
+  channels: a reader takes the last value of a name that its channel accepts. From an older version,
+  `upgrade` sees every kept field (plain ones as values); one it leaves alone stays kept whole.
 - What a newer build put into an object or a scene is kept, and saved again. `dataMatrix` and `parentKey`
   are reserved. `ObjectEval::dataWorld` is what to draw an object's data with.
 - **A pointer field an object keeps keeps its target alive for the object's life,** also while another

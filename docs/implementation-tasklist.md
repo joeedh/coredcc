@@ -189,6 +189,13 @@ then.
   change of type. Documented in `schemas.md` and `embedding.md`.
 - **A waiting object keeps every field but its own whole** (the object schema). An own field of another
   kind in the file (`flags` as a pointer) is kept beside the one the object writes.
+- **`testapp_napi` in the release build fails "reset() gives a fresh document"** (seen in the object
+  schema's third review, 2026-12-12): one foreign handle is left over. It fails on master d17f76e too; the
+  gates run it only in debug builds, where it passes, so no gate catches it.
+- **An object with a kept set of its own holds a schema of its own** (the object schema's third review):
+  100,000 objects each with a distinct kept field hold about 3.6 KB of litestl heap each for their schemas
+  and about 0.9 KB of std heap for the intern keys, and the first save takes 1.7 s against 0.45 s when
+  they share one. Both go with the objects now, and `byteSize()` counts them.
 - **A check of custom properties that no test can fail** (A5's U2, 2026-12-11; "U2 results"). The weak
   table that finds a set by its schema (`forSchema`) checks that an entry's schema is still alive, since a
   new schema can reuse a freed one's address. Removing the check was not caught: the Windows heap didn't

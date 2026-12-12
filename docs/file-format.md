@@ -277,8 +277,10 @@ version, so a foreign reader finds which by the record type's name before it rea
   object), `parent` and `data` (pointers to `coredcc.SceneObject` and `coredcc.ObjectData`).
 - **Order:** fields the writer kept unread first, each as it read it (type, def or none, bytes, and absent
   if it was absent). Then, typed: one field per channel def by its name, then the own fields; numbered: the
-  own fields, then `channels`. A value the writer's channel refused is among the kept fields, and that
-  channel's own field is absent, while the channel holds the type's default.
+  own fields, then `channels`. A record may hold two fields of one name: a kept one, then the writer's.
+- **Reading:** a channel takes the last field of its name whose value it accepts; every other field is
+  kept and written back. So a value the writer's channel refused is among its kept fields, and the
+  writer's own value of that channel follows it.
 - In a typed record, `transformType` and `transformVersion` must agree with the name; a reader refuses one
   that doesn't. Every writer keeps them in step, also for an object whose type it doesn't have.
 - A numbered record must have a nonempty `transformType`.

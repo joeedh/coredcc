@@ -882,21 +882,27 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   - a field was given a def it didn't have in the file (a waiting object's plan made defs for values written
     without one); the rule now is that no def is made for a field that had none;
   - a field the record left out (its presence bit clear) was dropped by the read, so the schema written back
-    lacked it. Another build leaves a channel out when a value its channel refused stands in for it.
-    `ObjectReadView::keepsAbsent` keeps such fields as absent ones (`kKeptFieldTag`, value Bool false).
+    lacked it. `ObjectReadView::keepsAbsent` keeps such fields as absent ones (`kKeptFieldTag`, value Bool
+    false);
+  - (third review) an absent field named like a channel was kept while the object waited, written as a
+    kept field once the type arrived, and dropped by the next typed read, so the first re-save after the
+    type's arrival differed from the second. Now the arrival consumes it, as a typed read does.
 - **How to spot it next time:** print `payloadFieldDefs` of both payloads; a missing or extra field, or one
   whose def changed, names the cause. Compare `unreadFields()` with what a read through a layout without
   defs keeps (`keptOf` in the test).
 
-### A value another build refused comes back after the channel changed
-- **Symptom:** a build sets a channel, then sets it back to its default, and the next build that has the
-  channel reads the old file value instead of the default.
-- **Cause:** the refused value was written in place of the channel whenever the channel held its default,
-  so a reset looked like "untouched". Fixed in the second review: `Object::dropRefused` runs on every
-  `writeChannels` and every save, and drops a refused value the first time its channel differs from the
-  type's default; it never comes back.
-- **How to spot it next time:** `test_scene_object_invariants`'s `testNoResurrection` covers a change by
-  `writeTransform` and a direct change with a save between.
+### A value another build refused comes back, or a save loses it
+- **Symptom:** after an edit, a save, an undo or a copy, a field another build wrote is gone, or the next
+  build reads an old value instead of the one this build wrote.
+- **History:** the second review wrote a refused value in its channel's place while the channel held the
+  default, and dropped it once the channel changed (`dropRefused`). The third review (2026-12-12) found
+  that this lost fields on saves and undos and changed bytes on const paths, and removed it.
+- **The rule now is master's:** kept fields are written first and the object's own after them; a reader
+  takes the last field of a name its channel accepts. Nothing drops a kept field. If a value seems to come
+  back, check which field is last in the record (`payloadFieldDefs`) and whether the reader's channel
+  accepts it (`detail::takeValue`).
+- **Where it's pinned:** `tests/scene/test_scene_object_master.cc` (master's results, case by case) and
+  `test_scene_object_invariants`'s `testConstPaths`.
 
 ## Techniques
 
