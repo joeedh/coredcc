@@ -115,6 +115,10 @@ struct FieldMatches {
     Vector<Vector<uint8_t>> keptTypes;
     /* FieldView::byPosition's plans, once `tail` says the file ends in the layout. */
     Vector<FieldPlan> positional;
+    /* By name for a view that reads by position: `plans` with FieldView::lastOfName's
+     * earlier fields kept whole. -1 not made yet, 0 the same as `plans`, 1 made. */
+    int8_t lastMade = -1;
+    Vector<FieldPlan> lastOnly;
   };
   /* One entry per set of former names, since layouts of one schema may differ in those. */
   std::map<std::pair<const void *, const void *>, Vector<Entry>> byPair;
@@ -183,9 +187,9 @@ struct FieldMatches {
     return out;
   }
 
-  /* Whether `key` is charged to the load already; if not, it is from now on. */
-  /* What BlockReader::chargeOnce charged a load (by its budget, which one load owns):
-   * whether `key` is, and marking it so, held until the load ends (forgetLoadCharges). */
+  /* What BlockReader::chargeOnce charged a load (by its budget, a LibraryFiller's): whether
+   * `key` is (charged), and marking it so (markCharged), held until the filler goes
+   * (forgetLoadCharges). */
   static bool charged(const Library &lib, const void *load, const void *key)
   {
     return lib.loading_ && lib.fieldMatches_ &&
@@ -395,6 +399,10 @@ struct ViewTarget final : BlockReader::FieldTarget {
   {
     return view.byPosition();
   }
+  bool lastOfName(int at) const override
+  {
+    return view.lastOfName(at);
+  }
   bool take(int at, const PropValue &value) override
   {
     if (view.takesStored(at)) {
@@ -413,6 +421,46 @@ struct ViewTarget final : BlockReader::FieldTarget {
     return v.ok() && detail::keptValue(value, *v) && view.set(at, *v);
   }
 };
+
+/* Makes `at.lastOnly` the first time: of each def FieldView::lastOfName names, the fields
+ * before the last that maps to it kept whole (form 1: not offered, nor shown to a chain). */
+bool lastOnly(BlockReader &r,
+              detail::FieldMatches::Entry &at,
+              const FieldLayout &layout,
+              const BlockReader::FieldTarget &target)
+{
+  if (at.lastMade >= 0) {
+    return true;
+  }
+  Vector<int> last;
+  last.resize(size_t(layout.size()));
+  for (int d = 0; d < layout.size(); d++) {
+    last[d] = target.lastOfName(d) ? -1 : -2;
+  }
+  bool earlier = false;
+  for (int i = int(at.plans.size()) - 1; i >= 0; i--) {
+    const int d = at.plans[i].def;
+    if (d >= 0 && last[d] != -2) {
+      earlier = earlier || last[d] >= 0;
+      last[d] = last[d] >= 0 ? last[d] : i;
+    }
+  }
+  if (!earlier) {
+    at.lastMade = 0;
+    return true;
+  }
+  if (!r.charge(uint64_t(at.plans.size()) * sizeof(FieldPlan))) {
+    return false;
+  }
+  at.lastOnly.resize(at.plans.size());
+  for (int i = 0; i < int(at.plans.size()); i++) {
+    const int d = at.plans[i].def;
+    const bool kept = d >= 0 && last[d] >= 0 && last[d] != i;
+    at.lastOnly[i] = kept ? FieldPlan{-1, false, 1} : at.plans[i];
+  }
+  at.lastMade = 1;
+  return true;
+}
 
 /* The record's bytes go straight into the payload's writer. */
 class BytesSink final : public litestl::io::RecordSink {
@@ -750,6 +798,13 @@ void BlockReader::readFields(const FieldLayout &layout,
       if (at->tail >= 0) {
         plans = &at->positional;
       }
+    }
+    /* By name, an object's own fields take the last of their names (FieldView::lastOfName). */
+    if (!at->same && target.byPosition() && plans == &at->plans) {
+      if (!lastOnly(*this, *at, layout, target)) {
+        return;
+      }
+      plans = at->lastMade == 1 ? &at->lastOnly : plans;
     }
   }
   detail::FieldRead c{

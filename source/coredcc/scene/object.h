@@ -144,10 +144,24 @@ public:
    * A payload whose schema ends in the layout this build writes for its record is read by
    * position: the fields before that layout stay kept, whatever their names, so nothing
    * drops them in this build: not an edit, a change of transform type, a save and reload,
-   * a copy or an undo. Any other payload is read by name: a channel or own field consumes
-   * each field of its name it accepts (the last one stands), and everything else is kept.
-   * That is another build's file, the transform type's arrival, and its upgrade (which may
-   * also remove or rewrite fields).
+   * a copy or an undo. Any other payload is read by name: another build's file, an upgrade
+   * (which may also remove or rewrite fields), and the transform type's arrival in place.
+   * By name, the two kinds of field differ:
+   * - An own field (and a numbered `channels`) takes only the last field of its name, the
+   *   writer's own, which it writes present when it keeps one of that name. Every earlier
+   *   one is kept whole, though the own field would take it. If that last one is absent
+   *   (a writer before the own fields were written present, or a hand-built file), the own
+   *   field keeps its default, and the earlier ones are still kept.
+   * - A channel takes each field of its name in turn: each one it accepts is consumed, and
+   *   the last accepted stands. Only those it refuses are kept.
+   *
+   * A waiting object's type arrives one of two ways, which differ only in such an earlier
+   * field. Saved while it waits, it writes the type's channels it kept, then its own fields:
+   * a load where the type exists finds that layout at the end and reads by position, so an
+   * earlier kept field named like a channel (a Float `size` 2.5 before the channel `size`)
+   * stays kept. When the type is registered while the object waits (readObject then), the
+   * kept fields are read by name, and the channel `size` consumes that 2.5, the later
+   * `size` standing. The channels' values are the same either way.
    *
    * A pointer field among them counts the object as a user of its target for as long as
    * the object has it: the target survives garbage collection and save-time pruning.

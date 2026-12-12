@@ -8,6 +8,7 @@
 #include "coredcc/command/block_snapshot.h"
 #include "coredcc/lib/duplicate.h"
 
+#include <cstring>
 #include <string>
 
 test_init;
@@ -149,13 +150,31 @@ void testOwnNames()
   }
 }
 
-/* The same fields read by a build whose layout differs (A's io.type, read by B's): B reads
- * by name, and takes the object's own values, which A wrote present after the kept field.
- * Master: the kept field stays an entry, the object's own values stand. */
+/* What `h` keeps of the name `name`: each such field's kind (object_state.h's kindOf). */
+std::string keptNamed(const Library &lib, BlockHandle h, const char *name)
+{
+  if (!h || !lib.get(h) || !lib.get(h)->clientData()) {
+    return "no object";
+  }
+  std::string s;
+  for (const BlockEntry &e : static_cast<const Object *>(lib.get(h)->clientData())->unreadFields()) {
+    s += strcmp(e.name.c_str(), name) == 0 ? kindOf(e) + " " : "";
+  }
+  return s;
+}
+
+/* The same fields read by builds whose layout differs: A's io.type v0 by B's io.type v1 (an
+ * upgrade, by name), and B's file back in A (by name); and an object that waits for io.type
+ * in a build without it, then loaded in A and in B. The kept field stays kept, and the own
+ * values are the object's: an own role read by name takes only the last field of its name,
+ * which a writer of this build writes present when it keeps one of that name. Master kept
+ * such a field as an entry, apart from the own fields. The branch before the sixth review
+ * gave the kept field to the own role, and lost it. */
 void testOwnNamesOtherBuild()
 {
   for (int which = 0; which < detail::kObjOwnFields; which++) {
-    const std::string at = std::string("other build, ") + detail::objectFieldName(which);
+    const char *name = detail::objectFieldName(which);
+    const std::string at = std::string("other build, ") + name;
     IoDoc a, b;
     a.addEveryKind(0);
     b.addEveryKind(1);
@@ -169,12 +188,17 @@ void testOwnNamesOtherBuild()
     must(readInto(a, kObjectType, thisBuild(a, f.kept, "io.type", false), &h));
     a.lib->setAuditRelations(true);
     a.lib->setFlag(h, BlockFlags::Root, true);
+    const std::string want = keptNamed(*a.lib, h, name);
+    test_assert(want != "");
     Loaded inB(b, saved(*a.lib));
     expect((at + ", in B").c_str(), ownOf(inB.lib, inB.byName("read")), kOwnDefault);
+    expect((at + ", in B, kept").c_str(), keptNamed(inB.lib, inB.byName("read"), name), want.c_str());
     test_assert(strcmp(inB.obj("read").transformType().c_str(), "io.type") == 0);
     Loaded back(a, saved(inB.lib));
     expect((at + ", back in A").c_str(), ownOf(back.lib, back.byName("read")), kOwnDefault);
-    /* Waiting in a build without io.type, then read where it is (by name: the arrival). */
+    expect((at + ", back in A, kept").c_str(), keptNamed(back.lib, back.byName("read"), name),
+           want.c_str());
+    /* Waiting in a build without io.type, then loaded where it is, in A and in B. */
     IoDoc none;
     const BlockHandle t2 = none.loose("target");
     none.lib->setFlag(t2, BlockFlags::Root, true);
@@ -186,10 +210,35 @@ void testOwnNamesOtherBuild()
     must(readInto(none, kObjectType, thisBuild(none, g.kept, "io.type", true), &w));
     none.lib->setAuditRelations(true);
     none.lib->setFlag(w, BlockFlags::Root, true);
-    Loaded arrived(a, saved(*none.lib));
-    expect((at + ", waiting, then where the type is").c_str(),
-           ownOf(arrived.lib, arrived.byName("read")), kOwnDefault);
+    const Bytes waiting = saved(*none.lib);
+    Loaded arrived(a, waiting);
+    expect((at + ", waiting, then in A").c_str(), ownOf(arrived.lib, arrived.byName("read")),
+           kOwnDefault);
+    expect((at + ", waiting, then in A, kept").c_str(),
+           keptNamed(arrived.lib, arrived.byName("read"), name), want.c_str());
+    Loaded arrivedB(b, waiting);
+    expect((at + ", waiting, then in B").c_str(), ownOf(arrivedB.lib, arrivedB.byName("read")),
+           kOwnDefault);
+    expect((at + ", waiting, then in B, kept").c_str(),
+           keptNamed(arrivedB.lib, arrivedB.byName("read"), name), want.c_str());
   }
+}
+
+/* A payload with a kept `flags` 1 and the own `flags` absent, read by name (B's io.type v1):
+ * a writer older than the fifth review left the own field out when it was the default, and
+ * a hand-built file may too. The own role takes only the last field of its name; that one
+ * is absent, so the object's flags stay 0, and the kept field is kept. */
+void testOwnNameAbsent()
+{
+  IoDoc a, b;
+  a.addEveryKind(0);
+  b.addEveryKind(1);
+  ObjectFields f(a);
+  f.plain("flags", PropValue::ofInt(1));
+  BlockHandle h;
+  must(readInto(b, kObjectType, thisBuild(a, f.kept, "io.type", false), &h));
+  expect("own field absent, read by name", ownOf(*b.lib, h), kOwnDefault);
+  expect("own field absent, read by name, kept", keptNamed(*b.lib, h, "flags"), "I1 ");
 }
 
 } // namespace
@@ -199,5 +248,6 @@ int main()
   testKeptSizeThroughUndo();
   testOwnNames();
   testOwnNamesOtherBuild();
+  testOwnNameAbsent();
   return test_end();
 }

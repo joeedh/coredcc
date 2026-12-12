@@ -91,12 +91,13 @@ public:
   /** Makes `data` the record's, which is Live then. If `s` isn't ok, the provider
    * destroys it instead. */
   Status setData(BlockHandle h, void *data, Status s);
-  /** readPayload without its checks: `h` is Live and has no data. */
+  /** readPayload without its checks: `h` is Live and has no data. With `filler`, the
+   * read takes from its budget, which is then BlockReader::chargeOnce's load. */
   static Status read(Library &lib,
                      BlockHandle h,
                      const BlockTypeRegistry::Entry &type,
                      const BlockPayload &payload,
-                     uint64_t *budget = nullptr);
+                     LibraryFiller *filler = nullptr);
 
 private:
   Status why(const Datablock &b) const;

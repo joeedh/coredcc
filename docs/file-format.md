@@ -272,15 +272,24 @@ version, so a foreign reader finds which by the record type's name before it rea
   the last `:`.
 - **`coredcc.Object`, numbered:** the channels are one field `channels`, an Array of F64 in channel order,
   and the type is in the `transformType` field.
-- **Own fields:** `transformType` (String), `transformVersion` (I64, absent for 0), `flags` (I64, 0 to
+- **Own fields:** `transformType` (String), `transformVersion` (I64, absent for 0 unless the writer keeps a
+  field of that name), `flags` (I64, 0 to
   2^32 − 1), `locks` (String: names of locked channels, space-separated; `#i` for channel i of a numbered
   object), `parent` and `data` (pointers to `coredcc.SceneObject` and `coredcc.ObjectData`).
 - **Order:** fields the writer kept unread first, each as it read it (type, def or none, bytes, and absent
   if it was absent). Then, typed: one field per channel def by its name, then the own fields; numbered: the
   own fields, then `channels`. A record may hold two fields of one name: a kept one, then the writer's.
-- **Reading:** a channel takes the last field of its name whose value it accepts; every other field is
-  kept and written back. So a value the writer's channel refused is among its kept fields, and the
-  writer's own value of that channel follows it.
+- **Writing an own field present:** a writer that keeps a field named like an own field (or, numbered,
+  `channels`) must write its own field of that name present, its default too (a null pointer, `flags` 0,
+  `transformVersion` 0), so that the last field of the name is the object's.
+- **Reading by position:** a reader whose own layout for the record name is exactly the record's last
+  fields (each field's name, def and type) may take those last fields as the object's, by index, and keep
+  every field before them, whatever its name. coredcc does: a file its own build wrote keeps what it kept.
+- **Reading by name** (any other record): an own field (and `channels`) is the **last** field of its name;
+  every earlier field of that name is a kept one, to keep and write back. If that last one is absent, the
+  own field has its default. A channel takes each field of its name whose value it accepts, and the last
+  accepted stands; the others are kept and written back. So a value the writer's channel refused is among
+  its kept fields, and the writer's own value of that channel follows it.
 - In a typed record, `transformType` and `transformVersion` must agree with the name; a reader refuses one
   that doesn't. Every writer keeps them in step, also for an object whose type it doesn't have.
 - A numbered record must have a nonempty `transformType`.

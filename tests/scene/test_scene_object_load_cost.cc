@@ -232,7 +232,9 @@ void testWaitingPlans()
 
 /* An append is charged for each waiting plan it uses, whether the Library it appends to
  * holds that plan already (a first append of the same file) or not: each load has its own
- * limit, and a second load in the same Library isn't given the first one's charges. */
+ * limit, and a second load in the same Library isn't given the first one's charges. A
+ * chargeOnce mark that outlived its load (kept by the Library, not the load) fails this:
+ * planted in the sixth review, the second append took 377,344 bytes against 763,392. */
 void testAppendsCharged()
 {
   IoDoc d;

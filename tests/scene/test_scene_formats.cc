@@ -123,9 +123,11 @@ void addOdd(Fields &f, Vector<BlockEntry> &to, BlockHandle strong, BlockHandle w
 /* Fields of other builds, kept whole in unreadFields(), each as it came: pointers (one
  * strong, one weak), a value without a def, a name twice, own fields of the wrong kind
  * (`parent` twice, `flags` three times, one of them a pointer), a version past 32 bits, and
- * a pointer in a field of a later type (a named entry of tag 201). The own fields read are
- * the last of each name that its def takes. They are references like others, and are
- * written back as they came. */
+ * a pointer in a field of a later type (a named entry of tag 201). Read by name (another
+ * build's layout), each own field takes only the last field of its name, the writer's own;
+ * every earlier one is kept, one its def would take too (the sixth review: before, the
+ * kept `parent` pointer and `flags` 1 were consumed). They are references like others, and
+ * are written back as they came. */
 void testObjectFields()
 {
   IoDoc d;
@@ -157,14 +159,14 @@ void testObjectFields()
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   Object &o = d.obj(h);
-  const char *names[] = {
-      "newer", "older", "transformVersion", "flags", "transformVersion", "data", "dataMatrix",
-      "parent"};
+  const char *names[] = {"newer", "older",            "parent", "flags",      "transformVersion",
+                         "flags", "transformVersion", "data",   "dataMatrix", "parent"};
   test_assert(o.unread().empty() && o.unreadFields().size() == int(std::size(names)));
   for (int i = 0; i < o.unreadFields().size() && i < int(std::size(names)); i++) {
     test_assert(strcmp(o.unreadFields()[i].name.c_str(), names[i]) == 0);
   }
-  test_assert(o.unreadFields()[7].refs.size() == 1 && o.unreadFields()[3].refs.size() == 1);
+  test_assert(o.unreadFields()[2].refs.size() == 1 && o.unreadFields()[5].refs.size() == 1 &&
+              o.unreadFields()[9].refs.size() == 1);
   test_assert(o.flags == ObjectFlags::Unselectable && o.parent.target() == d.idOf(p));
   test_assert(o.data.target().isNull() && o.parent.cell().kind == RefKind::OptStrong);
   test_assert(sameChannels(o.channels, d.trs->defaults()));

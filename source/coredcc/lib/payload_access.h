@@ -13,7 +13,9 @@ struct PayloadAccess {
     return out.take(version);
   }
   /** Bounds what entries() and bag() allocate: they take from `*left` (null: no bound),
-   * and fail with OutOfRange when it runs out. */
+   * and fail with OutOfRange when it runs out. `left` is a LibraryFiller's budget, the only
+   * caller: BlockReader::chargeOnce keys its marks on it, and ~LibraryFiller forgets them,
+   * so no other load meets them at a reused address. */
   static void setBudget(BlockReader &in, uint64_t *left)
   {
     in.codec_.budget = left;

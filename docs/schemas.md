@@ -419,10 +419,19 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
     type): those last fields are the object's own, and every field before them is kept whole, offered to
     no definition or channel. That is every undo, redo, snapshot, copy and reload within one build, so a
     kept field stays kept although this build would take it by its name (2026-12-12, the fifth review).
-  - **Read by name** otherwise (another build's layout, another version, a waiting object when its type
-    arrives): for each channel and own field, the last field of its name whose stored value it accepts is
-    taken (`detail::takeValue`), and a taken field is consumed. Every other field is kept whole, whatever
-    its kind. Because the writer put its own fields last and present, a reader by name takes those.
+  - **Read by name** otherwise (another build's layout, another version, a waiting object's type arriving
+    in place). Own fields and channels take fields by two rules (2026-12-12, the sixth review):
+    - **An own field** (and a numbered object's `channels`) takes only the last field of its name
+      (`FieldView::lastOfName`). Since the writer writes its own field present whenever it keeps one of
+      that name, the last is the writer's own. Every earlier field of the name is kept whole, though the
+      own field would take it, and no upgrade sees it. If the last one is absent (a writer older than the
+      fifth review left a default out, or a hand-built file), the own field keeps its default and the
+      earlier ones are still kept. Before this, the own field consumed each field of its name it
+      accepted, so a kept `flags` or `parent` was lost in another build, and its reference with it.
+    - **A channel** takes each field of its name in turn (`detail::takeValue`): each one it accepts is
+      consumed, and the last accepted stands. Only those it refuses are kept. Master did the same: its
+      channel section's entries were offered to the channels by name.
+    - Every field no definition takes is kept whole, whatever its kind.
   - So build A's value that build B's channel refuses (2.5 for B's Int `size`) is kept by B and written
     before B's own `size`. A then reads B's value if A accepts it (0 if B never changed it), or its own 2.5
     if A refuses B's kind. Nothing grows over rounds.
@@ -449,6 +458,14 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
   - At the file's version, each plain kept field is offered to the channel of its name, which consumes the
     ones it accepts. A field the record left out that is named like a channel is consumed too: it has no
     value, and a typed read doesn't keep one either.
+  - The two ways a waiting object meets its type differ in one case. **Saved while it waits** and loaded
+    where the type exists, its payload ends in the type's channels (kept in order) and its own fields:
+    that is this build's layout, so the load reads by position, and a kept field before them stays kept.
+    **Registered while it waits** (`readObject` then), its kept fields are read by name and the channels
+    consume what they accept. Example: an `io.type` object keeps a Float `size` 2.5 before its channel
+    `size` 1, and waits in a build without `io.type`. Loaded where `io.type` exists, it keeps `size:2.5`;
+    when `io.type` is registered in place, the channel consumes the 2.5 and then the 1, which stands. No
+    value differs: the channel is 1 both ways.
   - From another version, the upgrade (`TransformModel::upgrade`, through `ChannelEntries`) sees every
     kept field, as master offered its entries: a plain one as its value, any other whole (`get` gives None
     for it, but it can be removed). Then the channels consume what they accept. A field the upgrade left

@@ -236,6 +236,21 @@ public:
   {
     return false;
   }
+  /**
+   * Whether def i, in a read by name, takes only the last field of the payload's schema
+   * that its name or a former name maps to: every earlier one is kept whole, offered to no
+   * def, shown to no migrator, though i would take it. For a field whose writer writes it
+   * present whenever it keeps a field of that name (an object's own fields), so the last one
+   * is the writer's own and the earlier ones are kept fields. When that last one is absent
+   * from a payload, i takes nothing: it keeps its default. Asked only of a view whose
+   * byPosition() is true. False by default: each field of the name is offered to i in turn,
+   * an accepted one is consumed, and the last accepted stands.
+   */
+  virtual bool lastOfName(int i) const
+  {
+    (void)i;
+    return false;
+  }
   /** What a dynamic def's hook gets as its owner: the object the fields are of, as a bag's
    * owner is. Null by default, which a hook must take (it gets null for a def it resolves
    * with no owner too); a view of a type with dynamic defs returns its object. */

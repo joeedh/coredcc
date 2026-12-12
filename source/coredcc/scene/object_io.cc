@@ -235,10 +235,17 @@ public:
     return true;
   }
   /* A payload of this build's layout keeps what it kept, a field named like an own field
-   * or a channel too; another build's is read by name (the last accepted field stands). */
+   * or a channel too; another build's is read by name (lastOfName). */
   bool byPosition() const override
   {
     return true;
+  }
+  /* An own field, and a numbered `channels`, take the last field of their name: the
+   * writer's own (written present when it keeps one of that name); earlier ones are kept. A
+   * channel takes each in turn, and the last accepted stands. */
+  bool lastOfName(int i) const override
+  {
+    return plan_.role[i] >= 0 || plan_.name.numbered;
   }
   bool set(int i, const PropValue &v) override
   {

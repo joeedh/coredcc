@@ -419,6 +419,12 @@ public:
     {
       return false;
     }
+    /** FieldView::lastOfName. */
+    virtual bool lastOfName(int at) const
+    {
+      (void)at;
+      return false;
+    }
 
   protected:
     ~FieldTarget() = default;

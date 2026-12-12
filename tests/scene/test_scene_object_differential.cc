@@ -331,13 +331,20 @@ struct Up {
   }
 };
 
-Up *addVersioned(IoDoc &d, uint32_t version, std::function<Status(uint32_t, ChannelEntries &)> fn)
+/* With `more`, a third channel of that name: another build's layout of the same version. */
+Up *addVersioned(IoDoc &d,
+                 uint32_t version,
+                 std::function<Status(uint32_t, ChannelEntries &)> fn,
+                 const char *more = nullptr)
 {
   TransformTypeInfo info;
   info.name = "io.versioned";
   info.version = version;
   info.channels.append(PropertyDef::floatProp(version >= 2 ? "scale" : "size"));
   info.channels.append(PropertyDef::floatProp("extra"));
+  if (more) {
+    info.channels.append(PropertyDef::floatProp(more));
+  }
   must(registerImpl<TransformModel, Up>(d.rt, "io.versioned#up"));
   Up *u = litestl::alloc::New<Up>("Up");
   u->fn = std::move(fn);
@@ -512,30 +519,62 @@ void testRenamedDefs()
   expect("renamed, read without the type", names, "link2 p q rr scale extra ");
 }
 
-/* X3e of the fifth review: an upgrade renames the pointer `linked` onto the own field
- * `parent`. Master's result: an entry `parent` is kept, and the object's parent stays
- * unset, through a save and a load. The branch before the fifth review took the kept
- * field as the object's parent at the load. */
-void testRenameOntoParent()
+/* From " fields=[" on: what the object keeps. */
+std::string keptPart(const std::string &state)
 {
-  IoDoc d;
-  const BlockHandle target = d.loose("target");
-  const BlockHandle h = versionedObject(d, target, 0);
-  addVersioned(d, 2, [](uint32_t, ChannelEntries &c) {
-    c.rename("size", "scale");
-    c.rename("linked", "parent");
-    return Status();
-  });
-  must(readObject(*d.lib, h).status());
-  constexpr const char *kWant =
-      "io.versioned ch=[3,5] fields=[ parent:whole+ref p:whole q:whole r:whole ] users=1";
-  expect("X3e upgraded", state(*d.lib, h, target), kWant);
-  test_assert(d.objRaw(h).parent.cell().isNull());
-  const Bytes first = saved(*d.lib);
-  Loaded l(d, first);
-  expect("X3e saved and loaded", state(l.lib, l.byName("read"), l.byName("target")), kWant);
-  test_assert(l.obj("read").parent.cell().isNull());
-  test_assert(same(saved(l.lib), first));
+  const size_t at = state.find(" fields=[");
+  return at == std::string::npos ? state : state.substr(at);
+}
+
+/* X3e of the fifth review, and T7 of the sixth: an upgrade renames a field onto an own
+ * field's name (the pointer `linked` onto `parent`, the channel `extra` onto `flags` and
+ * `transformVersion`). Master's result: an entry of that name is kept, and the object's own
+ * value stays its default, through a save and a load, and a load by a build whose layout of
+ * the same version has one more channel (by name). The branch before the fifth review took
+ * the kept `parent` as the object's parent at the load; before the sixth, the other build
+ * gave the kept field to the own role and lost it. */
+void testRenamesOntoOwnNames()
+{
+  struct Case {
+    const char *from, *to, *want;
+  };
+  for (const Case c :
+       {Case{"linked", "parent",
+             "io.versioned ch=[3,5] fields=[ parent:whole+ref p:whole q:whole r:whole ] users=1"},
+        Case{"extra", "flags", nullptr}, Case{"extra", "transformVersion", nullptr}})
+  {
+    const std::string at = std::string("rename ") + c.from + " -> " + c.to;
+    const std::string from = c.from, to = c.to;
+    const auto fn = [from, to](uint32_t, ChannelEntries &e) {
+      e.rename("size", "scale");
+      e.rename(from.c_str(), to.c_str());
+      return Status();
+    };
+    IoDoc d;
+    const BlockHandle target = d.loose("target");
+    const BlockHandle h = versionedObject(d, target, 0);
+    addVersioned(d, 2, fn);
+    must(readObject(*d.lib, h).status());
+    const std::string upgraded = state(*d.lib, h, target);
+    if (c.want) {
+      expect((at + ", upgraded").c_str(), upgraded, c.want);
+    }
+    test_assert(upgraded.find(" " + to + ":") != std::string::npos);
+    test_assert(d.objRaw(h).parent.cell().isNull() && int(d.objRaw(h).flags) == 0);
+    const Bytes first = saved(*d.lib);
+    Loaded l(d, first);
+    expect((at + ", saved and loaded").c_str(),
+           state(l.lib, l.byName("read"), l.byName("target")), upgraded.c_str());
+    test_assert(l.obj("read").parent.cell().isNull() && int(l.obj("read").flags) == 0);
+    test_assert(same(saved(l.lib), first));
+    IoDoc o;
+    addVersioned(o, 2, fn, "more");
+    Loaded other(o, first);
+    expect((at + ", in a build with one more channel").c_str(),
+           keptPart(state(other.lib, other.byName("read"), other.byName("target"))),
+           keptPart(upgraded).c_str());
+    test_assert(other.obj("read").parent.cell().isNull() && int(other.obj("read").flags) == 0);
+  }
 }
 
 /* ---- copies, append, snapshot, delete and undo ---- */
@@ -638,7 +677,7 @@ int main()
   testTypeChangeBetweenBuilds();
   testUpgrades();
   testRenamedDefs();
-  testRenameOntoParent();
+  testRenamesOntoOwnNames();
   testCopies();
   return test_end();
 }

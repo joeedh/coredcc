@@ -238,10 +238,10 @@ Status LibraryFiller::read(Library &lib,
                            BlockHandle h,
                            const BlockTypeRegistry::Entry &type,
                            const BlockPayload &payload,
-                           uint64_t *budget)
+                           LibraryFiller *filler)
 {
   BlockReader in(lib, payload);
-  PayloadAccess::setBudget(in, budget);
+  PayloadAccess::setBudget(in, filler ? &filler->budget_ : nullptr);
   PayloadAccess::setSubject(in, PayloadKind::Block, type.id, type.info.payloadVersion);
   lib.beginNoCollect(); /* nothing keeps a half-made block */
   BlockProvider provider = type.provider.get();
@@ -295,7 +295,7 @@ bool LibraryFiller::fill(BlockHandle h)
     BlockPayload payload = std::exchange(b.placeholderData_, BlockPayload());
     lib_.setState(h, BlockState::Live);
     lib_.relations_.markDirty(h);
-    s = read(lib_, h, *lib_.types_.find(b.type_), payload, &budget_);
+    s = read(lib_, h, *lib_.types_.find(b.type_), payload, this);
     if (s.ok()) {
       b.placeholderType_ = string();
       b.sourceName_ = string();
