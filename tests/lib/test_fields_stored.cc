@@ -17,11 +17,10 @@ using namespace fields_test;
 
 namespace {
 
-/* One value per def, given back as it was set. `stored` says whether the read skips the
- * def's coercion. */
-class ValuesView final : public FieldView {
+/* One value per def, given back as it was set. It keeps FieldView's takesStored. */
+class ValuesView : public FieldView {
 public:
-  explicit ValuesView(int n, bool stored) : stored_(stored)
+  explicit ValuesView(int n)
   {
     values.resize(size_t(n));
   }
@@ -53,13 +52,16 @@ public:
   {
     values[i] = PropValue();
   }
+};
+
+/* The same, taking every field as stored. */
+class StoredView final : public ValuesView {
+public:
+  using ValuesView::ValuesView;
   bool takesStored(int) const override
   {
-    return stored_;
+    return true;
   }
-
-private:
-  bool stored_;
 };
 
 Vector<PropertyDef> rangedDefs()
@@ -97,14 +99,14 @@ static void test_takes_stored()
   FldWorld w;
   const FieldLayout layout = layoutOf(w.rt, rangedDefs());
   const double nan = std::bit_cast<double>(uint64_t(0x7ff8000000001234ull));
-  ValuesView out(3, false);
+  ValuesView out(3);
   out.values[0] = PropValue::ofFloat(nan);
   out.values[1] = PropValue::ofVec3(-1.0, std::numeric_limits<double>::infinity(), -0.0);
   out.values[2] = PropValue::ofEnum(2);
   const BlockPayload p = written(w, layout, out);
   {
     BlockReader reader(w.lib, p);
-    ValuesView in(3, true);
+    StoredView in(3);
     UnreadFields unread;
     reader.fields(layout, in, unread);
     test_assert(reader.finished().ok() && unread.empty() && in.sets == 3);
@@ -117,7 +119,7 @@ static void test_takes_stored()
   }
   {
     BlockReader reader(w.lib, p);
-    ValuesView in(3, false);
+    ValuesView in(3);
     UnreadFields unread;
     reader.fields(layout, in, unread);
     test_assert(reader.finished().ok() && unread.size() == 2 && in.sets == 1);
@@ -128,7 +130,7 @@ static void test_takes_stored()
   other[2] = PropertyDef::enumProp("mode").item("A", 1).item("C", 3);
   const FieldLayout renamed = layoutOf(w.rt, std::move(other));
   BlockReader reader(w.lib, p);
-  ValuesView in(3, true);
+  StoredView in(3);
   UnreadFields unread;
   reader.fields(renamed, in, unread);
   test_assert(reader.finished().ok() && in.values[2] == PropValue::ofString("B"));

@@ -58,6 +58,7 @@ coredcc_test(test_scene_queries SOURCES scene/test_scene_queries.cc DEPS coredcc
 coredcc_test(test_scene_rank SOURCES scene/test_scene_rank.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_io SOURCES scene/test_scene_io.cc DEPS coredcc_scene)
 coredcc_test(test_scene_formats SOURCES scene/test_scene_formats.cc DEPS coredcc_scene)
+coredcc_test(test_scene_object_layouts SOURCES scene/test_scene_object_layouts.cc DEPS coredcc_scene)
 coredcc_test(test_scene_overrides SOURCES scene/test_scene_overrides.cc DEPS coredcc_scene)
 coredcc_test(test_scene_locks SOURCES scene/test_scene_locks.cc DEPS coredcc_scene)
 coredcc_test(test_scene_drag SOURCES scene/test_scene_drag.cc DEPS coredcc_scene)

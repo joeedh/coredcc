@@ -27,6 +27,7 @@ coredcc_library(coredcc_scene
     object_changes.cc
     object_commands.cc
     object_io.cc
+    object_layouts.cc
     object_struct.cc
     outline.cc
     overrides.cc
