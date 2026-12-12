@@ -28,7 +28,7 @@ differs, its section "What was built differs from §4 here" lists it, and this d
 | `extern/litestl/io/record_value.h` | litestl's generic tree (`io::Value`) and `matchFields` |
 | `lib/payload_schema.h` | `PayloadSchema`: an immutable, shared record type and its bytes |
 | `lib/field_layout.h` | `FieldLayout`, `formerly()`, `FieldView` |
-| `lib/block_io.h` | `BlockWriter::fields`, `BlockReader::fields`, `BlockReader::fieldDefs` |
+| `lib/block_io.h` | `BlockWriter::fields`, `BlockReader::fields`, `BlockReader::fieldDefs`, `UnreadFields` |
 | `lib/field_map.h`, `lib/field_map/` | how a def maps onto a field type; the only code that names litestl field types |
 | `lib/block_fields.cc`, `lib/field_alias.cc` | `fields()` itself; former names |
 | `lib/payload_migrators.h`, `lib/payload_migrate.cc` | `PayloadMigrators` and the chain a read runs |
@@ -87,7 +87,8 @@ The bytes of each chunk and field are in [file-format.md](file-format.md); this 
 | Fields of a schema | `fields()` | `fields()` | once per file | a type with many blocks, or one that wants migrators or to be readable without its kit |
 
 - **Fields are the payload's only content.** A provider that writes `fields()` and also `bytes()`,
-  `ref()`, `entries()`, `bag()` or `setSchema()` gets Internal from the write. `in.fields` must be the
+  `ref()`, `entries()` or `bag()` gets Internal from the write, as does a schema set by hand
+  (`detail::PayloadAccess::setSchema`, which only lib/ and its tests use). `in.fields` must be the
   payload's only read: after another read, a second time, or followed by any read, it fails with
   Internal.
 - **`in.fields` reads both named entries and fields,** so a provider that moves from `bag()` to
@@ -108,10 +109,11 @@ static: the layout belongs to one Runtime, whose names a pointer's parts use).
 ```cpp
 Result<FieldLayout> made = FieldLayout::make(rt, "acme.Light", lightDefs());
 // serialize
-out.fields(layout, data->bag, data->refs, unread);   // was out.bag(data->bag, data->refs, unread)
+out.fields(layout, data->bag, data->refs, data->unread);   // was out.bag(data->bag, data->refs, unread)
 // deserialize and assign
-in.fields(layout, data->bag, data->refs, unread);    // was in.bag(...)
+in.fields(layout, data->bag, data->refs, data->unread);    // was in.bag(...)
 ```
+`data->unread` is an `UnreadFields` (below), where `bag()` kept a `Vector<BlockEntry>`.
 - **Raise the type's `payloadVersion`** when it moves. A build from before the move then sees a newer
   payload and keeps the block a placeholder, where its `in.bag` would refuse the payload anyway.
 - **The bag must hold the layout's defs, in order,** and the layout must be of the library's Runtime;
@@ -119,7 +121,8 @@ in.fields(layout, data->bag, data->refs, unread);    // was in.bag(...)
 - **A `FieldView`** stands in for a bag and its `BagRefs` when the provider keeps its values another way
   (C++ members, custom properties' slots): `count`, `isSet`, `stored`, `cells`, `set` and `unset` per
   field. `set` gets the value already coerced by the def, and returns false to send it to unread. `unset`
-  is called for a required pointer the payload holds as set to null.
+  is called for a required pointer the payload holds as set to null. `owner()`, for a view that keeps
+  its values in another block's data, returns null unless the view overrides it.
 - **`FieldLayout::make` refuses** (InvalidArgument, naming the def): a def that doesn't validate, a
   Collection, two defs of one name, a list of struct values without fields, Flags of more than 64 items,
   a type name litestl refuses, a def nested deeper than 12 levels, and a def whose data passes the 64 KiB
@@ -160,10 +163,13 @@ The same as for named entries ([values.md](values.md), "In files"):
   range, of another type, a pointer to another target), goes to `unread`. The provider keeps it, reports
   its references from `forEachRef`, and gives it back to `fields()`, which writes it as it was.
 - **An enum or flags item** is matched by its key.
-- **An unread field** is a `BlockEntry` of tag `kKeptFieldTag` (0xFF, `lib/block_io.h`): its `raw` is
-  the field's one-field type (a u32 length and its bytes) and then the value's bytes; its `refs` are its
-  rows; its value is Bool true, which marks it. A provider needs no other storage than the
-  `Vector<BlockEntry>` it keeps for named entries.
+- **Unread fields are an `UnreadFields`** (`lib/block_io.h`), which the provider keeps with its data and
+  hands back to `fields()`. It can be made empty, copied, moved and compared (`==`), and has `empty()`,
+  `size()`, `byteSize()`, read-only iteration over its `BlockEntry`s, and `forEachCell` for `forEachRef`.
+  Only lib/ adds to it, so no provider can make an entry that breaks the conventions below.
+  - Each is a `BlockEntry`. One kept whole has tag `kKeptFieldTag` (0xFF): its `raw` is the field's
+    one-field type (a u32 length and its bytes) and then the value's bytes; its `refs` are its rows; its
+    value is Bool true, which marks it.
   - An entry of named entries with tag 0xFF or 0xFE has no value, so it is kept as an entry of an unknown
     tag: no file can make an entry that a save takes for a kept field. A kept field damaged in memory fails
     the save with InvalidArgument, naming it.
@@ -173,6 +179,10 @@ The same as for named entries ([values.md](values.md), "In files"):
     field typed from its value. When no type fits (an item of a later tag, a list whose items differ in
     type) it is written under litestl's later-type tag 0xFE, holding the entry's tag and bytes; a reader
     offers it to the defs as an entry.
+- **Going back from `fields()` to `bag()` isn't supported.** `bag()` takes no `UnreadFields`. A provider
+  that copies the entries into `bag()`'s unread list anyway writes a kept field as an entry of tag 0xFF:
+  every build keeps it and writes it back, but no def is offered it again, not even the newer build's that
+  wrote it (`test_back_to_bag`).
 - **A name that appears twice** in a payload: a newer build changed a field's type, this build kept the
   newer value unread, and the user then set the field here. Both are written. A reader offers each field
   of the name to the def in the payload's order:
@@ -192,27 +202,40 @@ Four levels, cheapest first:
      with that layout then fails with Internal: check `status()` once after the calls.
    - A field inside a struct value can't be renamed this way: use a migrator.
 3. **Migrators** (`lib/payload_migrators.h`), per type and payload version, a Runtime extension:
-   `rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1, fn)` (or `Attachment`), in the
+   `rt.ext<PayloadMigrators>().add(PayloadKind::Block, "acme.Light", 1, fn)` (or `Attachment`), in the
    kit's registration function. A kit owns them as `block:acme.Light:1`.
    - **When they run:** in `in.fields`, when the library reads a payload older than the type's registered
      `payloadVersion`: a load, an append, `resolvePlaceholders`, `readPayload`, and a snapshot's `assign`.
      Each version's migrator runs once, in order. A reader made by hand runs none.
-   - **What `fn` gets:** the payload's fields as a struct value: the last field of each name that this
-     build reads as a value, under the name it was stored under. It may add, remove, rename and change
-     fields with `setField`, `removeField` and `renameField`, and makes no blocks. Not shown: a field of a
-     type this build can't read, an entry kept whole, a pointer set to null, a value nested 32 deep, and
-     the earlier fields of a name stored twice.
+   - **What `fn` gets depends on the file alone:** the payload's fields as a struct value, each read by
+     its own field type and the def its schema stores, as `readFields` reads them, never by the type's
+     current layout. So a migrator gives the same result after a later version drops, retypes or
+     renumbers a field it reads (`test_input_from_file_alone`). Per kind:
+     - Bool, Int, Float, String, Bytes: the value; an integer field is an Int whatever its width.
+     - Enum, Flags: the number the stored def's items give the stored keys, or the keys as a String
+       (`A`, `A|B`) where the stored def has no such item or there is no stored def.
+     - Vec2, Vec3, Vec4, Quat, Mat4: the components.
+     - Pointer: a pointer naming the block its row holds, or its runtime owner and key.
+     - List, struct value: its items or fields, each by these rules.
+     - A payload of named entries: each entry's value as stored.
+     - Not shown: a field of a type this build can't read, an entry kept whole, a pointer set to null, a
+       value nested 32 deep, and the earlier fields of a name stored twice.
+   - It may add, remove, rename and change fields with `fieldedit::setField`, `fieldedit::removeField` and
+     `fieldedit::renameField`, and makes no blocks.
    - **Its input is untrusted:** a file states its own payload version, so a migrator can meet fields it
      wasn't written for. It checks what it reads and returns an error, never assumes a shape.
    - **A field the chain didn't change reads exactly as without migration:** the same value, and, kept
      unread, the same bytes, field type and rows. A field the chain changed or added that no def takes is
      kept unread as its value; a save writes it with a type made from the value, and its references keep
      the kinds of its field's rows by position. So a migrator can move a pointer between fields.
-   - **A gap fails the read.** Once a type has any migrator, every version from a payload's own to the
-     registered one needs one, even one that returns ok and changes nothing; version 0 always is a gap.
-     The whole chain is checked before any migrator runs. A failed read (a gap, an error, a result that
-     isn't a struct value) leaves the block a placeholder, or the attachment opaque, with its payload as it
-     was and the error as its issue.
+   - **The chain starts at the payload's version, or at the lowest migrator when that is later.** A
+     payload older than the type's lowest migrator, version 0 included, enters the chain there, so the
+     lowest migrator reads every older payload too. A type that adds its first migrator at version 5
+     writes that migrator to take payloads of versions 0 to 5.
+   - **A gap above the lowest migrator fails the read.** Every version from there to the registered one
+     needs a migrator, even one that returns ok and changes nothing. The whole chain is checked before any
+     migrator runs. A failed read (a gap, an error, a result that isn't a struct value) leaves the block a
+     placeholder, or the attachment opaque, with its payload as it was and the error as its issue.
    - **`in.version()`** answers the registered version after a chain ran and the read succeeded, and the
      stored version otherwise, so a provider that fixes old values by hand can still tell old from new.
    - Migrators reach only payloads read with `in.fields`, of either shape. A provider that reads anything
@@ -221,10 +244,12 @@ Four levels, cheapest first:
    schema, and can be read without the kit (below).
 
 **A type that has migrators renames in a migrator,** at the version that renamed the field
-(`renameField`), never with `formerly()`. Former names apply after the whole chain, and a former name has
-no version, so a later migrator wouldn't see the field by its new name: if version 2 renamed `a` to `b` with
-`formerly("b", "a")` and version 3's migrator doubles `b`, a version 1 payload would end with `b`
-undoubled. `test_former_name_and_chain` pins this.
+(`fieldedit::renameField`), or in its lowest migrator when the rename came before it. `fields()` with a
+layout that has former names, for a type that has migrators, fails with FailedPrecondition, at any payload
+version: "fields: the block type 'T' has migrators and its layout has former names (...): rename the field
+in the migrator of the version that renamed it, with fieldedit::renameField, and drop formerly()". Former
+names would apply after the whole chain and have no version, so a later migrator wouldn't see the field by
+its new name (`test_former_names_with_migrators`).
 
 ## Definitions as data, and `meta`
 - **Each top-level field of a schema carries its def** in its `meta`: `defToValue` (`props/def_data.h`)
@@ -254,17 +279,22 @@ payload has a schema, its fields can be read with their names, kinds and defs:
   coerced by their def; the others are as stored), and `names` (target names the Runtime doesn't know).
   `attachmentFieldDefs` and `readAttachmentFields` do the same for an attachment, and
   `BlockReader::fieldDefs()` for the payload a provider is reading.
+  - **Joined by position:** `FieldValues::byField` has one `{value, typed}` per field of the schema, in
+    the order and of the length of `fieldDefs`' list, so `byField[i]` is the field `fieldDefs(...)[i]`
+    describes. A name stored twice has an entry at each place (`fields` keeps only the last); a field
+    `readFields` leaves out has an Undefined value.
   - Why a field has no def: NotFound for no meta (a schema from before F4, or a kept unread field);
-    InvalidArgument for meta that isn't a def or whose field type isn't the field's. `laterType` (a later
-    litestl type) and `namedEntry` (an entry kept whole) fields are left out of `readFields`.
+    InvalidArgument for meta that isn't a def or whose field type isn't the field's. `isLaterType` (a later
+    litestl type) and `isNamedEntry` (an entry kept whole) fields are left out of `fields`.
   - A pointer names the block its ref-table row holds. A name twice gives the last.
   - Unsupported for a payload of named entries; FailedPrecondition for a block with no payload.
   - None of them changes the block, the Library or the Runtime: a placeholder is written back byte for
     byte.
 - **TypeScript** (`bind/ts/library.ts`): `listPlaceholders(ctx)` gives the blocks whose type, or an
   attachment's, isn't registered, with the kit each needs (`{entries, truncated}`, the first 10,000);
-  `readFields(ctx, block, attachment?)` gives `{fields, typed}`; `fieldDefs(ctx, block, attachment?)` the
-  defs. A static Enum arrives as its number, a dynamic one as its key.
+  `readFields(ctx, block, attachment?)` gives `{fields, typed, byField}`; `fieldDefs(ctx, block,
+  attachment?)` the defs, which `byField` joins by index. A static Enum arrives as its number, a dynamic
+  one as its key.
 - **Then:** add the kit and call `resolvePlaceholders` to read the blocks for real.
 - The datapath doesn't reach a placeholder, and nothing edits one.
 
@@ -325,8 +355,7 @@ row says so.
 
 ## Known open points
 Each is in the task list's "Tracked, without a plan yet" ([implementation-tasklist.md](implementation-tasklist.md)):
-- An entry that `fields` didn't take from a payload of named entries is wrapped as a kept field, so a
-  provider that went back to `bag()` would find it nested. No test.
+- Going back from `fields()` to `bag()` hides a kept field from every def (above, "What a read forgives").
 - A migrated read's copies aren't charged to the load limit; a null pointer under a name no def has can't
   be renamed by a migrator.
 - A pointer target with no name is written to a schema by its id.
@@ -334,19 +363,18 @@ Each is in the task list's "Tracked, without a plan yet" ([implementation-taskli
 - `canRun` of the custom-property commands builds a definition set on every call.
 - `coredcc.Object` keeps named entries until the owner decides on F5's report.
 
-## Worked examples
-The snippets below aren't compiled. Each mirrors a provider in the tests, which is:
-`tests/lib/fields_fixture.h` (a provider that writes named entries, fields with a bag, or fields with a
-view, chosen per build), `test_fields.cc` (`test_entries_through_fields`), `test_fields_alias.cc`, and
-`test_fields_migrate.cc`. Compiling them from this file would need a test that parses Markdown, which
-wasn't judged worth it.
+## Walkthroughs
+Each walkthrough is a test in `tests/lib/test_schema_walkthroughs.cc`, named after it. The test saves a file
+with one build of a type and loads it into the next, so the snippets below show only the provider's side.
+They aren't compiled from this file.
 
-**A provider moving from `bag()` to `fields()`.**
+**1. Moving a provider from `bag()` to `fields()`** (`test_bag_to_fields`). Keep the bag, swap the calls,
+and raise the type's `payloadVersion` (here from 1 to 2). `in.fields` reads the old named entries too.
 ```cpp
 struct Light {
   PropertyBag bag;
   BagRefs refs{RefKind::OptStrong};
-  Vector<BlockEntry> unread;   // fields a newer build wrote; kept and written back
+  UnreadFields unread;         // fields this build doesn't take; written back as they were
 };
 
 struct LightProvider {
@@ -355,7 +383,7 @@ struct LightProvider {
   Status serialize(const Datablock &b, BlockWriter &out) const
   {
     const Light *l = static_cast<const Light *>(b.clientData());
-    out.fields(layout, l->bag, l->refs, {l->unread.data(), size_t(l->unread.size())});
+    out.fields(layout, l->bag, l->refs, l->unread);
     return Status();           // the writer's failure, if any, is the save's
   }
   Status deserialize(const Datablock &, BlockReader &in)
@@ -366,13 +394,21 @@ struct LightProvider {
     in.fields(layout, l->bag, l->refs, l->unread);   // reads named entries too
     return Status();
   }
-  // forEachRef reports l->refs and every cell of l->unread; assign reads into a fresh Light the same
-  // way, checks in.finished(), and moves it in.
+  void forEachRef(const Datablock &b, RefVisitor &v) const
+  {
+    Light *l = static_cast<Light *>(b.clientData());
+    l->refs.forEachRef(v);
+    l->unread.forEachCell([&](RefCell &c) { v.visit(c); });
+  }
+  // assign reads into a fresh Light the same way, checks in.finished(), and moves it in.
 };
-// Register the type with payloadVersion raised from 1 to 2.
 ```
 
-**A rename, in a type without migrators.** Version 3 calls `rough` `roughness`:
+**2. Adding a field** (`test_adding_a_field`). Add the def to the layout; no version change or migrator is
+needed. A file without the field reads it at its default.
+
+**3. Renaming a field, in a type without migrators** (`test_rename_without_migrators`). Version 2 calls
+`rough` `roughness`:
 ```cpp
 Result<FieldLayout> made = FieldLayout::make(rt, kLight, lightDefs());   // has "roughness"
 CDCC_TRY(made.status());
@@ -381,10 +417,68 @@ layout.formerly("roughness", "rough");
 CDCC_TRY(layout.status());     // a refused former name would fail every fields() call
 ```
 
-**The same rename, in a type that has migrators.** Register it at the version that renamed the field:
+**4. The same rename, in a type that has migrators** (`test_rename_with_migrators`). Register a migrator at
+the version that renamed the field, and give the layout no former names:
 ```cpp
-rt.ext<PayloadMigrators>().add(TypeNameKind::Block, kLight, 2,
+rt.ext<PayloadMigrators>().add(PayloadKind::Block, kLight, 1,
     [](PropValue &fields, const Library &) {
-      return renameField(fields, "rough", "roughness");   // nothing changes when there is no `rough`
+      return fieldedit::renameField(fields, "rough", "roughness");   // nothing changes without `rough`
     });
 ```
+
+**5. Changing a field's type** (`test_changing_a_type`), here `count` from Int to String.
+- Without a migrator, the def doesn't take the old Int: the field stays unread, and a save writes it back,
+  so a build of the old version still reads 3.
+- With a migrator, the value is converted. The migrator checks the shape it is given, since its input is
+  the file's:
+```cpp
+[](PropValue &fields, const Library &) {
+  const std::optional<PropValue> c = fields.field("count");
+  if (!c) {
+    return Status();
+  }
+  const std::optional<int64_t> n = c->tryInt();
+  if (!n) {
+    return Status::error(StatusCode::InvalidArgument, "count isn't an Int");
+  }
+  return fieldedit::setField(fields, "count", PropValue::ofString(std::to_string(*n).c_str()));
+}
+```
+
+**6. Splitting a field** (`test_splitting_a_field`). Version 1's Vec2 `size` becomes `width` and `height`:
+```cpp
+[](PropValue &fields, const Library &) {
+  const std::optional<PropValue> s = fields.field("size");
+  if (!s) {
+    return Status();
+  }
+  if (s->type() != PropValue::Type::Vec2) {
+    return Status::error(StatusCode::InvalidArgument, "size isn't a Vec2");
+  }
+  CDCC_TRY(fieldedit::setField(fields, "width", PropValue::ofFloat(s->component(0))));
+  CDCC_TRY(fieldedit::setField(fields, "height", PropValue::ofFloat(s->component(1))));
+  return fieldedit::removeField(fields, "size");
+}
+```
+
+**7. A host listing a placeholder's fields** (`test_listing_a_placeholder`). A build without the type
+lists each field's name, kind and value, joining `fieldDefs` and `readFields` by position:
+```cpp
+lib.forEach([&](BlockHandle h, const Datablock &b) {
+  if (b.state() != BlockState::Placeholder || b.placeholderReason() != PlaceholderReason::MissingType) {
+    return;
+  }
+  Result<Vector<FieldDefInfo>> defs = fieldDefs(lib, h);
+  Result<FieldValues> values = readFields(lib, h);
+  if (!defs.ok() || !values.ok()) {
+    return;                    // named entries, or no payload: nothing to list
+  }
+  for (int i = 0; i < int(defs->size()); i++) {
+    const FieldDefInfo &d = (*defs)[i];
+    const FieldValues::Field &v = values->byField[i];   // the same field as d
+    show(d.name, d.def ? propKindName(d.def->kind()) : "?", v.value);   // Undefined: not set
+  }
+});
+```
+In TypeScript, `listPlaceholders(ctx)` gives the blocks, and `readFields(ctx, block).byField[i]` joins
+`fieldDefs(ctx, block)[i]` the same way.

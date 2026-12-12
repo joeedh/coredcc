@@ -17,7 +17,6 @@
  * the migrators from the payload's version up to the type's registered one, in order,
  * then gives the result to the provider's bag or view. docs/schemas.md ("Renames and
  * migrators") says what a migrator sees and what it may do; below, per kind, too.
-
  */
 
 #include "coredcc/base/status.h"

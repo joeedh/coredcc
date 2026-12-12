@@ -91,12 +91,14 @@ coredcc adds one global of its own, in N-API addons only:
     still reads the named entries the type wrote before. Fields are then the payload's only content.
   - **A renamed field:** a type without migrators calls `layout.formerly("roughness", "rough")` after
     `FieldLayout::make` and checks `layout.status()`. A type that has migrators renames in the migrator of
-    the version that renamed the field (`renameField`): former names apply only after the whole chain.
+    the version that renamed the field (`fieldedit::renameField`); `fields()` refuses a layout with former
+    names for a type that has migrators (FailedPrecondition).
   - **Changes a rename can't say** (a split field, a new unit, a field inside a struct value) go in a
     migrator, one per older version, registered with
-    `rt.ext<PayloadMigrators>().add(TypeNameKind::Block, "acme.Light", 1, fn)` in the kit's registration
-    function. Its input is untrusted. Once a type has one, every older version it should still read needs
-    one, even one that changes nothing.
+    `rt.ext<PayloadMigrators>().add(PayloadKind::Block, "acme.Light", 1, fn)` in the kit's registration
+    function. Its input is untrusted, and read from the file alone. Once a type has one, every version from
+    its lowest migrator up needs one, even one that changes nothing; older payloads enter at the lowest.
+  - **Unread fields** are an `UnreadFields`, which the provider keeps and gives back to `out.fields`.
 - A load isn't undoable and needs a library without records: clear the history first.
   `resolvePlaceholders` isn't undoable either: clear the history before it too.
 - `appendLibrary` adds a file's blocks to a library that has some, with new ids. `appendUndo` is the

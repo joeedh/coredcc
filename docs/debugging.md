@@ -730,8 +730,10 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
     know, or nested past 12 levels. The message says which part. "isn't of the field's type": the def
     maps to another field type than the field has (a damaged or hand-made schema, or a pointer whose
     def names another target than its `type` meta).
-  - `laterType`: the field's type is a later build's; its value is skipped, never guessed.
-  - `namedEntry`: the field holds a named entry kept whole (tag 0xFE); its value is skipped too.
+  - `isLaterType`: the field's type is a later build's; its value is skipped, never guessed.
+  - `isNamedEntry`: the field holds a named entry kept whole (tag 0xFE); its value is skipped too.
+  - To see a field's value beside its def, use `FieldValues::byField[i]` with `fieldDefs(...)[i]`: the two
+    are joined by position, and a name stored twice has an entry at each place.
 - **How to check:** `defValueFromBytes` on the field's `meta()` gives the data as a value; print it
   with `toString()` and compare with the table in `props/def_data.h`.
 
@@ -798,9 +800,9 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   the issue "fields: the block type 'T' has no migrator from version N, so its payload of version M can't be
   read as version V". It loaded before the type registered migrators.
 - **Cause:** once a type has any `PayloadMigrators` entry, `in.fields` needs one for every version from the
-  payload's to the registered one, and checks the whole chain before it runs any. A provider that raised
-  `payloadVersion` without a migrator for the step (the move from `bag` to `fields`, say), and later added
-  one for a later step, has a gap. Version 0 always is one: no migrator starts there.
+  lowest migrator to the registered one, and checks the whole chain before it runs any. A payload older
+  than the lowest migrator (version 0 too) enters the chain at the lowest one, so only a missing version
+  above it is a gap: a type with migrators for 1 and 3 but not 2, say.
 - **Fix:** register a migrator for each missing version, one that returns ok if the step changed nothing a
   migrator sees. A kit registers them with its types.
 - **How to spot it next time:** `rt.ext<PayloadMigrators>().find(kind, type, v)` for each v from the
@@ -814,9 +816,23 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   stored twice. Those are read as without migration. Former names (`FieldLayout::formerly`) apply after
   the whole chain, so a migrator sees `rough`, not `roughness`, even one of a version after the rename.
 - **Fix:** match the stored name. A type that has migrators renames fields in the migrator of the version
-  that renamed them (`renameField`), not with `formerly()`.
+  that renamed them (`fieldedit::renameField`). With `formerly()` as well, `fields()` fails with
+  FailedPrecondition.
 - **How to spot it next time:** `writePayload` the block in the old build and list its schema's field names;
   a hand-made reader with `PayloadAccess::setSubject` runs the chain in a test.
+
+### A read fails with "has migrators and its layout has former names"
+- **Symptom:** every read of a type fails with FailedPrecondition, and its blocks stay placeholders.
+- **Cause:** the type has migrators and its `FieldLayout` has `formerly()` names. Former names would apply
+  after the chain, where no migrator sees them, so `fields()` refuses the two together.
+- **Fix:** drop `formerly()` and rename in the migrator of the version that renamed the field, with
+  `fieldedit::renameField`; or, when the first migrator came after the rename, in the lowest one.
+
+### A migrator gives another result after a later version changed the type's defs
+- **Not a bug, since the feature review:** a migrator's input is read from the file alone, by the field
+  types and defs the file stores, never by the type's current layout. If a migrator's result changes with
+  the layout, check that it doesn't read `Library` state that changed too. `test_input_from_file_alone`
+  pins this for dropped, retyped and renumbered fields.
 
 ### After a chain, a value is wrong but the same file reads right without migrators
 - **Symptom:** a field the migrators don't touch has another value, type or reference kind after a migrated

@@ -23,7 +23,6 @@
  *   KITS  not critical: u8 layout (0), u32 count, then sections, kinds ascending: u8 kind,
  *         u32 length, body. Kinds 0 and 1 list block and attachment types by kit; a later
  *         kind is kept and written back (lib/io/kits.h).
-
  *
  *   rows: u32 count, then rows; a row: u8 kind, client, u64 hi, u64 lo
  *   client, type, source, namespace: u32, 0 for none, else an index into NAME plus 1

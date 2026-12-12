@@ -1,8 +1,8 @@
 # Custom properties
 
 Properties a user or a script defines on one block, at run time: `objects["Cube"].custom["radius"].value`.
-The design is §4.8 and §4.9 of [the A5 plan](plans/2026-12-11-a5-schemas-and-custom-props.md). The code is
-`source/coredcc/scene/custom_properties.h` (public) and `source/coredcc/scene/custom/` (inside).
+The design is §4.8 and §4.9 of [the A5 plan](plans/2026-12-11-a5-schemas-and-custom-props.md). The API is
+`source/coredcc/scene/custom_properties.h`; this document describes behaviour, not the code behind it.
 
 The attachment is saved with its block, so custom properties survive a save and a load ("In files"
 below). How payloads of fields work in general is [schemas.md](schemas.md).
@@ -42,8 +42,10 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
     to the same name is refused.
   - A default outside the hard range (`hardMax=1 default="5"`, or a component or list item past it) is refused,
     not clamped.
-- **From C++:** `CustomProperties::add(lib, block, def)`, `remove`, `rename`, and readers (`count`, `def`,
-  `find`, `stored`). They aren't undoable. Use them only on a block for which the history holds no steps (a
+- **From C++:** `CustomProperties::add(lib, block, def)`, `remove`, `rename`, and readers (`propertyCount`,
+  `def`, `find`, `stored`). `def` and `find` return a `std::shared_ptr<const PropertyDef>` that shares the
+  block's set of definitions, so the definition stays valid after the property is removed or the block
+  changes. The calls aren't undoable. Use them only on a block for which the history holds no steps (a
   library whose history is clear, as when a host sets blocks up). Otherwise a later undo or redo of such a
   step fails when it acts, because it finds definitions it wasn't made for: it reports a sticky error and
   leaves the block as it was, after the record's earlier steps have already run.
@@ -65,10 +67,10 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 
 ## Memory and sharing
 
-- Blocks with equal definitions share one unchanging set (`DefSets`, a Runtime extension, with weak
-  pointers). A set goes when no block and no undo step holds it.
-- A set owns its `FieldLayout` (`lib/field_layout.h`), so its payload schema too. Blocks that share a set
-  share the schema, and a save writes it once.
+- Blocks with equal definitions share one unchanging set of definitions, which the Runtime finds by
+  content. A set goes when no block, no undo step and no `def()` or `find()` result holds it.
+- A set owns its `FieldLayout`, so its payload schema too. Blocks that share a set share the schema, and a
+  save writes it once.
 - Per block: the attachment (a pointer to the set, one slot of 56 bytes per property, a pointer to the
   fields kept unread, and two to the cells of pointers and the kept views of lists, null without
   pointers). One with 5 scalar properties is 400 bytes by `byteSize`, and 496 as the allocator sees it
@@ -84,12 +86,12 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 
 ## In files
 
-- **Format.** The payload is fields of the set's schema, written by `BlockWriter::fields` through a
-  `FieldView` over the slots (`scene/custom/io.cc`). The payload version is 1; no migrator is registered. The
-  type is core, so a file has no KITS entry for it.
+- **Format.** The payload is fields of the set's schema ([file-format.md](file-format.md) has the bytes),
+  one field per property, whose meta is the definition as def data. The payload version is 1; no migrator
+  is registered. The type is core, so a file has no KITS entry for it.
 - **A save** writes each distinct set's schema once. Two sets that differ only in a UI name are two schemas.
-- **A load** takes the definitions from the schema's meta (`BlockReader::fieldDefs`) once per schema, through
-  a weak cache keyed by the schema, then finds the equal set or makes it. Blocks of one schema share a set.
+- **A load** reads the definitions from the schema's meta once per schema, then finds the equal set or makes
+  it. Blocks of one schema share a set.
 - **Fields this build can't take** are kept unread, beside the properties it reads, and written back as read:
   - meta that is missing, malformed, or names a kind custom properties don't offer (a struct value, a
     list of lists or of enums);
@@ -118,22 +120,22 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 - **A build before U2** registered the type Transient. It keeps the attachment of a newer file opaque with
   the issue "isn't read from files", refuses to edit it, and writes it back unchanged.
 - **The load's limit** is charged, for a schema met the first time, the definitions its read makes, and
-  for a new set what the set holds (`DefSets::setCost`); and each block its slots. A load is linear in the
+  for a new set what the set holds; and each block its slots. A load is linear in the
   fields: a layout of 16 definitions or more finds names by a sorted hash index.
 
 ## Pointers
 
 - **Two kinds.** `coredcc.CustomPointer` holds one pointer; `coredcc.CustomPointerList` a list of them. The
-  definition names its target struct (`custom::pointerTarget`). A pointer is always Optional and has no
+  definition names its target struct (`target`). A pointer is always Optional and has no
   default; a list of them reads `[]` unset.
-- **Each pointer is a reference the Library knows of:** a cell (`RefCells`, `lib/ref_cells.h`), kept beside
-  the slots (`Data::cells`), so the attachment of scalar properties doesn't grow. The cell is the truth for
+- **Each pointer is a reference the Library knows of:** a reference cell kept beside the property values,
+  so the attachment of scalar properties doesn't grow. The cell is the truth for
   which block is named: remapping, unlinking and undo write it. A single pointer's slot value stays
   Undefined; its one cell is all there is.
 - **Two views.** `value` reads the live view: a pointer to a block that isn't Live, or that isn't of the
   target struct (a file can name one), reads null (an absent item in a list). The stored view
   (`CustomProperties::stored`, `getStoredValue`) keeps every link, and a file writes it.
-- **A list's live view is kept** (`Data::liveViews`) until the Library's epoch moves or the slot is
+- **A list's live view is kept** until the Library's epoch moves or the property is
   written, so a read of `xs[0]` or `xs.length` doesn't check all 100,000 items each time (0.8 us against
   6.3 ms). The first read after any change to the Library's blocks or references makes it again, in
   O(items). A target that reads absent keeps its place: `length` counts it.

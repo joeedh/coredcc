@@ -14,7 +14,6 @@
   and migrators, defs as data, reading a block without its kit, and which builds read which files.
 - [The library file format](file-format.md): a library file byte for byte, from the header to def data, with
   a hex dump of a small file that a test keeps current.
-
 - [Custom properties](custom-properties.md): properties defined per block at run time, `custom["x"].value`,
   their commands, undo and files, and pointers to blocks and lists of them.
 - [Script hosts](script-hosts.md): the rules for a TS host: Node and NW.js, `openDocument`, watching paths, a
