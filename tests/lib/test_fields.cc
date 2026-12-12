@@ -640,7 +640,7 @@ static void test_retargeted()
     test_assert(r.load(w.save(), &report).ok() && report.issues.total == 0);
     const BlockHandle rh = r.lib.find(w.id(h));
     test_assert(rh && r.isSet(rh, "p") == (target == kLight));
-    test_assert(r.f(rh).unread.size() == (target == kLight ? 0u : 1u));
+    test_assert(r.f(rh).unread.size() == (target == kLight ? 0 : 1));
     if (target == kLight) {
       test_assert(r.get(rh, "p") == PropValue::ofPointer(light));
     }
