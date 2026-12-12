@@ -14,39 +14,63 @@ void KitsWriter::note(FileTypeKind kind, std::string_view type)
   if (type.empty() || !kitOfType(lib_, kind, type, need)) {
     return;
   }
-  Kit &k = kits_[need.kit.c_str()];
+  Kit &k = kits_[uint8_t(kind)][need.kit.c_str()];
   k.version = std::max(k.version, need.version);
-  k.types.emplace(uint8_t(kind), std::string(type));
+  k.types.emplace(type);
+}
+
+bool KitsWriter::empty() const
+{
+  return kits_.empty() && lib_.fileKits().keptSections().empty();
 }
 
 void KitsWriter::write(BytesWriter &out) const
 {
-  out.u32(uint32_t(kits_.size()));
-  for (const auto &[id, kit] : kits_) {
-    out.str(id);
-    out.u32(kit.version);
-    out.u32(uint32_t(kit.types.size()));
-    for (const auto &[kind, name] : kit.types) {
-      out.u8(kind);
-      out.str(name);
+  /* The kinds this build writes, then the kept ones, which are all of other kinds. */
+  const std::span<const FileKits::Section> kept = lib_.fileKits().keptSections();
+  out.u8(kKitsLayout);
+  out.u32(uint32_t(kits_.size() + kept.size()));
+  for (const auto &[kind, kits] : kits_) {
+    out.u8(kind);
+    const size_t section = out.beginSection();
+    out.u32(uint32_t(kits.size()));
+    for (const auto &[id, kit] : kits) {
+      out.str(id);
+      out.u32(kit.version);
+      out.u32(uint32_t(kit.types.size()));
+      for (const std::string &name : kit.types) {
+        out.str(name);
+      }
     }
+    out.endSection(section);
+  }
+  for (const FileKits::Section &s : kept) {
+    out.u8(s.kind);
+    out.blob(std::span<const uint8_t>(s.bytes.data(), size_t(s.bytes.size())));
   }
 }
 
 uint64_t KitsWriter::loadCost() const
 {
   uint64_t types = 0;
-  for (const auto &entry : kits_) {
-    types += entry.second.types.size();
+  for (const auto &[kind, kits] : kits_) {
+    for (const auto &entry : kits) {
+      types += entry.second.types.size();
+    }
   }
-  return types * kKitTypeCost;
+  return types * kKitTypeCost + uint64_t(lib_.fileKits().keptSections().size()) * kKitSectionCost;
 }
 
-Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out)
+namespace {
+
+Status damaged(const char *what)
 {
-  const auto damaged = [](const char *what) {
-    return Status::error(StatusCode::InvalidArgument, what);
-  };
+  return Status::error(StatusCode::InvalidArgument, what);
+}
+
+/* A section of a kind this build knows. */
+Status readTypes(BytesReader &in, FileTypeKind kind, Budget &budget, Vector<ParsedKitType> &out)
+{
   const uint32_t kits = in.count(kKitBytes);
   std::string_view lastKit;
   for (uint32_t k = 0; k < kits && in.ok(); k++) {
@@ -63,33 +87,65 @@ Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out)
     if (!budget.take(uint64_t(types) * kKitTypeCost)) {
       return Status::error(StatusCode::OutOfRange, "more kit entries than the load allows");
     }
-    std::pair<uint8_t, std::string_view> last;
+    std::string_view last;
     for (uint32_t t = 0; t < types && in.ok(); t++) {
-      const uint8_t kind = in.u8();
       const std::string_view name = in.str();
       if (!in.ok()) {
         break;
       }
-      if (kind > uint8_t(FileTypeKind::Attachment)) {
-        return damaged("a kind of type this build doesn't know");
-      }
-      const std::pair<uint8_t, std::string_view> key(kind, name);
-      if (name.empty() || (t > 0 && key <= last)) {
+      if (name.empty() || (t > 0 && name <= last)) {
         return damaged("types out of order, repeated, or without a name");
       }
-      last = key;
-      out.append(ParsedKitType{id, version, FileTypeKind(kind), name});
+      last = name;
+      out.append(ParsedKitType{id, version, kind, name});
     }
+  }
+  CDCC_TRY(in.status());
+  return in.atEnd() ? Status() : damaged("bytes after a section's kits");
+}
+
+} // namespace
+
+Status readKits(BytesReader &in, Budget &budget, Vector<ParsedKitType> &out, Vector<ParsedKitSection> &kept)
+{
+  const uint8_t layout = in.u8();
+  if (in.ok() && layout != kKitsLayout) {
+    return damaged("a layout this build doesn't know (one from before sections, or a later one)");
+  }
+  const uint32_t sections = in.count(kKitSectionBytes);
+  int lastKind = -1;
+  for (uint32_t s = 0; s < sections && in.ok(); s++) {
+    const uint8_t kind = in.u8();
+    const std::span<const uint8_t> body = in.blob(); /* fails a length past the chunk */
+    if (!in.ok()) {
+      break;
+    }
+    if (int(kind) <= lastKind) {
+      return damaged("sections out of order or twice");
+    }
+    lastKind = kind;
+    if (kind > uint8_t(FileTypeKind::Attachment)) {
+      if (!budget.take(kKitSectionCost)) {
+        return Status::error(StatusCode::OutOfRange, "more kit entries than the load allows");
+      }
+      kept.append(ParsedKitSection{kind, body});
+      continue;
+    }
+    BytesReader section(body);
+    CDCC_TRY(readTypes(section, FileTypeKind(kind), budget, out));
   }
   return in.status();
 }
 
-void applyKits(Library &lib, const Vector<ParsedKitType> &kits)
+void applyKits(Library &lib, const Vector<ParsedKitType> &kits, const Vector<ParsedKitSection> &kept)
 {
   for (const ParsedKitType &k : kits) {
     const TypeNameKind kind =
         k.kind == FileTypeKind::Block ? TypeNameKind::Block : TypeNameKind::Attachment;
     lib.fileKits().note(k.kind, canonicalTypeName(lib.runtime(), kind, k.type), k.kit, k.version);
+  }
+  for (const ParsedKitSection &s : kept) {
+    lib.fileKits().keepSection(s.kind, s.bytes);
   }
 }
 

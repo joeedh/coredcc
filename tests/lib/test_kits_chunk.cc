@@ -8,6 +8,8 @@
 #include "kit_fields_fixture.h"
 
 #include <cstring>
+#include <set>
+#include <tuple>
 
 test_init;
 
@@ -26,16 +28,62 @@ Bytes savedWithKit()
   return w.save();
 }
 
-Bytes kitsBody(std::initializer_list<std::tuple<const char *, uint32_t, uint8_t, const char *>> rows)
+/* KITS of sections given whole: the layout byte, the count, each kind and its body. */
+Bytes kitsOf(std::initializer_list<std::pair<uint8_t, Bytes>> sections, uint8_t layout = kKitsLayout)
 {
   BytesWriter w;
-  w.u32(uint32_t(rows.size()));
-  for (const auto &[kit, version, kind, type] : rows) {
-    w.str(kit);
-    w.u32(version);
-    w.u32(1);
+  w.u8(layout);
+  w.u32(uint32_t(sections.size()));
+  for (const auto &[kind, body] : sections) {
     w.u8(kind);
-    w.str(type);
+    w.blob(view(body));
+  }
+  return w.take();
+}
+
+/* KITS with a section per kind (ascending), each row a kit of one type, in the order given
+ * within its kind. */
+Bytes kitsBody(std::initializer_list<std::tuple<const char *, uint32_t, uint8_t, const char *>> rows)
+{
+  std::set<uint8_t> kinds;
+  for (const auto &row : rows) {
+    kinds.insert(std::get<2>(row));
+  }
+  BytesWriter w;
+  w.u8(kKitsLayout);
+  w.u32(uint32_t(kinds.size()));
+  for (uint8_t kind : kinds) {
+    w.u8(kind);
+    const size_t s = w.beginSection();
+    uint32_t n = 0;
+    for (const auto &row : rows) {
+      n += std::get<2>(row) == kind ? 1 : 0;
+    }
+    w.u32(n);
+    for (const auto &[kit, version, k, type] : rows) {
+      if (k == kind) {
+        w.str(kit);
+        w.u32(version);
+        w.u32(1);
+        w.str(type);
+      }
+    }
+    w.endSection(s);
+  }
+  return w.take();
+}
+
+/* One kit's section: the kit, its version, and its types as given. */
+Bytes kitSection(const char *kit, uint32_t version, std::initializer_list<const char *> types,
+                 uint32_t count = UINT32_MAX)
+{
+  BytesWriter w;
+  w.u32(1);
+  w.str(kit);
+  w.u32(version);
+  w.u32(count == UINT32_MAX ? uint32_t(types.size()) : count);
+  for (const char *t : types) {
+    w.str(t);
   }
   return w.take();
 }
@@ -68,7 +116,9 @@ void test_written()
   BytesReader in(view(k->bytes));
   Budget budget{1 << 20};
   Vector<ParsedKitType> kits;
-  test_assert(readKits(in, budget, kits).ok() && in.atEnd());
+  Vector<ParsedKitSection> kept;
+  test_assert(readKits(in, budget, kits, kept).ok() && in.atEnd() && kept.size() == 0);
+  test_assert(k->bytes[0] == kKitsLayout);
   test_assert(kits.size() == 1 && kits[0].kit == "acme" && kits[0].version == kAcmeVersion &&
               kits[0].kind == FileTypeKind::Block && kits[0].type == "test.Fld");
 
@@ -129,7 +179,8 @@ void test_damaged()
   /* Entries that can't be: each an issue. */
   const Bytes bad[] = {
       kitsBody({{"", 1, 0, "test.Fld"}}),
-      kitsBody({{"acme", 1, 2, "test.Fld"}}),
+      kitsOf({{0, kitSection("acme", 1, {"test.Fld"})}, {0, kitSection("b", 1, {"test.Doc"})}}),
+      kitsOf({{1, kitSection("acme", 1, {"test.Note"})}, {0, kitSection("b", 1, {"test.Fld"})}}),
       kitsBody({{"acme", 1, 0, ""}}),
       kitsBody({{"b", 1, 0, "test.Fld"}, {"a", 1, 0, "test.Doc"}}),
       kitsBody({{"a", 1, 0, "test.Fld"}, {"a", 1, 0, "test.Doc"}}),
@@ -139,26 +190,19 @@ void test_damaged()
     test_assert(l.ok && !l.noted && has(l.issues, "KITS:"));
   }
   /* A type twice in one kit, and out of order. */
-  BytesWriter twice;
-  twice.u32(1);
-  twice.str("acme");
-  twice.u32(1);
-  twice.u32(2);
-  twice.u8(0);
-  twice.str("test.Fld");
-  twice.u8(0);
-  twice.str("test.Fld");
-  test_assert(!loadWithout(withBody(twice.take())).noted);
-  /* Counts that lie: more kits, or types, than the bytes hold. */
+  test_assert(!loadWithout(withBody(kitsOf({{0, kitSection("acme", 1, {"test.Fld", "test.Fld"})}}))).noted);
+  test_assert(!loadWithout(withBody(kitsOf({{0, kitSection("acme", 1, {"test.Fld", "test.Doc"})}}))).noted);
+  /* Counts that lie: more sections, kits, or types, than the bytes hold. */
   BytesWriter lies;
+  lies.u8(kKitsLayout);
   lies.u32(0x7fffffff);
   test_assert(has(loadWithout(withBody(lies.take())).issues, "KITS:"));
-  BytesWriter typesLie;
-  typesLie.u32(1);
-  typesLie.str("acme");
-  typesLie.u32(1);
-  typesLie.u32(0x7fffffff);
-  test_assert(has(loadWithout(withBody(typesLie.take())).issues, "KITS:"));
+  test_assert(has(loadWithout(withBody(kitsOf({{0, kitSection("acme", 1, {"test.Fld"}, 0x7fffffff)}}))).issues,
+                  "KITS:"));
+  /* Bytes after a section's kits, inside its length. */
+  Bytes trailing = kitSection("acme", 1, {"test.Fld"});
+  trailing.append(0);
+  test_assert(has(loadWithout(withBody(kitsOf({{0, trailing}}))).issues, "KITS:"));
   /* Bytes after the body. */
   Bytes extra = body;
   extra.append(0);
@@ -205,12 +249,13 @@ void test_kept_through_a_save()
   BytesReader in(view(k->bytes));
   Budget budget{1 << 20};
   Vector<ParsedKitType> kits;
-  test_assert(readKits(in, budget, kits).ok() && kits.size() == 1 && kits[0].version == kAcmeVersion);
+  Vector<ParsedKitSection> kept;
+  test_assert(readKits(in, budget, kits, kept).ok() && kits.size() == 1 && kits[0].version == kAcmeVersion);
   /* A budget too small for the entries. */
   BytesReader in2(view(k->bytes));
   Budget tiny{8};
   Vector<ParsedKitType> none;
-  test_assert(readKits(in2, tiny, none).code() == StatusCode::OutOfRange);
+  test_assert(readKits(in2, tiny, none, kept).code() == StatusCode::OutOfRange);
 }
 
 
@@ -251,18 +296,8 @@ Bytes withKits(const Bytes &file, Bytes body, uint32_t flags = 0, uint64_t raw =
 
 Bytes evilKits()
 {
-  BytesWriter w;
-  w.u32(1);
-  w.str("evil");
-  w.u32(9);
-  w.u32(3);
-  w.u8(0);
-  w.str("test.Doc"); /* core's */
-  w.u8(0);
-  w.str("test.Fld"); /* nobody's here */
-  w.u8(1);
-  w.str("test.Note"); /* the host's */
-  return w.take();
+  /* test.Doc is core's, test.Fld nobody's here, test.Note the host's. */
+  return kitsOf({{0, kitSection("evil", 9, {"test.Doc", "test.Fld"})}, {1, kitSection("evil", 9, {"test.Note"})}});
 }
 
 /* A file can't say which kit a type comes from when the Runtime registers it, by core, by
@@ -346,12 +381,10 @@ Bytes bigKits()
   for (int i = 0; i < 80; i++) {
     char name[32];
     snprintf(name, sizeof(name), "acme.Type%02d", i);
-    w.u8(0);
     w.str(name);
   }
-  w.u8(0);
   w.str("test.Fld");
-  return w.take();
+  return kitsOf({{0, w.take()}});
 }
 
 /* Damage to a compressed KITS, in its chunk header or its body, is an issue: the file
@@ -390,8 +423,94 @@ void test_damaged_compressed()
   }
 }
 
-} // namespace
+/* A section of a kind this build doesn't know (a later build's node types, say) is kept
+ * unread and written back unchanged, whether the kit is loaded or not; its bytes aren't
+ * looked at, so any bytes inside it are fine. */
+void test_later_kind_kept()
+{
+  const Bytes known = kitSection("acme", kAcmeVersion, {"test.Fld"});
+  const Bytes later = {0xff, 0x00, 0x13, 0x37}; /* not a kit list: never read */
+  const Bytes empty;
+  const Bytes body = kitsOf({{0, known}, {7, later}, {200, empty}});
+  const Bytes file = withKits(savedWithKit(), body);
+  for (const bool withKit : {false, true}) {
+    KitWorld w(withKit);
+    LoadReport report;
+    test_assert(w.load(file, &report).ok());
+    test_assert(!has(issueText(report.issues), "KITS"));
+    test_assert(w.lib.fileKits().keptSections().size() == 2);
+    test_assert(w.lib.fileKits().keptSections()[0].kind == 7);
+    if (!withKit) {
+      test_assert(w.lib.fileKits().find(FileTypeKind::Block, "test.Fld"));
+    }
+    FileBuilder again = split(w.save());
+    FileBuilder::Chunk *k = chunkOf(again, kTagKits);
+    test_assert(k && sameBytes(k->bytes, body)); /* byte for byte */
+  }
+  /* Only a later kind: kept and written back, though no type here names a kit. */
+  const Bytes alone = kitsOf({{9, later}});
+  CoreWorld c;
+  test_assert(c.load(withKits(savedByCore(), alone)).ok());
+  FileBuilder again = split(c.save());
+  test_assert(chunkOf(again, kTagKits) && sameBytes(chunkOf(again, kTagKits)->bytes, alone));
+  /* Reused for a load: an earlier file's sections go. */
+  KitWorld w(false);
+  test_assert(w.load(file).ok() && w.lib.fileKits().keptSections().size() == 2);
+  w.lib.fileKits().clear();
+  test_assert(w.lib.fileKits().keptSections().empty());
+}
 
+/* A section whose length passes the chunk, kinds twice, and the budget. */
+void test_later_kind_damaged()
+{
+  const Bytes file = savedWithKit();
+  BytesWriter over;
+  over.u8(kKitsLayout);
+  over.u32(1);
+  over.u8(7);
+  over.u32(100); /* the length */
+  over.u8(1);
+  Loaded l = loadWithout(withKits(file, over.take()));
+  test_assert(l.ok && !l.noted && has(l.issues, "loads without saying which kits"));
+  l = loadWithout(withKits(file, kitsOf({{7, Bytes{1}}, {7, Bytes{2}}})));
+  test_assert(l.ok && has(l.issues, "KITS:"));
+  /* Each kept section is charged. */
+  const Bytes many = kitsOf({{5, Bytes{}}, {6, Bytes{}}, {7, Bytes{}}});
+  BytesReader in(view(many));
+  Budget tiny{kKitSectionCost * 2};
+  Vector<ParsedKitType> kits;
+  Vector<ParsedKitSection> kept;
+  test_assert(readKits(in, tiny, kits, kept).code() == StatusCode::OutOfRange);
+  BytesReader in2(view(many));
+  Budget enough{kKitSectionCost * 3};
+  kept.clear();
+  test_assert(readKits(in2, enough, kits, kept).ok() && kept.size() == 3);
+}
+
+/* KITS in the layout before sections (its first byte the kit count), or a later layout: an
+ * issue, the load goes on, and a save doesn't write it back. */
+void test_other_layouts()
+{
+  BytesWriter old;
+  old.u32(1);
+  old.str("acme");
+  old.u32(kAcmeVersion);
+  old.u32(1);
+  old.u8(0);
+  old.str("test.Fld");
+  const Bytes oldBody = old.take();
+  for (const Bytes &body : {oldBody, kitsOf({{0, kitSection("acme", 1, {"test.Fld"})}}, 1)}) {
+    KitWorld w(false);
+    LoadReport report;
+    test_assert(w.load(withKits(savedWithKit(), body), &report).ok());
+    test_assert(has(issueText(report.issues), "loads without saying which kits"));
+    test_assert(w.lib.fileKits().size() == 0 && w.lib.fileKits().keptSections().empty());
+    FileBuilder again = split(w.save());
+    test_assert(!chunkOf(again, kTagKits));
+  }
+}
+
+} // namespace
 int main()
 {
   test_written();
@@ -403,5 +522,8 @@ int main()
   test_type_under_two_kits();
   test_cleared_on_load();
   test_damaged_compressed();
+  test_later_kind_kept();
+  test_later_kind_damaged();
+  test_other_layouts();
   return test_end();
 }

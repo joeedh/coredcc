@@ -97,6 +97,8 @@ struct ParsedFile {
   litestl::util::Vector<BlockId> missing;
   /** KITS, read (lib/io/kits.h): empty without one, or when it was damaged. */
   litestl::util::Vector<ParsedKitType> kits;
+  /** KITS's sections of kinds this build doesn't know, kept and written back. */
+  litestl::util::Vector<ParsedKitSection> keptKits;
   Budget budget;
 };
 

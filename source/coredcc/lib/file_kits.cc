@@ -30,6 +30,26 @@ void FileKits::note(FileTypeKind kind,
   n.version = version;
 }
 
+void FileKits::keepSection(uint8_t kind, std::span<const uint8_t> bytes)
+{
+  int at = 0;
+  while (at < int(sections_.size()) && sections_[at].kind < kind) {
+    at++;
+  }
+  if (at < int(sections_.size()) && sections_[at].kind == kind) {
+    return;
+  }
+  Section s;
+  s.kind = kind;
+  for (uint8_t b : bytes) {
+    s.bytes.append(b);
+  }
+  sections_.append(std::move(s));
+  for (int i = int(sections_.size()) - 1; i > at; i--) {
+    std::swap(sections_[i], sections_[i - 1]);
+  }
+}
+
 static bool typeRegistered(const Runtime &rt, FileTypeKind kind, std::string_view type)
 {
   const TypeId id = detail::typeNamed(type);

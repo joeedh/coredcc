@@ -199,7 +199,7 @@ void fillFile(Library &lib,
               const FillOptions &options,
               LoadReport &report)
 {
-  applyKits(lib, file.kits); /* before the fill, whose messages name a missing kit */
+  applyKits(lib, file.kits, file.keptKits); /* before the fill, whose messages name a missing kit */
   const uint64_t maxBlocks = uint64_t(options.limits.maxBlocks) + uint64_t(lib.size());
   LibraryFiller filler(
       lib, report, file.budget.left, uint32_t(std::min<uint64_t>(maxBlocks, UINT32_MAX)));

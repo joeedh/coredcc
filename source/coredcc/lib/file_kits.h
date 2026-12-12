@@ -10,9 +10,11 @@
 #include "coredcc/base/status.h"
 
 #include "litestl/util/string.h"
+#include "litestl/util/vector.h"
 
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,10 +49,27 @@ public:
   void clear()
   {
     byType_.clear();
+    sections_.clear();
+  }
+
+  /** A section of KITS of a kind this build doesn't know (a later build's kind of type),
+   * kept as its bytes and written back unchanged at a save (lib/io/kits.h). */
+  struct Section {
+    uint8_t kind = 0;
+    litestl::util::Vector<uint8_t> bytes;
+  };
+  /** Keeps a file's section of `kind`, unless one of that kind is kept already: the first
+   * file's stays, as for a type under two kits. */
+  void keepSection(uint8_t kind, std::span<const uint8_t> bytes);
+  /** The kept sections, by kind ascending. */
+  std::span<const Section> keptSections() const
+  {
+    return {sections_.data(), size_t(sections_.size())};
   }
 
 private:
   std::map<std::pair<uint8_t, std::string>, KitNeed> byType_;
+  litestl::util::Vector<Section> sections_;
 };
 
 /**

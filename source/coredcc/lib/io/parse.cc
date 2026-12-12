@@ -217,7 +217,7 @@ private:
     bool overBudget = false;
     if (s.ok()) {
       s = section("KITS", bytes, [&](BytesReader &in) {
-        Status r = readKits(in, file_->budget, file_->kits);
+        Status r = readKits(in, file_->budget, file_->kits, file_->keptKits);
         overBudget = r.code() == StatusCode::OutOfRange;
         return r;
       });
@@ -230,6 +230,7 @@ private:
     }
     if (!s.ok()) {
       file_->kits.clear();
+      file_->keptKits.clear();
       file_->kitBytes.clear_and_contract();
       issues_.add(BlockId(),
                   {},
