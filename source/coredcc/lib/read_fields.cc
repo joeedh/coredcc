@@ -204,7 +204,8 @@ Result<FieldValues> readPayloadFields(Library &lib, const BlockPayload &payload,
       },
       [](BlockEntry &, uint8_t, std::span<const uint8_t>) { return true; },
       [](BlockEntry &, uint8_t) { return false; },
-      Status()};
+      Status(),
+      nullptr};
   Vector<PropValue> values;
   if (!detail::readRecordValues(c,
                                 *layout,

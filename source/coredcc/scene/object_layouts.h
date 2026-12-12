@@ -4,13 +4,15 @@
  * The layouts coredcc.Object's payload is written and read with (docs/schemas.md, "Objects:
  * a layout per transform type"). Internal to scene/.
  *
- * - **Typed:** the object's six own fields, then the channel defs of transform type T at
- *   version v. Its record type name is `coredcc.Object:<T>:<v>`, which a reader parses before
- *   it reads any field.
+ * - **Typed:** the channel defs of transform type T at version v, then the object's six own
+ *   fields. Its record type name is `coredcc.Object:<T>:<v>`, which a reader parses before it
+ *   reads any field.
  * - **Numbered:** the six own fields and `channels`, a List of Float. Record name
  *   `coredcc.Object`.
- * - **Stored:** made from a payload's own schema, for a type that isn't registered at the
- *   payload's version: the fields this build can hold as values, with the defs the file gave.
+ * - **Waiting:** for a typed record whose type isn't registered at its version: the six own
+ *   fields alone, under the record's own name. Every other field is kept whole
+ *   (UnreadFields), in the file's order, so the payload is written back as it came; the own
+ *   fields come last in a typed layout for that reason.
  */
 
 #include "coredcc/lib/block_io.h"
@@ -20,6 +22,7 @@
 #include "litestl/util/map.h"
 #include "litestl/util/vector.h"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,15 +67,15 @@ std::optional<ObjectRecordName> parseObjectRecord(std::string_view name);
 /** The typed record name. */
 std::string objectRecordName(std::string_view type, uint32_t version);
 
-/** How a payload of one schema is read: shared by every payload of that schema. */
+/** How a payload is read and written back: typed, numbered or waiting. */
 struct ObjectReadPlan {
   ObjectRecordName name;
-  /** The canonical transform type of a typed one. */
+  /** The canonical transform type of a typed or waiting one. */
   std::string type;
   /** The layout the payload is read with. */
   std::shared_ptr<const FieldLayout> layout;
   /** `layout` is the current typed layout of `type` at `name.version`: its Enum fields are
-   * numbered as the type's channels are. */
+   * numbered as the type's channels are. Neither numbered nor waiting. */
   bool current = false;
   /** With `current`: the type. Transform types are never removed, so it stays valid. */
   const TransformType *typeOf = nullptr;
@@ -84,6 +87,8 @@ struct ObjectReadPlan {
   litestl::util::Vector<int32_t> channelDef, firstChannel;
 };
 using ObjectReadPlanPtr = std::shared_ptr<const ObjectReadPlan>;
+/** Fills `p.role` from `p.layout`. */
+void assignRoles(ObjectReadPlan &p);
 
 } // namespace detail
 
@@ -91,11 +96,10 @@ using ObjectReadPlanPtr = std::shared_ptr<const ObjectReadPlan>;
  * The Runtime's object layouts and read plans. A Runtime extension; one thread (the
  * document's) uses it.
  *
- * The typed layouts of registered types are kept for the Runtime's life: one per type.
- * Every other plan (a stored layout, made from a payload's own schema) is kept only for the
- * load it was made in (BlockReader::loadCache), by the schema, which the table holds; it
- * goes when the load ends, and a stored layout with it unless a pending object holds it.
- * Outside a load (an undo, a copy) a plan is made for the read and dropped after it.
+ * The typed plans of registered types are kept for the Runtime's life, one per type, and
+ * the numbered one. A waiting plan is held by the objects that wait with it (Object's
+ * FileData) and by nothing else: the table here finds one by its record name while some
+ * object holds it, by a weak pointer, and drops entries whose plan has gone.
  */
 class ObjectLayouts {
 public:
@@ -108,25 +112,32 @@ public:
   const detail::ObjectReadPlanPtr &typed(const TransformType &type);
   const std::shared_ptr<const FieldLayout> &numbered();
 
-  /** How to read a payload of `schema`, which `in` reads: made the first time the schema is
-   * met in a load (a stored layout's cost charged to `in`). An error fails the read: a name
-   * that isn't an object's, or a stored layout that can't be made. */
+  /** How to read a payload of `schema`, which `in` reads: typed for a type registered at
+   * the record's version, numbered, or waiting (a new waiting plan's cost charged to `in`).
+   * An error fails the read: a name that isn't an object's, or one past what a record name
+   * can be. */
   Result<detail::ObjectReadPlanPtr> planFor(const SchemaPtr &schema, BlockReader &in);
 
-  /** Stored layouts alive, wherever they are held: for tests. */
-  int64_t storedLayouts() const
+  /** Waiting plans alive, wherever they are held: for tests. */
+  int64_t pendingPlans() const;
+  /** Entries in the table that finds them, the dead included: for tests. */
+  int64_t pendingEntries() const
   {
-    return *alive_;
+    return int64_t(pending_.size());
   }
 
 private:
-  Result<detail::ObjectReadPlanPtr> makePlan(const SchemaPtr &schema, BlockReader &in);
+  Result<detail::ObjectReadPlanPtr> pending(std::string_view recordName,
+                                            detail::ObjectRecordName name,
+                                            const std::string &type,
+                                            BlockReader &in);
 
   Runtime *rt_;
   litestl::util::Map<uint64_t, detail::ObjectReadPlanPtr> typed_;
   std::shared_ptr<const FieldLayout> numbered_;
-  /* Shared with each stored layout's deleter, which may outlive this. */
-  std::shared_ptr<int64_t> alive_ = std::make_shared<int64_t>(0);
+  detail::ObjectReadPlanPtr numberedPlan_;
+  std::map<std::string, std::weak_ptr<const detail::ObjectReadPlan>> pending_;
+  size_t sweepAt_ = 16;
 };
 
 } // namespace coredcc

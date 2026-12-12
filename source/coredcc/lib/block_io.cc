@@ -121,6 +121,8 @@ uint64_t UnreadFields::byteSize() const
 Result<UnreadFields> UnreadFields::withPlain(std::span<const BlockEntry> plain) const
 {
   UnreadFields out = *this;
+  out.schema_.reset();
+  out.layout_.reset();
   for (const BlockEntry &e : plain) {
     if (e.unknownTag != 0 || e.name.size() == 0) {
       return Status::error(StatusCode::InvalidArgument,
@@ -131,6 +133,31 @@ Result<UnreadFields> UnreadFields::withPlain(std::span<const BlockEntry> plain) 
     out.entries_.append(e);
   }
   return out;
+}
+
+void UnreadFields::remove(std::span<const int> at)
+{
+  for (size_t k = 0; k < at.size(); k++) {
+    if (at[k] < 0 || at[k] >= int(entries_.size()) || (k > 0 && at[k] <= at[k - 1])) {
+      return;
+    }
+  }
+  if (at.empty()) {
+    return;
+  }
+  litestl::util::Vector<BlockEntry> rest;
+  rest.reserve_exact(size_t(entries_.size()) - at.size());
+  size_t next = 0;
+  for (int i = 0; i < int(entries_.size()); i++) {
+    if (next < at.size() && at[next] == i) {
+      next++;
+    } else {
+      rest.append(std::move(entries_[i]));
+    }
+  }
+  entries_ = std::move(rest);
+  schema_.reset();
+  layout_.reset();
 }
 
 bool UnreadFields::operator==(const UnreadFields &other) const

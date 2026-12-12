@@ -44,6 +44,10 @@ void readFields(BlockReader &in, litestl::util::Vector<BlockEntry> &kept, Take &
 }
 
 bool hasField(const litestl::util::Vector<BlockEntry> &entries, const char *name);
-uint64_t fieldsMemSize(const litestl::util::Vector<BlockEntry> &entries);
+uint64_t fieldsMemSize(std::span<const BlockEntry> entries);
+template <int N> uint64_t fieldsMemSize(const litestl::util::Vector<BlockEntry, N> &entries)
+{
+  return fieldsMemSize(std::span<const BlockEntry>(entries.data(), size_t(entries.size())));
+}
 
 } // namespace coredcc::detail

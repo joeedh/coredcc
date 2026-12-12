@@ -2,12 +2,14 @@
 #include "coredcc/lib/field_map/common.h"
 
 #include "coredcc/base/text.h"
+#include "coredcc/lib/read_fields.h"
 #include "coredcc/props/pointer_walk.h"
 #include "coredcc/props/value_io.h"
 
 #include "litestl/io/record_value.h"
 
 #include <charconv>
+#include <cstring>
 #include <optional>
 #include <string>
 
@@ -426,24 +428,45 @@ PropValue readValue(R &x, const PropertyDef *def, bool trusted)
   return PropValue();
 }
 
-/* A field the target didn't take, kept as its type and bytes with its rows. */
-bool keepField(FieldRead &c, io::Field f, const io::Skipped &s, Vector<BlockEntry> &unread)
+/* A field the target didn't take, kept as its type and bytes with its rows; `absent`, one
+ * the record leaves out, kept as its type alone (kKeptFieldTag's absent form). `typeOf`,
+ * when given, holds the type's bytes once made. */
+bool keepField(FieldRead &c,
+               io::Field f,
+               const io::Skipped &s,
+               Vector<BlockEntry> &unread,
+               Vector<uint8_t> *typeOf = nullptr,
+               bool absent = false)
 {
   if (s.firstRef + s.refs > c.rows.size()) {
     c.status = Status::error(StatusCode::InvalidArgument,
                              "a field's references past the block's ref table");
     return false;
   }
-  io::TypeBuilder b("kept");
-  b.field(f.name(), f.meta()).type(f.type());
   io::RecordType type;
-  if (!b.finish(type)) {
-    c.status = Status::error(StatusCode::InvalidArgument, "a field whose type can't be kept");
-    return false;
+  std::span<const uint8_t> tb;
+  if (typeOf && typeOf->size() > 0) {
+    tb = std::span<const uint8_t>(typeOf->data(), typeOf->size());
+  } else {
+    io::TypeBuilder b("kept");
+    b.field(f.name(), f.meta()).type(f.type());
+    if (!b.finish(type)) {
+      c.status = Status::error(StatusCode::InvalidArgument, "a field whose type can't be kept");
+      return false;
+    }
+    tb = type.bytes();
+    if (typeOf) {
+      putBytes(*typeOf, tb);
+    }
   }
-  const std::span<const uint8_t> tb = type.bytes();
-  /* Twice what is kept: a Vector of them may hold twice their count. */
-  if (!c.charge(2 * (tb.size() + s.bytes.size() + s.refs * sizeof(RefCell) + sizeof(BlockEntry))))
+  /* The most it takes at once: the entry three times over (a Vector growing by half holds
+   * 2.5 times its count while it moves), its bytes, name and refs in blocks of their own
+   * (each with the allocator's header), and the type made here, which goes when it returns.
+   * test_scene_formats.cc's testKeptPeak measures it. */
+  constexpr uint64_t kBlock = 64;
+  const uint64_t raw = 4 + tb.size() + s.bytes.size();
+  if (!c.charge(3 * sizeof(BlockEntry) + raw + 2 * tb.size() + f.name().size() + 4 * kBlock +
+                s.refs * sizeof(RefCell) * 2))
   {
     c.status = Status::error(StatusCode::OutOfRange, "the fields need more memory than allowed");
     return false;
@@ -451,10 +474,12 @@ bool keepField(FieldRead &c, io::Field f, const io::Skipped &s, Vector<BlockEntr
   BlockEntry e;
   e.name = lsString(f.name());
   e.unknownTag = kKeptFieldTag;
-  e.value = PropValue::ofBool(true); /* isKeptField: no file's entry has a value and a tag */
+  e.value = PropValue::ofBool(!absent); /* isKeptField: no file's entry has a value and a tag */
+  e.raw.reserve_exact(size_t(raw));
   putU32(e.raw, uint32_t(tb.size()));
   putBytes(e.raw, tb);
   putBytes(e.raw, s.bytes);
+  e.refs.reserve_exact(size_t(s.refs));
   for (uint64_t i = 0; i < s.refs; i++) {
     const RefCell &from = c.rows[size_t(s.firstRef + i)];
     RefCell cell(from.kind);
@@ -504,7 +529,8 @@ bool readRecord(FieldRead &c,
                 const Vector<FieldPlan> *plans,
                 std::span<const uint8_t> bytes,
                 BlockReader::FieldTarget &target,
-                Vector<BlockEntry> &unread)
+                Vector<BlockEntry> &unread,
+                int *keptPrefix)
 {
   const io::RecordType &type = schema.type();
   /* On the heap: a reader is 1.6 KB, and a command's undo reads payloads. */
@@ -523,15 +549,43 @@ bool readRecord(FieldRead &c,
   };
   R x{c, *r, layout};
   bool ok = true;
+  /* Whether the fields kept are the schema's first ones, each of them. */
+  int kept = 0;
+  bool prefix = true;
+  const auto keep = [&](int i, const io::Skipped &s, bool absent = false) {
+    prefix = prefix && i == kept++;
+    if (c.keptTypes && c.keptTypes->size() == 0) {
+      c.keptTypes->resize(size_t(type.fieldCount()));
+    }
+    return keepField(
+        c, type.field(i), s, unread, c.keptTypes ? &(*c.keptTypes)[i] : nullptr, absent);
+  };
+  /* With c.keepAbsent, the fields before `end` the record leaves out that no def takes:
+   * kept as absent ones, so the schema written back has them where they were. */
+  int nextField = 0;
+  const auto keepAbsent = [&](int end) {
+    for (; ok && c.keepAbsent && nextField < end; nextField++) {
+      const FieldPlan p = plans ? (*plans)[nextField] : FieldPlan{nextField, true, 0};
+      if (p.form != 0 || p.def < 0) {
+        ok = keep(nextField, io::Skipped(), true);
+      }
+    }
+  };
   while (ok && r->next()) {
     const int i = int(r->index());
+    keepAbsent(i);
+    nextField = i + 1;
+    if (!ok) {
+      break;
+    }
     const FieldPlan p = plans ? (*plans)[i] : FieldPlan{i, true, 0};
     if (p.form != 0 || p.def < 0) {
       const io::Skipped s = r->skip();
       bool taken = false;
       ok = !r->failed() &&
            (p.form != 2 || takeEntry(c, type.field(i), s, taken)) &&
-           (taken || keepField(c, type.field(i), s, unread));
+           (taken || keep(i, s));
+      prefix = prefix && !taken;
       continue;
     }
     x.bad = false;
@@ -540,8 +594,14 @@ bool readRecord(FieldRead &c,
       break;
     }
     if (x.bad || !target.take(p.def, v)) {
-      ok = keepField(c, type.field(i), spanOf(i), unread);
+      ok = keep(i, spanOf(i));
     }
+  }
+  if (ok && c.status.ok() && !r->failed()) {
+    keepAbsent(int(type.fieldCount()));
+  }
+  if (keptPrefix) {
+    *keptPrefix = prefix ? kept : -1;
   }
   ok = ok && c.status.ok() && !r->failed() && r->finish();
   if (ok && r->refCount() != c.rows.size()) {
@@ -683,8 +743,9 @@ bool readRecordValues(FieldRead &c,
   }
   bool ok = c.status.ok() && !r->failed() && r->finish();
   if (ok && r->refCount() != c.rows.size()) {
-    c.status = Status::error(StatusCode::InvalidArgument,
-                             "the block's ref table doesn't have a row for each of its fields' Refs");
+    c.status = Status::error(
+        StatusCode::InvalidArgument,
+        "the block's ref table doesn't have a row for each of its fields' Refs");
     ok = false;
   }
   if (!ok && c.status.ok()) {
@@ -696,3 +757,90 @@ bool readRecordValues(FieldRead &c,
 }
 
 } // namespace coredcc::detail
+
+namespace coredcc {
+
+std::optional<PropValue> plainKeptValue(const BlockEntry &kept)
+{
+  namespace io = litestl::io;
+  std::span<const uint8_t> typeBytes, value;
+  io::RecordType t;
+  if (!detail::isKeptField(kept) || !kept.value.asBool() || kept.refs.size() > 0 ||
+      !detail::splitKept(std::span<const uint8_t>(kept.raw.data(), kept.raw.size()), typeBytes,
+                         value) ||
+      !io::RecordType::read(typeBytes, t) || t.fieldCount() != 1)
+  {
+    return std::nullopt;
+  }
+  const io::FieldType ft = t.field(0).type();
+  const bool floats = ft.kind() == io::FieldKind::Array && ft.fixedCount() &&
+                      !ft.itemsCanBeAbsent() && ft.item().kind() == io::FieldKind::F64 &&
+                      (ft.count() == 2 || ft.count() == 3 || ft.count() == 4 || ft.count() == 16);
+  switch (ft.kind()) {
+  case io::FieldKind::Bool:
+  case io::FieldKind::I64:
+  case io::FieldKind::F64:
+  case io::FieldKind::String:
+  case io::FieldKind::Enum:
+    break;
+  default:
+    if (!floats) {
+      return std::nullopt;
+    }
+  }
+  litestl::util::Vector<uint8_t> record; /* one field, present, then its value */
+  record.reserve_exact(value.size() + 1);
+  record.append(1);
+  for (uint8_t b : value) {
+    record.append(b);
+  }
+  io::RecordReader r(t, std::span<const uint8_t>(record.data(), record.size()));
+  if (!r.next()) {
+    return std::nullopt;
+  }
+  PropValue out;
+  switch (ft.kind()) {
+  case io::FieldKind::Bool:
+    out = PropValue::ofBool(r.readBool());
+    break;
+  case io::FieldKind::I64:
+    out = PropValue::ofInt(r.readI64());
+    break;
+  case io::FieldKind::F64:
+    out = PropValue::ofFloat(r.readF64());
+    break;
+  case io::FieldKind::String: {
+    const std::string_view str = r.readString();
+    if (memchr(str.data(), 0, str.size())) {
+      return std::nullopt;
+    }
+    out = PropValue::ofString(str);
+    break;
+  }
+  case io::FieldKind::Enum: {
+    const io::EnumValue e = r.readEnum();
+    out = e.named ? PropValue::ofString(ft.itemName(int(e.item))) : PropValue::ofEnum(e.value);
+    break;
+  }
+  default: {
+    double comps[16] = {};
+    r.beginArray();
+    while (r.next()) {
+      comps[r.index()] = r.readF64();
+    }
+    r.endArray();
+    const uint32_t n = ft.count();
+    out = PropValue::ofComponents(n == 2   ? PropValue::Type::Vec2
+                                  : n == 3 ? PropValue::Type::Vec3
+                                  : n == 4 ? PropValue::Type::Vec4
+                                           : PropValue::Type::Mat4,
+                                  comps);
+  }
+  }
+  if (r.failed() || !r.finish()) {
+    return std::nullopt;
+  }
+  return out;
+}
+
+} // namespace coredcc

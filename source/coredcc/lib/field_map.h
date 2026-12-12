@@ -128,6 +128,9 @@ struct FieldPlan {
 bool planFields(const PayloadSchema &file,
                 const FieldLayout &layout,
                 litestl::util::Vector<FieldPlan> &out);
+/** Whether `file`'s type is `layout`'s with `kept` fields before its own: the same record
+ * name, and after the first `kept` fields, the layout's, by name, meta and type. */
+bool tailIsLayout(const PayloadSchema &file, const FieldLayout &layout, int kept);
 /** Whether every name in `file`'s type (fields at any depth, enum and flags items) holds no
  * NUL: litestl allows one, and a name with one can't become a coredcc string. */
 bool cleanNames(const PayloadSchema &file);
@@ -147,13 +150,20 @@ struct FieldRead {
   litestl::util::function<bool(BlockEntry &e, uint8_t tag)> offerEntry;
   /** The first failure: the payload is damaged. */
   Status status;
+  /** Null, or per field of the schema, the type bytes of the field kept alone, made the
+   * first time one is kept: shared by the reads of one schema and layout. */
+  litestl::util::Vector<litestl::util::Vector<uint8_t>> *keptTypes;
+  /** FieldView::keepsAbsent: keep the fields no def takes that the record leaves out. */
+  bool keepAbsent = false;
 };
 
 /**
  * Reads the record of `schema` from `bytes` into `target`, with `plans` (null: the schema
  * is the layout's own, and field i is def i). What the target doesn't take lands in
  * `unread` as kept fields (kKeptFieldTag). False, with `c.status`, when the payload is
- * damaged: bytes that don't fit the schema, or Refs past the rows.
+ * damaged: bytes that don't fit the schema, or Refs past the rows. `keptPrefix`, when
+ * given, gets how many fields were kept if they were the schema's first ones in order and
+ * nothing else was (a named entry's field taken counts as not kept), else -1.
  */
 bool readRecord(FieldRead &c,
                 const FieldLayout &layout,
@@ -161,7 +171,8 @@ bool readRecord(FieldRead &c,
                 const litestl::util::Vector<FieldPlan> *plans,
                 std::span<const uint8_t> bytes,
                 BlockReader::FieldTarget &target,
-                litestl::util::Vector<BlockEntry> &unread);
+                litestl::util::Vector<BlockEntry> &unread,
+                int *keptPrefix = nullptr);
 
 /** A field of a payload being migrated (lib/payload_migrate.cc), in payload order. */
 struct Collected {

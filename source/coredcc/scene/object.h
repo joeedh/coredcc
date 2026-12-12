@@ -15,6 +15,8 @@ namespace coredcc {
 
 namespace detail {
 
+struct ObjectReadPlan; /* scene/object_layouts.h */
+
 /** Nothing, or a T of its own: copies have copies. */
 template <class T> class OwnCopy {
 public:
@@ -126,17 +128,29 @@ public:
    */
   Status assign(BlockReader &in);
   /** Reads the file's channels, if the transform type is there and can
-   * (TransformModel::upgrade). An error is sticky. True if the references of unread()
-   * changed (an upgrade rewrote them): the caller reports that to the Library
-   * (noteRefsChanged(block)). readObject does all of this. */
+   * (TransformModel::upgrade). An error is sticky. readObject calls it, and read() too.
+   * Returns whether the references of unread() changed, for the caller to report to the
+   * Library (noteRefsChanged(block)): never, now that only fields without references are
+   * offered to channels or to an upgrade; it stays for callers. */
   bool resolve();
-  /** The fields of a file that the object's layout doesn't take, kept whole: of a newer
-   * build, holding pointers, or values its own fields refuse. They stay through a change
-   * of transform type. */
+  /**
+   * The fields of a file that this build doesn't consume, kept whole (their bytes, field
+   * type and def, or none): of a newer build, holding pointers, values a channel or an own
+   * field refuses, and, while the object waits for its transform type, the type's channels.
+   * They are written back first, in their order. They are of the transform type they were
+   * read with: after a change to another type they are kept for an undo but not written,
+   * and come back with the type. Two of one name both stay unless a channel or own field of
+   * that name takes one.
+   *
+   * A pointer field among them counts the object as a user of its target for as long as
+   * the object has it: the target survives garbage collection and save-time pruning, and no
+   * API drops the field. A refused value is dropped by the first write or writeChannels
+   * that finds its channel changed from the type's default (and by a change of type).
+   */
   const UnreadFields &unreadFields() const;
-  /** What a file has for this transform type that no channel takes, or that waits for the
-   * type: plain values, by channel name, an Enum as its item's key. After a save and a
-   * load, what no channel took is in unreadFields(). */
+  /** What an upgrade of the file's channels (TransformModel::upgrade) left that no channel
+   * takes: plain values by name. Everything else this build doesn't consume is in
+   * unreadFields(). */
   std::span<const BlockEntry> unread() const
   {
     const FileData *f = fileOfType();
@@ -163,8 +177,7 @@ public:
   static litestl::binding::types::Struct<Object> *defineBindings();
 
 private:
-  template <class Fn>
-  static void forEachCellOf(litestl::util::Vector<BlockEntry> &entries, Fn &&fn)
+  template <class Entries, class Fn> static void forEachCellOf(Entries &entries, Fn &&fn)
   {
     for (BlockEntry &e : entries) {
       for (RefCell &c : e.refs) {
@@ -180,19 +193,21 @@ private:
     /* The transform type that the rest is of. After a change to another type it is kept
      * for an undo, but isn't the object's. */
     litestl::util::string type;
-    litestl::util::Vector<BlockEntry> unread;
+    /* What an upgrade of the file's channels left that no channel takes. */
+    litestl::util::Vector<BlockEntry, 0> unread; /* rare: no inline entries (830 bytes) */
     /* Names of locked channels that this build doesn't know. */
     litestl::util::string locks;
     uint32_t version = 0;
-    /* `unread` is all of the type's channels, not read yet. */
+    /* The type's channels are in `fields`, not read yet. */
     bool pending = false;
     bool upgradeFailed = false;
-    /* While pending: the layout the file's channels were read with, and are written back
-     * with. */
-    std::shared_ptr<const FieldLayout> stored;
-    /* With `unread`, once the type read it: the channels as the read left them. A value a
-     * channel refused is written in its place while the channel still has them. */
-    ChannelBlock asRead;
+    /* While pending: how the payload was read, and is written back. */
+    std::shared_ptr<const detail::ObjectReadPlan> plan;
+    /* Indices into `fields`, ascending: values a channel of the type refused when no
+     * other field of the name gave it one. Each is written in the channel's place while
+     * the channel holds the type's default; the first write or writeChannels that finds
+     * it otherwise drops the field (object_io.cc). */
+    litestl::util::Vector<int32_t> refused;
   };
   /* If there is something of the type that the object has now. */
   const FileData *fileOfType() const
@@ -200,9 +215,15 @@ private:
     return file_ && file_->type == typeName_ ? file_.get() : nullptr;
   }
   bool upgrade(const TransformType &type, litestl::util::Vector<BlockEntry> &entries);
-  /* resolve(); with `keepRefs`, an upgrade that would change unread()'s references isn't
-   * kept, since read(), which is const, can't report it. */
-  bool resolveFile(bool keepRefs);
+  /* resolve(), which read() calls too. */
+  void resolveFile();
+  /* Drops the refused fields whose channels no longer hold the type's default, or all of
+   * them without `type` (another type, or channels of another count). Fills `inPlace`,
+   * per field of `layout`, for those that stay. */
+  void dropRefused(const TransformType *type,
+                   const ChannelBlock &now,
+                   const detail::ObjectReadPlan *layout,
+                   litestl::util::Vector<bool> *inPlace) const;
   void takeLocks(const TransformType *type);
   void dropFileData(bool versionKnown);
   friend class ObjectReadView;

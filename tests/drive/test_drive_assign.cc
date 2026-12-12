@@ -108,16 +108,17 @@ void testObject()
 
   must(assignPayload(*d.lib, a, objectOfType(d, "test.Gone", "x")));
   test_assert(strcmp(d.objRaw(a).transformType().c_str(), "test.Gone") == 0);
-  test_assert(d.objRaw(a).unread().size() == 1);
+  test_assert(d.objRaw(a).unreadFields().size() == 1);
   must(assignPayload(*d.lib, a, p)); /* no file data of its own */
   test_assert(strcmp(d.objRaw(a).transformType().c_str(), kTrsTransform) == 0);
   test_assert(d.stateAt(a)[0] == 1.0);
-  test_assert(d.objRaw(a).unread().size() == 0);
+  test_assert(d.objRaw(a).unreadFields().size() == 0);
   d.objRaw(a).setTransformType("test.Gone"); /* back: what it had is there */
-  test_assert(d.objRaw(a).unread().size() == 1);
-  test_assert(strcmp(d.objRaw(a).unread()[0].name.c_str(), "x") == 0);
+  test_assert(d.objRaw(a).unreadFields().size() == 1);
+  test_assert(strcmp(d.objRaw(a).unreadFields()[0].name.c_str(), "x") == 0);
   must(assignPayload(*d.lib, a, objectOfType(d, "test.Gone", "y")));
-  test_assert(strcmp(d.objRaw(a).unread()[0].name.c_str(), "y") == 0);
+  test_assert(d.objRaw(a).unreadFields().size() == 1 &&
+              strcmp(d.objRaw(a).unreadFields()[0].name.c_str(), "y") == 0);
   test_assert(&d.objRaw(a) == address);
 }
 

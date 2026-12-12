@@ -59,7 +59,7 @@ bool hasField(const Vector<BlockEntry> &entries, const char *name)
   return false;
 }
 
-uint64_t fieldsMemSize(const Vector<BlockEntry> &entries)
+uint64_t fieldsMemSize(std::span<const BlockEntry> entries)
 {
   uint64_t n = 0;
   for (const BlockEntry &e : entries) {

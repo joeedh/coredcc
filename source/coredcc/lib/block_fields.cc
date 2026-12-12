@@ -5,6 +5,7 @@
 
 #include "coredcc/base/text.h"
 #include "coredcc/lib/field_map.h"
+#include "coredcc/lib/field_map/common.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_migrate.h"
 #include "coredcc/props/pointer_walk.h"
@@ -93,23 +94,78 @@ int FieldLayout::indexOf(std::string_view name) const
 
 namespace detail {
 
-/* Plans by the two schemas, each held while it is a key, and the layout's former names
- * (copies of a layout share its schema, not its aliases). Lives while a load's
- * LibraryFiller::Scope is open (Library::fieldMatches_); nothing static keeps one. */
+/* Plans by the two schemas, and the layout's former names (copies of a layout share its
+ * schema, not its aliases). A load's (Library::fieldMatches_) holds its schemas while it
+ * lasts, so their addresses aren't reused; the Library's other one (idleMatches_), for
+ * reads outside a load (an undo, a copy), holds them by weak pointers, takes an entry whose
+ * schema has gone for a stale one, and drops such entries as it grows. */
 struct FieldMatches {
   struct Entry {
     SchemaPtr file, layout;
+    std::weak_ptr<const PayloadSchema> weakFile, weakLayout;
+    bool planned = false;
     bool same = false;
     bool ok = true;
     bool clean = true; /* no NUL in a name (cleanNames) */
     Vector<FieldPlan> plans;
     std::string aliases; /* the layout's former names, by content (aliasKey) */
+    /* tailIsLayout's answer for the file's fields past the layout's count: -2 unknown. */
+    int tail = -2;
+    /* Per field of the file, its type kept alone (FieldRead::keptTypes). */
+    Vector<Vector<uint8_t>> keptTypes;
   };
-  /* By the two schemas, which the entries hold, so their addresses aren't reused; one
-   * entry per set of former names, since layouts of one schema may differ in those. */
+  /* One entry per set of former names, since layouts of one schema may differ in those. */
   std::map<std::pair<const void *, const void *>, Vector<Entry>> byPair;
-  /* BlockReader::loadCache's, by the client's key. */
-  std::map<const void *, std::shared_ptr<void>> clients;
+  size_t sweepAt = 64;
+  /* Schemas written for kept fields and a layout, by the layout's schema and the fields'
+   * types: objects whose kept fields are alike write one schema, which reads of their
+   * payloads then share (idleMatches_'s only). */
+  struct Interned {
+    std::weak_ptr<const PayloadSchema> schema, layout;
+  };
+  std::map<std::string, Interned> interned;
+  size_t internSweepAt = 64;
+
+  /* The schema of `unread`, each a kept field, followed by `layout`'s. */
+  static Result<SchemaPtr> written(Library &lib,
+                                   const FieldLayout &layout,
+                                   std::span<const BlockEntry> unread)
+  {
+    std::string key;
+    const void *ls = layout.schema().get();
+    key.append(reinterpret_cast<const char *>(&ls), sizeof(ls));
+    for (const BlockEntry &e : unread) {
+      std::span<const uint8_t> type, value;
+      if (!fmap::isKeptField(e) ||
+          !fmap::splitKept(std::span<const uint8_t>(e.raw.data(), e.raw.size()), type, value))
+      {
+        return schemaWithUnread(layout, unread);
+      }
+      const uint32_t n = uint32_t(type.size());
+      key.append(reinterpret_cast<const char *>(&n), sizeof(n));
+      key.append(reinterpret_cast<const char *>(type.data()), type.size());
+    }
+    if (!lib.idleMatches_) {
+      lib.idleMatches_ = std::make_shared<FieldMatches>();
+    }
+    FieldMatches &m = *lib.idleMatches_;
+    if (m.interned.size() >= m.internSweepAt) {
+      std::erase_if(m.interned, [](const auto &kv) {
+        return kv.second.schema.expired() || kv.second.layout.expired();
+      });
+      m.internSweepAt = std::max<size_t>(64, 2 * m.interned.size());
+    }
+    Interned &at = m.interned[key];
+    if (SchemaPtr found = at.schema.lock(); found && !at.layout.expired()) {
+      return found;
+    }
+    Result<SchemaPtr> made = schemaWithUnread(layout, unread);
+    if (made.ok()) {
+      at.schema = *made;
+      at.layout = layout.schema();
+    }
+    return made;
+  }
 
   static std::string aliasKey(const FieldLayout &layout)
   {
@@ -121,23 +177,50 @@ struct FieldMatches {
     return k;
   }
 
-  /* The library's, while it loads; null otherwise. */
-  static FieldMatches *of(Library &lib)
+  /* The entry of `file` read with `layout`, planned. */
+  static Entry &find(Library &lib, const SchemaPtr &file, const FieldLayout &layout)
   {
-    if (!lib.loading_) {
-      return nullptr;
+    const bool loading = lib.loading_;
+    std::shared_ptr<FieldMatches> &slot = loading ? lib.fieldMatches_ : lib.idleMatches_;
+    if (!slot) {
+      slot = std::make_shared<FieldMatches>();
     }
-    if (!lib.fieldMatches_) {
-      lib.fieldMatches_ = std::make_shared<FieldMatches>();
+    FieldMatches &m = *slot;
+    if (!loading && m.byPair.size() >= m.sweepAt) {
+      std::erase_if(m.byPair, [](auto &kv) {
+        Vector<Entry> &v = kv.second;
+        return v.size() == 0 || v[0].weakFile.expired() || v[0].weakLayout.expired();
+      });
+      m.sweepAt = std::max<size_t>(64, 2 * m.byPair.size());
     }
-    return lib.fieldMatches_.get();
-  }
-
-  static void plan(Entry &e, const FieldLayout &layout)
-  {
-    e.same = sameSchema(e.file, e.layout);
-    e.clean = e.same || cleanNames(*e.file);
-    e.ok = e.same || planFields(*e.file, layout, e.plans);
+    const SchemaPtr &ls = layout.schema();
+    Vector<Entry> &of = m.byPair[{file.get(), ls.get()}];
+    if (!loading && of.size() > 0 && (of[0].weakFile.expired() || of[0].weakLayout.expired())) {
+      of.clear(); /* of schemas that have gone, whose addresses these reuse */
+    }
+    const std::string aliases = aliasKey(layout);
+    Entry *at = nullptr;
+    for (Entry &e : of) {
+      at = e.aliases == aliases ? &e : at;
+    }
+    if (!at) {
+      of.append(Entry());
+      at = &of[int(of.size()) - 1];
+      at->aliases = aliases;
+    }
+    if (!at->planned) {
+      if (loading) {
+        at->file = file;
+        at->layout = ls;
+      }
+      at->weakFile = file;
+      at->weakLayout = ls;
+      at->same = sameSchema(file, ls);
+      at->clean = at->same || cleanNames(*file);
+      at->ok = at->same || planFields(*file, layout, at->plans);
+      at->planned = true;
+    }
+    return *at;
   }
 };
 
@@ -249,6 +332,10 @@ struct ViewTarget final : BlockReader::FieldTarget {
   {
     return layout.takerOf(name);
   }
+  bool keepsAbsent() const override
+  {
+    return view.keepsAbsent();
+  }
   bool take(int at, const PropValue &value) override
   {
     if (view.takesStored(at)) {
@@ -321,7 +408,6 @@ void BlockWriter::fields(const FieldLayout &layout,
                          const BagRefs &refs,
                          const UnreadFields &unreadFields)
 {
-  const std::span<const BlockEntry> unread = detail::UnreadAccess::view(unreadFields);
   if (Status s = checkBag(layout, bag, "fields"); !s.ok()) {
     bytes_.fail(std::move(s));
     return;
@@ -338,21 +424,22 @@ void BlockWriter::fields(const FieldLayout &layout,
     }
   }
   const BagView view(bag, refs);
-  writeFields(layout, view, &bag, unread);
+  writeFields(layout, view, &bag, unreadFields);
 }
 
 void BlockWriter::fields(const FieldLayout &layout,
                          const FieldView &view,
                          const UnreadFields &unread)
 {
-  writeFields(layout, view, nullptr, detail::UnreadAccess::view(unread));
+  writeFields(layout, view, nullptr, unread);
 }
 
 void BlockWriter::writeFields(const FieldLayout &layout,
                               const FieldView &view,
                               const PropertyBag *,
-                              std::span<const BlockEntry> unread)
+                              const UnreadFields &unreadFields)
 {
+  const std::span<const BlockEntry> unread = detail::UnreadAccess::view(unreadFields);
   if (!bytes_.status().ok()) {
     return;
   }
@@ -367,8 +454,16 @@ void BlockWriter::writeFields(const FieldLayout &layout,
   if (s.ok() && view.count() != layout.size()) {
     s = internal("fields: the view's count isn't the layout's");
   }
+  /* The unread fields' schema, when they keep one for this layout: the same fields. */
+  const SchemaPtr *kept = unread.empty()
+                             ? &layout.schema()
+                             : detail::UnreadAccess::schemaFor(unreadFields, layout.schema());
   Result<SchemaPtr> schema =
-      unread.empty() ? Result<SchemaPtr>(layout.schema()) : detail::schemaWithUnread(layout, unread);
+      kept ? Result<SchemaPtr>(*kept)
+           : detail::FieldMatches::written(const_cast<Library &>(lib_), layout, unread);
+  if (s.ok() && schema.ok() && !kept) {
+    detail::UnreadAccess::keepSchema(unreadFields, *schema, layout.schema());
+  }
   if (s.ok() && !schema.ok()) {
     s = schema.status();
   }
@@ -391,12 +486,6 @@ void BlockWriter::writeFields(const FieldLayout &layout,
 
 /* ---- BlockReader ---- */
 
-std::shared_ptr<void> *BlockReader::loadCache(const void *key)
-{
-  detail::FieldMatches *cache = detail::FieldMatches::of(lib_);
-  return cache ? &cache->clients[key] : nullptr;
-}
-
 void BlockReader::fields(const FieldLayout &layout,
                          PropertyBag &bag,
                          BagRefs &refs,
@@ -407,7 +496,7 @@ void BlockReader::fields(const FieldLayout &layout,
     return;
   }
   BagTarget target(lib_.runtime(), layout, bag, refs);
-  readFields(layout, target, detail::UnreadAccess::entries(unread));
+  readFields(layout, target, unread);
 }
 
 void BlockReader::fields(const FieldLayout &layout, FieldView &view, UnreadFields &unread)
@@ -417,7 +506,7 @@ void BlockReader::fields(const FieldLayout &layout, FieldView &view, UnreadField
     return;
   }
   ViewTarget target(lib_.runtime(), layout, view);
-  readFields(layout, target, detail::UnreadAccess::entries(unread));
+  readFields(layout, target, unread);
 }
 
 /* An entry of tag kKeptFieldTag whose bytes are a kept field (a u32 length, a one-field
@@ -429,8 +518,10 @@ bool BlockReader::readKeptEntry(const FieldLayout &layout,
                                 const BlockEntry &e,
                                 Vector<BlockEntry> &unread)
 {
-  if (e.unknownTag != kKeptFieldTag || e.raw.size() < 4) {
-    return false;
+  if (e.unknownTag != kKeptFieldTag || e.raw.size() < 4 ||
+      (e.value.type() == PropValue::Type::Bool && !e.value.asBool()))
+  {
+    return false; /* an absent one (kKeptFieldTag's absent form) has no value to offer */
   }
   const uint8_t *raw = e.raw.data();
   const uint32_t n = uint32_t(raw[0]) | uint32_t(raw[1]) << 8 | uint32_t(raw[2]) << 16 |
@@ -460,7 +551,8 @@ bool BlockReader::readKeptEntry(const FieldLayout &layout,
         return readEntryBody(x, tag, body);
       },
       [this, &target](BlockEntry &x, uint8_t tag) { return offer(target, x, tag); },
-      Status()};
+      Status(),
+      nullptr};
   Vector<BlockEntry> kept;
   if (!detail::readRecord(c, layout, **schema, &plans,
                           std::span<const uint8_t>(record.data(), record.size()), target, kept))
@@ -494,8 +586,9 @@ void BlockReader::readEntriesIntoFields(const FieldLayout &layout,
 
 void BlockReader::readFields(const FieldLayout &layout,
                              FieldTarget &target,
-                             Vector<BlockEntry> &unread)
+                             UnreadFields &unreadFields)
 {
+  Vector<BlockEntry> &unread = detail::UnreadAccess::entries(unreadFields);
   if (afterFields("fields")) {
     return;
   }
@@ -534,38 +627,14 @@ void BlockReader::readFields(const FieldLayout &layout,
   };
   /* The layout's own schema reads by index; any other through matchFields. */
   const Vector<FieldPlan> *plans = nullptr;
-  Vector<FieldPlan> local;
+  detail::FieldMatches::Entry *at = nullptr;
   if (payload_.schema != layout.schema()) {
-    if (detail::FieldMatches *cache = detail::FieldMatches::of(lib_)) {
-      Vector<detail::FieldMatches::Entry> &of =
-          cache->byPair[{payload_.schema.get(), layout.schema().get()}];
-      const std::string aliases = detail::FieldMatches::aliasKey(layout);
-      detail::FieldMatches::Entry *at = nullptr;
-      for (detail::FieldMatches::Entry &e : of) {
-        at = e.aliases == aliases ? &e : at;
-      }
-      if (!at) {
-        detail::FieldMatches::Entry e;
-        e.file = payload_.schema;
-        e.layout = layout.schema();
-        e.aliases = aliases;
-        detail::FieldMatches::plan(e, layout);
-        of.append(std::move(e));
-        at = &of[int(of.size()) - 1];
-      }
-      if (!at->ok || !at->clean) {
-        failPlan(at->clean);
-        return;
-      }
-      plans = at->same ? nullptr : &at->plans;
-    } else if (!sameSchema(payload_.schema, layout.schema())) {
-      const bool clean = detail::cleanNames(*payload_.schema);
-      if (!clean || !detail::planFields(*payload_.schema, layout, local)) {
-        failPlan(clean);
-        return;
-      }
-      plans = &local;
+    at = &detail::FieldMatches::find(lib_, payload_.schema, layout);
+    if (!at->ok || !at->clean) {
+      failPlan(at->clean);
+      return;
     }
+    plans = at->same ? nullptr : &at->plans;
   }
   detail::FieldRead c{
       lib_.runtime(),
@@ -576,17 +645,32 @@ void BlockReader::readFields(const FieldLayout &layout,
         return readEntryBody(e, tag, raw);
       },
       [this, &target](BlockEntry &e, uint8_t tag) { return offer(target, e, tag); },
-      Status()};
+      Status(),
+      at ? &at->keptTypes : nullptr,
+      target.keepsAbsent()};
   if (migrate) {
     migrateRecord(chain, c, layout, plans, target, unread);
     return;
   }
   const std::span<const uint8_t> bytes(payload_.bytes.data(), payload_.bytes.size());
-  if (!detail::readRecord(c, layout, *payload_.schema, plans, bytes, target, unread)) {
+  const int before = int(unread.size());
+  int prefix = -1;
+  if (!detail::readRecord(c, layout, *payload_.schema, plans, bytes, target, unread, &prefix)) {
     bytes_.fail(c.status);
     return;
   }
   bytes_.raw(bytes_.remaining()); /* all of it was the record */
+  /* Written back with this layout, the fields kept give the payload's own schema: kept with
+   * them, a write reuses it. */
+  if (at && before == 0 && prefix > 0 && prefix == int(unread.size())) {
+    if (at->tail == -2) {
+      const int k = payload_.schema->type().fieldCount() - layout.size();
+      at->tail = detail::tailIsLayout(*payload_.schema, layout, k) ? k : -1;
+    }
+    if (at->tail == prefix) {
+      detail::UnreadAccess::keepSchema(unreadFields, payload_.schema, layout.schema());
+    }
+  }
 }
 
 } // namespace coredcc

@@ -68,15 +68,6 @@ std::string recordOf(Library &lib, BlockHandle h)
   return p.ok() && p->schema ? std::string(p->schema->type().name()) : std::string();
 }
 
-bool sameEntries(std::span<const BlockEntry> a, std::span<const BlockEntry> b)
-{
-  bool same = a.size() == b.size();
-  for (size_t i = 0; i < a.size() && same; i++) {
-    same = a[i].name == b[i].name && a[i].value == b[i].value;
-  }
-  return same;
-}
-
 } // namespace
 
 /* NaN with a payload, infinities, -0.0 and values outside a channel's range, of each kind
@@ -86,8 +77,20 @@ static void testExactValues()
   IoDoc d;
   addType(d, "io.ranged", rangedChannels());
   const BlockHandle h = objectOf(d, "o", "io.ranged");
-  const double values[] = {
-      nanWith(0x1234), 5.0, -kInf, -0.0, nanWith(7), kInf, -3.0, 1e300, nanWith(1), 2.0, -0.0, kInf, -kInf, nanWith(99)};
+  const double values[] = {nanWith(0x1234),
+                           5.0,
+                           -kInf,
+                           -0.0,
+                           nanWith(7),
+                           kInf,
+                           -3.0,
+                           1e300,
+                           nanWith(1),
+                           2.0,
+                           -0.0,
+                           kInf,
+                           -kInf,
+                           nanWith(99)};
   ChannelBlock &c = d.obj(h).channels;
   test_assert(c.size() == int32_t(std::size(values)));
   for (int i = 0; i < int(std::size(values)); i++) {
@@ -134,7 +137,9 @@ static void testTypeBeforeOrAfter()
   before.addEveryKind(1);
   Loaded b(before, bytes);
   Loaded l(after, bytes);
-  test_assert(l.obj("read").channels.size() == 0 && l.obj("read").unread().size() == 8);
+  /* Waiting: the eight channels A wrote and `link`, kept whole. */
+  test_assert(l.obj("read").channels.size() == 0 && l.obj("read").unreadFields().size() == 9 &&
+              l.obj("read").unread().empty());
   after.addEveryKind(1);
   ObjectInfo info;
   ChannelBlock read;
@@ -142,9 +147,9 @@ static void testTypeBeforeOrAfter()
   const Object &x = b.obj("read"), &y = l.obj("read");
   test_assert(sameChannels(x.channels, y.channels) && x.channels.size() > 0);
   test_assert(sameBits(x.channels.get(4), nanWith(0x77))); /* at.x, B's */
-  /* size 2.5, mode THREE, extra: refused; link kept whole. */
-  test_assert(x.unread().size() == 3 && sameEntries(x.unread(), y.unread()));
-  test_assert(x.unreadFields().size() == 1 && x.unreadFields() == y.unreadFields());
+  /* link, and size 2.5, mode THREE, extra: refused; all kept whole, in the file's order. */
+  test_assert(x.unread().empty() && y.unread().empty());
+  test_assert(x.unreadFields().size() == 4 && x.unreadFields() == y.unreadFields());
   test_assert(same(save(b.lib), save(l.lib)));
 }
 
@@ -319,7 +324,7 @@ static void testPendingWrittenBack()
   IoDoc none;
   {
     Loaded l(none, bytes);
-    test_assert(l.obj("odd").unread().size() == 8 && same(save(l.lib), bytes));
+    test_assert(l.obj("odd").unreadFields().size() == 8 && same(save(l.lib), bytes));
   }
   /* With fields of other builds. */
   ObjectFields other(none);
@@ -336,20 +341,22 @@ static void testPendingWrittenBack()
   BlockHandle p;
   must(readInto(none, kObjectType, f.payload(), &p));
   const Object &o = none.obj(p);
-  /* Values, with a def or without (`loose`), wait in unread(); `link` is kept whole. */
-  test_assert(o.unread().size() == 5 && o.unreadFields().size() == 1);
+  /* Everything but the own fields waits, kept whole: link, later, loose, size, mode,
+   * unknown. */
+  test_assert(o.unread().empty() && o.unreadFields().size() == 6);
   const Result<BlockPayload> again = writePayload(*none.lib, p);
   must(again.status());
   BlockHandle p2;
   must(readInto(none, kObjectType, *again, &p2));
-  test_assert(sameEntries(none.obj(p2).unread(), o.unread()) &&
-              none.obj(p2).unreadFields().size() == 1);
+  test_assert(none.obj(p2).unreadFields() == o.unreadFields());
   test_assert(same(writePayload(*none.lib, p2)->bytes, again->bytes));
   none.addEveryKind();
   ObjectInfo info;
   ChannelBlock read;
   none.obj(p2).read(info, read);
-  test_assert(read.get(1) == 6.0 && read.get(3) == 2.0 && none.obj(p2).unread().size() == 3);
+  /* size and mode taken; link, later, loose and unknown stay as they came. */
+  test_assert(read.get(1) == 6.0 && read.get(3) == 2.0 && none.obj(p2).unread().empty() &&
+              none.obj(p2).unreadFields().size() == 4);
 }
 
 /* A Runtime that knows nothing of objects lists an object's fields by name. */
@@ -369,8 +376,8 @@ static void testForeignReader()
   test_assert(at && *at == PropValue::ofVec3(4, 0, 0));
 }
 
-/* Payloads of one object with fields of other builds, each of its own schema, read 10,000
- * times outside a load: no stored layout stays. */
+/* Payloads of one object with a field of another build, written and read 10,000 times
+ * outside a load: no waiting plan is made, and the field stays. */
 static void testPlansBounded()
 {
   IoDoc d;
@@ -386,14 +393,14 @@ static void testPlansBounded()
     const Result<BlockPayload> p = writePayload(*d.lib, h);
     must(p.status());
     must(assignPayload(*d.lib, h, *p));
-    most = std::max(most, layouts.storedLayouts());
+    most = std::max(most, layouts.pendingPlans());
   }
-  test_assert(most == 0 && d.obj(h).unread().size() == 1);
+  test_assert(most == 0 && d.obj(h).unreadFields().size() == 1 && d.obj(h).unread().empty());
 }
 
-/* A stored layout's defs count toward a load's limit: 2,000 channels of a type that isn't
- * there need what fieldDefs makes and what the layout holds, for each. */
-static void testStoredLayoutCost()
+/* What a waiting object keeps counts toward a load's limit: 2,000 channels of a type that
+ * isn't there, each kept whole, cost at least what each holds. */
+static void testWaitingCost()
 {
   IoDoc d;
   constexpr int kChannels = 2000;
@@ -416,7 +423,7 @@ static void testStoredLayoutCost()
     Result<LoadReport> r = loadLibrary(ctx, view(bytes), options);
     (r.ok() && r->issues.total == 0 ? high : low) = at;
   }
-  test_assert(high > kChannels * (2 * sizeof(PropertyDef) + 640));
+  test_assert(high > kChannels * (3 * sizeof(BlockEntry) + 64));
 }
 
 /* Undo, duplicate and append of typed, numbered and pending objects. */
@@ -432,7 +439,7 @@ static void testHistory()
   d.obj(numbered).channels.set(0, 9.0);
   must(appendLibrary(*d.ctx, view(withType)).status());
   const BlockHandle pending = d.byName("pending");
-  test_assert(pending && d.obj(pending).unread().size() == 8);
+  test_assert(pending && d.obj(pending).unreadFields().size() == 8);
   must(d.sc().add(*d.lib, d.scene, pending));
   const ChannelBlock was = d.obj(numbered).channels;
   for (BlockHandle h : {typed, numbered, pending}) {
@@ -445,10 +452,10 @@ static void testHistory()
     must(ids.status());
     const Object &copy = d.obj(d.lib->find(ids->find(d.idOf(h))));
     test_assert(sameChannels(copy.channels, d.obj(h).channels) &&
-                sameEntries(copy.unread(), d.obj(h).unread()));
+                copy.unreadFields() == d.obj(h).unreadFields());
   }
   test_assert(sameChannels(d.obj(numbered).channels, was));
-  test_assert(d.obj(pending).unread().size() == 8 && d.obj(pending).channels.size() == 0);
+  test_assert(d.obj(pending).unreadFields().size() == 8 && d.obj(pending).channels.size() == 0);
   /* Undo of a command on each. */
   for (BlockHandle h : {typed, numbered, pending}) {
     const ChannelBlock before = d.obj(h).channels;
@@ -459,9 +466,9 @@ static void testHistory()
     d.undo();
     test_assert(d.obj(h).flags == ObjectFlags::None && sameChannels(d.obj(h).channels, before));
   }
-  test_assert(d.obj(pending).unread().size() == 8);
+  test_assert(d.obj(pending).unreadFields().size() == 8);
   Loaded l(d, save(*d.lib));
-  test_assert(l.obj("pending").unread().size() == 8 &&
+  test_assert(l.obj("pending").unreadFields().size() == 8 &&
               sameChannels(l.obj("numbered").channels, was));
 }
 
@@ -478,7 +485,7 @@ int main()
   testPendingWrittenBack();
   testForeignReader();
   testPlansBounded();
-  testStoredLayoutCost();
+  testWaitingCost();
   testHistory();
   return test_end();
 }

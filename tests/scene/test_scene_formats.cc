@@ -7,8 +7,11 @@
 
 #include "relations_watch.h"
 
+#include <algorithm>
+#include <atomic>
 #include <functional>
 #include <limits>
+#include <thread>
 
 test_init;
 
@@ -22,6 +25,45 @@ double xOf(Library &lib, BlockHandle h)
   Result<TransformState> s = computeState(lib, h, 0.0);
   must(s.status());
   return solve::translationOf(s->world)[0];
+}
+
+/* Whether `bytes` loads within `limit`, with no issue. */
+bool loadsWithin(IoDoc &d, const Bytes &bytes, uint64_t limit)
+{
+  Library lib(&d.rt);
+  Context ctx(&d.rt, &lib, d.ctx->root());
+  LoadOptions options;
+  options.limits.maxBytes = limit;
+  Result<LoadReport> r = loadLibrary(ctx, view(bytes), options);
+  return r.ok() && r->issues.total == 0;
+}
+
+/* The most litestl's heap held while `fn` ran, above what it held before: another thread
+ * reads its count as often as it can, so this is at most the true peak. Where there are no
+ * threads (WASM), what it holds after. */
+template <class Fn> uint64_t peakOf(Fn &&fn)
+{
+  const size_t before = litestl::alloc::getMemorySize();
+#if defined(__EMSCRIPTEN__)
+  fn();
+  const size_t most = litestl::alloc::getMemorySize();
+#else
+  std::atomic<bool> done{false};
+  std::atomic<size_t> high{before};
+  std::thread watch([&] {
+    while (!done.load(std::memory_order_relaxed)) {
+      const size_t now = litestl::alloc::getMemorySize();
+      if (now > high.load(std::memory_order_relaxed)) {
+        high.store(now, std::memory_order_relaxed);
+      }
+    }
+  });
+  fn();
+  done = true;
+  watch.join();
+  const size_t most = std::max(high.load(), litestl::alloc::getMemorySize());
+#endif
+  return most > before ? uint64_t(most - before) : 0;
 }
 
 /* ---- parents that are in no scene ---- */
@@ -122,10 +164,12 @@ void addOdd(Fields &f, Vector<BlockEntry> &to, BlockHandle strong, BlockHandle w
   to.append(std::move(raw));
 }
 
-/* Fields of other builds: pointers among them (one strong, one weak), a value without a
- * def, own fields of another kind or with values their defs refuse, and a name twice. The
- * value without a def no channel takes is in unread(); the others are kept whole in
- * unreadFields(). They are references like others, and are written back. */
+/* Fields of other builds, kept whole in unreadFields(), each as it came: pointers (one
+ * strong, one weak), a value without a def, own fields twice and of the wrong kind
+ * (`parent` twice, `flags` three times, one of them a pointer), a version past 32 bits, and
+ * a pointer in a field of a later type (a named entry of tag 201). The own fields read are
+ * the last of each name that its def takes. They are references like others, and are
+ * written back as they came. */
 void testObjectFields()
 {
   IoDoc d;
@@ -135,18 +179,36 @@ void testObjectFields()
   ObjectFields newer(d);
   newer.pointer("newer", kept)
       .pointer("older", gone, kSceneObjectStruct, RefKind::Weak)
-      .value("data", PropValue::ofInt(3))
-      .value("transformVersion", PropValue::ofInt(-1))
-      .value("flags", PropValue::ofInt(int64_t(1) << 40));
+      .pointer("parent", kept)
+      .value("flags", PropValue::ofInt(1))
+      .value("transformVersion", PropValue::ofInt(-1));
+  ObjectFields wrong(d);
+  wrong.pointer("flags", kept) /* an own field of another kind, with a reference */
+      .value("transformVersion", PropValue::ofInt(int64_t(1) << 40))
+      .value("data", PropValue::ofInt(3));
   ObjectFields f(d);
-  f.keep(newer).plain("dataMatrix", PropValue::ofString("later"));
+  f.keep(newer).keep(wrong).plain("dataMatrix", PropValue::ofString("later"));
+  BlockEntry later = detail::valueField("parent", PropValue());
+  later.unknownTag = 201;
+  later.raw.append(7);
+  RefCell cell(RefKind::Strong);
+  cell.target = d.idOf(kept);
+  later.refs.append(cell);
+  detail::UnreadAccess::entries(f.kept).append(later);
   f.value("transformType", PropValue::ofString(kTrsTransform))
       .value("flags", PropValue::ofInt(2))
       .pointer("parent", p, kSceneObjectStruct, RefKind::Strong); /* its kind doesn't matter */
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   Object &o = d.obj(h);
-  test_assert(o.unreadFields().size() == 5 && o.unread().size() == 1);
+  const char *names[] = {
+      "newer", "older", "transformVersion", "flags", "transformVersion", "data", "dataMatrix",
+      "parent"};
+  test_assert(o.unread().empty() && o.unreadFields().size() == int(std::size(names)));
+  for (int i = 0; i < o.unreadFields().size() && i < int(std::size(names)); i++) {
+    test_assert(strcmp(o.unreadFields()[i].name.c_str(), names[i]) == 0);
+  }
+  test_assert(o.unreadFields()[7].refs.size() == 1 && o.unreadFields()[3].refs.size() == 1);
   test_assert(o.flags == ObjectFlags::Unselectable && o.parent.target() == d.idOf(p));
   test_assert(o.data.target().isNull() && o.parent.cell().kind == RefKind::OptStrong);
   test_assert(sameChannels(o.channels, d.trs->defaults()));
@@ -161,19 +223,27 @@ void testObjectFields()
   BlockHandle h2;
   must(readInto(d, kObjectType, *again, &h2));
   test_assert(same(writePayload(*d.lib, h2)->bytes, again->bytes) &&
-              d.obj(h2).unreadFields().size() == 5 && d.obj(h2).unread().size() == 1);
+              d.obj(h2).unreadFields() == o.unreadFields());
+  /* The later type's field is still a named entry, of its tag, with its byte. */
+  const Result<Vector<FieldDefInfo>> defs = payloadFieldDefs(*d.lib, *again);
+  must(defs.status());
+  int entries = 0;
+  for (const FieldDefInfo &x : defs.ok() ? *defs : Vector<FieldDefInfo>()) {
+    entries += x.isNamedEntry && strcmp(x.name.c_str(), "parent") == 0;
+  }
+  test_assert(entries == 1);
   Result<IdMap> ids = duplicateBlocks(*d.lib, std::span<const BlockHandle>(&h, 1));
   must(ids.status());
   const BlockHandle copy = d.lib->find(ids->find(d.idOf(h)));
-  test_assert(d.obj(copy).unreadFields().size() == 5 && d.obj(copy).unread().size() == 1);
-  test_assert(d.obj(copy).byteSize() >= sizeof(Object) + 6 * sizeof(BlockEntry));
+  test_assert(d.obj(copy).unreadFields() == o.unreadFields());
+  test_assert(d.obj(copy).byteSize() >= sizeof(Object) + std::size(names) * sizeof(BlockEntry));
   d.lib->setFlag(h2, BlockFlags::Root, true);
   Loaded l(d, save(*d.lib)); /* with the copy, whose FakeUser flag is a copy too */
   int found = 0;
   l.lib.forEach([&](BlockHandle x, const Datablock &b) {
     if (b.type() == TypeId::of(kObjectType) && b.state() == BlockState::Live) {
       const Object &y = *static_cast<Object *>(l.lib.get(x)->clientData());
-      found += y.unreadFields().size() == 5 && y.unreadFields()[0].refs.size() == 1;
+      found += y.unreadFields() == o.unreadFields();
     }
   });
   test_assert(found == 3);
@@ -451,17 +521,19 @@ void testVersions()
     test_assert(xOf(l.lib, l.byName("v")) == 0.0 && l.obj("v").unread().size() == 1);
     test_assert(l.obj("v").channels.get(1) == 5.0);
     /* The old value is `size` of no version in particular: it stays, and the file is of
-     * this one. It was written without a def, and is read as a value no channel takes. */
+     * this one. It was written without a def, and is read as a field no channel takes,
+     * kept whole. */
     Loaded again(middle, save(l.lib));
-    test_assert(again.obj("v").unread().size() == 1 && again.obj("v").unreadFields().empty() &&
+    test_assert(again.obj("v").unread().empty() && again.obj("v").unreadFields().size() == 1 &&
                 again.obj("v").channels.get(1) == 5.0);
+    test_assert(same(save(again.lib), save(l.lib)));
   }
   /* A newer file's are kept, unread. */
   Loaded l(old, v2);
   must(evaluateScene(l.ctx));
   ObjectEval e;
   test_assert(l.sc().evaluated(l.byName("v"), e) && e.status == EvalStatus::Invalid);
-  test_assert(l.obj("v").channels.size() == 0 && l.obj("v").unread().size() == 2);
+  test_assert(l.obj("v").channels.size() == 0 && l.obj("v").unreadFields().size() == 2);
   test_assert(same(save(l.lib), v2));
   {
     /* A copy has its own. */
@@ -471,10 +543,10 @@ void testVersions()
     must(ids.status());
     const BlockHandle copy = two.lib.find(ids->find(two.lib.get(v)->id()));
     Object &c = *static_cast<Object *>(two.lib.get(copy)->clientData());
-    test_assert(c.unread().size() == 2);
+    test_assert(c.unreadFields().size() == 2);
     must(c.writeChannels(ChannelBlock(2)));
     const Object &first = *static_cast<Object *>(two.lib.get(v)->clientData());
-    test_assert(c.unread().empty() && first.unread().size() == 2);
+    test_assert(c.unreadFields().empty() && first.unreadFields().size() == 2);
   }
   /* Also next to channels that are put there directly, which are no named ones then. */
   l.obj("v").channels = ChannelBlock(2);
@@ -499,7 +571,8 @@ void testVersions()
     two.set(0, 9.0);
     must(writeTransform(l.ctx, l.byName("v"), two));
     Loaded mine(old, save(l.lib));
-    test_assert(xOf(mine.lib, mine.byName("v")) == 9.0 && mine.obj("v").unread().empty());
+    test_assert(xOf(mine.lib, mine.byName("v")) == 9.0 && mine.obj("v").unread().empty() &&
+                mine.obj("v").unreadFields().empty());
   }
   /* A build without the type keeps the version. */
   IoDoc none;
@@ -563,7 +636,7 @@ void testFailedUpgrade()
  * ---- */
 
 /* An object of a file whose type isn't there, with a pointer field of a name no own field
- * has: kept whole in unreadFields(), not one of the channels that wait. */
+ * has: kept whole in unreadFields(), as the channel that waits is. */
 BlockHandle waitingObject(IoDoc &d, BlockHandle target, const char *type)
 {
   ObjectFields f(d, typedRecord(type));
@@ -572,7 +645,7 @@ BlockHandle waitingObject(IoDoc &d, BlockHandle target, const char *type)
       .pointer("linked", target);
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
-  test_assert(d.objRaw(h).unread().size() == 1 && d.objRaw(h).unreadFields().size() == 1);
+  test_assert(d.objRaw(h).unread().empty() && d.objRaw(h).unreadFields().size() == 2);
   test_assert(d.lib->usersOf(target).size() == 1);
   return h;
 }
@@ -663,68 +736,66 @@ void testLoadCost()
     Result<LoadReport> r = loadLibrary(ctx, view(bytes), options);
     (r.ok() && r->issues.total == 0 ? high : low) = at;
   }
-  /* Fields that are kept count, as values no channel takes (unread()) and whole
-   * (unreadFields()): what a load charges for each, against the litestl heap each holds
-   * after it. */
+  /* Fields kept whole (unreadFields()): what a load charges for each, against the
+   * litestl heap each holds after it and the most the load held at once (peakOf). Of
+   * names of 8, 100 and 1,000 bytes, values and lists, of a typed object and a waiting one.
+   */
   const auto limitOf = [&](const Bytes &file) {
     uint64_t lo = 0, hi = uint64_t(1) << 30;
-    while (lo + 1000 < hi) {
+    while (lo + 256 < hi) {
       const uint64_t at = (lo + hi) / 2;
-      Library lib(&d.rt);
-      Context ctx(&d.rt, &lib, d.ctx->root());
-      LoadOptions options;
-      options.limits.maxBytes = at;
-      Result<LoadReport> r = loadLibrary(ctx, view(file), options);
-      (r.ok() && r->issues.total == 0 ? hi : lo) = at;
+      (loadsWithin(d, file, at) ? hi : lo) = at;
     }
     return hi;
   };
-  const auto heapOf = [&](const Bytes &file) {
+  const auto heapOf = [&](const Bytes &file, uint64_t *peak) {
     Library lib(&d.rt);
     Context ctx(&d.rt, &lib, d.ctx->root());
     const size_t before = litestl::alloc::getMemorySize();
-    must(loadLibrary(ctx, view(file)).status());
+    *peak = peakOf([&] { must(loadLibrary(ctx, view(file)).status()); });
     return uint64_t(litestl::alloc::getMemorySize() - before);
   };
-  constexpr int kKept = 3000;
-  const uint64_t baseLimit = limitOf(bytes), baseHeap = heapOf(bytes);
-  double charged[4], held[4]; /* by form: whole 1, pending 2 */
-  for (const int form : {0, 1, 2, 3}) {
-    const bool whole = form & 1, pending = form & 2;
-    ObjectFields f(d, pending ? "coredcc.Object:io.gone:0" : "coredcc.Object:core.transform.trs:0");
-    for (int i = 0; i < kKept; i++) {
-      const std::string name = (whole ? "l" : "x") + std::to_string(i);
-      Vector<PropValue> one;
-      one.append(PropValue::ofFloat(i));
-      f.plain(name.c_str(), whole ? PropValue::ofList(std::move(one)) : PropValue::ofFloat(i));
+  uint64_t basePeak = 0;
+  const uint64_t baseLimit = limitOf(bytes), baseHeap = heapOf(bytes, &basePeak);
+  for (const int nameBytes : {8, 100, 1000}) {
+    const int kept = nameBytes == 1000 ? 300 : 3000;
+    for (const int form : {0, 1, 2, 3}) {
+      const bool list = form & 1, waiting = form & 2;
+      ObjectFields f(d,
+                     waiting ? "coredcc.Object:io.gone:0"
+                             : "coredcc.Object:core.transform.trs:0");
+      for (int i = 0; i < kept; i++) {
+        std::string name = (list ? "l" : "x") + std::to_string(i);
+        name.resize(size_t(nameBytes), 'n');
+        Vector<PropValue> one;
+        one.append(PropValue::ofFloat(i));
+        f.plain(name.c_str(), list ? PropValue::ofList(std::move(one)) : PropValue::ofFloat(i));
+      }
+      f.value("transformType", PropValue::ofString(waiting ? "io.gone" : kTrsTransform));
+      BlockHandle h;
+      d.lib->setAuditRelations(false);
+      must(readInto(d, kObjectType, f.payload(), &h));
+      test_assert(d.obj(h).unreadFields().size() == kept && d.obj(h).unread().empty());
+      d.lib->setFlag(h, BlockFlags::Root, true);
+      const Bytes large = save(*d.lib);
+      uint64_t peak = 0;
+      const uint64_t limit = limitOf(large), heap = heapOf(large, &peak);
+      const double charged = double(limit - baseLimit) / kept,
+                   held = double(heap - baseHeap) / kept,
+                   most = double(peak > basePeak ? peak - basePeak : 0) / kept;
+      printf("a field kept whole, a %d-byte name, %s%s: %.0f bytes charged, %.0f held after "
+             "the load, %.0f at most during it\n",
+             nameBytes, list ? "a list" : "a value", waiting ? ", waiting" : "", charged, held,
+             most);
+      /* What stays, what a Vector growing by half holds while it moves (2.5 times its
+       * count), and the most seen at once. */
+      test_assert(charged >= 1.5 * held && charged >= most);
+      /* A limit under what it held at most refuses it; one at the charge loads it. */
+      test_assert(loadsWithin(d, large, limit));
+      test_assert(!loadsWithin(d, large, baseLimit + uint64_t(kept * std::max(held, most)) - 1));
+      d.lib->setFlag(h, BlockFlags::Root, false);
+      must(d.lib->collect().status());
     }
-    f.value("transformType", PropValue::ofString(pending ? "io.gone" : kTrsTransform));
-    BlockHandle h;
-    d.lib->setAuditRelations(false);
-    must(readInto(d, kObjectType, f.payload(), &h));
-    test_assert(whole ? d.obj(h).unreadFields().size() == kKept
-                      : d.obj(h).unread().size() == size_t(kKept));
-    d.lib->setFlag(h, BlockFlags::Root, true);
-    const Bytes large = save(*d.lib);
-    charged[form] = double(limitOf(large) - baseLimit) / kKept;
-    held[form] = double(heapOf(large) - baseHeap) / kKept;
-    printf("a field kept %s%s: %.0f bytes charged, %.0f held after the load\n",
-           whole ? "whole" : "as a value", pending ? ", pending" : "", charged[form], held[form]);
-    d.lib->setFlag(h, BlockFlags::Root, false);
-    must(d.lib->collect().status());
-  }
-  /* At most twice what a read holds at its peak: what stays, the FieldDefInfo fieldDefs
-   * makes of each field (in a Vector: up to two) and the def of its meta (pending: a stored
-   * layout's fields have defs), and the stored layout, which goes after the load unless the
-   * object waits. */
-  const double layout = held[2] - held[0];
-  test_assert(layout > 500);
-  for (int form = 0; form < 4; form++) {
-    const bool whole = form & 1, pending = form & 2;
-    const double peak = held[form] + 2 * sizeof(FieldDefInfo) + /* a Vector's, grown */
-                        (pending && !whole ? sizeof(PropertyDef) : 0) +
-                        (!pending && !whole ? layout : 0);
-    test_assert(charged[form] >= held[form] && charged[form] <= 2 * peak);
   }
   printf("a load takes %d bytes of its limit for an object\n", int(high / kObjects));
   test_assert(high / kObjects < 5000);

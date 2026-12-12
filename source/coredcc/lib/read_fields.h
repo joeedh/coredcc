@@ -12,6 +12,7 @@
 
 #include "coredcc/base/status.h"
 #include "coredcc/lib/block.h"
+#include "coredcc/lib/block_io.h"
 #include "coredcc/props/def.h"
 #include "coredcc/props/value.h"
 
@@ -20,6 +21,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 namespace coredcc {
@@ -112,6 +114,17 @@ Result<FieldValues> readAttachmentFields(Library &lib,
                                          BlockHandle h,
                                          std::string_view typeName,
                                          uint64_t budget = uint64_t(256) << 20);
+
+/**
+ * The value of an unread field kept whole (UnreadFields, a BlockEntry of kKeptFieldTag),
+ * decoded by its field type alone, as FieldView::takesStored gives one: a Bool, an I64, an
+ * F64, a String, an Enum (its item's key, or its number when it has none), or a fixed Array
+ * of 2, 3, 4 or 16 F64 (a Vec2, Vec3, Vec4 or Mat4). Nullopt for a field of any other type,
+ * one with references, and an entry that isn't a field kept whole. For a provider that
+ * offers such a field to what it has come to know since the read (a transform type
+ * registered later): no def is made for it.
+ */
+std::optional<PropValue> plainKeptValue(const BlockEntry &kept);
 
 /** fieldDefs and readFields of a payload: what those find, given the payload. */
 Result<litestl::util::Vector<FieldDefInfo>> payloadFieldDefs(Library &lib,

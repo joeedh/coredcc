@@ -547,6 +547,8 @@ private:
   /** While loading_: how the fields of each file schema map onto a layout's, kept for one
    * load or append (lib/block_fields.cc). The outermost LibraryFiller::Scope drops it. */
   std::shared_ptr<detail::FieldMatches> fieldMatches_;
+  /** The same for reads outside a load, by weak pointers to the schemas: an undo, a copy. */
+  std::shared_ptr<detail::FieldMatches> idleMatches_;
   /** Doomed blocks without Host pins, waiting for releaseDoomed. */
   litestl::util::Vector<BlockHandle> released_;
   /** Errors of deferred destructions: the first few, and how many there were. */

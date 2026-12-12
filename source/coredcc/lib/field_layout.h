@@ -211,6 +211,17 @@ public:
     (void)i;
     return false;
   }
+  /**
+   * Whether a read keeps the file's fields that no def of the layout takes and that the
+   * record leaves out (their presence bit clear), as kept fields in kKeptFieldTag's absent
+   * form, so a write of them gives back the schema read. For a view that writes back what
+   * it can't read, such as an object waiting for its transform type. False by default:
+   * such a field is dropped.
+   */
+  virtual bool keepsAbsent() const
+  {
+    return false;
+  }
   /** What a dynamic def's hook gets as its owner: the object the fields are of, as a bag's
    * owner is. Null by default, which a hook must take (it gets null for a def it resolves
    * with no owner too); a view of a type with dynamic defs returns its object. */

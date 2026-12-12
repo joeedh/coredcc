@@ -3,6 +3,7 @@
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/lib/provider.h"
+#include "coredcc/lib/read_fields.h"
 #include "coredcc/scene/active_attributes.h"
 #include "coredcc/scene/builtins.h"
 #include "coredcc/scene/custom_properties.h"
@@ -65,9 +66,7 @@ void Object::read(ObjectInfo &info, ChannelBlock &out) const
   info.data = data.target();
   info.flags = uint32_t(flags);
   if (file_ && file_->pending) {
-    /* The type came after the object. An upgrade that rewrites references waits for
-     * readObject, which can report it. */
-    const_cast<Object *>(this)->resolveFile(true);
+    const_cast<Object *>(this)->resolveFile(); /* the type came after the object */
   }
   out = channels;
   info.locks = locks_;
@@ -75,10 +74,24 @@ void Object::read(ObjectInfo &info, ChannelBlock &out) const
 
 Status Object::writeChannels(const ChannelBlock &in)
 {
-  /* No channels are what read() gave of an object that waits for its type: an undo. */
+  /* No channels are what read() gave of an object that waits for its type: an undo.
+   * Channels end the wait and replace the values that waited, as master dropped its
+   * unread entries; fields that hold more (pointers, lists, a later build's) stay. */
   if (fileOfType() && file_->pending && in.size() > 0) {
     file_->pending = false;
-    file_->unread.clear();
+    file_->plan.reset();
+    litestl::util::Vector<int> values;
+    for (int j = 0; j < file_->fields.size(); j++) {
+      if (plainKeptValue(file_->fields[j])) {
+        values.append(j);
+      }
+    }
+    file_->fields.remove(std::span<const int>(values.data(), size_t(values.size())));
+  }
+  if (file_ && file_->refused.size() > 0) {
+    const TransformType *type = rt_->ext<TransformRegistry>().find(type_);
+    const bool same = fileOfType() && type && in.size() == type->channelCount();
+    dropRefused(same ? type : nullptr, in, nullptr, nullptr);
   }
   channels = in;
   return Status();

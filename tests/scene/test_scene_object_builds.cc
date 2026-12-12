@@ -1,6 +1,6 @@
 /* coredcc.Object's payload between builds and Runtimes that differ (the object schema
- * plan's "Review"): values one build's type has no channel for, two fields of a name, a
- * type known by an alias, and how long read plans and stored layouts stay. */
+ * plan's "Review" and "Second review"): values one build's type has no channel for, two
+ * fields of a name, a type known by an alias, and how long waiting plans stay. */
 #include "io_doc.h"
 
 test_init;
@@ -52,7 +52,8 @@ bool agrees(Library &lib, BlockHandle h)
 
 /* A, whose type has `extra`, and B, whose type of the same name and version hasn't, saving
  * one file in turn: A's values come back to A each time, also those B refuses (2.5 isn't
- * B's Int, THREE isn't B's), and nothing grows. */
+ * B's Int, THREE isn't B's), nothing grows, and each build's save of its own load is the
+ * same bytes. */
 void testTwoBuilds()
 {
   IoDoc a, b;
@@ -65,9 +66,13 @@ void testTwoBuilds()
   for (int round = 0; round < 10; round++) {
     Loaded inB(b, bytes);
     const Object &ob = inB.obj("odd");
-    /* size 2.5, mode THREE, extra: what B has no channel for. */
-    test_assert(ob.unread().size() == 3 && ob.unreadFields().empty());
+    /* size 2.5, mode THREE, extra: what B has no channel for, kept whole. */
+    test_assert(ob.unread().empty() && ob.unreadFields().size() == 3);
     const Bytes fromB = save(inB.lib);
+    {
+      Loaded again(b, fromB);
+      test_assert(same(save(again.lib), fromB));
+    }
     Loaded inA(a, fromB);
     const Object &oa = inA.obj("odd");
     test_assert(sameChannels(oa.channels, want));
@@ -81,8 +86,8 @@ void testTwoBuilds()
   }
 }
 
-/* Two fields of one name in a payload: the last is the one read, into a channel or into
- * unread(), and the other is dropped, so a save has one. */
+/* Two fields of one name in a payload: a channel of the name takes both, the last
+ * standing; without one, both are kept whole, in order, as master kept both entries. */
 void testTwoOfAName()
 {
   IoDoc a, b;
@@ -105,13 +110,14 @@ void testTwoOfAName()
   b.lib->setAuditRelations(false);
   BlockHandle k;
   must(readInto(b, kObjectType, payload(b), &k));
-  test_assert(b.obj(k).unread().size() == 1 && b.obj(k).unreadFields().empty() &&
-              b.obj(k).unread()[0].value == PropValue::ofVec3(4, 5, 6));
+  test_assert(b.obj(k).unread().empty() && b.obj(k).unreadFields().size() == 2);
+  test_assert(*plainKeptValue(b.obj(k).unreadFields()[1]) == PropValue::ofVec3(4, 5, 6) &&
+              *plainKeptValue(b.obj(k).unreadFields()[0]) == PropValue::ofVec3(1, 2, 3));
   const Result<BlockPayload> once = writePayload(*b.lib, k);
   must(once.status());
   BlockHandle k2;
   must(readInto(b, kObjectType, *once, &k2));
-  test_assert(b.obj(k2).unread().size() == 1 &&
+  test_assert(b.obj(k2).unreadFields() == b.obj(k).unreadFields() &&
               same(writePayload(*b.lib, k2)->bytes, once->bytes));
 }
 
@@ -137,7 +143,7 @@ void testAliasPending()
 }
 
 /* Every form an object is written in has a record name and a `transformType` that agree:
- * typed, numbered, stored; with an alias and without. */
+ * typed, numbered, waiting; with an alias and without. */
 void testWritesAgree()
 {
   IoDoc a;
@@ -154,7 +160,7 @@ void testWritesAgree()
   Loaded renamed(r, bytes);
   test_assert(agrees(renamed.lib, renamed.byName("odd")) &&
               agrees(renamed.lib, renamed.byName("numbered")));
-  /* Neither the type nor the alias: pending, stored. */
+  /* Neither the type nor the alias: waiting. */
   IoDoc none;
   Loaded stored(none, bytes);
   test_assert(agrees(stored.lib, stored.byName("odd")) &&
@@ -176,11 +182,13 @@ void testWritesAgree()
   }
 }
 
-/* 3,000 objects of 3,000 schemas: a stored layout for each while it is read, none after
- * the load unless an object waits for its type, and none after the Library goes. */
-void testPlansGoWithTheLoad()
+/* 3,000 objects of 3,000 schemas, a field of another build each: none makes a plan. 3,000
+ * waiting objects of seven types share seven plans, which their objects hold and nothing
+ * else: not a load, not 10,000 reads outside one, not commands and their undo; with the
+ * Library they go. */
+void testPlansGoWithTheObjects()
 {
-  constexpr int kObjects = 3000;
+  constexpr int kObjects = 3000, kTypes = 7;
   IoDoc d, gone;
   gone.lib->setAuditRelations(false);
   d.lib->setAuditRelations(false);
@@ -193,33 +201,42 @@ void testPlansGoWithTheLoad()
     BlockHandle h;
     must(readInto(d, kObjectType, f.payload(), &h));
     d.lib->setFlag(h, BlockFlags::Root, true);
-    ObjectFields g(gone, typedRecord("io.gone"));
-    g.value("transformType", PropValue::ofString("io.gone")).value(name.c_str(),
-                                                                   PropValue::ofFloat(i));
+    const std::string type = "io.gone" + std::to_string(i % kTypes);
+    ObjectFields g(gone, typedRecord(type.c_str()));
+    g.value("transformType", PropValue::ofString(type.c_str()))
+        .value(name.c_str(), PropValue::ofFloat(i));
     must(readInto(gone, kObjectType, g.payload(), &h));
     gone.lib->setFlag(h, BlockFlags::Root, true);
   }
   ObjectLayouts &dl = d.rt.ext<ObjectLayouts>();
   ObjectLayouts &gl = gone.rt.ext<ObjectLayouts>();
-  test_assert(dl.storedLayouts() == 0 && gl.storedLayouts() == kObjects);
+  test_assert(dl.pendingPlans() == 0 && gl.pendingPlans() == kTypes);
   const Bytes known = save(*d.lib), waiting = save(*gone.lib);
   {
     Loaded l(d, known);
-    test_assert(dl.storedLayouts() == 0);
+    test_assert(dl.pendingPlans() == 0);
     int kept = 0;
     l.lib.forEach([&](BlockHandle, const Datablock &b) {
       if (b.type() == TypeId::of(kObjectType) && b.clientData()) {
-        kept += int(static_cast<const Object *>(b.clientData())->unread().size());
+        kept += static_cast<const Object *>(b.clientData())->unreadFields().size();
       }
     });
-    test_assert(kept >= kObjects);
+    test_assert(kept == kObjects);
   }
   {
     Loaded l(gone, waiting);
-    test_assert(gl.storedLayouts() == 2 * kObjects);
+    test_assert(gl.pendingPlans() == kTypes);
   }
-  test_assert(dl.storedLayouts() == 0 && gl.storedLayouts() == kObjects);
-  /* Reads outside a load keep nothing: 10,000 writes and reads, and commands undone. */
+  {
+    IoDoc fresh;
+    ObjectLayouts &fl = fresh.rt.ext<ObjectLayouts>();
+    {
+      Loaded l(fresh, waiting);
+      test_assert(fl.pendingPlans() == kTypes);
+    }
+    test_assert(fl.pendingPlans() == 0 && fl.pendingEntries() <= 64);
+  }
+  /* Reads outside a load make none: 10,000 writes and reads, and commands undone. */
   BlockHandle any;
   gone.lib->forEach([&](BlockHandle x, const Datablock &b) {
     any = b.type() == TypeId::of(kObjectType) ? x : any;
@@ -229,7 +246,7 @@ void testPlansGoWithTheLoad()
     must(p.status());
     must(assignPayload(*gone.lib, any, *p));
   }
-  test_assert(gl.storedLayouts() == kObjects);
+  test_assert(gl.pendingPlans() == kTypes);
   /* One of them in the scene, its flags set and undone 1,000 times, then the history
    * cleared. */
   must(gone.sc().add(*gone.lib, gone.scene, any));
@@ -241,7 +258,7 @@ void testPlansGoWithTheLoad()
   }
   test_assert(gone.obj(any).flags == ObjectFlags::None);
   gone.history->clear();
-  test_assert(gl.storedLayouts() == kObjects);
+  test_assert(gl.pendingPlans() == kTypes);
 }
 
 const uint8_t kV1[] = {
@@ -345,9 +362,10 @@ bool loadsWithin(IoDoc &d, const Bytes &bytes, uint64_t limit, StatusCode *code 
 }
 
 /* A numbered `channels` list of 2^20 items and a String of 64 MiB (2^16 and 8 MiB where
- * pointers are 32 bits, whose default limit is 128 MiB) in a field no channel takes: they load within the default limit, are charged at
- * least their bytes, and a limit below that refuses them, the object a placeholder. There
- * is no limit on items of their own: the load's is the one. */
+ * pointers are 32 bits, whose default limit is 128 MiB) in a field no channel takes: they
+ * load within the default limit, are charged at least their bytes, and a limit below that
+ * refuses them, the object a placeholder. There is no limit on items of their own: the
+ * load's is the one. */
 void testLargeValues()
 {
   IoDoc d;
@@ -376,13 +394,15 @@ void testLargeValues()
   d.lib->setAuditRelations(false);
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
-  test_assert(d.obj(h).unread().size() == 1);
+  test_assert(d.obj(h).unreadFields().size() == 1);
   d.lib->setFlag(h, BlockFlags::Root, true);
   const Bytes bytes = save(*d.lib);
   {
     Loaded l(d, bytes);
-    test_assert(l.obj("read").unread().size() == 1 &&
-                l.obj("read").unread()[0].value.asString().size() == big);
+    const std::optional<PropValue> v = l.obj("read").unreadFields().size() == 1
+                                           ? plainKeptValue(l.obj("read").unreadFields()[0])
+                                           : std::nullopt;
+    test_assert(v && v->asString().size() == big);
   }
   test_assert(!loadsWithin(d, bytes, big, &code) && code == StatusCode::OutOfRange);
 }
@@ -395,7 +415,7 @@ int main()
   testTwoOfAName();
   testAliasPending();
   testWritesAgree();
-  testPlansGoWithTheLoad();
+  testPlansGoWithTheObjects();
   testOldObjects();
   testLargeValues();
   return test_end();

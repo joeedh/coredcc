@@ -305,8 +305,8 @@ void addUnread(Runtime &rt,
                Library &to,
                std::vector<BlockHandle> &out)
 {
-  Result<FieldLayout> layout =
-      FieldLayout::make(rt, detail::objectRecordName(kTrsTransform, trs.version()), standInDefs(trs));
+  Result<FieldLayout> layout = FieldLayout::make(
+      rt, detail::objectRecordName(kTrsTransform, trs.version()), standInDefs(trs));
   must(layout.status(), "FieldLayout::make");
   for (size_t i = 0; i < n; i++) {
     const Datablock &b = *from.get(src[i]);
@@ -329,10 +329,11 @@ void addUnread(Runtime &rt,
     w.fields(*layout, PlainView(p, trs), *unread);
     Result<BlockPayload> payload = detail::PayloadAccess::take(w, 2);
     must(payload.status(), "a payload");
-    Result<BlockHandle> h = to.createWithId(TypeId::of(kObjectType), b.id(), b.name().c_str(), nullptr);
+    Result<BlockHandle> h =
+        to.createWithId(TypeId::of(kObjectType), b.id(), b.name().c_str(), nullptr);
     must(h.status(), "createWithId");
     must(readPayload(to, *h, *payload), "readPayload");
-    if (static_cast<const Object *>(to.get(*h)->clientData())->unread().size() != 1) {
+    if (static_cast<const Object *>(to.get(*h)->clientData())->unreadFields().size() != 1) {
       fprintf(stderr, "an object without its value\n");
       exit(1);
     }
@@ -566,15 +567,18 @@ int main(int argc, char **argv)
   printf("sizeof(Object) %zu\n", sizeof(Object));
   measure("coredcc.Object: fields of a schema, a layout per transform type", rt, objects, a, reps);
   measure("the same objects as fields of a schema (the stand-in)", rt, fields, b, reps);
-  /* The stored-layout path: one value no channel takes, in one schema for all, and the
-   * worst case, a schema per object (fewer of them: each is a stored layout while a load
-   * lasts). */
+  /* One value no channel takes, kept whole: in one schema for all, and the worst case, a
+   * schema per object (fewer of them). */
   Library unread(&rt), ownSchemas(&rt);
   std::vector<BlockHandle> c, d;
   addUnread(rt, *trs, objects, a, count, false, unread, c);
   measure("coredcc.Object with one value no channel takes (`note`)", rt, unread, c, reps);
   const size_t few = std::min<size_t>(count, 20000);
   addUnread(rt, *trs, objects, a, few, true, ownSchemas, d);
-  measure("coredcc.Object, each with a value of its own name: a schema per object", rt, ownSchemas, d, std::min(reps, 3));
+  measure("coredcc.Object, each with a value of its own name: a schema per object",
+          rt,
+          ownSchemas,
+          d,
+          std::min(reps, 3));
   return 0;
 }

@@ -11,6 +11,7 @@
 #include "litestl/io/record_value.h"
 
 #include <charconv>
+#include <cstring>
 #include <optional>
 #include <string>
 
@@ -425,6 +426,25 @@ bool cleanNames(const PayloadSchema &file)
   const io::RecordType &t = file.type();
   for (int i = 0; i < t.fieldCount(); i++) {
     if (!clean(t.field(i).name()) || !cleanType(t.field(i).type())) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool tailIsLayout(const PayloadSchema &file, const FieldLayout &layout, int kept)
+{
+  const io::RecordType &f = file.type(), &l = layout.schema()->type();
+  if (kept < 0 || f.fieldCount() != kept + l.fieldCount() || f.name() != l.name()) {
+    return false;
+  }
+  for (int j = 0; j < l.fieldCount(); j++) {
+    const io::Field a = f.field(kept + j), b = l.field(j);
+    const std::span<const uint8_t> am = a.meta(), bm = b.meta();
+    if (a.name() != b.name() || am.size() != bm.size() ||
+        (am.size() > 0 && memcmp(am.data(), bm.data(), am.size()) != 0) ||
+        !io::sameType(a.type(), b.type()))
+    {
       return false;
     }
   }

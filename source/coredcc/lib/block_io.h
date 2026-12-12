@@ -41,6 +41,11 @@ class Library;
  * field. Never a value's tag (props/value_io.h); BlockWriter::bag writes such an entry as
  * one of an unknown tag, and BlockWriter::fields writes it back as the field it was. One
  * whose bytes aren't a field of that type and those refs fails it with InvalidArgument.
+ *
+ * A field the record left out (its presence bit clear) that no def takes is kept too, so
+ * the schema written back has it where it was: its `value` is Bool false, `raw` the u32
+ * length and the type with no value after, and `refs` empty. BlockWriter::fields writes it
+ * as left out again; it has no value to give (plainKeptValue, a read by another layout).
  */
 inline constexpr uint8_t kKeptFieldTag = 0xff;
 
@@ -130,9 +135,18 @@ public:
    */
   Result<UnreadFields> withPlain(std::span<const BlockEntry> plain) const;
 
+  /** Drops the fields at `at`: indices into it, ascending, each once. A provider drops a
+   * field it has decided no longer stands for anything (a value a newer write replaced).
+   * Indices out of order or of range do nothing. */
+  void remove(std::span<const int> at);
+
 private:
   friend struct detail::UnreadAccess;
   litestl::util::Vector<BlockEntry> entries_;
+  /* The schema of a payload of these fields followed by those of the layout whose schema
+   * is `layout_`: the one they were read with, when it is that, or the one last written.
+   * BlockWriter::fields reuses it. Any change to the fields drops it. */
+  mutable std::shared_ptr<const PayloadSchema> schema_, layout_;
 };
 
 namespace detail {
@@ -249,7 +263,7 @@ private:
   void writeFields(const FieldLayout &layout,
                    const FieldView &view,
                    const PropertyBag *bag,
-                   std::span<const BlockEntry> unread);
+                   const UnreadFields &unread);
 
   const Library &lib_;
   BytesWriter bytes_;
@@ -342,13 +356,6 @@ public:
   /** Counts memory that is about to be allocated, so that the load's LoadLimits bound it.
    * False, and a failure, when there isn't that much left. */
   bool charge(uint64_t bytes);
-  /**
-   * A provider's cache for the load or append this read is part of: one per `key` (an
-   * address the provider owns), empty the first time, and dropped with everything in it
-   * when the load ends. Null outside a load (an undo, a copy, a payload read on its own),
-   * where nothing is kept. What it holds is the provider's to charge.
-   */
-  std::shared_ptr<void> *loadCache(const void *key);
   /** The new data, on success: what the record's clientData becomes. Not null. */
   void setData(void *data)
   {
@@ -392,15 +399,19 @@ public:
     virtual int indexOf(std::string_view name) const = 0;
     /** Sets entry `at` to `value` unless its def would change it. */
     virtual bool take(int at, const PropValue &value) = 0;
+    /** FieldView::keepsAbsent. */
+    virtual bool keepsAbsent() const
+    {
+      return false;
+    }
 
   protected:
     ~FieldTarget() = default;
   };
 
 private:
-  void readFields(const FieldLayout &layout,
-                  FieldTarget &target,
-                  litestl::util::Vector<BlockEntry> &unread);
+  /** `unread` keeps the payload's schema when writing them with `layout` gives it. */
+  void readFields(const FieldLayout &layout, FieldTarget &target, UnreadFields &unread);
   /** A payload of named entries into the target, as bag() reads one into a bag. */
   void readEntriesInto(FieldTarget &target, litestl::util::Vector<BlockEntry> &unread);
   /** readEntriesInto for fields(), which reads an entry of tag kKeptFieldTag holding a kept

@@ -438,7 +438,9 @@ bool writeRecord(FieldWrite &c,
   Vector<bool> present;
   present.resize(size_t(total));
   for (int i = 0; i < total; i++) {
-    present[i] = i < n || view.isSet(i - n);
+    /* A kept field the record it came from left out stays out (kKeptFieldTag's absent form). */
+    present[i] = i < n ? !(isKeptField(unread[i]) && !unread[i].value.asBool())
+                       : view.isSet(i - n);
   }
   /* On the heap: a writer is 1.5 KB, and a command's undo can reach a save. */
   io::RecordWriter *w = heapNew<io::RecordWriter>(
@@ -446,6 +448,9 @@ bool writeRecord(FieldWrite &c,
   W x{c, *w, {}, 0};
   bool ok = true;
   for (int i = 0; ok && i < n; i++) {
+    if (!present[i]) {
+      continue;
+    }
     ok = writeUnread(x, unread[i], schema->type().field(i).type());
   }
   for (int i = 0; ok && i < layout.size(); i++) {
