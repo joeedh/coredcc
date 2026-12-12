@@ -259,6 +259,27 @@ per entry:  str name, u8 tag, u32 ref count, ref count x u32 row, blob body
 - **Fields this build can't read** (a later version's, or of a type it doesn't know) are kept as their type and
   bytes, and written back unchanged, before the fields it writes itself.
 
+### `coredcc.Object`
+
+coredcc's objects are records of fields (payload version 2) with one record type per transform type and
+version, so a foreign reader finds which by the record type's name before it reads a field
+([schemas.md](schemas.md), "Objects: a layout per transform type"):
+
+- **`coredcc.Object:<T>:<v>`, typed:** T is the transform type's name (it may hold `:` and `.`), v its
+  version in decimal, `0` or without leading zeros, below 2^31. Parse from the right: v is the digits after
+  the last `:`.
+- **`coredcc.Object`, numbered:** the channels are one field `channels`, an Array of F64 in channel order,
+  and the type is in the `transformType` field.
+- **Fields, in this order:** `transformType` (String), `transformVersion` (I64, absent for 0), `flags` (I64,
+  0 to 2^32 − 1), `locks` (String: names of locked channels, space-separated; `#i` for channel i of a
+  numbered object), `parent` and `data` (pointers to `coredcc.SceneObject` and `coredcc.ObjectData`), then
+  the channels: typed, one field per channel def by its name; numbered, `channels`. Fields the writer kept
+  unread come before all of them.
+- In a typed record, `transformType` and `transformVersion` must agree with the name; a reader refuses one
+  that doesn't.
+- **Version 1** objects were named entries; this build keeps them as placeholders and writes them back
+  unchanged.
+
 ## Values
 
 The binary form of a value: in named entries, in def data, and in a `default`. A value is `u8 tag`, then its

@@ -12,6 +12,23 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ## Entries
 
+### "this object was saved before objects had a schema" on load
+- **Symptom:** a file opens with one issue per object, "this object was saved before objects had a schema:
+  this build keeps it and saves it unchanged but can't show it, and if you add objects and save, no build
+  will show the whole file; open the file in an older build to keep working with this object". The objects
+  are missing from the viewport and the outliner; `listPlaceholders` lists them.
+- **Cause:** the file was saved by a build before 2026-12-12, whose `coredcc.Object` payloads were named
+  entries (payload version 1). This build reads only fields of a schema (version 2) and keeps each old
+  object as a `MissingType` placeholder holding its payload.
+- **What it means:** nothing is lost while the file is only opened and saved: the old payloads are written
+  back byte for byte, and a file with nothing else new keeps `minReader` 1. A file that is given new
+  objects and saved holds old objects that no build after the change reads and new ones (`minReader` 2)
+  that no build before it reads. Open the file in an older build to keep working with the old objects.
+- **How to spot an old-form object:** `Datablock::placeholderData().version == 1` on a block of type
+  `coredcc.Object`, and its payload has no schema (`placeholderData().schema` is null). A version-2 payload
+  without a schema fails as damaged ("an object payload without a schema: the file is damaged"). A new
+  object's payload's record type name starts with `coredcc.Object` (`docs/file-format.md`).
+
 ### A custom pointer reads as accepted though its target is of the wrong struct
 - **Symptom:** a file whose custom pointer named the Scene, for a definition whose target is
   `coredcc.Object`, read the Scene back as the value.

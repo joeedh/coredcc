@@ -94,9 +94,9 @@ The bytes of each chunk and field are in [file-format.md](file-format.md); this 
 - **`in.fields` reads both named entries and fields,** so a provider that moves from `bag()` to
   `fields()` still reads its older files with no branch. `in.bag` and `in.entries` refuse a payload with
   a schema (Unsupported).
-- **coredcc's own types:** `coredcc.CustomProperties` writes fields. `coredcc.Object`, `coredcc.Scene`,
-  `coredcc.GraphDef` and `coredcc.DriverList` keep their payloads; the plan's "F5 results" has what
-  moving `coredcc.Object` would cost, for the owner's decision.
+- **coredcc's own types:** `coredcc.CustomProperties` and `coredcc.Object` (since 2026-12-12, a layout
+  per transform type: "Objects", below) write fields. `coredcc.Scene`, `coredcc.GraphDef` and
+  `coredcc.DriverList` keep their payloads.
 - **What it buys** (the plan's "F5 results", 100,000 blocks of a 12-field type): the file is 43% of the
   size of named entries as stored, and a payload 145 bytes against 418. Saves are faster. A load is as fast
   with a bag per block, and about four times faster from a provider that keeps C++ members and a
@@ -371,7 +371,46 @@ Each is in the task list's "Tracked, without a plan yet" ([implementation-taskli
 - A pointer target with no name is written to a schema by its id.
 - Reading a def from a script costs about 60 KB of stack at the nesting limit.
 - `canRun` of the custom-property commands builds a definition set on every call.
-- `coredcc.Object` keeps named entries until the owner decides on F5's report.
+- Objects saved before 2026-12-12 stay placeholders; a file with both forms isn't read whole by any build.
+- A channel value no channel took is saved without its def ("Objects", below).
+
+## Objects: a layout per transform type
+`coredcc.Object` is the worked case of one block type with several layouts. Its channels are those of its
+transform type, so a single layout can't name them; each transform type and version gets a layout of its
+own, and the record type name says which (plan: `docs/plans/2026-12-12-object-schema.md`; code:
+`scene/object_layouts.{h,cc}` and `scene/object_io.cc`).
+
+- **The layouts.** Each starts with the object's six own fields: `transformType` (String),
+  `transformVersion` (Int, absent for 0), `flags` (Int, 32 bits), `locks` (String), `parent` and `data`
+  (Optional pointers to `coredcc.SceneObject` and `coredcc.ObjectData`). Then:
+  - **Typed:** the channel defs of transform type T at version v, ranges and UI names included. Record
+    type name `coredcc.Object:<T>:<v>`, T canonical, v in decimal without leading zeros
+    (`coredcc.Object:core.transform.trs:0`).
+  - **Numbered:** one field `channels`, a List of Float. Record type name `coredcc.Object`. Used when the
+    type isn't registered, the channel count isn't the type's, a channel is named like an own field, or the
+    record name would pass litestl's 1,024 bytes.
+- **The record name is the truth.** A reader parses it before any field (from the right: T may hold `:`).
+  A typed payload whose `transformType` or `transformVersion` field disagrees with it fails to read.
+- **Reading picks a layout per schema,** once (`ObjectLayouts::planFor`, a weak table swept as it grows):
+  - this build's typed layout when the schema's bytes are its own (the fast path, read by index);
+  - otherwise a *stored layout* made from the schema's own defs (`fieldDefs`, then `FieldLayout::make`):
+    the own fields of the kinds this build writes, and every other field with a def that holds no pointer
+    and is the last of its name. Its cost is charged to the load.
+- **Channel values are read as stored** (`FieldView::takesStored`): NaN with its bits, infinities, −0.0 and
+  values outside a def's range come back exactly. Which the object takes is the transform type's rule
+  (`detail::takeValue`), the same whether the type registered before the load or after it.
+- **Two unread lists.** `unreadFields()` is the object's: fields the read layout doesn't take, kept whole
+  with their references; it survives a change of transform type. `unread()` is the transform type's: plain
+  values no channel took, or all of them while the type isn't there. A save writes `unread()` as fields
+  without a def (`UnreadFields::withPlain`), so after a load a value whose name no channel has is in
+  `unreadFields()`. Every field of a layout other than the six own ones counts as a channel: a build that
+  adds an object-level field must raise the payload version.
+- **An object whose type isn't there** (or is at another version) keeps its stored layout and is written
+  back through it, with its unread fields before; nothing is lost.
+- **Payload version 2.** Version 1 was named entries; this build doesn't read it. Such an object stays a
+  `MissingType` placeholder holding its payload, with the issue "this object was saved before objects had
+  a schema: ...", and is saved unchanged. A file opened here with old objects, given new objects and saved,
+  holds objects that no single build reads all of (`docs/debugging.md`).
 
 ## Walkthroughs
 Each walkthrough is a test in `tests/lib/test_schema_walkthroughs.cc`, named after it. The test saves a file

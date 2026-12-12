@@ -61,7 +61,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   the report on `coredcc.Object` for the owner.
 - [`coredcc.Object` with a schema](plans/2026-12-12-object-schema.md): the owner's decision on that report. An
   object's payload becomes fields of a schema, one layout per transform type and version; objects in files
-  from before it load as placeholders that are kept and saved unchanged. Plan, pressure-tested.
+  from before it load as placeholders that are kept and saved unchanged. Built 2026-12-12; the
+  measured table and the decisions are in its results.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run

@@ -1,17 +1,13 @@
-/* What moving coredcc.Object's payload to fields of a schema would change (plan A5, §2 and
- * §8's last row; "F5 results"). Not a test: run it on an idle machine, with the tool, which
- * builds it first.
+/* coredcc.Object's payload, fields of a schema with a layout per transform type
+ * (docs/plans/2026-12-12-object-schema.md), against the stand-in that A5's F5 measured
+ * before the move. Not a test: run it on an idle machine, with the tool, which builds it
+ * first.
  *
  *   node tools/bench.mjs objects [-- [--count N] [--reps R] [--seed S]]
  *
  * Two libraries of N objects with the same ids, names, channels and parents: one of real
- * coredcc.Object blocks, which write two lists of named entries (scene/object_io.cc), and
- * one of a stand-in type whose provider writes the same fields, under the same names, as
- * fields of a schema through a FieldView: the object's own fields, then the transform
- * type's channels, each by its def (a layout per transform type). The stand-in is what the
- * move would write for an object whose transform type is registered at its version; it
- * doesn't model the rest of Object (pending types, numbered channels, upgrades), which is
- * why it is a stand-in and not the move (the plan's "F5 results" says why).
+ * coredcc.Object blocks (scene/object_io.cc), and one of a stand-in type whose provider
+ * writes the same fields through a FieldView and one layout (plan A5's "F5 results").
  *
  * For each: the file's bytes as stored and raw, a payload's mean, the save and the load
  * (median and best of R), the litestl heap a loaded block holds, and one block's snapshot. */
@@ -516,7 +512,8 @@ int main(int argc, char **argv)
   objects.noteRefsChanged();
   fields.noteRefsChanged();
 
-  measure("coredcc.Object today: two lists of named entries", rt, objects, a, reps);
+  printf("sizeof(Object) %zu\n", sizeof(Object));
+  measure("coredcc.Object: fields of a schema, a layout per transform type", rt, objects, a, reps);
   measure("the same objects as fields of a schema (the stand-in)", rt, fields, b, reps);
   return 0;
 }

@@ -288,13 +288,16 @@ coredcc adds one global of its own, in N-API addons only:
 
 ## Scenes in files
 - Objects and scenes are saved with the library. The Context's scene isn't: set it after a load.
-- Register transform types before loading. The objects of a type that isn't there stand where their
-  parents are; their channels are kept, and read when it is registered.
+- Register transform types before loading, or after: the objects of a type that isn't there stand where
+  their parents are; their channels are kept, and read when it is registered, by the same rule either way.
+  Each type and version has a layout of its own in files (`docs/schemas.md`, "Objects"). Objects saved
+  before 2026-12-12 load as placeholders (`docs/debugging.md`).
 - **A transform type in TS** has all of it: `defineTransformType` takes full channel specs, `version`, `upgrade`,
   `pivot` and `evaluateMany`. With thousands of objects, give it `evaluateMany`: a call into a script for each
   object costs more than the work in it.
 - **A transform type that changes its channels** raises `TransformTypeInfo::version`, and has an `upgrade`
-  slot that changes what older files have. A newer file's channels are kept unread.
+  slot that changes what older files have. A newer file's channels are kept unread. A value no channel
+  takes is saved without its def; loaded again, `upgrade` sees it only if a channel still has its name.
 - What a newer build put into an object or a scene is kept, and saved again. `dataMatrix` and `parentKey`
   are reserved. `ObjectEval::dataWorld` is what to draw an object's data with.
 - A duplicated or appended scene isn't a GC root (`BlockFlags::Root`); an appended one has FakeUser.

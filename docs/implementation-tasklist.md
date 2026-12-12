@@ -181,9 +181,18 @@ then.
   - **The sibling read functions are named unevenly:** `fieldDefs`/`readFields`,
     `attachmentFieldDefs`/`readAttachmentFields`, `payloadFieldDefs`/`readPayloadFields`, and
     `BlockReader::fieldDefs`.
-- **Whether `coredcc.Object` writes fields of a schema** (A5's F5, 2026-12-11; "F5 results" in the plan,
-  for the owner's decision). Its payload stays two lists of named entries until the owner decides; the
-  report has the sizes, the costs and a recommendation.
+- **Files with objects of both forms** (the object schema, 2026-12-12). A file opened with objects saved
+  before 2026-12-12 keeps them as placeholders; given new objects and saved, it holds objects no single
+  build reads all of. There is no migration of version-1 object payloads; the owner chose this.
+- **A refused channel value loses its def after a save** (the object schema, 2026-12-12). A value no channel
+  took is written as a field without a def (`UnreadFields::withPlain`). Loaded again, it is offered to a
+  channel of its name, or kept whole in `unreadFields()` when no channel has the name, where a later
+  `upgrade` doesn't see it. It only happens after a channel changed kind without a version bump, or an
+  upgrade left a value no channel takes.
+- **A pending object's own fields of another kind are kept, not written from the object** (the object
+  schema). A pending object is written through the stored layout it was read with; an own field the
+  layout left out (stored with another kind) stays in `unreadFields()`, and a change of that field made
+  here isn't written while the object waits for its type.
 - **A check of custom properties that no test can fail** (A5's U2, 2026-12-11; "U2 results"). The weak
   table that finds a set by its schema (`forSchema`) checks that an entry's schema is still alive, since a
   new schema can reuse a freed one's address. Removing the check was not caught: the Windows heap didn't

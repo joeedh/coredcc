@@ -408,3 +408,64 @@ the author's reasoning. It ran experiments against the built libraries and three
   among the unread: the claim is now "nothing is lost; the bytes are equal when the stored layout takes every
   field".
 - `flags` keeps 32 bits, as today, not more.
+
+## Results
+
+Built in four commits: S1 `a610e2a` (lib), S2 `03da2f7` (`ObjectLayouts`), S3 `5653950` (the switch and the
+tests), S4 (this section, the docs, the benchmark's titles).
+
+### Measured
+
+`node tools/bench.mjs objects` (100,000 objects, 7 repetitions each), three runs after S3 at CPU load 6 to
+7% (idle machine). "Today" is the single run at `1a87688` before the plan; the stand-in ran in the same
+process each time and is unchanged code, so it shows the machine's drift.
+
+| Row | Today | After, runs 1 / 2 / 3 | Stand-in, same runs | Bar | Met |
+|---|---|---|---|---|---|
+| File, stored | 36,432,440 | 18,697,047 / 18,696,792 / 18,695,936 | 18,697,035 / 18,696,780 / 18,695,924 | ≤ 110% of stand-in | yes (100.0%) |
+| File, raw | 40,889,041 | 24,240,837 (each run) | 24,240,820 | ≤ 110% of stand-in | yes |
+| One payload, mean | 305 | 127 | 127 | ≤ 140 | yes |
+| Save, median | 561.40 ms | 510.95 / 495.06 / 492.89 ms | 503.83 / 492.65 / 494.25 ms | no slower than today | yes (median 495 ms, −12%) |
+| Load, median | 361.74 ms | 377.67 / 368.86 / 366.93 ms | 374.33 / 368.21 / 372.98 ms | within 5% of today | yes (median 368.9 ms, +2.0%) |
+| Heap a loaded `Object` holds | 2,537 | 2,537 | 3,433 | ≤ 2% above today | yes (equal) |
+| `BlockSnapshot::byteSize` | 6,072 | 5,910 | 5,910 | ≤ 6,072 | yes |
+| Snapshot chunk, mean of 1,000 | 369 | 191 | 191 | ≤ 110% of 191 | yes |
+| `sizeof(Object)` | (not printed then) | 328 | | unchanged | yes, by construction |
+
+- **The load's 2%:** the new reader is within noise of the stand-in in every run, and the stand-in reads
+  through the same lib path (`BlockReader::fields` with a `FieldView`), so the difference from today is
+  lib's per-payload cost of a read of fields against named entries: the `FieldMatches` lookup by the pair of
+  schemas, `chainOf`, and the `FieldRead` set-up, per payload. This is inferred from the comparison, not
+  from a profiler; the stand-in's 4% was not profiled before S3, since the bar was met without it.
+  `ObjectLayouts::planFor` adds one hash lookup per payload; channel values skip `coerce` and `keptValue`.
+- **`sizeof(Object)`** can't have changed: no member of `Object` changed (`FileData` grew a `shared_ptr`
+  and its `fields` became an `UnreadFields`, both behind `OwnCopy`). The benchmark now prints it.
+- Today's row is one run, not three: building the benchmark at the old revision again would have taken a
+  second build tree. The stand-in's runs bound the drift.
+
+### Decisions made while building
+
+- `ObjectLayouts::typed()` returns the typed layout's read plan, which `current` plans share, so this
+  build's own payloads find their plan without making one, and a write needs no second table.
+- A value that holds a pointer is never a channel: the view refuses it, so a kept pointer field named like
+  a channel stays in `unreadFields()` with its rows.
+- A pending object whose channels were set directly (not through `writeChannels`) is written numbered,
+  with `unread()` as plain fields, as the old writer wrote both; the stored layout is used only while its
+  channels are empty.
+- A numbered `channels` list that refuses an item refuses the whole list, and none of its items is kept as
+  channels.
+- A stored layout is charged as `DefSets` charges a set: per field of the schema before `fieldDefs`, then
+  `setCost`'s formula for the defs it picks.
+- `Object::write` returns a `Status` (only `withPlain` can fail), and `readFrom` returns one, so
+  `deserialize` frees its `Object` on a failure (`LibraryFiller::read` expects the provider to).
+- A failed read leaves no name behind: the type's name is registered only after the record name and the
+  fields agree.
+- Old-form error code: Unsupported; a version-2 payload without a schema: InvalidArgument.
+- Tests: hand-built payloads use `ObjectFields` in `tests/scene/io_doc.h` (fields of defs, kept fields
+  made by a real read through a layout that has none of them, plain values through `withPlain`).
+  Cases that needed an unknown litestl type in an object payload were dropped; lib's
+  `test_fields_unread` covers kept later types.
+- After a reload, a plain value is offered again to a channel of its name (`scale` in `testUnread`);
+  only one whose name no channel has is in `unreadFields()`. The plan said all of them would be.
+- `testLoadCost`'s bound for 3,000 kept fields went from 8 to 16 entries each: a kept field now costs its
+  part of the schema and the def a read makes for it (about 8 entries, which made the old bound flaky).
