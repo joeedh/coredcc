@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <bit>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -313,7 +314,11 @@ private:
   void keep(BlockEntry &&e)
   {
     Vector<BlockEntry> &unread = o_.file_->unread;
-    const auto [at, fresh] = unreadAt_.try_emplace(std::string(e.name.c_str()), int(unread.size()));
+    if (!unreadAt_) {
+      unreadAt_ = std::make_unique<std::map<std::string, int>>(); /* MSVC's allocates */
+    }
+    const auto [at, fresh] =
+        unreadAt_->try_emplace(std::string(e.name.c_str()), int(unread.size()));
     if (fresh) {
       unread.append(std::move(e));
     } else {
@@ -324,7 +329,7 @@ private:
   Object &o_;
   const ObjectReadPlan &plan_;
   const TransformType *known_;
-  std::map<std::string, int> unreadAt_;
+  std::unique_ptr<std::map<std::string, int>> unreadAt_;
 };
 
 /* Typed when the type is there with the channels it has, numbered otherwise; a pending
