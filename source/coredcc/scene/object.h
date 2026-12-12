@@ -136,16 +136,18 @@ public:
    * The fields of a file that this build doesn't consume, kept whole (their bytes, field
    * type and def or none, present or absent): of a newer build, holding pointers, values a
    * channel or an own field refuses, and, while the object waits for its transform type,
-   * the type's channels. A channel consumes each field of its name that it accepts (the
-   * last one stands); everything else is kept. They are written back first, in their
-   * order, before the object's own fields, so a reader that takes the last field of a name
-   * takes the object's. They stay with the object whatever its transform type, and every
-   * write writes them: after a change to another type too, where the new type's channels
-   * are written after them. Nothing drops them: not an edit, a change of transform type, a
-   * save, a copy or an undo. Only a read consumes fields: the transform type's arrival
-   * consumes those it accepts, its upgrade may remove or rewrite fields, and a typed read
-   * consumes those its channels accept (so a field kept from one type and accepted by
-   * another's channel of its name goes at the next load, that channel's own value standing).
+   * the type's channels. They are written back first, in their order, before the object's
+   * own fields, and an own field one of them is named like is written present, so a reader
+   * that takes the last field of a name takes the object's. They stay with the object
+   * whatever its transform type, and every write writes them.
+   *
+   * A payload whose schema ends in the layout this build writes for its record is read by
+   * position: the fields before that layout stay kept, whatever their names, so nothing
+   * drops them in this build: not an edit, a change of transform type, a save and reload,
+   * a copy or an undo. Any other payload is read by name: a channel or own field consumes
+   * each field of its name it accepts (the last one stands), and everything else is kept.
+   * That is another build's file, the transform type's arrival, and its upgrade (which may
+   * also remove or rewrite fields).
    *
    * A pointer field among them counts the object as a user of its target for as long as
    * the object has it: the target survives garbage collection and save-time pruning.
@@ -194,8 +196,8 @@ private:
   struct FileData {
     UnreadFields fields;
 
-    /* The transform type that the rest is of. After a change to another type it is kept
-     * for an undo, but isn't the object's. */
+    /* The transform type its version, locks and plan are of. After a change to another
+     * type those aren't the object's; the kept fields are, whatever the type. */
     litestl::util::string type;
     /* What an upgrade of the file's channels left that no channel takes. */
     litestl::util::Vector<BlockEntry, 1> unread; /* rare: one inline entry, not four */

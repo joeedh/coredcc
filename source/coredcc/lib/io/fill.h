@@ -26,6 +26,10 @@ public:
       : lib_(lib), report_(report), budget_(budget), maxBlocks_(maxBlocks)
   {
   }
+  /** Forgets what its load's blocks were charged once (BlockReader::chargeOnce). */
+  ~LibraryFiller();
+  LibraryFiller(const LibraryFiller &) = delete;
+  LibraryFiller &operator=(const LibraryFiller &) = delete;
 
   /** While one lives, the library is busy and void mutations are deferred. */
   class Scope {

@@ -247,11 +247,10 @@ void testKeptThroughTypeChange()
 }
 
 /* A kept field named like a channel of the type changed to (TRS has no `translation`;
- * matrix has a Vec3 one, which accepts it). Under matrix it is kept and written, before
- * the type's own channel, whose value therefore stands at the next load. That load
- * consumes the kept field, as a read consumes every field of a channel's name the channel
- * accepts (master's takeChannels did the same); from then on the bytes are stable. Master
- * hid the field under matrix and lost it at the save. */
+ * matrix has a Vec3 one, which accepts it). Under matrix it is kept and written before the
+ * type's own channel. A load in this build reads by position, so the channel's own value
+ * stands and the field stays kept, and the next save is the same bytes; so after a change
+ * back to TRS. Master hid the field under matrix and lost it at the save. */
 void testKeptNamedLikeNewChannel()
 {
   IoDoc d;
@@ -261,19 +260,20 @@ void testKeptNamedLikeNewChannel()
   BlockHandle h;
   must(readInto(d, kObjectType, f.payload(), &h));
   d.lib->setFlag(h, BlockFlags::Root, true);
-  test_assert(d.obj(h).unreadFields().size() == 1);
+  const UnreadFields kept = d.obj(h).unreadFields();
+  test_assert(kept.size() == 1);
   must(writeTransformType(*d.ctx, h, d.matrix->id(), d.matrix->defaults()));
-  test_assert(d.obj(h).unreadFields().size() == 1);
-  Loaded l(d, save(*d.lib));
+  const Bytes first = save(*d.lib);
+  Loaded l(d, first);
   test_assert(sameChannels(l.obj("read").channels, d.matrix->defaults()));
-  test_assert(l.obj("read").unreadFields().empty());
-  const Bytes first = save(l.lib);
-  Loaded again(d, first);
-  test_assert(same(save(again.lib), first));
-  must(writeTransformType(again.ctx, again.byName("read"), d.trs->id(), d.trs->defaults()));
-  Loaded back(d, save(again.lib));
+  test_assert(l.obj("read").unreadFields() == kept);
+  test_assert(same(save(l.lib), first));
+  must(writeTransformType(l.ctx, l.byName("read"), d.trs->id(), d.trs->defaults()));
+  const Bytes trs = save(l.lib);
+  Loaded back(d, trs);
   test_assert(sameChannels(back.obj("read").channels, d.trs->defaults()));
-  test_assert(back.obj("read").unreadFields().empty());
+  test_assert(back.obj("read").unreadFields() == kept);
+  test_assert(same(save(back.lib), trs));
 }
 
 } // namespace

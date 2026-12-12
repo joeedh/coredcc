@@ -14,8 +14,8 @@ using namespace scene_test;
 namespace {
 
 /* The most charged for a kept field of an 8-byte name, measured in both orders
- * (2026-12-12: 1,131); each byte of name adds about 6.5 (7,631 for 1,000 bytes). */
-constexpr double kChargedMost = 1140;
+ * (2026-12-12: 1,159); each byte of name adds about 7.5 (8,632 for 1,000 bytes). */
+constexpr double kChargedMost = 1160;
 
 /* Whether `bytes` loads within `limit`, with no issue. */
 bool loadsWithin(IoDoc &d, const Bytes &bytes, uint64_t limit)
@@ -153,7 +153,7 @@ void testLoadCost(bool objectsFirst)
        * count), and the most seen at once; and not far over the most measured (in either
        * order, with a quarter to spare: an overcharge refuses files that would load). */
       test_assert(charged >= 1.5 * held && charged >= most);
-      test_assert(charged <= 1.25 * (kChargedMost + 6.5 * (nameBytes - 8)));
+      test_assert(charged <= 1.25 * (kChargedMost + 7.5 * (nameBytes - 8)));
       /* A limit under what it held at most refuses it; one at the charge loads it. */
       test_assert(loadsWithin(d, large, limit));
       test_assert(!loadsWithin(d, large, baseLimit + uint64_t(kept * std::max(held, most)) - 1));
@@ -230,6 +230,52 @@ void testWaitingPlans()
   test_assert(alone.charged >= alone.peak);
 }
 
+/* An append is charged for each waiting plan it uses, whether the Library it appends to
+ * holds that plan already (a first append of the same file) or not: each load has its own
+ * limit, and a second load in the same Library isn't given the first one's charges. */
+void testAppendsCharged()
+{
+  IoDoc d;
+  fixIds(d, true);
+  d.lib->setAuditRelations(false);
+  for (int o = 0; o < 30; o++) {
+    std::string t = "io.gone" + std::to_string(o);
+    t.resize(900, 'x');
+    ObjectFields f(d, typedRecord(t.c_str()));
+    f.value("transformType", PropValue::ofString(t.c_str()));
+    BlockHandle h;
+    must(readInto(d, kObjectType, f.payload(), &h));
+    d.lib->setFlag(h, BlockFlags::Root, true);
+  }
+  const Bytes file = save(*d.lib);
+  d.lib->forEach([&](BlockHandle x, const Datablock &b) {
+    if (b.type() == TypeId::of(kObjectType)) {
+      d.lib->setFlag(x, BlockFlags::Root, false);
+    }
+  });
+  must(d.lib->collect().status());
+  const auto limitOf = [&](bool appendedBefore) {
+    uint64_t lo = 0, hi = uint64_t(1) << 32;
+    while (lo + 256 < hi) {
+      const uint64_t at = (lo + hi) / 2;
+      Library lib(&d.rt);
+      Context ctx(&d.rt, &lib, d.ctx->root());
+      if (appendedBefore) {
+        must(appendLibrary(ctx, view(file)).status());
+      }
+      AppendOptions options;
+      options.limits.maxBytes = at;
+      Result<AppendResult> r = appendLibrary(ctx, view(file), options);
+      (r.ok() && r->report.issues.total == 0 ? hi : lo) = at;
+    }
+    return hi;
+  };
+  const uint64_t alone = limitOf(false), second = limitOf(true);
+  printf("an append of 30 waiting objects: %llu bytes of limit, %llu after the same append\n",
+         (unsigned long long)alone, (unsigned long long)second);
+  test_assert(alone + 2048 >= second && second + 2048 >= alone);
+}
+
 } // namespace
 
 int main()
@@ -237,5 +283,6 @@ int main()
   testLoadCost(true);
   testLoadCost(false);
   testWaitingPlans();
+  testAppendsCharged();
   return test_end();
 }

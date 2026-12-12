@@ -1,9 +1,10 @@
 /* What a coredcc.Object payload's read and write promise, whatever the builds (the object
- * schema plan's "Second review" and "Third review"):
+ * schema plan's "Second review" to "Fifth review"):
  * - I1: a field nothing consumes is written back as it came: its bytes, its type, its def
- *   or none, absent or present. A channel consumes each field of its name it accepts (the
- *   last stands); every other field is kept. For typed objects, waiting ones, after the
- *   type arrives and after an upgrade.
+ *   or none, absent or present. Read by name (another build's layout), a channel consumes
+ *   each field of its name it accepts (the last stands); every other field is kept. For
+ *   typed objects, waiting ones, after the type arrives and after an upgrade. Read by
+ *   position (this build's layout), every kept field stays kept.
  * - I3: a save that changes nothing changes no byte, the schema included, on the first
  *   re-save.
  * - I4: a read is linear in its fields, or n log n at worst.
@@ -11,7 +12,7 @@
  *   object's kept fields and the Library's relations as they were.
  * I5 (the load limit covers the peak) is testLoadCost in test_scene_formats. Master's
  * results for sequences across builds are in test_scene_object_master. */
-#include "io_doc.h"
+#include "object_state.h"
 
 #include "coredcc/command/block_snapshot.h"
 #include "coredcc/lib/duplicate.h"
@@ -333,6 +334,68 @@ void testSameBytes()
   test_assert(same(save(again.lib), mine));
 }
 
+/* Kept fields a definition of this build would take by name: a Float `size` under io.type
+ * (whose channel `size` accepts it), an Int `flags` and a pointer `parent` (own fields).
+ * Nothing loses them, the const paths change nothing, and the first re-save is the file. */
+void testKeptTakeable()
+{
+  for (int which = 0; which < 3; which++) {
+    IoDoc d;
+    d.addEveryKind(0);
+    const BlockHandle target = d.loose("target");
+    ObjectFields ptrs(d);
+    ObjectFields f(d);
+    if (which == 0) {
+      f.plain("size", PropValue::ofFloat(2.5));
+    } else if (which == 1) {
+      f.plain("flags", PropValue::ofInt(1));
+    } else {
+      ptrs.pointer("parent", target);
+      f.keep(ptrs);
+    }
+    d.lib->setAuditRelations(false);
+    BlockHandle h;
+    must(readInto(d, kObjectType, thisBuild(d, f.kept, kTrsTransform, false), &h));
+    d.lib->setAuditRelations(true);
+    d.lib->setFlag(h, BlockFlags::Root, true);
+    if (which == 0) {
+      must(writeTransformType(*d.ctx, h, typeIn(d, "io.type").id(),
+                              typeIn(d, "io.type").defaults()));
+    }
+    const UnreadFields fields = d.obj(h).unreadFields();
+    const size_t users = d.lib->usersOf(target).size();
+    test_assert(fields.size() == 1 && users == (which == 2 ? 1u : 0u));
+    test_assert(d.obj(h).parent.cell().isNull() && d.obj(h).flags == ObjectFlags::None);
+    const auto unchanged = [&] {
+      test_assert(d.obj(h).unreadFields() == fields && d.lib->usersOf(target).size() == users);
+      must(d.lib->auditRelations());
+    };
+    const Bytes first = save(*d.lib);
+    unchanged();
+    {
+      BlockSnapshot snap;
+      must(snap.willChange(*d.ctx, h));
+      snap.discard();
+      unchanged();
+    }
+    must(readPayloadFields(*d.lib, writePayload(*d.lib, h).value()).status());
+    unchanged();
+    {
+      BlockSnapshot snap; /* an undo assigns the payload back */
+      must(snap.willChange(*d.ctx, h));
+      ChannelBlock c = d.obj(h).channels;
+      c.set(0, 7.0);
+      must(writeTransform(*d.ctx, h, c));
+      must(snap.end(*d.ctx));
+      snap.undo(*d.ctx);
+      unchanged();
+    }
+    Loaded l(d, first);
+    test_assert(l.obj("read").unreadFields() == fields);
+    test_assert(same(save(l.lib), first));
+  }
+}
+
 /* The schema written for kept fields: shared by objects whose kept fields are alike,
  * counted whole in each one's byteSize whoever else holds it, and let go of with its last
  * object. */
@@ -420,6 +483,7 @@ int main()
   testAbsentAtArrival();
   testSameBytes();
   testConstPaths();
+  testKeptTakeable();
   testSchemaShare();
   testLinearRead();
   return test_end();

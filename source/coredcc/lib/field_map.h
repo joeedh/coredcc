@@ -97,6 +97,9 @@ Result<SchemaPtr> schemaWithUnread(const FieldLayout &layout, std::span<const Bl
 /** How many schemas written for kept fields `lib` holds interned (block_fields.cc): for
  * tests, which check that an entry goes with its schema. */
 size_t internedSchemas(const Library &lib);
+/** Ends what BlockReader::chargeOnce remembers of the load whose budget is `load`: a
+ * LibraryFiller's, when it goes. Another load is charged again, a nested one too. */
+void forgetLoadCharges(Library &lib, const void *load);
 
 /** What writing a record needs beside the writer. */
 struct FieldWrite {

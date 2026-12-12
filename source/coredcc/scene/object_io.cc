@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -55,6 +56,19 @@ public:
       : o_(o), layout_(layout), form_(form), plan_(plan), version_(version), locks_(locks),
         type_(type)
   {
+    /* An own field named like a kept one is written present, after it, so that a reader
+     * by name takes the object's value, its default too, not the kept field's. */
+    const auto note = [this](const BlockEntry &e) {
+      const char *n = e.name.c_str();
+      const int f = detail::objectFieldOf(n);
+      keptNames_ |= f >= 0 ? 1u << f : strcmp(n, detail::kObjChannels) == 0 ? kChannelsBit : 0u;
+    };
+    for (const BlockEntry &e : o.unreadFields()) {
+      note(e);
+    }
+    for (const BlockEntry &e : o.unread()) {
+      note(e);
+    }
   }
   int count() const override
   {
@@ -62,7 +76,11 @@ public:
   }
   bool isSet(int i) const override
   {
-    switch (own(i)) {
+    const int role = own(i);
+    if (role >= 0 && (keptNames_ >> role) & 1) {
+      return true;
+    }
+    switch (role) {
     case detail::kObjTransformType:
       return true;
     case detail::kObjTransformVersion:
@@ -82,7 +100,7 @@ public:
     case Form::Typed:
       return true;
     case Form::Numbered:
-      return o_.channels.size() > 0;
+      return o_.channels.size() > 0 || (keptNames_ & kChannelsBit) != 0;
     case Form::Waiting:
       break;
     }
@@ -147,8 +165,10 @@ private:
     return plan_ ? plan_->role[i] : detail::objectFieldOf(layout_.def(i).apiName().c_str());
   }
 
+  static constexpr uint32_t kChannelsBit = 1u << detail::kObjOwnFields;
   const Object &o_;
   const FieldLayout &layout_;
+  uint32_t keptNames_ = 0; /* bit by own field, and kChannelsBit: a kept field's name */
   Form form_;
   const ObjectReadPlan *plan_;
   uint32_t version_;
@@ -214,6 +234,12 @@ public:
   {
     return true;
   }
+  /* A payload of this build's layout keeps what it kept, a field named like an own field
+   * or a channel too; another build's is read by name (the last accepted field stands). */
+  bool byPosition() const override
+  {
+    return true;
+  }
   bool set(int i, const PropValue &v) override
   {
     switch (plan_.role[i]) {
@@ -242,11 +268,15 @@ public:
     case detail::kObjParent:
     case detail::kObjData: {
       const StableRef *ref = v.tryPointer();
+      RefCell &cell = plan_.role[i] == detail::kObjParent ? o_.parent.cell() : o_.data.cell();
+      if (v.isUndefined()) { /* present and null: written after a kept field of its name */
+        cell.target = BlockId();
+        return true;
+      }
       if (!ref || ref->owner.kind != OwnerKey::Kind::Block) {
         return false;
       }
-      (plan_.role[i] == detail::kObjParent ? o_.parent.cell() : o_.data.cell()).target =
-          ref->owner.block;
+      cell.target = ref->owner.block;
       return true;
     }
     default:

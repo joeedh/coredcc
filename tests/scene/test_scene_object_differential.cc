@@ -9,11 +9,10 @@
  * one list is. A field kept whole without a plain value reads `whole` (`+ref` with
  * references): master printed a pointer as Ptr and a list as List. A kept Quat reads as the
  * Vec4 its bytes are (T7), which master, holding its value, printed as T9. */
-#include "io_doc.h"
+#include "object_state.h"
 
 #include "coredcc/command/block_snapshot.h"
 #include "coredcc/lib/duplicate.h"
-#include "coredcc/lib/read_fields.h"
 #include "coredcc/scene/commands.h"
 
 #include <functional>
@@ -24,119 +23,6 @@ test_init;
 using namespace scene_test;
 
 namespace {
-
-std::string valText(const PropValue &v)
-{
-  char buf[96];
-  switch (v.type()) {
-  case PropValue::Type::Float:
-    snprintf(buf, sizeof buf, "F%g", v.asFloat());
-    return buf;
-  case PropValue::Type::Int:
-    snprintf(buf, sizeof buf, "I%lld", (long long)v.asInt());
-    return buf;
-  case PropValue::Type::String:
-    return std::string("S'") + v.asString().c_str() + "'";
-  default:
-    snprintf(buf, sizeof buf, "T%d", int(v.type()));
-    return buf;
-  }
-}
-
-std::string kindOf(const BlockEntry &e)
-{
-  const std::string refs = e.refs.size() ? "+ref" : "";
-  if (e.unknownTag == kKeptFieldTag) {
-    if (!e.value.asBool()) {
-      return "absent";
-    }
-    if (std::optional<PropValue> v = plainKeptValue(e)) {
-      return valText(*v) + refs;
-    }
-    return "whole" + refs;
-  }
-  return e.unknownTag ? "whole" + refs : valText(e.value) + refs;
-}
-
-std::string chText(const ChannelBlock &c)
-{
-  std::string s;
-  for (int i = 0; i < c.size(); i++) {
-    char b[32];
-    snprintf(b, sizeof b, "%s%g", i ? "," : "", c.get(i));
-    s += b;
-  }
-  return s;
-}
-
-/* The state of `h`, as the header says; with `target`, its users and whether it lives. */
-std::string state(const Library &lib, BlockHandle h, BlockHandle target = BlockHandle())
-{
-  if (!h || !lib.get(h) || !lib.get(h)->clientData()) {
-    return "no object";
-  }
-  const Object &o = *static_cast<const Object *>(lib.get(h)->clientData());
-  std::string s = std::string(o.transformType().c_str()) + " ch=[" + chText(o.channels) +
-                  "] fields=[";
-  for (const BlockEntry &e : o.unreadFields()) {
-    s += " " + std::string(e.name.c_str()) + ":" + kindOf(e);
-  }
-  for (const BlockEntry &e : o.unread()) {
-    s += " " + std::string(e.name.c_str()) + ":" + kindOf(e);
-  }
-  s += " ]";
-  if (target) {
-    s += " users=" + std::to_string(lib.get(target) ? int(lib.usersOf(target).size()) : -1);
-  }
-  const Status audit = lib.auditRelations();
-  return audit.ok() ? s : s + " audit: " + audit.message();
-}
-
-void expect(const char *where, const std::string &got, const char *want)
-{
-  if (got != want) {
-    printf("%s:\n  got  %s\n  want %s\n", where, got.c_str(), want);
-  }
-  test_assert(got == want);
-}
-
-Bytes saved(const Library &lib)
-{
-  Result<Bytes> b = saveLibrary(lib);
-  must(b.status());
-  return b.ok() ? *b : Bytes();
-}
-
-const TransformType &typeIn(IoDoc &d, const char *name)
-{
-  return *d.rt.ext<TransformRegistry>().find(name);
-}
-
-/* Build A's file: io.type of version 0 with `size` 2.5 and its `extra` 8, 9, 10. */
-Bytes fileOfA(IoDoc &a, double size)
-{
-  const BlockHandle h = a.object("odd");
-  Object &o = a.obj(h);
-  o.setTransformType("io.type");
-  o.channels = typeIn(a, "io.type").defaults();
-  o.channels.set(1, size);
-  o.channels.set(4, 8.0);
-  o.channels.set(5, 9.0);
-  o.channels.set(6, 10.0);
-  return saved(*a.lib);
-}
-
-/* ObjectChanges: to another type with its defaults. */
-void changeType(Context &ctx, BlockHandle h, const TransformType &t)
-{
-  ObjectChanges ch;
-  ObjectChanges::Values v;
-  const ChannelBlock c = t.defaults();
-  const TypeId id = t.id();
-  v.channels = &c;
-  v.type = &id;
-  must(ch.write(ctx, h, v));
-}
 
 constexpr const char *kA0 = "io.type ch=[0,0,0,1,8,9,10,0,0,0,0,0,0,0,0,0,1] fields=[ ]";
 constexpr const char *kB0 = "io.type ch=[0,0,0,21,0,0,0,0,0,0,0,0,0,1] fields=[ size:F2.5 extra:T6 ]";
@@ -626,6 +512,32 @@ void testRenamedDefs()
   expect("renamed, read without the type", names, "link2 p q rr scale extra ");
 }
 
+/* X3e of the fifth review: an upgrade renames the pointer `linked` onto the own field
+ * `parent`. Master's result: an entry `parent` is kept, and the object's parent stays
+ * unset, through a save and a load. The branch before the fifth review took the kept
+ * field as the object's parent at the load. */
+void testRenameOntoParent()
+{
+  IoDoc d;
+  const BlockHandle target = d.loose("target");
+  const BlockHandle h = versionedObject(d, target, 0);
+  addVersioned(d, 2, [](uint32_t, ChannelEntries &c) {
+    c.rename("size", "scale");
+    c.rename("linked", "parent");
+    return Status();
+  });
+  must(readObject(*d.lib, h).status());
+  constexpr const char *kWant =
+      "io.versioned ch=[3,5] fields=[ parent:whole+ref p:whole q:whole r:whole ] users=1";
+  expect("X3e upgraded", state(*d.lib, h, target), kWant);
+  test_assert(d.objRaw(h).parent.cell().isNull());
+  const Bytes first = saved(*d.lib);
+  Loaded l(d, first);
+  expect("X3e saved and loaded", state(l.lib, l.byName("read"), l.byName("target")), kWant);
+  test_assert(l.obj("read").parent.cell().isNull());
+  test_assert(same(saved(l.lib), first));
+}
+
 /* ---- copies, append, snapshot, delete and undo ---- */
 
 void copiesOf(IoDoc &d, BlockHandle h, BlockHandle target, const char *what, const char *want,
@@ -726,6 +638,7 @@ int main()
   testTypeChangeBetweenBuilds();
   testUpgrades();
   testRenamedDefs();
+  testRenameOntoParent();
   testCopies();
   return test_end();
 }

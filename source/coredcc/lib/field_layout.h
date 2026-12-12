@@ -222,6 +222,20 @@ public:
   {
     return false;
   }
+  /**
+   * Whether a read goes by position when the payload's schema ends in exactly this layout's
+   * schema (its record name, and each field's name, def and type): those last fields are
+   * the layout's own, and every field before them is kept whole, offered to no def. That is
+   * a payload this build wrote, through an undo, a copy or a reload, so what it kept stays
+   * kept although a def of this build would take it by its name. Any other schema is read
+   * by name. For a view whose kept fields may be named like its own (an object: a field an
+   * upgrade renamed onto an own field's name, or one kept under another transform type).
+   * False by default: every read is by name.
+   */
+  virtual bool byPosition() const
+  {
+    return false;
+  }
   /** What a dynamic def's hook gets as its owner: the object the fields are of, as a bag's
    * owner is. Null by default, which a hook must take (it gets null for a def it resolves
    * with no owner too); a view of a type with dynamic defs returns its object. */

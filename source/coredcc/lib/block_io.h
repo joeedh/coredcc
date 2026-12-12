@@ -414,6 +414,11 @@ public:
     {
       return false;
     }
+    /** FieldView::byPosition. */
+    virtual bool byPosition() const
+    {
+      return false;
+    }
 
   protected:
     ~FieldTarget() = default;
@@ -525,6 +530,10 @@ Status checkAssignable(const Library &lib, BlockHandle h);
  * Live), through the provider's `assign`. Unsupported for a type without it, or a payload
  * newer than the registered type. On an error the provider has changed nothing, unless it
  * broke its contract (Internal: it returned ok without reading to the end).
+ *
+ * A coredcc.Object takes all the payload holds, its kept fields included, so a payload a host
+ * built itself without them leaves the object none (before the object schema, an object kept
+ * those it had for another transform type, hidden, when the payload had none).
  */
 Status assignPayload(Library &lib, BlockHandle h, const BlockPayload &payload);
 

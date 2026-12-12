@@ -462,11 +462,11 @@ bool keepField(FieldRead &c,
   }
   /* The most it takes at once: the entry three times over (a Vector growing by half holds
    * 2.5 times its count while it moves), its bytes, name and refs in blocks of their own
-   * (each with the allocator's header), and the type made here, which goes when it returns.
-   * test_scene_formats.cc's testKeptPeak measures it. */
+   * (each with the allocator's header), the type made here, which goes when it returns, and
+   * the type kept for the load (keptTypes) with room for a copy. testLoadCost measures it. */
   constexpr uint64_t kBlock = 64;
   const uint64_t raw = 4 + tb.size() + s.bytes.size();
-  if (!c.charge(3 * sizeof(BlockEntry) + raw + 2 * tb.size() + f.name().size() + 4 * kBlock +
+  if (!c.charge(3 * sizeof(BlockEntry) + raw + 3 * tb.size() + f.name().size() + 4 * kBlock +
                 s.refs * sizeof(RefCell) * 2))
   {
     c.status = Status::error(StatusCode::OutOfRange, "the fields need more memory than allowed");

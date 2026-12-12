@@ -1,4 +1,5 @@
 #include "coredcc/lib/io/fill.h"
+#include "coredcc/lib/field_map.h"
 #include "coredcc/lib/file_kits.h"
 
 #include "coredcc/lib/io/format.h"
@@ -56,6 +57,11 @@ Status newer(const char *what)
 }
 
 } // namespace
+
+LibraryFiller::~LibraryFiller()
+{
+  forgetLoadCharges(lib_, &budget_);
+}
 
 /* ---- the scope ---- */
 

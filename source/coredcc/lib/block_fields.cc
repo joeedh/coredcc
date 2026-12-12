@@ -113,6 +113,8 @@ struct FieldMatches {
     int tail = -2;
     /* Per field of the file, its type kept alone (FieldRead::keptTypes). */
     Vector<Vector<uint8_t>> keptTypes;
+    /* FieldView::byPosition's plans, once `tail` says the file ends in the layout. */
+    Vector<FieldPlan> positional;
   };
   /* One entry per set of former names, since layouts of one schema may differ in those. */
   std::map<std::pair<const void *, const void *>, Vector<Entry>> byPair;
@@ -126,7 +128,7 @@ struct FieldMatches {
   };
   std::map<std::string, Interned> interned;
   /* While loading: what BlockReader::chargeOnce has charged this load, held. */
-  std::map<const void *, std::shared_ptr<const void>> chargedOnce;
+  std::map<std::pair<const void *, const void *>, std::shared_ptr<const void>> chargedOnce;
 
   /* The schema of `unread`, each a kept field, followed by `layout`'s. */
   static Result<SchemaPtr> written(Library &lib,
@@ -164,12 +166,9 @@ struct FieldMatches {
       m.interned.erase(at);
       return made;
     }
-    /* The schema, with a deleter that drops its entry, which no other schema has. It runs
-     * where the last holder lets go, which is the document's thread: a schema is held by
-     * UnreadFields and payloads (objects, snapshots in the History, a save's table), and
-     * coredcc reads, writes, saves and undoes only on the Library's one thread; the
-     * evaluator's threads read channels, never payloads. A holder on another thread would
-     * need a lock here. */
+    /* The schema, with a deleter that drops its entry. It runs on the Library's thread,
+     * where every holder (UnreadFields, payloads, snapshots, a save) lives; the evaluator's
+     * threads never hold payloads. A holder on another thread would need a lock here. */
     const std::weak_ptr<FieldMatches> owner = lib.idleMatches_;
     SchemaPtr inner = std::move(made).value();
     const PayloadSchema *raw = inner.get();
@@ -185,15 +184,29 @@ struct FieldMatches {
   }
 
   /* Whether `key` is charged to the load already; if not, it is from now on. */
-  static bool seen(Library &lib, const std::shared_ptr<const void> &key)
+  /* What BlockReader::chargeOnce charged a load (by its budget, which one load owns):
+   * whether `key` is, and marking it so, held until the load ends (forgetLoadCharges). */
+  static bool charged(const Library &lib, const void *load, const void *key)
+  {
+    return lib.loading_ && lib.fieldMatches_ &&
+           lib.fieldMatches_->chargedOnce.count({load, key}) > 0;
+  }
+  static void markCharged(Library &lib, const void *load, const std::shared_ptr<const void> &key)
   {
     if (!lib.loading_) {
-      return false;
+      return;
     }
     if (!lib.fieldMatches_) {
       lib.fieldMatches_ = std::make_shared<FieldMatches>();
     }
-    return !lib.fieldMatches_->chargedOnce.try_emplace(key.get(), key).second;
+    lib.fieldMatches_->chargedOnce.try_emplace({load, key.get()}, key);
+  }
+  static void forget(Library &lib, const void *load)
+  {
+    if (lib.fieldMatches_) {
+      std::erase_if(lib.fieldMatches_->chargedOnce,
+                    [load](const auto &e) { return e.first.first == load; });
+    }
   }
 
   static size_t internedOf(const Library &lib)
@@ -378,6 +391,10 @@ struct ViewTarget final : BlockReader::FieldTarget {
   {
     return view.keepsAbsent();
   }
+  bool byPosition() const override
+  {
+    return view.byPosition();
+  }
   bool take(int at, const PropValue &value) override
   {
     if (view.takesStored(at)) {
@@ -530,8 +547,28 @@ void BlockWriter::writeFields(const FieldLayout &layout,
 
 bool BlockReader::chargeOnce(const std::shared_ptr<const void> &key, uint64_t bytes)
 {
-  return detail::FieldMatches::seen(lib_, key) || charge(bytes);
+  const void *load = codec_.budget;
+  if (!load) {
+    return charge(bytes);
+  }
+  if (detail::FieldMatches::charged(lib_, load, key.get())) {
+    return true;
+  }
+  if (!charge(bytes)) {
+    return false; /* not marked: the next block of the load is charged it again */
+  }
+  detail::FieldMatches::markCharged(lib_, load, key);
+  return true;
 }
+
+namespace detail {
+
+void forgetLoadCharges(Library &lib, const void *load)
+{
+  FieldMatches::forget(lib, load);
+}
+
+} // namespace detail
 
 void BlockReader::fields(const FieldLayout &layout,
                          PropertyBag &bag,
@@ -692,6 +729,28 @@ void BlockReader::readFields(const FieldLayout &layout,
       return;
     }
     plans = at->same ? nullptr : &at->plans;
+    if (!at->same && !migrate && target.byPosition()) {
+      if (at->tail == -2) {
+        const int k = payload_.schema->type().fieldCount() - layout.size();
+        at->tail = detail::tailIsLayout(*payload_.schema, layout, k) ? k : -1;
+      }
+      if (at->tail >= 0 && at->positional.size() == 0) {
+        if (!charge(uint64_t(at->plans.size()) * sizeof(FieldPlan))) {
+          return;
+        }
+        /* The fields before the tail kept whole (a named entry too, offered to nothing);
+         * the tail's by index. */
+        at->positional.resize(at->plans.size());
+        for (int i = 0; i < int(at->plans.size()); i++) {
+          const bool own = i >= at->tail;
+          at->positional[i] = FieldPlan{own ? i - at->tail : -1, own,
+                                        uint8_t(own ? 0 : at->plans[i].form == 2 ? 1 : at->plans[i].form)};
+        }
+      }
+      if (at->tail >= 0) {
+        plans = &at->positional;
+      }
+    }
   }
   detail::FieldRead c{
       lib_.runtime(),

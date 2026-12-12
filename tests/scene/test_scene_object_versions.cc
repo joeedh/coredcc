@@ -238,15 +238,17 @@ void testVersions()
     test_assert(!hasField(l.lib, l.byName("v"), "transformVersion"));
     must(writeTransformType(l.ctx, l.byName("v"), id, ChannelBlock()));
     test_assert(same(save(l.lib), v2));
-    /* Channels of this build's are written after them, and read: `extra` the last one
-     * this build accepts, `scale` kept (master dropped it). */
+    /* Channels of this build's are written after them, and read back by position (this
+     * build's layout): this build's own `extra` stands, and the newer build's `scale` and
+     * `extra` stay kept (master dropped `scale` and consumed `extra`). */
     ChannelBlock two(2);
     two.set(0, 9.0);
     must(writeTransform(l.ctx, l.byName("v"), two));
     Loaded mine(old, save(l.lib));
     test_assert(xOf(mine.lib, mine.byName("v")) == 9.0 && mine.obj("v").unread().empty() &&
-                mine.obj("v").unreadFields().size() == 1 &&
-                strcmp(mine.obj("v").unreadFields()[0].name.c_str(), "scale") == 0);
+                mine.obj("v").unreadFields().size() == 2 &&
+                strcmp(mine.obj("v").unreadFields()[0].name.c_str(), "scale") == 0 &&
+                strcmp(mine.obj("v").unreadFields()[1].name.c_str(), "extra") == 0);
   }
   /* A build without the type keeps the version. */
   IoDoc none;

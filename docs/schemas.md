@@ -411,10 +411,18 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
 - **The rule between builds is master's** (before the schema, objects were named entries, and this is
   what they did):
   - **Write:** the kept fields first, in file order, each as it came; then the layout's own fields. A
-    record may hold two fields of one name.
-  - **Read:** for each channel, the last field of its name whose stored value the channel accepts is taken
-    (`detail::takeValue`), and a taken field is consumed. Every other field is kept whole, whatever its
-    kind.
+    record may hold two fields of one name. An own field (`transformVersion`, `flags`, `locks`, `parent`,
+    `data`, or a numbered object's `channels`) that a kept field is named like is written present, its
+    default too (a null pointer, flags 0), so that it is the last of its name.
+  - **Read by position** when the payload's schema ends in exactly the layout this build writes for its
+    record (`FieldView::byPosition`, `tailIsLayout`: the same record name, and each field's name, def and
+    type): those last fields are the object's own, and every field before them is kept whole, offered to
+    no definition or channel. That is every undo, redo, snapshot, copy and reload within one build, so a
+    kept field stays kept although this build would take it by its name (2026-12-12, the fifth review).
+  - **Read by name** otherwise (another build's layout, another version, a waiting object when its type
+    arrives): for each channel and own field, the last field of its name whose stored value it accepts is
+    taken (`detail::takeValue`), and a taken field is consumed. Every other field is kept whole, whatever
+    its kind. Because the writer put its own fields last and present, a reader by name takes those.
   - So build A's value that build B's channel refuses (2.5 for B's Int `size`) is kept by B and written
     before B's own `size`. A then reads B's value if A accepts it (0 if B never changed it), or its own 2.5
     if A refuses B's kind. Nothing grows over rounds.
@@ -426,9 +434,10 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
     snapshot, a copy or an undo. Const paths (a save, a snapshot, `readPayloadFields`) change nothing.
   - **Every write writes them, whatever the transform type** (2026-12-12, the fourth review). After a
     change to another type they are shown and written as before, the new type's channels after them, and
-    their references are reported. The next load under that type consumes a kept field its channel of the
-    same name accepts (the type's own value, written last, stands); every other one stays. An undo
-    (`assign`) takes the file data the payload holds, so a payload without kept fields leaves none.
+    their references are reported. A load in this build reads them back by position, so they stay kept,
+    one named like the new type's channel too (it is consumed only by a build of another layout, which
+    reads by name, and then the type's own value, written last, stands). An undo (`assign`) takes the file
+    data the payload holds, so a payload without kept fields leaves none.
     - Master had two lists: its object-level unknown fields, written whatever the type, and the channel
       section's unread entries, hidden while another type was set and lost by a save in that state. This
       build keeps both, which is better than master for the channel section's entries.
