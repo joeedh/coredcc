@@ -839,7 +839,7 @@ have. Both fixes were decided by the coordinator.
   and the next block is charged again.
   - Nested loads can't happen: `LibraryFiller::ready` refuses a busy Library.
   - Two appends of one file into one Library are each charged the same (`testAppendsCharged`: 761,600
-    bytes both times).
+    bytes both times; 763,392 after the sixth review).
 - A renamed field that holds a reference keeps it, and the relations audit passes (X3e,
   `testRenamedDefs`).
 - `testLoadCost` failed under parallel ctest once D1 was in (charged under the most seen, 1,000-byte names,
@@ -869,6 +869,94 @@ have. Both fixes were decided by the coordinator.
   is the same bytes.
 - `testVersions`: a newer build's `extra` is consumed by this build's reload → it stays kept with `scale`.
 
+### Sixth review (2026-12-12)
+
+The sixth review re-ran the differential (78 of 88 steps equal to master, 10 better, none worse). D1 and D2
+held under attack. It found one bug that had to be fixed, plus stale documents and smaller items.
+
+**The bug and its fix:**
+- A kept field named like an own field was lost when the file passed through a build with another layout.
+  - T1: build A (`io.type` v0) keeps a field named `transformType`, `transformVersion`, `flags`, `locks`,
+    `parent` or `data`. Loaded in B (`io.type` v1, an upgrade), the field was gone, and back in A it was
+    still gone.
+  - T7: an upgrade renames `linked` onto `parent`, or `extra` onto `flags` or `transformVersion`. Loaded
+    in a build of the same version with one more channel, the field was lost, and with `parent` its
+    reference too.
+  - The cause: a read by name offered every field of an own name to the own definition, which consumed
+    each one it accepted. Master kept such fields apart from the own fields, in its channel section.
+- **The fix: an own field read by name takes only the last field of its name.**
+  - Every earlier field of that name is kept whole. Since D2 the last one is always the writer's own,
+    written present.
+  - How: `FieldView::lastOfName`, which only the object's read view sets, for its own fields and a
+    numbered object's `channels`. For a view that reads by position, lib makes plans in which every field
+    but the last that maps to such a definition is kept whole, with form 1: offered to nothing, and shown
+    to no migrator (`FieldMatches::Entry::lastOnly`, charged when made, made only when a schema has such a
+    field twice). They serve both the read by name and an upgrade.
+  - Channels keep their rule: each field of the name is offered in turn, an accepted one is consumed,
+    and the last accepted stands. `object.h` and `schemas.md` state both rules side by side, and
+    `file-format.md` states them for a foreign reader.
+- **The absent case**, pinned by `testOwnNameAbsent`: another build's file has a kept field of an own
+  name and the own field of that name absent. Only a writer older than D2, or a hand-built file, writes
+  that. The own field keeps its default, and the earlier field is kept.
+
+**Seen to fail first**, on 7748d09's library with the new tests:
+- `testOwnNamesOtherBuild` now also checks the kept field, for each of the six names. It was gone in B
+  (the upgrade), back in A, and in A and in B for a waiting object. The object's own values were right
+  in every case.
+- `testRenamesOntoOwnNames` (was `testRenameOntoParent`) adds T7's renames and the build with one more
+  channel:
+  - `linked`→`parent`: `parent` and its reference were lost (users 1 → 0).
+  - `extra`→`flags` and `extra`→`transformVersion`: the field was lost.
+- `testOwnNameAbsent`: flags became 1, and nothing was kept.
+
+**Planted fault:** with `lastOfName` false (an own field consumes earlier fields), the roles test and
+the differential's renames fail.
+
+**The documents:**
+- A waiting object's type can arrive in two ways, and they differ in one case. `object.h` and
+  `schemas.md` now say so, with T4's example:
+  - **Saved while it waits, then loaded where the type exists:** the payload ends in this build's
+    layout, so the load reads by position, and an earlier kept `size` 2.5 stays kept.
+  - **The type registered while the object waits (`readObject`):** the kept fields are read by name, and
+    the channel consumes the 2.5.
+  - The channel's value is the same either way.
+- `file-format.md` now covers what a foreign reader needs:
+  - `transformVersion` is present when a kept field has that name.
+  - A writer must write its own field present when it keeps a field of that name.
+  - It has the by-position rule.
+  - By name, the last field of an own name is the object's own.
+
+**The smaller ones:**
+- `chargeOnce` keys on the load's budget, which is now only ever a `LibraryFiller`'s:
+  - `LibraryFiller::read` takes the filler, not a budget pointer.
+  - `~LibraryFiller` forgets the filler's marks, so no other load meets them at a reused address.
+  - `readPayloadFields` has no `BlockReader`, so it never reaches `chargeOnce`. Its stack budget can't
+    leave a mark.
+  - Nested loads can't happen (`LibraryFiller::ready`).
+- `testAppendsCharged` was planted against: with the marks kept by the Library rather than the load,
+  the second append took 377,344 bytes against 763,392, and the test failed.
+  - A mark keyed without the load but still dropped at the scope's end passes, as it should: one scope
+    is one load.
+  - The bound is now 763,392 both ways (761,600 before): `FieldMatches::Entry` grew by the `lastOnly`
+    plans.
+- T6, a deleted parent, compared with master by building the same program against master's library:
+  - Both builds are byte-stable only from the second save on.
+  - Master: 1,044 → 975 → 975 bytes.
+  - This branch: 1,745 → 1,698 → 1,698 bytes.
+  - A save nulls the row of a pointer to a deleted block, and the reload writes it as a null. Tracked,
+    not fixed: it is master's behavior.
+- `block_fields.cc`: the stale comment is gone, and the comment above `charged` says what `charged` and
+  `markCharged` each do.
+- No benchmark run: the by-position path is unchanged, and the new plans apply only to a read by name.
+
+**Expectations that changed:**
+- `test_scene_formats` `testObjectFields`: a kept `parent` pointer and a kept `flags` 1, before the own
+  fields of those names, were consumed. Now they are kept: 8 kept fields → 10.
+
+**Tracked:**
+- After the target of a pointer is deleted, the first re-save differs from the first save. The row the
+  save nulled is written as a null pointer. From then on the bytes are stable. Master does the same.
+
 **Expectations against master**, every test file on master that this branch changes (`git diff
 master..HEAD -- tests/`). F: a consequence of the format; I: an improvement; L: a loss.
 
@@ -883,7 +971,7 @@ master..HEAD -- tests/`). F: a consequence of the format; I: an improvement; L: 
 | `test_scene_io` `testOtherVersion` | `unread()` 3 / ≤ 2 / 1 / 2 / 2 → `unreadFields()` 3 / 0 / 1 / 2 / 2 | the round trip leaves nothing over | F, I |
 | `test_scene_io` `testUnread` | 5 kept, 5 after a change of type and back; target users 0 while the type is another | 5 throughout, written under the other type too; users 1 throughout | I (only once the fields are also written, which the fourth review's fix 1 made true; before it, a save under the other type failed) |
 | `test_scene_io` `testHostile` | no name left by an old payload | also none by fields that disagree with the record name | I |
-| `test_scene_formats` `testObjectFields` | 9 kept → 8, named | the input is fields now; a pointer field holds one reference | F |
+| `test_scene_formats` `testObjectFields` | 9 kept → 10, named | the input is fields now; a pointer field holds one reference; an own field by name takes only the last of its name (sixth review; was 8) | F |
 | `test_scene_formats` `testOldNullPointerField` → `testNullPointerField` | a null-pointer entry kept as Undefined → nothing kept, `parent` not set | an unset Optional pointer is absent in a schema | F |
 | `test_scene_formats` (now `test_scene_object_versions`) `testLittleOfAFile` | entries `#i` → field `channels` | numbered layout | F |
 | `test_scene_formats` `testVersions`, no upgrade | `size` in `unread()` (plain) → kept whole in `unreadFields()` | an untouched field keeps its def and type | I |
