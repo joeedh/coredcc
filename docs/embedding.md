@@ -242,7 +242,8 @@ walks it and emits code. **It says what the evaluator would use**, case by case;
     socket into a `color` input is `color, float, color`, and arrives grey.
   - `Value`: a constant, converted already. `from` says where it is from: a `Literal` set on the node at
     `origin` (this node, or a group node around it whose input feeds this one), or a default (`NodeDefault`,
-    `InterfaceDefault` of a group's def, `TypeDefault`); `isDefault()` is true for the defaults.
+    `InterfaceDefault` of a group's def, `TypeDefault`); `isDefault()` is true for the defaults (and for a
+    `RootInterface`, false for the states with no value).
   - `RootInterface`: fed by the root def's own `graph.input`, which nothing fills when a graph is compiled.
     `value` is the interface socket's default (or its type's), before the chain; use it, or make the socket a
     parameter of the material, and convert along `chain`.
@@ -252,14 +253,22 @@ walks it and emits code. **It says what the evaluator would use**, case by case;
 - `luminance` says a step of the chain is `color` to `float` or `int`, which depends on the luminance
   weights.
 - **Params** are listed in the type's order with their effective value (`isSet` says whether one was set).
-  A pointer has its target's `BlockId` and the block's type; not its data.
+  A pointer has its target's `BlockId` and the block's type; not its data. A node of unknown type has what is
+  stored, sorted by name, since the def keeps them in the order they were set.
 - **Marks, not errors:** a node of an unknown type (`unknownType`, sockets as last known) and a node of
   another kind than the def's (`otherKind`). Fall back and report.
 - **`errors`:** a cycle (nodes on it have `cycle`, and their inputs on it are Errors); a group with no def, a
   missing one, one of another kind than the root def's, one that contains itself, or nested deeper than 64; a
   foreach node (not expanded); a socket type that isn't registered, or a constant whose conversion fails,
-  where a value is converted.
-- **`warnings`:** what the evaluator works around. A link that names a missing socket is ignored, and its
+  where a value is converted. A cycle's `at` is the node of its input the walk met first; the status's text
+  lists them by path, as the evaluator's does.
+- **The group budget:** the evaluator stops at `maxFrames` group frames (262,144 by default,
+  `GraphInstance::kDefaultMaxFrames`) and fails the whole call: every socket asked for gets the same
+  OutOfRange, naming the group node where it ran out. The view does the same: past the budget it has one
+  `TooManyGroups` error with that status, and no nodes, roots or warnings. Pass an instance's own budget as
+  `flattenGraph`'s third argument if it set one. 262,144 frames flatten in about 0.3 s (release).
+- **`warnings`:** what the evaluator works around, in the order the walk met them, once per node, socket and
+  kind. A link that names a missing socket is ignored, and its
   input is unlinked (an interior key that names nothing is one of these). An output of a group whose def has
   no `graph.output` is its type's default. A step of a chain with no conversion fails when a value comes.
 - **What it was made from:** `sources` (the root def, then each def a group expanded, with its

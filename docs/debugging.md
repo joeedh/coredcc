@@ -1076,6 +1076,21 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   and `cmd` waits for input: run `tools\devshell.cmd` from PowerShell instead.
 - **How to spot it next time:** `git status` and `file <path>` after any mutation run.
 
+### A walk over many frames is several times slower in debug than the evaluator's
+- **Symptom:** `flattenGraph` over 262,142 group frames took 2.5 s in clang debug, against the evaluator's
+  0.7 s on the same graph; in release both were about 0.3 s.
+- **Cause:** each frame held six `std::vector`s. A debug MSVC STL vector allocates a proxy even when empty,
+  and a vector was made per vertex of the walk.
+- **Fix:** litestl `Vector`s in the frame, and no vector for a component of one vertex: 1.2 s.
+- **How to spot it next time:** a debug-only slowdown that grows with the count of small objects; time the
+  release build before optimizing anything else.
+
+### A mutation survives because the test binary is stale
+- **Symptom:** a mutation that should have failed a test "failed" it with the previous mutation's message.
+- **Cause:** the mutated source didn't compile (`/WX`: an unused parameter), so the old binary ran.
+- **Fix:** write mutations that compile (`(void)a;`), and read the build output before the test's.
+- **How to spot it next time:** a mutation run whose build printed an error.
+
 ### Every line of a file shows as changed after a scripted edit on Windows
 - **Symptom:** git warns "CRLF will be replaced by LF" for files a Python script edited, and their diffs are
   whole-file.

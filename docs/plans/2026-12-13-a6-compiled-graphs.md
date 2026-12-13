@@ -5,8 +5,8 @@ converted at every group boundary it crosses and not once per link, and broke se
 The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
 at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
 2026-12-13, after one review; "Results"). **G3 is done** (`76232d8`, 2026-12-13, after one review, which made the
-luminance a weighted mean; "Results"). **G4 is built** on branch `a6-g4` (2026-12-13, not reviewed or merged
-yet; "Results"). G5 is not built.
+luminance a weighted mean; "Results"). **G4 is built** on branch `a6-g4` (2026-12-13, reviewed once and fixed,
+not merged yet; "Results"). G5 is not built.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -770,6 +770,41 @@ took the stamp.
   structure changed, the order test failed. The comparison can't see the order.
 - The tests were written after the code; none failed against it except as above.
 
+**After the review**
+
+- **The group budget** was missing. The evaluator counts group frames against `maxFrames` (now
+  `GraphInstance::kDefaultMaxFrames`, 262,144, which `Evaluator` and `flattenGraph` both use); at the
+  limit `child` sets `overBudget_`, the walk stops, and `endCall` fails **the whole call**: every socket asked
+  for gets OutOfRange "the graph needs more than N groups, at node <path>", and results are dropped. The
+  view does the same: a new kind `TooManyGroups` with that status is its only error, with no nodes, roots or
+  warnings. `flattenGraph` takes the budget as a third argument, for an instance that set its own.
+  - Test: a root with two groups of D16 (each Dk two groups of D(k-1)) needs 262,142 frames and agrees with
+    the evaluator; D17's 524,286 give the evaluator's message exactly. A budget of 30 and 31 against
+    `setMaxFrames` too.
+  - 0.3 s in release, 1.2 s in debug (2.5 s before the frames used litestl `Vector`s; `docs/debugging.md`).
+- **An unknown node's params** are sorted by name (they were in the order set).
+- **Directed tests for each kind**, in a new `test_graph_flat_errors` (the fixture moved to
+  `tests/graph/flat_fixture.h`): GroupTooDeep (64 nested fine, 65 an error, as the evaluator's), NoConversion
+  (a closure linked into a float), Conversion (a group's null closure into a float), UnknownType (an
+  interface input of an unregistered type, against the evaluator). **InteriorKeyNamesNothing has none:** it
+  can't be reached through the API (see "Where the evaluator differed"); its doc says so.
+- **The input order** is pinned: three chains into a, b, c come in that order, each after its inputs, and two
+  roots in theirs (`testInputOrder`).
+- **The comparison** now compares the message, and the node and input where the view knows them. A cycle's
+  origin is checked as the first member its message names. Failures along a chain (which hop fails, the
+  view doesn't say) are counted apart: 504 of 5,489.
+- **Ids:** a cycle's `at` is the node of its input the walk met first, while the text keeps the evaluator's
+  sorted list. Warnings were already in the walk's order, de-duplicated by path, socket and kind; the links
+  into one node are sorted by input key alone (the text had the source's id). The order test compares
+  errors and warnings too (kind, socket, place in the view) and has a cycle.
+- **Nits:** the `interior` and `replaced` counters count resolved reads (570 and 42 in the default run,
+  where links gave 1,255 and 44); `checkGroup` gives the kind with the status, so no `strstr`; `find` says
+  it is linear; `isDefault()` is false but for Value, Nothing and RootInterface (always true there: the
+  value stands for what the host gives).
+- **Mutations**, each failing a test: no NoConversion warning; inputs walked last to first; the cycle's `at`
+  by sorted path; no budget; unknown params unsorted; the depth limit off by one; a group error's message
+  changed (the comparison); GroupKind given as GroupMissing; `isDefault()` true for Linked.
+
 **For G5**
 
 - The key and `values` can be computed from the view alone: roots' indices, each node's type name, stored
@@ -777,7 +812,7 @@ took the stamp.
   interface index; Errors are structure. Values: `Value` inputs (`value`, `from`, `origin`), `RootInterface`
   defaults, value params. `luminance` says which values the weights change.
 - `FlatParam` is in the type's order, one per param, so a `structural` flag fits it; an unknown type lists what
-  is stored (its params, then its pointers).
+  is stored (its params and pointers, sorted by name).
 - `current(lib)` needs the defs again: `sources` has each one's `BlockId` and serial; a standalone root def has
   no block, so `current` will want the def (or the caller passes it). A def used by two group nodes is in
   `sources` once.
