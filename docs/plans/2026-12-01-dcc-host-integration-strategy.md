@@ -826,7 +826,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      were. Every file with an object needs file format 2.
    - **Left open:** `coredcc.Scene`, `coredcc.GraphDef` and `coredcc.DriverList` keep their payloads. The
      rest is in `docs/implementation-tasklist.md`, "Tracked, without a plan yet".
-6. What shading networks need of `graph/` (§8).
+6. What shading networks need of `graph/` (§8). **In progress:** its plan is
+   `2026-12-13-a6-compiled-graphs.md`, in five stages; the first, kinds of graph and node types that are
+   compiled and never evaluated, is done (2026-12-13). Every graph is saved at payload version 2 from it
+   on, which a build from before can't read.
 7. Aspects of a datapath write: a property def says which aspects a write to it posts to the ChangeBus.
    Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and
    graph kernels redo work (`docs/implementation-tasklist.md`, "Tracked, without a plan yet"). After the
