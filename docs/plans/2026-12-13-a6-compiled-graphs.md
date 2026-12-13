@@ -81,6 +81,8 @@ design follows it.
 - **Blender's implicit casting** between value sockets (2026-12-13).
 - **A closure converts to nothing and from nothing** (2026-12-13).
 - **One rule for every graph,** drivers included (2026-12-13).
+- **The luminance weights can be set,** with linear Rec. 709's as the default (2026-12-13). Color management
+  itself is not built now; this is the hook coredcc leaves for it.
 
 ## The design
 
@@ -168,11 +170,22 @@ each pair is fixed here.
 | vec2, vec3, vec4 | each other | components dropped from the end, or zeros added |
 | vec2, vec4 | color, and back | by way of vec3 |
 
-- **The luminance weights are those of linear Rec. 709,** the sRGB primaries. That is the space forgedcc's
-  renderer works in (2026-12-13: linear colors in `rgba16float`, an ACES fit that takes linear sRGB, then
-  sRGB encoding; its documents say "linear" and name no primaries, and its one luminance sum uses these
-  weights, `host/render_api.cc:201`). Blender reads the weights from its color configuration. If a host ever
-  works in another space, the weights become the Runtime's to set; until then they are constants.
+- **The luminance weights are a setting of the Runtime** (the owner, 2026-12-13), on the
+  `SocketTypeRegistry`: `setLuminanceWeights(r, g, b)` and `luminanceWeights()`.
+  - **The default is linear Rec. 709's,** the sRGB primaries: 0.2126, 0.7152, 0.0722. That is the space
+    forgedcc's renderer works in (2026-12-13: linear colors in `rgba16float`, an ACES fit that takes linear
+    sRGB, then sRGB encoding; its documents say "linear" and name no primaries, and its one luminance sum
+    uses these weights, `host/render_api.cc:201`).
+  - **Why a setting:** a document has one working color space, and a host may one day render in another
+    (ACEScg, say). The weights are the one thing in coredcc's graphs that depends on it. Blender reads
+    them from its color configuration.
+  - **A `color` is RGB in the host's working space.** coredcc gives it no other meaning.
+  - **Setting them is Busy while a graph evaluates, and counts as a registration:** the registry's stamp
+    moves, so a flat view is out of date and evaluated graphs convert again.
+  - **A conversion function gets no Runtime** (`SocketConvertFn`), so the rows from `color` to a number are
+    applied by the registry itself.
+  - **The weights are values, not structure:** a compiler passes them as a uniform, and they aren't in the
+    structure key.
 - **No conversion** for mat4, quat, string or any payload. A closure is a payload.
 - **`addConversion` keeps asking for a function.** A conversion that only a compiler implements isn't
   needed while every type in the table can be evaluated. It is left out, not designed around.
@@ -320,7 +333,9 @@ Proposed last, and it may wait: see open question 4.
   - a closure payload that links to nothing but itself, on a node and on a group's interface;
   - a color literal set through the datapath, saved and read; a color socket's `value`, `isSet` and
     `default` members;
-  - the random-graph test and its oracle with the whole table.
+  - the random-graph test and its oracle with the whole table;
+  - the luminance weights set to others: a `color` into a `float` gives the new sum in a graph that was
+    evaluated before, and setting them during an evaluation is Busy.
 - **G4, the comparison with the evaluator:** the random graphs of `tests/graph/random_world.h`, which
   already have groups, nested groups, interior keys and late registrations, with these added where
   missing: interface sockets whose type differs from both ends of what crosses them, pass-through groups,
@@ -446,6 +461,8 @@ code before changing the plan.
 - Whether the view's walk can reuse the evaluator's `follow`, or has to repeat its rules. The comparison
   test is what holds the two together either way.
 - Blender's table: the rows are from memory, not from its source.
+- The luminance setting was added after the pressure test. Whether moving the registry's stamp is enough
+  to make an evaluated graph convert again is for G3's test to show.
 
 ## Results
 
