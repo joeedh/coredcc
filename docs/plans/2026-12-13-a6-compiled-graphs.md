@@ -3,7 +3,8 @@
 Status: plan, revised after its pressure test (the last section but one), which found that a value is
 converted at every group boundary it crosses and not once per link, and broke several smaller claims.
 The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
-at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). G2 to G5 are not built.
+at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is built** on `a6-g2`
+("Results"). G3 to G5 are not built.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -523,3 +524,43 @@ code before changing the plan.
 - Nothing reads `GraphKindRegistry::stamp` yet; G5's `current` does.
 - `bind/graph_facades.cc`'s `replaceWith` reads a type's kernel after `checkReplace`; it is safe for a
   compiled type only because `checkReplace` refuses it first. Keep that order in G2.
+
+### G2 (2026-12-13, branch `a6-g2`)
+
+**Built**
+
+- `core.graph.new` has an optional String input `kind`, default "": absent or empty is the evaluated kind.
+  A kind that isn't registered is NotFound with the registry's suggestions, from `newGraph(lib, name, kind)`,
+  before any block is made; nothing goes into the history. Undo and redo keep the def, and so its kind.
+- **The input is `NotRemembered`.** `LastUsedStore` remembers every String input of a top-level run, and
+  `invoke` applies what it remembers to inputs a run doesn't give. With `kind` remembered, one compiled
+  graph made by `invoke` made the next plain `core.graph.new(name='b')` compiled too; the test saw that
+  before the flag was set. `name` is still remembered, as before.
+- `coredcc.GraphDef` has a read-only String member `kind`, made with `api.cc`'s `readOnly` helper as the
+  node's `id` and `type` are. A write is FailedPrecondition ("is read-only").
+- Scripts:
+  - `newGraph(ctx, name, kind = '')`; the C++ facade has `kind` with a default too, so existing callers are
+    unchanged.
+  - `nodeTypes(ctx, kind?)` (facade `nodeTypeList`): the node types in registration order, each with `id`,
+    `uiName`, `kind`, and `everyKind: true` on `graph.input`, `graph.output` and `graph.group`. With a kind,
+    only what a graph of it may hold, by `NodeType::belongsTo`; a kind that isn't registered is NotFound.
+  - `graphKinds(ctx)` (facade `graphKindList`): "" first, then the compiled kinds.
+- `NodeType::ofEveryKind()`, which `belongsTo` now uses: the listing needs to say which types belong to every
+  kind without asking about each kind.
+- `replaceWith` is unchanged; `test_bind_graph_kinds` and the wasm test replace a compiled type's kernel
+  from a script and get FailedPrecondition, with the kernel's handle released.
+- The test app registers a compiled kind, `testapp.shader`, with `testapp.shader.mix` and
+  `testapp.shader.out`, so that the script tests have one.
+- Tests: `test_graph_kind_commands` (the command, its memory, the member), `test_bind_graph_kinds` (the
+  facades), a case in `tests/wasm/graphs.ts`, and type checks in `tests/wasm/paths.types.ts`.
+
+**Where it differs from the plan or the brief**
+
+- Node types weren't listed anywhere for scripts before (`apiCatalog` has structs and commands only), so
+  the listing is a facade of its own, in the style of `kitList`, and not a part of `apiCatalog`. That keeps
+  the catalog's text, which tests compare, as it was.
+- `nodeTypes` with a kind that isn't registered is NotFound rather than the three types of every kind, so a
+  typo is caught. A def whose kind this build doesn't know therefore can't be listed by its own kind.
+- `apiCatalog` still doesn't name node types or kinds.
+
+**Existing tests changed:** none.

@@ -164,6 +164,13 @@ coredcc adds one global of its own, in N-API addons only:
   - **A def has one kind,** given when it is made (`newGraph(lib, name, kind)`) and never changed. It takes
     nodes of that kind, and `graph.input`, `graph.output` and `graph.group`, which belong to every kind.
     `addNode`, `insertNode` and `setGroup` refuse the rest (InvalidArgument).
+  - **Commands, datapaths and scripts:**
+    - `core.graph.new` takes an optional `kind`: absent or empty is the evaluated kind, one that isn't
+      registered is NotFound with nothing made. It isn't remembered between runs, so a run without one is
+      always evaluated.
+    - A graph's `kind` member (of `coredcc.GraphDef`) reads it, and is read-only.
+    - Scripts: `newGraph(ctx, name, kind)`, `nodeTypes(ctx, kind)` (what a graph of the kind may hold) and
+      `graphKinds(ctx)`. A script's own node types are always of the evaluated kind.
   - **What checks no kinds:** undo (`restoreNode`, `restoreRef`), files, and a node type registered after
     its node was pasted. What they let in fails when it is evaluated (FailedPrecondition); nothing calls a
     missing kernel.
