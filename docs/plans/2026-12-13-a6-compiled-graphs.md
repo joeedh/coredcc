@@ -2,7 +2,8 @@
 
 Status: plan, revised after its pressure test (the last section but one), which found that a value is
 converted at every group boundary it crosses and not once per link, and broke several smaller claims.
-Nothing is built.
+The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
+at G1, which is being built on branch `a6-g1`.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -297,13 +298,16 @@ Proposed last, and it may wait: see open question 4.
 
 | Stage | What | Gates |
 |---|---|---|
-| G1 | Kinds in memory (§1): the registry, a kind on node types and defs, compiled types with no kernel and no outputs, every refusal, the registry's own checks. | all four |
-| G2 | Kinds in files and scripts (§1): payload version 2, `core.graph.new` and the facade with a kind, the script reads. | all four |
+| G1 | Kinds (§1): the registry, a kind on node types and defs, compiled types with no kernel and no outputs, every refusal, the registry's own checks, payload version 2. | all four |
+| G2 | Kinds for scripts and commands (§1): `core.graph.new` and the facade with a kind, the datapath and script reads, the node types of a kind listed. | all four |
 | G3 | `color` and the conversion table (§2, §3), with the tests it changes. | all four |
 | G4 | The view (§4), with the comparison against the evaluator. | pre-commit, clang-debug, wasm |
 | G5 | Code and values, the key, the hash, `current` (§5, §6). | pre-commit, clang-debug, wasm |
-| G6 | The upgrade hook (§7), if the owner wants it now. | all four |
+| G6 | The upgrade hook (§7). **Put off** (the owner, 2026-12-13). | all four |
 
+- **The payload is in G1** (changed 2026-12-13, before building). A duplicate of a block is made by writing
+  and reading its payload, so a kind that isn't in the payload is lost by a duplicate, which would give an
+  evaluated def full of compiled nodes.
 - **One after another.** G1 and G3 both change `NodeTypeRegistry::build` (`node_type.cc`), `graph/api.cc`
   and `bind/graph_facades.cc`, so they aren't built side by side.
 - **`graph/def_edit.cc` is 30.7 KB** and G1 adds checks to it. It is split if it passes 35 KB.
@@ -321,12 +325,14 @@ Proposed last, and it may wait: see open question 4.
     node was pasted) putting in a node or a group of another kind: the node fails when evaluated and
     nothing crashes;
   - `replaceKernel` of a compiled type;
-  - `core.driver.add` of a compiled def.
-- **G2:**
-  - a compiled def saved and loaded;
+  - `core.driver.add` of a compiled def;
+  - a compiled def saved and loaded, and duplicated;
   - a version 1 payload read as evaluated;
   - a def of an unknown kind kept, refused by `GraphInstance`, and saved back byte for byte;
   - a driver list in a file that names a compiled def.
+- **G2:**
+  - `core.graph.new` with a kind, with its undo and redo, and with a kind that isn't registered;
+  - a script that makes a network, reads its kind and lists the node types it may hold.
 - **G3:**
   - every row of the table, each value checked;
   - a link legal today that still gives the same value;
@@ -391,6 +397,10 @@ the sections above are the revised design.
     expanded view, two hashes, color and closure, the ramp, the pointer from the material, the cheap check.
 
 ## Open questions for the owner
+
+**Answered on 2026-12-13: "start building G1 with your recommendations".** So: `color` is coredcc's
+built-in type; the table's lossy rows stand as listed; a node type has one kind; the upgrade hook is put
+off; an evaluated node type keeps needing an output. The questions as they were asked:
 
 1. **Is `color` coredcc's built-in type?** Recommended: yes, RGB over `vec3`. The other way, coredcc
    lets a host add a value socket type, with its datapath structs, and forgedcc registers `color` and its
