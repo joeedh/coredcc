@@ -1,6 +1,8 @@
 # A6: what shading networks need of `graph/`
 
-Status: plan, not pressure-tested yet. Nothing is built.
+Status: plan, revised after its pressure test (the last section but one), which found that a value is
+converted at every group boundary it crosses and not once per link, and broke several smaller claims.
+Nothing is built.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -98,8 +100,9 @@ whose name is empty.
 - **What a def refuses:**
   - `addNode` and `insertNode` of a type of another kind (InvalidArgument, naming both kinds);
   - `setGroup` to a def of another kind.
-  - `restoreNode`, `restoreRef` and a file check nothing, as today. What they let in is reported, not
-    trusted: see the view (§4) and the evaluator below.
+  - **Paths that check nothing,** as today: `restoreNode`, `restoreRef`, a file, `relinkRef` on a
+    placeholder's references, and `typeAdded`, which gives a node its type when a kit registers after the
+    node was pasted. What they let in is reported, not trusted: see the view (§4) and the evaluator below.
 - **What refuses a compiled def:**
   - `core.driver.add` (InvalidArgument). `SceneDrivers` reports one that a file's list names, as it reports
     a block that isn't a graph.
@@ -107,29 +110,43 @@ whose name is empty.
     'forge.shader' is compiled, not evaluated".
   - The evaluator, for a node with no kernel that reached it anyway (a group written by `restoreRef`):
     the node fails with that error. It never calls a null kernel.
+- **The registry's own checks:** `replaceKernel` and `checkReplace` refuse a compiled type,
+  `NodeTypeDef::copy` keeps the kind, and `validate` wants a kernel exactly for an evaluated type of role
+  Kernel.
 - **In files:** the payload gets the kind's name, at payload version 2. Version 1 reads as the evaluated
-  kind. A kind this build doesn't know is kept by name; such a def takes no new nodes but the three of every
+  kind. A block type writes one payload version, so every graph is written at 2, driver graphs too: a build
+  from before this stage loads any graph saved after it as a placeholder. No fixture in this repo holds a
+  graph.
+- **A kind this build doesn't know** is kept by name. Such a def counts as compiled (`GraphInstance` and
+  `core.driver.add` refuse it, saying the kind isn't registered), takes no new nodes but the three of every
   kind, and is saved back as it was.
-- **Scripts:** the kind of a def and of a node type are readable, and the node types of a kind can be
-  listed, so an agent sees only what a network may hold.
+- **Scripts:** the kind of a def and of a node type are readable, a graph can be made with a kind (the
+  `newGraph` facade, `bind/graph_facades.cc:469`), and the node types of a kind can be listed, so an agent
+  sees only what a network may hold.
+- **A pointer can't say a kind.** Every graph block has the struct `coredcc.GraphDef`, so a material's
+  pointer to its network accepts any graph. The host checks the kind when it reads the pointer.
 
 Why one kind per node type, and not a set: a node type of two kinds would need a kernel for one and a body
 in the host's shader language for the other, kept equal by hand. A host that wants `math` in both
 registers two types.
 
-### 2. Value socket types, and color
+### 2. Color, and a closure
 
-- **`SocketTypeRegistry::addValueType(name, base, subtype)`:** a named type whose values are a built-in's
-  (`base`: `vec3`, say), with a literal whose def has that subtype. Its `GraphValue`s are the base's.
-  - `builtin(GraphValue::Type)` and `typeOf(value)` keep answering with the built-in, which is registered
-    first.
-  - It links to its base and to other types only through registered conversions, like any type.
-- **`color` is built in,** registered by coredcc with this: RGB over `vec3`, linear, subtype `Color`.
-  - An input given as a property of kind Vec3 with subtype `Color` gets the socket type `color`. Today it
-    gets `vec3`.
-  - There is a `value.color` constant node, as for the other built-ins.
-  - Why coredcc's and not forgedcc's: the owner's rule is one table of conversions for every graph, and a
-    driver graph that sets a light's color has the same use for it. See open question 1.
+- **`color` is a built-in socket type:** RGB over `vec3`, linear. It is the first socket type that shares a
+  `GraphValue::Type` with another, so:
+  - `SocketType` gets a subtype, `Color` for this one, and `literalDef` gives a def with it
+    (`socket_type.cc:22-45` goes by the value type alone today);
+  - `builtin(GraphValue::Type)` and `typeOf(value)` keep answering `vec3`, which is registered first;
+  - `addGraphStructs` makes the datapath structs of sockets and interface sockets for `color` too. It makes
+    them per `builtin(Type)` today (`graph/api.cc:644-649`), so a color socket would have no `value`,
+    `isSet` or `default`;
+  - there is a `value.color` constant node, as for the other built-ins.
+- **An input given as a Vec3 property with subtype `Color` is a `color` socket.** Today it is `vec3`. No
+  node type in `source/` has such an input.
+- **A table column holds values, not socket types** (`elements.value.*`, foreach columns): a color put in a
+  column is a `vec3` when it is read out, and converts as one.
+- **A host can't add a value socket type.** Nothing needs it once `color` is coredcc's; it would have to
+  register datapath structs per type as well. See open question 1 for the other way round.
 - **A closure needs nothing new.** It is a payload type of an empty C++ struct, registered with
   `addPayloadType`: no literal, and no conversion unless one is registered. forgedcc registers it.
 
@@ -156,56 +173,82 @@ each pair is fixed here.
   needed while every type in the table can be evaluated. It is left out, not designed around.
 - **What changes for graphs that exist:** links a def refuses today become legal (a `vec3` into a `float`).
   No link that works today stops working, and no conversion that exists changes its result.
-- **Tests that use a refused pair** to show a link error move to a pair that stays refused (`string` to
-  `float`).
+- **A host that registers a pair of the table today gets AlreadyExists after it.** Neither forgedcc nor
+  UberTopo calls `addConversion` (2026-12-13).
+- **Tests to change:**
+  - `tests/graph/random_world.h:182-183` registers `vec3` to `float` late and asserts success (`:334`); it
+    takes a pair that stays free.
+  - Its oracle (`tests/graph/naive_eval.h`) has its own copy of the table, which gets every new row.
+  - `tests/graph/test_graph_values.cc:335` asserts that `int` to `vec2` is refused.
 
 ### 4. The view a compiler reads
 
 `graph/flat.h`: `flattenGraph(def, roots)` gives a `FlatGraph`, a value that points at nothing in the def.
+**The rule for every case below is one: the view says what the evaluator would use.** Where this section
+and `Evaluator::follow` disagree, the evaluator is right and this section is wrong.
 
-- **Roots** are nodes of `def`, usually the one material output (the host finds it with
-  `forEachNode(NodeTypeFlags::OutputAdapter)`). Only what they reach is in the view.
-- **Groups are expanded.** A group node isn't in the view; the nodes inside are, each with its **path**, the
-  ids of the group nodes it sits under, so an error can name it.
+- **Roots** are nodes of `def`, in the order the caller gives, which is part of the result. A host with one
+  material output passes that one. Only what the roots reach is in the view.
+- **Groups are expanded.** A group node isn't in the view, and neither are its sockets; the nodes inside
+  are, each with its **path**, the ids of the group nodes it sits under, so an error can name it.
 - **The order is stable:** a depth-first walk from the roots that follows each node's inputs in the order
   its type gives, a node after everything it reads. It depends on the structure alone, not on ids, edit
-  history or the order of a hash map.
+  history, the order of a node's links or the order of a hash map.
 - **Each input** of a node in the view is one of:
-  - *linked:* the node and output it reads, and both socket types. Different types mean a conversion, named
-    by the pair;
-  - *a value:* what the input has while nothing feeds it, and whether that is the default. Through a group,
-    it is the value the evaluator would use: the group node's literal, or the interface's default;
-  - *failed:* a link that doesn't work, with its diagnostic.
-- **Each parameter** with its value, and for a pointer its target's id and type.
+  - *linked:* the node and output it reads, and the **chain** of socket types the value passes through:
+    the output's type, the type of each group interface socket it crosses, the input's type, with
+    neighbours that are equal merged. The evaluator converts at every hop (`evaluator.cc:753-821`), so a
+    `color` that crosses a `float` interface socket into a `color` input is grey, and the chain says
+    `color, float, color`. A compiler emits each cast in turn;
+  - *a value:* what the input has while nothing feeds it, already converted along its chain, and whether it
+    is the node's default. Inside a group, that is the group node's literal or the interface's default;
+  - *the root's interface:* an input fed by the root def's `graph.input` node, with the interface socket's
+    index, its default and the chain. The evaluator takes these from its caller; a network has no caller,
+    so the host uses the default or makes it a parameter of the material;
+  - *nothing:* an unlinked payload input, a closure for one.
+- **Links that don't work are what the evaluator makes of them,** with a warning in the view's list:
+  - a link that names a missing socket leaves its input unlinked, so the input is *a value*
+    (`topology.cc:170-176`);
+  - a group whose def has no `graph.output` node, and an interior key that names nothing, give the default
+    of the source's socket type (`evaluator.cc:600-618`, `:793-795`).
+- **Each parameter** with its effective value, the one set or the default; for a pointer, its target's id
+  and type.
 - **A node of an unknown type** is in the view, marked unknown, with its sockets as last known. So is a node
-  of another kind than the def's. A compiler falls back and reports; the view doesn't fail for them.
+  of another kind than the def's, marked so. A compiler falls back and reports; the view doesn't fail.
 - **Errors** are a list, not a failure: a cycle (`insertLink` can make one), a group whose def is missing,
-  another kind's or recursive, a foreach node.
+  of another kind or recursive, a foreach node.
 - **It works for any def,** evaluated ones too, with no foreach nodes. That is what makes it testable: see
   "Tests", the comparison with the evaluator.
 
 ### 5. Code and values
 
 - **A parameter is *structural* or a *value*.** `NodeTypeDef::param(def)` is structural, as an enum mode or
-  an attribute's name is. `NodeTypeDef::valueParam(def)` is a value, as a ramp's stops may be.
+  an attribute's name is. `NodeTypeDef::valueParam(def)` is a value, as a color is.
 - **An unlinked input's value is always a value.** Whether an input is linked is structure.
 - **`FlatGraph::structureKey`:** bytes that are equal for two networks that compile to the same program, on
   any machine and in any session. In them, in the view's order:
-  - each node's type name and type version, and its path's length (not the ids);
-  - each input's state: linked (to which node of the view, which output, both type names), a value, failed;
-  - each structural parameter's value, in the bytes values have in files;
+  - how many roots there are, and each one's place in the view;
+  - each node's type name and type version, and its mark if it is unknown or of another kind. So a kit
+    that registers late changes the key, and a host's fallback program is replaced;
+  - each input's state and its chain: linked (to which node of the view, which output), a value, the
+    root's interface (which socket), nothing;
+  - every structural parameter's effective value, in the type's order and in the bytes values have in
+    files. A param left at its default and one set to the default give the same bytes;
   - each pointer parameter's name, whether it has a target, and the target's type. Not which block.
+- **Not in the key:** ids, paths, labels, positions. Nodes moved into a group give the same key when the
+  chains are the same.
 - **`FlatGraph::structureHash`:** the 128-bit hash of those bytes, with a fixed key.
-- **`FlatGraph::values`:** the rest, in the view's order: each value parameter and each unlinked input's
-  value. A host fills its uniform buffer from the list; two networks with one structure key have lists of
-  the same shape.
+- **`FlatGraph::values`:** the rest, in the view's order: each value parameter, each unlinked input's value
+  and each root interface default. Two networks with one structure key have the same entries, of the same
+  types. **A list's length is not fixed by the key:** a host that sizes a buffer by a list's length (a
+  ramp's stops) makes that param structural, or fixes a largest length.
 - **forgedcc adds its compiler's version** to the hash itself.
 
 ### 6. Knowing that a network changed
 
 - **`FlatGraph::current(lib)`** says whether the view is still what `flattenGraph` would give. It compares
   what the view was made from: the `contentVersion` of the def and of every group def it expanded, the
-  stamps of the node type and socket type registries, and the Library's epoch.
+  stamps of the node type, socket type and kind registries, and the Library's epoch.
 - **A host's loop** is then: when `current` is false, flatten again (cheap), compare `structureHash` with the
   program it has, recompile only if it differs, and refill the values otherwise.
 - **A block a pointer parameter names** (an image) changes without the network changing. The host hears that
@@ -236,49 +279,68 @@ Proposed last, and it may wait: see open question 4.
 
 | Stage | What | Gates |
 |---|---|---|
-| G1 | Kinds (§1): the registry, a kind on node types and defs, compiled types with no kernel and no outputs, the refusals, payload version 2, the script reads. | all four |
-| G2 | Value socket types, `color`, the conversion table (§2, §3). | all four |
-| G3 | The view (§4), with the comparison against the evaluator. | pre-commit, clang-debug, wasm |
-| G4 | Code and values, the key, the hash, `current` (§5, §6). | pre-commit, clang-debug, wasm |
-| G5 | The upgrade hook (§7), if the owner wants it now. | all four |
+| G1 | Kinds in memory (§1): the registry, a kind on node types and defs, compiled types with no kernel and no outputs, every refusal, the registry's own checks. | all four |
+| G2 | Kinds in files and scripts (§1): payload version 2, `core.graph.new` and the facade with a kind, the script reads. | all four |
+| G3 | `color` and the conversion table (§2, §3), with the tests it changes. | all four |
+| G4 | The view (§4), with the comparison against the evaluator. | pre-commit, clang-debug, wasm |
+| G5 | Code and values, the key, the hash, `current` (§5, §6). | pre-commit, clang-debug, wasm |
+| G6 | The upgrade hook (§7), if the owner wants it now. | all four |
 
-- **G1 and G2 touch different files** and may be built side by side. G3 needs both; G4 needs G3.
+- **One after another.** G1 and G3 both change `NodeTypeRegistry::build` (`node_type.cc`), `graph/api.cc`
+  and `bind/graph_facades.cc`, so they aren't built side by side.
+- **`graph/def_edit.cc` is 30.7 KB** and G1 adds checks to it. It is split if it passes 35 KB.
 - **Each stage:** a builder, an independent review, the gates, a merge. forgedcc is told after each merge
   what it can pin.
-- **forgedcc can start C4 after G3:** it can register its kind, its types and a closure after G1, cast
-  after G2, and walk a network after G3. G4 saves compiles; it doesn't block a first picture.
+- **forgedcc can start C4 after G4:** it can register its kind, its types and a closure after G1, save a
+  network after G2, cast after G3 and walk a network after G4. G5 saves compiles; it doesn't block a first
+  picture.
 
 ## Tests
 
 - **G1:**
   - each refusal, with its error;
+  - each path that checks nothing (`restoreNode`, `restoreRef`, `relinkRef`, a type registered after its
+    node was pasted) putting in a node or a group of another kind: the node fails when evaluated and
+    nothing crashes;
+  - `replaceKernel` of a compiled type;
+  - `core.driver.add` of a compiled def.
+- **G2:**
   - a compiled def saved and loaded;
   - a version 1 payload read as evaluated;
-  - a def of an unknown kind kept and saved back byte for byte;
-  - a group written past the checks (`restoreRef`) that fails its node and doesn't crash;
-  - `core.driver.add` of a compiled def;
-  - a driver list in a file that names one.
-- **G2:**
+  - a def of an unknown kind kept, refused by `GraphInstance`, and saved back byte for byte;
+  - a driver list in a file that names a compiled def.
+- **G3:**
   - every row of the table, each value checked;
   - a link legal today that still gives the same value;
   - a closure payload that links to nothing but itself, on a node and on a group's interface;
-  - a color literal set, saved and read.
-- **G3, the comparison with the evaluator:** random evaluated graphs with groups, nested groups, interior
-  keys, unlinked group inputs and conversions. Each is evaluated by the evaluator, and by a small
-  interpreter in the test that walks the flat view and calls the same kernels. The two must agree on every
-  output. A flat view that resolves a group or an interior key otherwise than the evaluator fails here.
-- **G3, the order:** the same structure built in two orders of edits, and with other ids, gives the same
-  view.
-- **G4:**
-  - two networks that differ in a value have one structure hash; in a structural param, two;
+  - a color literal set through the datapath, saved and read; a color socket's `value`, `isSet` and
+    `default` members;
+  - the random-graph test and its oracle with the whole table.
+- **G4, the comparison with the evaluator:** the random graphs of `tests/graph/random_world.h`, which
+  already have groups, nested groups, interior keys and late registrations, with these added where
+  missing: interface sockets whose type differs from both ends of what crosses them, pass-through groups,
+  a group def with no output node, a link to a missing socket. Each graph is evaluated by the evaluator,
+  and by an interpreter over the flat view that calls the same kernels and applies each chain in turn
+  (`tests/graph/naive_eval.h` expands groups already and is the place to start). The two must agree on
+  every output.
+- **G4, what the comparison can't see,** as directed tests: a compiled def with a no-output root, a
+  closure left unlinked, a node of unknown type, a node of another kind, each error in the list.
+- **G4, the order:** one structure built in two orders of edits, with other ids and with each node's links
+  made in another order, with two roots and with interior keys, gives the same view.
+- **G5:**
+  - two networks that differ in a value have one structure hash; in a structural param, two; in an
+    interface socket's type that a link crosses, two;
+  - a param set to its default and one never set: one hash;
+  - a node of unknown type, then its kit registered: `current` is false and the hash differs;
   - the hash of a fixed network is a constant in the test, so it can't drift between builds or platforms;
   - `current` after each sort of edit, in the def and in a group's def.
-- **G5:** a file with a node at version 1 read by a build whose type is at 2, with a renamed socket whose
+- **G6:** a file with a node at version 1 read by a build whose type is at 2, with a renamed socket whose
   link survives.
 
 ## Claims this plan depends on
 
-For the pressure test.
+As written for the pressure test, before it ran. Claims 3, 5 and 6 broke; "Pressure test" says how, and
+the sections above are the revised design.
 
 1. A param may already be a list of structs, set through the datapath and through `setParam`, saved and
    loaded; nothing in step 6 is needed for a color ramp.
@@ -310,21 +372,75 @@ For the pressure test.
 
 ## Open questions for the owner
 
-1. **Is `color` coredcc's built-in type?** Recommended: yes, RGB over `vec3`. The other way, forgedcc
-   registers it with `addValueType` and brings its conversions; then a driver graph has color sockets only
-   in a document where forgedcc's kit is loaded.
+1. **Is `color` coredcc's built-in type?** Recommended: yes, RGB over `vec3`. The other way, coredcc
+   lets a host add a value socket type, with its datapath structs, and forgedcc registers `color` and its
+   conversions: more to build, and a driver graph then has color sockets only where forgedcc's kit is
+   loaded.
 2. **The table's lossy rows.** They follow Blender as I remember it: a vector to a float is the mean, a
    color to a float is luminance, vectors of other sizes drop or add components. Say if any row should be
    refused instead.
 3. **One kind per node type.** Recommended. The other way is a set of kinds per type.
 4. **The upgrade hook: now or later?** Recommended: later. Nothing can use it until a node type has a second
-   version, and files already store what it needs. It is G5 so that it can be dropped without touching
-   G1 to G4.
+   version, and files already store what it needs. It is G6 so that it can be dropped without touching
+   G1 to G5.
 5. **Should an evaluated node type be allowed no outputs?** Recommended: no. Nothing would ever run it.
 
 ## Pressure test
 
-Not yet run.
+Run on 2026-12-13 by a fresh agent with the plan and the code, and without the author's reasoning. It read
+the code and ran nothing. Its verdict: sound only with changes. I checked its four main findings in the
+code before changing the plan.
+
+**Survived**
+
+- Claim 1: a param is already a list of structs, set and saved (`tests/graph/test_graph_io.cc:487-530`).
+- Claim 2: `topology.cc`, `cycles.cc`, `exec_context.cc:16` and `api.cc:670` handle a node with no outputs.
+- Claim 4: no node type in `source/` has a `Color` input, and a kernel node's sockets come from its type and
+  not from the file (`def_io.cc:355`).
+- Claim 8, with the kind registry's stamp added to what `current` compares.
+- Claim 9: enums are written by key and floats as f64. Field order and -0.0 can make two keys differ
+  needlessly, never collide.
+- Claim 10: a duplicate writes and reads the payload, and a snapshot is of the same block
+  (`assignPayload` is reached only from `block_snapshot.cc:229`).
+- Claim 13: only `forEachNode` reads the `OutputAdapter` flag.
+- Every citation in "What exists".
+
+**Broke, and what changed**
+
+- **One pair of types per link is wrong** (§4, §5). A value is converted at each group boundary it crosses.
+  The view now gives a chain of types per input, the key holds it, and unlinked values are converted along
+  it by coredcc.
+- **"Failed, with its diagnostic" is not what the evaluator does** (§4). A link to a missing socket leaves
+  the input unlinked; a group without an output node gives the source type's default. The view now follows
+  the evaluator in each case, and the diagnostic is a warning beside it.
+- **A root def's `graph.input` had no answer** (§4). It is now its own state, with the interface's default.
+- **Claim 6, the order:** a group node's interior sockets are in link order, which is no order
+  (`topology.cc:103-108`, `def.h:222`), and several roots found by node order follow edit history. The view
+  now never lists a group node's sockets, and the roots' order is the caller's.
+- **Claim 5, the tests:** `random_world.h` registers `vec3` to `float` late and asserts success, its oracle
+  has its own table, and `test_graph_values.cc:335` asserts a pair refused. All three are listed in §3.
+- **Claim 3, a second type over one value type:** the datapath structs are made per value type, and
+  `literalDef` has no subtype. Both are in §2 now. A public `addValueType` would have needed structs per
+  registered type as well, and is dropped: `color` is coredcc's, and nothing else needs one.
+- **"Lists of the same shape"** (§5): a list's length isn't fixed by the key. Said so, with what a host does.
+- **The key** (§5): it had no mark for an unknown type, so a kit that registers late left the key equal
+  over a fallback program; it wrote "set" params, so a default set and a default unset differed; and it had
+  the path's length, which changed it for the same program. All three changed.
+- **"G1 and G2 touch different files"** was false. The stages are in sequence now, and kinds in files and
+  scripts are a stage of their own, so the first stage is reviewable.
+
+**Added from what it found unwritten**
+
+- `typeAdded`, `relinkRef`, `replaceKernel`, `checkReplace`, `NodeTypeDef::copy` and `validate` in §1.
+- A def of an unknown kind counts as compiled.
+- Payload version 2 is for every graph, since a block type writes one version.
+- A pointer can't be limited to a kind.
+
+**Not checked by anything yet**
+
+- Whether the view's walk can reuse the evaluator's `follow`, or has to repeat its rules. The comparison
+  test is what holds the two together either way.
+- Blender's table: the rows are from memory, not from its source.
 
 ## Results
 
