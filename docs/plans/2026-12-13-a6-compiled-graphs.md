@@ -1,0 +1,331 @@
+# A6: what shading networks need of `graph/`
+
+Status: plan, not pressure-tested yet. Nothing is built.
+Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
+"Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
+shading-network compiler, waits on it, and with it milestone 3.
+
+## Goal and non-goals
+
+**Goal:** a host can keep a graph that is compiled and never evaluated in a `coredcc.GraphDef` block, and
+read it in a form a compiler can use. forgedcc's shading network is the first such graph.
+
+- A shading network gets what every graph block has: files, groups, undoable edits, pointer parameters as
+  references, the script API.
+- forgedcc registers the shader node types and writes the compiler. coredcc knows nothing of shading.
+
+**Not in this plan**
+
+- The compiler, the shader node types, what a closure means, Slang. Those are forgedcc's (C4).
+- Evaluating a compiled graph, or folding its constant parts on the CPU.
+- Node types of a compiled kind that a script defines. A script edits a network; it doesn't add node types
+  to one.
+- A schema in files for `coredcc.GraphDef`. Its payload stays bytes, at a new version.
+- A function per group in the generated code. The view below expands groups; forgedcc asked for that first.
+
+## What exists
+
+Checked in the code on 2026-12-13 (`4c7199a`).
+
+| The strategy's item | Today |
+|---|---|
+| A node type with no outputs | Refused: `graph/node_type.cc:399-401`. |
+| A node type with no kernel | Refused: `node_type.cc:284-286`, and `validate` wants a kernel for every type of role Kernel (`:536`). The evaluator calls `n.type->kernel.get().evaluate` unchecked (`graph/evaluator.cc:933`). |
+| List-valued parameters | **Already there.** A param may be a list, a struct or bytes; only a pointer inside one is refused (`node_type.cc:492-496`). `tests/graph/test_graph_io.cc:495` saves a list of structs named `stops`. |
+| A literal socket type of the host's | Not possible. A socket type with a literal is one of nine built-ins, one per `GraphValue::Type` (`graph/socket_type.cc:105-115`). A host can add only payload types, which have no literal (`addPayloadType`). |
+| A kind on a definition | None. `core.driver.add` checks only that the block is a graph (`drive/commands.cc:49`). |
+| An upgrade hook | None. A node stores `typeVersion`, written and read (`graph/def_io.cc:87`, `:323`), and nothing reads it otherwise. |
+| Implicit conversion | A link is legal when a conversion is registered for the pair (`graph/def_edit.cc:568`, `def.cc:386`), and the evaluator applies it (`evaluator.cc:815`). Built in: bool, int and float to each other, float to vec2, vec3 and vec4 (`socket_type.cc:128-138`). A conversion is a C++ function over values and must be given (`:217`). |
+
+Other facts the design leans on:
+
+- **A link is checked for cycles when it is made** (`GraphDef::link`, `linkAll`); `insertLink` checks nothing
+  (`graph/def.h:541-554`).
+- **A node's sockets come in a fixed order,** its type's, and an input has at most one link.
+- **Links may name a socket inside a group** (an interior key, `graph/interior.h`). The evaluator resolves
+  them as it follows an input (`evaluator.cc`, `follow` and `feed`).
+- **A def has versions:** `structureVersion` moves with nodes, links, groups and the interface;
+  `contentVersion` with every edit but labels and positions (`def.h:398-407`).
+- **A node of an unknown type is kept** with its sockets as last known, in memory and in files
+  (`def_io.h:16-19`).
+- **`GraphDef`'s payload has a version,** 1 (`def_io.h:13`). A payload of a later version than the build's
+  is refused (`lib/block_io.cc:889`).
+- **`PropSubtype::Color` exists** for vector properties (`props/kind.h:86`). A socket's type is taken from the
+  property kind alone, so a color input is a `vec3` socket today (`node_type.cc:438`).
+- **A 128-bit hash of bytes exists** (`base/sip_hash.h`).
+
+## What forgedcc asked for
+
+Its session's answer of 2026-12-13, before C4 has a plan and before the owner saw it. Kept here because the
+design follows it.
+
+- **A kind on node types too,** so a shader node is refused in a driver graph and an evaluated node in a
+  network.
+- **Code told from values:** for each parameter and each unlinked input, whether a change of it changes the
+  program or only a number. A Slang compile is slow, so a value edit must not cause one.
+- **A read-only view with groups expanded:** only what the output node reaches, in a stable order, each
+  node with its path through the groups, each link with both socket types, each unlinked input's value and
+  whether it is the default, unknown node types shown as unknown.
+- **Two hashes:** one of the structure, which picks the compiled program, and the values apart from it.
+- **Socket types it would register:** color (a literal, linear RGB; alpha is a float of its own) and
+  closure (no literal, links only to a closure, group interfaces included).
+- **A color ramp** is a list of structs with an interpolation enum. Images are pointer parameters.
+- **A network attaches to its material** by an Optional pointer from `render.Material` to the graph block.
+- **A cheap way to know the network changed,** structure apart from values.
+- Slang or WGSL changes nothing coredcc provides.
+
+## Decided by the owner
+
+- **Blender's implicit casting** between value sockets (2026-12-13).
+- **A closure converts to nothing and from nothing** (2026-12-13).
+- **One rule for every graph,** drivers included (2026-12-13).
+
+## The design
+
+### 1. Kinds
+
+A *kind* is a registered name that says what a graph is for. There is one built-in kind, the evaluated one,
+whose name is empty.
+
+- **`GraphKindRegistry`,** a Runtime extension in `graph/kind.h`. `add(name)` registers a compiled kind
+  (`forge.shader`, say). A kind can't be removed. A kit owns it, as it owns its node types.
+- **A node type has one kind:** `NodeTypeDef::kind(name)`, the evaluated kind unless set.
+  - A type of a compiled kind has **no kernel** (one given is an error) and **may have no outputs.**
+  - A type of the evaluated kind is as today: a kernel and at least one output.
+  - `graph.input`, `graph.output` and `graph.group` belong to every kind. `graph.foreach` is evaluated only.
+- **A def has one kind,** given when it is made (`newGraph(lib, name, kind)`, an optional `kind` input of
+  `core.graph.new`) and never changed after.
+- **What a def refuses:**
+  - `addNode` and `insertNode` of a type of another kind (InvalidArgument, naming both kinds);
+  - `setGroup` to a def of another kind.
+  - `restoreNode`, `restoreRef` and a file check nothing, as today. What they let in is reported, not
+    trusted: see the view (§4) and the evaluator below.
+- **What refuses a compiled def:**
+  - `core.driver.add` (InvalidArgument). `SceneDrivers` reports one that a file's list names, as it reports
+    a block that isn't a graph.
+  - `GraphInstance`: preparing a socket of a compiled def fails with FailedPrecondition, "a graph of kind
+    'forge.shader' is compiled, not evaluated".
+  - The evaluator, for a node with no kernel that reached it anyway (a group written by `restoreRef`):
+    the node fails with that error. It never calls a null kernel.
+- **In files:** the payload gets the kind's name, at payload version 2. Version 1 reads as the evaluated
+  kind. A kind this build doesn't know is kept by name; such a def takes no new nodes but the three of every
+  kind, and is saved back as it was.
+- **Scripts:** the kind of a def and of a node type are readable, and the node types of a kind can be
+  listed, so an agent sees only what a network may hold.
+
+Why one kind per node type, and not a set: a node type of two kinds would need a kernel for one and a body
+in the host's shader language for the other, kept equal by hand. A host that wants `math` in both
+registers two types.
+
+### 2. Value socket types, and color
+
+- **`SocketTypeRegistry::addValueType(name, base, subtype)`:** a named type whose values are a built-in's
+  (`base`: `vec3`, say), with a literal whose def has that subtype. Its `GraphValue`s are the base's.
+  - `builtin(GraphValue::Type)` and `typeOf(value)` keep answering with the built-in, which is registered
+    first.
+  - It links to its base and to other types only through registered conversions, like any type.
+- **`color` is built in,** registered by coredcc with this: RGB over `vec3`, linear, subtype `Color`.
+  - An input given as a property of kind Vec3 with subtype `Color` gets the socket type `color`. Today it
+    gets `vec3`.
+  - There is a `value.color` constant node, as for the other built-ins.
+  - Why coredcc's and not forgedcc's: the owner's rule is one table of conversions for every graph, and a
+    driver graph that sets a light's color has the same use for it. See open question 1.
+- **A closure needs nothing new.** It is a payload type of an empty C++ struct, registered with
+  `addPayloadType`: no literal, and no conversion unless one is registered. forgedcc registers it.
+
+### 3. Conversions
+
+One table, for every graph. Each row is a pair of types with a function, and the pair is its name: a
+compiler that meets a link from `color` to `float` emits its own code for that pair, and the meaning of
+each pair is fixed here.
+
+| From | To | Meaning |
+|---|---|---|
+| bool, int, float | each other | as today: float to int truncates and saturates, NaN is 0 |
+| bool, int, float | vec2, vec3, vec4, color | the number in every component (bool and int by way of float) |
+| vec2, vec3, vec4 | float | the mean of the components |
+| color | float | luminance: 0.2126 R + 0.7152 G + 0.0722 B |
+| a vector or color | int | that float, then as float to int |
+| a vector or color | bool | whether any component isn't zero |
+| vec3 | color, and back | component by component |
+| vec2, vec3, vec4 | each other | components dropped from the end, or zeros added |
+| vec2, vec4 | color, and back | by way of vec3 |
+
+- **No conversion** for mat4, quat, string or any payload. A closure is a payload.
+- **`addConversion` keeps asking for a function.** A conversion that only a compiler implements isn't
+  needed while every type in the table can be evaluated. It is left out, not designed around.
+- **What changes for graphs that exist:** links a def refuses today become legal (a `vec3` into a `float`).
+  No link that works today stops working, and no conversion that exists changes its result.
+- **Tests that use a refused pair** to show a link error move to a pair that stays refused (`string` to
+  `float`).
+
+### 4. The view a compiler reads
+
+`graph/flat.h`: `flattenGraph(def, roots)` gives a `FlatGraph`, a value that points at nothing in the def.
+
+- **Roots** are nodes of `def`, usually the one material output (the host finds it with
+  `forEachNode(NodeTypeFlags::OutputAdapter)`). Only what they reach is in the view.
+- **Groups are expanded.** A group node isn't in the view; the nodes inside are, each with its **path**, the
+  ids of the group nodes it sits under, so an error can name it.
+- **The order is stable:** a depth-first walk from the roots that follows each node's inputs in the order
+  its type gives, a node after everything it reads. It depends on the structure alone, not on ids, edit
+  history or the order of a hash map.
+- **Each input** of a node in the view is one of:
+  - *linked:* the node and output it reads, and both socket types. Different types mean a conversion, named
+    by the pair;
+  - *a value:* what the input has while nothing feeds it, and whether that is the default. Through a group,
+    it is the value the evaluator would use: the group node's literal, or the interface's default;
+  - *failed:* a link that doesn't work, with its diagnostic.
+- **Each parameter** with its value, and for a pointer its target's id and type.
+- **A node of an unknown type** is in the view, marked unknown, with its sockets as last known. So is a node
+  of another kind than the def's. A compiler falls back and reports; the view doesn't fail for them.
+- **Errors** are a list, not a failure: a cycle (`insertLink` can make one), a group whose def is missing,
+  another kind's or recursive, a foreach node.
+- **It works for any def,** evaluated ones too, with no foreach nodes. That is what makes it testable: see
+  "Tests", the comparison with the evaluator.
+
+### 5. Code and values
+
+- **A parameter is *structural* or a *value*.** `NodeTypeDef::param(def)` is structural, as an enum mode or
+  an attribute's name is. `NodeTypeDef::valueParam(def)` is a value, as a ramp's stops may be.
+- **An unlinked input's value is always a value.** Whether an input is linked is structure.
+- **`FlatGraph::structureKey`:** bytes that are equal for two networks that compile to the same program, on
+  any machine and in any session. In them, in the view's order:
+  - each node's type name and type version, and its path's length (not the ids);
+  - each input's state: linked (to which node of the view, which output, both type names), a value, failed;
+  - each structural parameter's value, in the bytes values have in files;
+  - each pointer parameter's name, whether it has a target, and the target's type. Not which block.
+- **`FlatGraph::structureHash`:** the 128-bit hash of those bytes, with a fixed key.
+- **`FlatGraph::values`:** the rest, in the view's order: each value parameter and each unlinked input's
+  value. A host fills its uniform buffer from the list; two networks with one structure key have lists of
+  the same shape.
+- **forgedcc adds its compiler's version** to the hash itself.
+
+### 6. Knowing that a network changed
+
+- **`FlatGraph::current(lib)`** says whether the view is still what `flattenGraph` would give. It compares
+  what the view was made from: the `contentVersion` of the def and of every group def it expanded, the
+  stamps of the node type and socket type registries, and the Library's epoch.
+- **A host's loop** is then: when `current` is false, flatten again (cheap), compare `structureHash` with the
+  program it has, recompile only if it differs, and refill the values otherwise.
+- **A block a pointer parameter names** (an image) changes without the network changing. The host hears that
+  as it hears any block's change, on the ChangeBus. Not this plan's.
+
+### 7. The upgrade hook
+
+Proposed last, and it may wait: see open question 4.
+
+- **`NodeTypeDef::upgrade(fn)`:** `fn` gets a node's state as stored at an older version of the type and
+  changes it to the type's version: params, literals, extras, and renames of socket keys, which its links
+  follow.
+- **It runs when a graph is read from a file,** for a node whose type is registered and newer than the
+  node. The node is then at the type's version.
+- **A type registered after the file was read** upgrades nothing by itself: undo may hold states of the old
+  version. `upgradeNodes(def)` does it on request and reports what it changed; a host calls it when it
+  loads a kit late, as one undoable edit.
+- **A hook that fails** leaves the node at its old version, reported in the view as out of date.
+- **It can't add or remove nodes.**
+
+### 8. Sizes
+
+- `NodeType`, `NodeParamDef` and `GraphDef` each grow by a field. None is on a deep stack; the pressure test
+  checks that and the six guarded sizes (`PropertyDef` 680, `PropertyBag` 3,200, `Object` 328, `BlockPayload`
+  240, `BlockEntry` 208, `Context` 496).
+
+## Stages
+
+| Stage | What | Gates |
+|---|---|---|
+| G1 | Kinds (§1): the registry, a kind on node types and defs, compiled types with no kernel and no outputs, the refusals, payload version 2, the script reads. | all four |
+| G2 | Value socket types, `color`, the conversion table (§2, §3). | all four |
+| G3 | The view (§4), with the comparison against the evaluator. | pre-commit, clang-debug, wasm |
+| G4 | Code and values, the key, the hash, `current` (§5, §6). | pre-commit, clang-debug, wasm |
+| G5 | The upgrade hook (§7), if the owner wants it now. | all four |
+
+- **G1 and G2 touch different files** and may be built side by side. G3 needs both; G4 needs G3.
+- **Each stage:** a builder, an independent review, the gates, a merge. forgedcc is told after each merge
+  what it can pin.
+- **forgedcc can start C4 after G3:** it can register its kind, its types and a closure after G1, cast
+  after G2, and walk a network after G3. G4 saves compiles; it doesn't block a first picture.
+
+## Tests
+
+- **G1:**
+  - each refusal, with its error;
+  - a compiled def saved and loaded;
+  - a version 1 payload read as evaluated;
+  - a def of an unknown kind kept and saved back byte for byte;
+  - a group written past the checks (`restoreRef`) that fails its node and doesn't crash;
+  - `core.driver.add` of a compiled def;
+  - a driver list in a file that names one.
+- **G2:**
+  - every row of the table, each value checked;
+  - a link legal today that still gives the same value;
+  - a closure payload that links to nothing but itself, on a node and on a group's interface;
+  - a color literal set, saved and read.
+- **G3, the comparison with the evaluator:** random evaluated graphs with groups, nested groups, interior
+  keys, unlinked group inputs and conversions. Each is evaluated by the evaluator, and by a small
+  interpreter in the test that walks the flat view and calls the same kernels. The two must agree on every
+  output. A flat view that resolves a group or an interior key otherwise than the evaluator fails here.
+- **G3, the order:** the same structure built in two orders of edits, and with other ids, gives the same
+  view.
+- **G4:**
+  - two networks that differ in a value have one structure hash; in a structural param, two;
+  - the hash of a fixed network is a constant in the test, so it can't drift between builds or platforms;
+  - `current` after each sort of edit, in the def and in a group's def.
+- **G5:** a file with a node at version 1 read by a build whose type is at 2, with a renamed socket whose
+  link survives.
+
+## Claims this plan depends on
+
+For the pressure test.
+
+1. A param may already be a list of structs, set through the datapath and through `setParam`, saved and
+   loaded; nothing in step 6 is needed for a color ramp.
+2. A node type with no outputs breaks nothing in `GraphTopology`, the cycle search, the reach tables, the
+   datapath structs of nodes (`detail::addNodeStructs`) or the script facades.
+3. A second socket type over one `GraphValue::Type` breaks no caller of `SocketTypeRegistry::builtin` or
+   `typeOf`, and no code that assumes a value's type names its socket type.
+4. Making an input with subtype `Color` a `color` socket breaks no existing node type, test or file: a file
+   stores a node's socket type names, and a `vec3` stored there for what is now `color` still links.
+5. The new conversions change no existing link's result, and the only tests that break are those that use a
+   newly legal pair as their example of a refused one.
+6. A depth-first walk in the type's input order is the same for two defs of one structure, whatever their
+   edit history and ids. Nodes of unknown type and group nodes have a socket order that is as stable.
+7. What an unlinked input of a node inside a group evaluates to can be found without evaluating, by the
+   rule the evaluator uses, interior keys included.
+8. `contentVersion` moves with every edit that can change the view, and nothing else can change it but the
+   registries' stamps, the Library's epoch and a group def's own `contentVersion`.
+9. Values have bytes in files that are the same on every platform and build, so the structure key is.
+10. A def's kind can be immutable: nothing duplicates, assigns or converts a def in a way that needs to
+    change it. `assignGraphDef` from a payload of another kind is refused, or is a case to design.
+11. A payload version 2 for `coredcc.GraphDef` costs hosts nothing but files that an older build can't
+    read; no host writes that payload by hand.
+12. An upgrade that runs at file read can't be undone into an inconsistent state, because nothing in undo
+    exists for a def before it is read.
+13. forgedcc can find its output node with `NodeTypeFlags::OutputAdapter`, and that flag means nothing to
+    a compiled def otherwise.
+14. Nothing forgedcc asked for needs more than this: a kind on node types, code told from values, the
+    expanded view, two hashes, color and closure, the ramp, the pointer from the material, the cheap check.
+
+## Open questions for the owner
+
+1. **Is `color` coredcc's built-in type?** Recommended: yes, RGB over `vec3`. The other way, forgedcc
+   registers it with `addValueType` and brings its conversions; then a driver graph has color sockets only
+   in a document where forgedcc's kit is loaded.
+2. **The table's lossy rows.** They follow Blender as I remember it: a vector to a float is the mean, a
+   color to a float is luminance, vectors of other sizes drop or add components. Say if any row should be
+   refused instead.
+3. **One kind per node type.** Recommended. The other way is a set of kinds per type.
+4. **The upgrade hook: now or later?** Recommended: later. Nothing can use it until a node type has a second
+   version, and files already store what it needs. It is G5 so that it can be dropped without touching
+   G1 to G4.
+5. **Should an evaluated node type be allowed no outputs?** Recommended: no. Nothing would ever run it.
+
+## Pressure test
+
+Not yet run.
+
+## Results
+
+Not yet built.

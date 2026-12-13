@@ -66,6 +66,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [A7: aspects of a datapath write](plans/2026-12-12-a7-write-aspects.md): Track A's step 7. A member of the
   data model says which aspects a write to it changes, so that a write that isn't geometry stops costing
   what a geometry edit costs.
+- [A6: what shading networks need of `graph/`](plans/2026-12-13-a6-compiled-graphs.md): Track A's step 6. Kinds
+  of graph, node types that are compiled and never evaluated, a color socket type, Blender's implicit
+  conversions, and an expanded view of a definition with a structure hash, for forgedcc's shader compiler.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Build cache and worktrees](plans/2026-11-23-build-cache-worktrees.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
