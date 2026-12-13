@@ -47,7 +47,8 @@ struct SocketType {
 /** Converts `in`, a value of the source type, to the target type. */
 using SocketConvertFn = Status (*)(const GraphValue &in, GraphValue &out);
 
-/** What a `color` is worth as a number: r R + g G + b B. */
+/** What a `color` is worth as a number: the weighted mean (r R + g G + b B) / (r + g +
+ * b). The weights are relative; the default's sum is 1. */
 struct LuminanceWeights {
   double r = 0.2126;
   double g = 0.7152;
@@ -69,8 +70,9 @@ struct LuminanceWeights {
  * - bool, int and float: false is 0 and true 1; to bool is `!= 0`; to int truncates
  *   toward zero and saturates, and NaN becomes 0.
  * - a number to a vector or color: the number (as a float) in every component.
- * - a vector to float: the mean of its components. A color to float: its luminance,
- *   by luminanceWeights().
+ * - a vector to float: the mean of its components. A color to float: its luminance, the
+ *   mean of its components weighted by luminanceWeights(). A gray (R = G = B) gives R
+ *   exactly, whatever the weights, and so to int its truncation.
  * - a vector or color to int: that float, then as float to int.
  * - a vector or color to bool: whether any component is `!= 0`. NaN is `!= 0`, so a NaN
  *   anywhere gives true, as a NaN float does.
@@ -101,18 +103,27 @@ public:
   Status addConversion(std::string_view from, std::string_view to, SocketConvertFn fn);
 
   /** Sets the weights of a color's luminance. The default is linear Rec. 709's (the sRGB
-   * primaries); a host that works in another color space sets its own at startup: they
-   * aren't saved in any file. Busy while a graph evaluates; InvalidArgument if one isn't
-   * finite. Setting the weights there are moves nothing. A change moves stamp(), and
-   * graphs evaluated before convert again. */
+   * primaries), whose sum is 1; a host that works in another color space sets its own at
+   * startup: they aren't saved in any file.
+   *
+   * The weights are relative: the luminance is their weighted mean, computed as
+   * R + (g / s)(G - R) + (b / s)(B - R) with s = r + g + b, so that a gray gives its own
+   * value exactly. A host that passes them to a shader divides them by their sum. One may
+   * be negative (ACES AP0's blue is about -0.0721).
+   *
+   * Busy while a graph evaluates. InvalidArgument if a weight isn't finite, or their sum
+   * isn't finite and greater than zero. Setting the weights to the values they already
+   * have changes nothing. A change moves stamp(), so every graph instance does a full
+   * pass when it next evaluates; only the kernels fed by a conversion from a color to a
+   * number run again. luminanceWeights() returns them as they were set. */
   Status setLuminanceWeights(double r, double g, double b);
   LuminanceWeights luminanceWeights() const
   {
     return weights_;
   }
-  /** Moves when what the conversion from `from` to `to` gives may have changed: for those
-   * from `color` to a number, when the weights do. 0 for the rest, whose results never
-   * change. */
+  /** Changes whenever the result of converting `from` to `to` may have changed: for a
+   * color to a number, when the weights change. 0 for the other conversions, whose
+   * results never change. */
   uint64_t conversionStamp(const SocketType &from, const SocketType &to) const;
 
   /** The type, or null. */
@@ -183,6 +194,8 @@ private:
   litestl::util::Map<uint64_t, Entry *> byId_;
   litestl::util::Map<PairKey, Conversion> conversions_;
   LuminanceWeights weights_;
+  /** weights_.g and weights_.b divided by their sum, as convert() uses them. */
+  double relG_ = 0, relB_ = 0;
   /** The stamp of the last change of the weights, or 0. */
   uint64_t weightsStamp_ = 0;
 };

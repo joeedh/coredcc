@@ -197,6 +197,9 @@ SocketTypeRegistry::SocketTypeRegistry(Runtime *rt) : rt_(*rt)
   const bool ok = addEntry(std::move(color)).ok();
   CDCC_CHECK(ok, "registering the socket type color");
   addBuiltinConversions();
+  const double sum = weights_.r + weights_.g + weights_.b;
+  relG_ = weights_.g / sum;
+  relB_ = weights_.b / sum;
 }
 
 void SocketTypeRegistry::addBuiltinConversions()
@@ -359,11 +362,18 @@ Status SocketTypeRegistry::setLuminanceWeights(double r, double g, double b)
     return Status::error(StatusCode::InvalidArgument,
                          "setLuminanceWeights: a weight isn't finite");
   }
+  const double sum = r + g + b;
+  if (!std::isfinite(sum) || !(sum > 0)) {
+    return Status::error(StatusCode::InvalidArgument,
+                         "setLuminanceWeights: the weights' sum isn't greater than zero");
+  }
   const LuminanceWeights w{r, g, b};
   if (w == weights_) {
     return Status();
   }
   weights_ = w;
+  relG_ = g / sum;
+  relB_ = b / sum;
   stamp_ = weightsStamp_ = rt_.touch();
   return Status();
 }
@@ -397,10 +407,15 @@ Status SocketTypeRegistry::convert(const SocketType &from,
   }
   GraphValue v;
   if (c->luminance) {
+    /* The weighted mean, from R, so that a gray gives R exactly. An infinite component
+     * makes it NaN (inf - inf), where the plain weighted mean has a limit. */
     const double *rgb = in.components();
-    const GraphValue y = GraphValue::ofFloat(weights_.r * rgb[0] + weights_.g * rgb[1] +
-                                             weights_.b * rgb[2]);
-    CDCC_TRY(c->fn(y, v));
+    double y = rgb[0] + relG_ * (rgb[1] - rgb[0]) + relB_ * (rgb[2] - rgb[0]);
+    if (std::isnan(y)) {
+      y = (weights_.r * rgb[0] + weights_.g * rgb[1] + weights_.b * rgb[2]) /
+          (weights_.r + weights_.g + weights_.b);
+    }
+    CDCC_TRY(c->fn(GraphValue::ofFloat(y), v));
   } else {
     CDCC_TRY(c->fn(in, v));
   }
@@ -448,10 +463,12 @@ Status SocketTypeRegistry::validate() const
       }
     }
   }
+  const double sum = weights_.r + weights_.g + weights_.b;
   if (!std::isfinite(weights_.r) || !std::isfinite(weights_.g) ||
-      !std::isfinite(weights_.b))
+      !std::isfinite(weights_.b) || !std::isfinite(sum) || !(sum > 0) ||
+      relG_ != weights_.g / sum || relB_ != weights_.b / sum)
   {
-    return broken("a luminance weight isn't finite");
+    return broken("a luminance weight isn't finite, or their sum isn't above zero");
   }
   return Status();
 }

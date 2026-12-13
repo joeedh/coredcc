@@ -52,10 +52,11 @@ GraphValue v4(double x, double y, double z, double w)
   return GraphValue::ofVec4(x, y, z, w);
 }
 
-/* What the luminance of a color is by the default weights, in the registry's order. */
+/* The luminance of a color by the default weights: their weighted mean, written as the
+ * weighted sum over the sum of the weights (same() allows for the rounding). */
 double luma(double r, double g, double bl)
 {
-  return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * bl) / (0.2126 + 0.7152 + 0.0722);
 }
 
 struct Case {
@@ -69,7 +70,9 @@ bool same(const GraphValue &a, const GraphValue &e)
     return true;
   }
   if (a.type() == GraphValue::Type::Float && e.type() == GraphValue::Type::Float) {
-    return std::fabs(a.asFloat() - e.asFloat()) < 1e-12;
+    const double x = a.asFloat(), y = e.asFloat();
+    return (std::isnan(x) && std::isnan(y)) ||
+           std::fabs(x - y) < 1e-12; /* NaN of any sign */
   }
   return false;
 }
@@ -105,6 +108,8 @@ void testTable()
   }
 
   const double big = 1e30;
+  const double inf = std::numeric_limits<double>::infinity();
+  const double two63 = 9223372036854775808.0; /* INT64_MAX as a float rounds up to 2^63 */
   const Case cases[] = {
       /* bool, int and float, as before */
       {"bool", "int", b(true), i(1)},
@@ -122,6 +127,10 @@ void testTable()
       {"float", "int", f(kNan), i(0)},
       {"float", "int", f(big), i(INT64_MAX)},
       {"float", "int", f(-big), i(INT64_MIN)},
+      {"float", "int", f(inf), i(INT64_MAX)},
+      {"float", "int", f(-inf), i(INT64_MIN)},
+      {"float", "bool", f(inf), b(true)},
+      {"float", "bool", f(-inf), b(true)},
       /* a number to a vector or color: in every component, by way of float */
       {"bool", "vec2", b(true), v2(1, 1)},
       {"bool", "vec3", b(false), v3(0, 0, 0)},
@@ -130,6 +139,8 @@ void testTable()
       {"int", "vec2", i(-3), v2(-3, -3)},
       {"int", "vec3", i(5), v3(5, 5, 5)},
       {"int", "vec4", i(7), v4(7, 7, 7, 7)},
+      {"int", "vec3", i(INT64_MAX), v3(two63, two63, two63)},
+      {"int", "vec3", i(INT64_MIN), v3(-two63, -two63, -two63)},
       {"int", "color", i(2), v3(2, 2, 2)},
       {"float", "vec2", f(2.5), v2(2.5, 2.5)},
       {"float", "vec3", f(-1.5), v3(-1.5, -1.5, -1.5)},
@@ -142,10 +153,18 @@ void testTable()
       {"vec3", "float", v3(0, 0, 5), f(5.0 / 3.0)},
       {"vec3", "float", v3(kNan, 0, 0), f(kNan)},
       {"vec4", "float", v4(1, 2, 3, 4), f(2.5)},
+      {"vec3", "float", v3(inf, 1, 2), f(inf)},
+      {"vec2", "float", v2(-inf, 5), f(-inf)},
+      {"vec3", "float", v3(inf, -inf, 0), f(kNan)},
       /* a color to float: its luminance */
       {"color", "float", v3(1, 0.5, 0.25), f(luma(1, 0.5, 0.25))},
       {"color", "float", v3(0, 10, 0), f(luma(0, 10, 0))},
       {"color", "float", v3(0, 0, 0), f(0)},
+      {"color", "float", v3(-0.0, -0.0, -0.0), f(0)},
+      {"color", "float", v3(3, 3, 3), f(3)},     /* a gray is its value */
+      {"color", "float", v3(inf, 0, 1), f(inf)}, /* the plain weighted mean's limit */
+      {"color", "float", v3(inf, inf, inf), f(inf)},
+      {"color", "float", v3(inf, -inf, 0), f(kNan)},
       /* to int: that float, then truncated and saturated, NaN 0 */
       {"vec2", "int", v2(1, 2), i(1)},
       {"vec2", "int", v2(-3, -4), i(-3)},
@@ -153,11 +172,18 @@ void testTable()
       {"vec3", "int", v3(big, big, big), i(INT64_MAX)},
       {"vec3", "int", v3(-big, -big, -big), i(INT64_MIN)},
       {"vec3", "int", v3(kNan, 1, 1), i(0)},
+      {"vec3", "int", v3(two63, two63, two63), i(INT64_MAX)},
+      {"vec3", "int", v3(-two63, -two63, -two63), i(INT64_MIN)},
+      {"vec3", "int", v3(inf, 0, 0), i(INT64_MAX)},
+      {"vec4", "int", v4(-inf, 0, 0, 0), i(INT64_MIN)},
       {"vec4", "int", v4(1, 2, 3, 4), i(2)},
       {"color", "int", v3(0, 10, 0), i(7)},
       {"color", "int", v3(1, 0.5, 0.25), i(0)},
       {"color", "int", v3(-big, 0, 0), i(INT64_MIN)},
       {"color", "int", v3(kNan, 0, 0), i(0)},
+      {"color", "int", v3(5, 5, 5), i(5)}, /* not 4: a gray is its value */
+      {"color", "int", v3(two63, two63, two63), i(INT64_MAX)},
+      {"color", "int", v3(-inf, 0, 0), i(INT64_MIN)},
       /* to bool: whether any component isn't 0; NaN isn't */
       {"vec2", "bool", v2(0, 0), b(false)},
       {"vec2", "bool", v2(0, -1), b(true)},
@@ -165,10 +191,14 @@ void testTable()
       {"vec3", "bool", v3(0, 0, 5), b(true)},
       {"vec3", "bool", v3(kNan, 0, 0), b(true)},
       {"vec3", "bool", v3(-0.0, 0, 0), b(false)},
+      {"vec3", "bool", v3(0, inf, 0), b(true)},
+      {"vec2", "bool", v2(-inf, 0), b(true)},
       {"vec4", "bool", v4(0, 0, 0, 0), b(false)},
       {"vec4", "bool", v4(0, 0, 0, 1), b(true)},
       {"color", "bool", v3(0, 0, 0), b(false)},
       {"color", "bool", v3(0, 0.5, 0), b(true)},
+      {"color", "bool", v3(-0.0, -0.0, -0.0), b(false)},
+      {"color", "bool", v3(0, 0, -inf), b(true)},
       /* vectors to each other: dropped from the end, or zeros */
       {"vec2", "vec3", v2(1, 2), v3(1, 2, 0)},
       {"vec2", "vec4", v2(1, 2), v4(1, 2, 0, 0)},

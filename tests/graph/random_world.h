@@ -436,8 +436,16 @@ struct World {
     const std::vector<double> &c = in.numbers;
     double x = number ? c[0] : 0;
     if (from == "color" && (to == "float" || to == "int")) {
+      /* The weighted mean, measured from red so a gray is exact; the plain one where that
+       * is NaN from infinities. Written as the registry's doc says, for bit-equal
+       * results. */
       const double *w = env.luminance;
-      x = w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
+      const double total = w[0] + w[1] + w[2];
+      const double red = c[0];
+      x = red + (w[1] / total) * (c[1] - red) + (w[2] / total) * (c[2] - red);
+      if (x != x) {
+        x = (w[0] * c[0] + w[1] * c[1] + w[2] * c[2]) / total;
+      }
     } else if (!number) {
       double sum = 0;
       for (double d : c) {
@@ -467,10 +475,11 @@ struct World {
     return Value{to, v, ""};
   }
 
-  /* Weights from a few, so that some changes are to the same. */
+  /* Weights from a few, so that some changes are to the same. The third's sum isn't 1,
+   * and one of them is negative. */
   void setWeights(int which)
   {
-    const double sets[3][3] = {{0.2126, 0.7152, 0.0722}, {0.25, 0.5, 0.25}, {1, 0, 0}};
+    const double sets[3][3] = {{0.2126, 0.7152, 0.0722}, {0.25, 0.5, 0.25}, {3, 2, -1}};
     const double *w = sets[which % 3];
     test_assert(rt.ext<SocketTypeRegistry>().setLuminanceWeights(w[0], w[1], w[2]).ok());
     if (w[0] != env.luminance[0] || w[1] != env.luminance[1] || w[2] != env.luminance[2])

@@ -19,10 +19,13 @@ namespace {
 
 using Type = GraphValue::Type;
 
-/* The luminance by the default weights, in the registry's order. */
+/* The luminance by the default weights: their weighted mean, measured from r, with the
+ * weights divided by their sum (which as doubles is a little under 1). The registry's
+ * arithmetic, so that results compare exactly. */
 double luma(double r, double g, double b)
 {
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const double sum = 0.2126 + 0.7152 + 0.0722;
+  return r + 0.7152 / sum * (g - r) + 0.0722 / sum * (b - r);
 }
 
 PropertyDef colorProp(const char *name)
@@ -299,6 +302,40 @@ Status setWeightsKernel(NodeExecContext &ctx)
   return ctx.setOutput(0, GraphValue::ofFloat(s.code() == StatusCode::Busy ? 1 : 0));
 }
 
+/* A gray gives its own value, exactly, as a float and as an int: by the default weights,
+ * whose sum as doubles isn't 1, and by weights with a negative one. */
+void testGrays()
+{
+  Runtime rt;
+  SocketTypeRegistry &reg = rt.ext<SocketTypeRegistry>();
+  const SocketType &color = *reg.find("color"), &f = *reg.find("float"),
+                   &i = *reg.find("int");
+  const double sets[2][3] = {{0.2126, 0.7152, 0.0722},
+                             {0.3439664498, 0.7281660966, -0.0721325464}};
+  for (const auto &w : sets) {
+    test_assert(reg.setLuminanceWeights(w[0], w[1], w[2]).ok());
+    int wrong = 0;
+    for (int n = 1; n <= 100000; n++) {
+      const GraphValue gray = GraphValue::ofVec3(n, n, n);
+      GraphValue x, y;
+      const bool ok =
+          reg.convert(color, f, gray, x).ok() && reg.convert(color, i, gray, y).ok();
+      if (!ok || !(x == GraphValue::ofFloat(n)) || !(y == GraphValue::ofInt(n))) {
+        if (wrong++ == 0) {
+          printf("gray %d: %.17g and %lld\n", n, x.asFloat(), (long long)y.asInt());
+        }
+      }
+    }
+    test_assert(wrong == 0);
+    /* And a gray that isn't a whole number, a negative one, and 0. */
+    for (double v : {0.1, -2.75, 0.0, 1e300}) {
+      GraphValue x;
+      test_assert(reg.convert(color, f, GraphValue::ofVec3(v, v, v), x).ok() &&
+                  x == GraphValue::ofFloat(v));
+    }
+  }
+}
+
 void testWeights()
 {
   Runtime rt;
@@ -347,7 +384,9 @@ void testWeights()
       const GraphValue *got = inst.value(paths[n]);
       const GraphValue want =
           n == 1 ? GraphValue::ofInt(int64_t(y)) : GraphValue::ofFloat(y);
-      if (!got || !(*got == want)) {
+      if (!got || !(*got == want || (n != 1 && got->type() == Type::Float &&
+                                     std::fabs(got->asFloat() - y) < 1e-12)))
+      {
         printf(
             "%s: %s, not %g\n",
             names[n],
@@ -362,13 +401,14 @@ void testWeights()
   };
   test_assert(gives(luma(4, 2, 8)));
 
-  /* Other weights: a graph evaluated before gives the new sums. */
+  /* Other weights: a graph evaluated before gives the new means. With these, whose sum is
+   * 1: 4 + 0.5 (2 - 4) + 0.25 (8 - 4) = 4. */
   const uint64_t stamp = reg.stamp();
   test_assert(reg.setLuminanceWeights(0.25, 0.5, 0.25).ok());
   test_assert(reg.stamp() != stamp && !inst.isCurrent(paths[0]));
   test_assert(reg.luminanceWeights() == (LuminanceWeights{0.25, 0.5, 0.25}));
   test_assert(gives(4));
-  /* The weights there are: Ok, and nothing moves. */
+  /* The weights it already has: Ok, and nothing moves. */
   const uint64_t edit = rt.lastEdit(), now = reg.stamp();
   test_assert(reg.setLuminanceWeights(0.25, 0.5, 0.25).ok());
   test_assert(reg.stamp() == now && rt.lastEdit() == edit && inst.isCurrent(paths[0]));
@@ -378,7 +418,25 @@ void testWeights()
   test_assert(hasCode(reg.setLuminanceWeights(nan, 0, 0), StatusCode::InvalidArgument));
   test_assert(hasCode(reg.setLuminanceWeights(0, inf, 0), StatusCode::InvalidArgument));
   test_assert(hasCode(reg.setLuminanceWeights(0, 0, -inf), StatusCode::InvalidArgument));
-  test_assert(reg.stamp() == now && reg.luminanceWeights().g == 0.5);
+  /* A sum that is zero, negative, or infinite: refused, nothing changes. */
+  test_assert(hasCode(reg.setLuminanceWeights(0, 0, 0), StatusCode::InvalidArgument));
+  test_assert(hasCode(reg.setLuminanceWeights(1, 1, -2), StatusCode::InvalidArgument));
+  test_assert(
+      hasCode(reg.setLuminanceWeights(0.5, -1, 0.25), StatusCode::InvalidArgument));
+  test_assert(
+      hasCode(reg.setLuminanceWeights(1e308, 1e308, 0), StatusCode::InvalidArgument));
+  test_assert(reg.stamp() == now && rt.lastEdit() == edit && inst.isCurrent(paths[0]));
+  test_assert(reg.luminanceWeights() == (LuminanceWeights{0.25, 0.5, 0.25}));
+  /* Relative weights: (2, 2, 2) is the plain mean, 14 / 3; as set, not divided. */
+  test_assert(reg.setLuminanceWeights(2, 2, 2).ok());
+  test_assert(reg.luminanceWeights() == (LuminanceWeights{2, 2, 2}));
+  test_assert(gives(4 + 1.0 / 3 * (2 - 4) + 1.0 / 3 * (8 - 4)));
+  /* One negative weight is allowed (ACES AP0's blue): 4 + (w / s)(2 - 4) + (b / s)(8 - 4)
+   * with s their sum, which is 1 here up to rounding. */
+  const double ap0[3] = {0.3439664498, 0.7281660966, -0.0721325464};
+  test_assert(reg.setLuminanceWeights(ap0[0], ap0[1], ap0[2]).ok());
+  const double s = ap0[0] + ap0[1] + ap0[2];
+  test_assert(gives(4 + ap0[1] / s * (2 - 4) + ap0[2] / s * (8 - 4)));
   /* And back. */
   test_assert(reg.setLuminanceWeights(0.2126, 0.7152, 0.0722).ok() &&
               gives(luma(4, 2, 8)));
@@ -406,6 +464,7 @@ int main()
   testNodeTypes();
   testDatapath();
   testUnknownSocketType();
+  testGrays();
   testWeights();
   return test_end();
 }

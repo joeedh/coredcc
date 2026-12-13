@@ -444,6 +444,27 @@ void testMaxCached()
 
 } // namespace
 
+/* A color into a number in each element: a change of the luminance weights reaches every
+ * element, and runs again only the kernel the conversion feeds. */
+void testLuminanceWeights()
+{
+  World w;
+  Loop l(w);
+  SocketTypeRegistry &reg = w.rt.ext<SocketTypeRegistry>();
+  test_assert(reg.setLuminanceWeights(0.25, 0.5, 0.25).ok());
+  const NodeId color = add(*l.inner.def, "value.color");
+  test_assert(l.inner.def->setParam(color, "value", PropValue::ofVec3(4, 2, 8)).ok());
+  connect(*l.inner.def, color, "value", l.add, "b");
+  l.set(table({1, 2, 3}, {{"a", {1, 2, 3}}, {"c", {0, 0, 0}}}));
+  /* 4 + 0.5 (2 - 4) + 0.25 (8 - 4) = 4 */
+  test_assert(l.is({1, 2, 3}, {{"sum", {5, 6, 7}}, {"c2", {0, 0, 0}}}, 9) &&
+              l.ran() == 1);
+  test_assert(reg.setLuminanceWeights(0, 0, 1).ok()); /* blue alone: 8 */
+  test_assert(l.is({1, 2, 3}, {{"sum", {9, 10, 11}}, {"c2", {0, 0, 0}}}, 3) &&
+              l.ran() == 1);
+  test_assert(l.is({1, 2, 3}, {{"sum", {9, 10, 11}}, {"c2", {0, 0, 0}}}, 0));
+}
+
 int main()
 {
   testTables();
@@ -453,5 +474,6 @@ int main()
   testAspects();
   testGroupRefs();
   testMaxCached();
+  testLuminanceWeights();
   return test_end();
 }

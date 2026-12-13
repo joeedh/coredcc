@@ -395,7 +395,8 @@ export function graphTests(env: Env) {
     cdcc.set(ctx, `${at}.inputs.c`, [0, 1, 0])
     assert.deepEqual(cdcc.get(ctx, `${at}.inputs.c`), [0, 1, 0])
 
-    /* The color output into a float: its luminance, by linear Rec. 709's weights. */
+    /* The color output into a float: its luminance, the mean weighted by linear Rec. 709's
+     * weights, whose sum as doubles is a little under 1 (so `near`). */
     const lum = cdcc.addGraphInterface(ctx, path, 'output', 'lum', 'float')
     using graph = new cdcc.GraphInstance(ctx, path)
     const near = (a: unknown, b: number) => assert.ok(Math.abs((a as number) - b) < 1e-12, `${a} is not ${b}`)
@@ -412,6 +413,8 @@ export function graphTests(env: Env) {
     near(graph.evaluate('lum'), 0.5 * 0.2126)
     graph.setInput('col', [0, 0, 2])
     near(graph.evaluate('lum'), 2 * 0.0722)
+    graph.setInput('col', [5, 5, 5])
+    assert.equal(graph.evaluate('lum'), 5) /* a gray is exactly its value */
     const value = cdcc.addGraphNode(ctx, path, 'value.color')
     cdcc.set(ctx, `${path}.nodes[#${value}].params.value`, [0, 0, 1])
     assert.deepEqual(cdcc.get(ctx, `${path}.nodes[#${value}].params.value`), [0, 0, 1])

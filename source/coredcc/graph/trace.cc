@@ -4,6 +4,10 @@
 
 namespace coredcc::graph {
 
+/* Nothing is ever removed: cached TraceInputs hold the numbers, so one can't be reused.
+ * Each change of the luminance weights adds an entry per chain through a color-to-number
+ * link (and per chain extending one) the next time it is evaluated; that matters only for
+ * a host that changes the weights often; GraphInstance::clear frees them. */
 int TypeChains::extend(int chain, const SocketType *type, uint64_t stamp)
 {
   const Key key{chain, type, stamp};

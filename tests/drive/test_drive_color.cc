@@ -31,7 +31,10 @@ void testWeights()
   d.link(g, c, "value", comb, "x"); /* a color into a float */
   d.link(g, comb, "vector", d.driver(g, "vec3", a, "location"), "value");
   d.evaluate();
-  test_assert(near(d, a, 0.2126 * 4 + 0.7152 * 2 + 0.0722 * 8));
+  /* The default weights' mean: their weighted sum over their sum (near() allows 1e-12).
+   */
+  test_assert(
+      near(d, a, (0.2126 * 4 + 0.7152 * 2 + 0.0722 * 8) / (0.2126 + 0.7152 + 0.0722)));
 
   SocketTypeRegistry &types = d.rt.ext<SocketTypeRegistry>();
   must(types.setLuminanceWeights(0.25, 0.5, 0.25));
@@ -40,9 +43,12 @@ void testWeights()
   must(types.setLuminanceWeights(0, 0, 1));
   d.evaluate();
   test_assert(near(d, a, 8));
+  must(types.setLuminanceWeights(1, 1, 2)); /* relative: (4 + 2 + 16) / 4 */
+  d.evaluate();
+  test_assert(near(d, a, 5.5));
   must(d.def(g).setParam(c, "value", PropValue::ofVec3(3, 2, 6)));
   d.evaluate();
-  test_assert(near(d, a, 6));
+  test_assert(near(d, a, 4.25)); /* (3 + 2 + 12) / 4 */
   test_assert(d.rt.validateAll().ok());
 }
 
