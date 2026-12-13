@@ -318,4 +318,52 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
 
 ## Results
 
-Not yet built.
+### W0: the measurement
+
+- **The bench:** `tests/bench/bench_aspects.cc`, run with `node tools/bench.mjs aspects`. Built as "What to
+  measure" says, with these choices:
+  - 10,000 TRS objects in one flat scene. Objects 9,000 to 9,999 share one data block; the others have a
+    block each. The data type has `Spatial` and `Invalidation`, and a struct that inherits
+    `coredcc.ObjectData`, so it has `custom`.
+  - `localBounds` is the bounds of a loop of 10,000 pseudo-random points: about 11.5 µs a call. The cheap
+    variant keeps the result by a stamp that only Topology and Positions move; the costly one runs the loop
+    at every call.
+  - Writes go through `setValue` (the lock as `locks`, custom values as `custom["c"].value`), to object 0
+    (which has a block of its own) and to the shared block. The custom properties exist before the first
+    evaluation, so the first one's epoch move isn't measured.
+  - **The rename row renames the shared block, not an object,** so that the kernels follow it. It does what
+    `core.block.rename`'s `apply` does (`Library::rename`, then `notify(owner, "name")`), without the
+    history.
+  - The kernels are two nodes of one graph instance (incremental, the default), evaluated after each
+    repetition outside the time, as is a `ChangeBus::flush`.
+  - Times are of the write and one `evaluateScene`, 41 repetitions a row.
+- **Results,** median µs of three runs (best within 1 to 3 µs of the median, except the rename). Bounds calls
+  are of one repetition; the kernels ran this many times per write:
+
+| Row | cheap, run 1 / 2 / 3 | costly, run 1 / 2 / 3 | bounds calls | Positions kernel | all kernel |
+|---|---|---|---|---|---|
+| floor (no write) | 22.3 / 25.4 / 26.8 | 23.1 / 26.2 / 27.5 | 0 | 0 | 0 |
+| lock on an object | 24.1 / 25.5 / 29.3 | 25.0 / 27.0 / 29.3 | 0 | 0 | 0 |
+| custom on an object | 24.3 / 27.1 / 30.5 | 24.8 / 27.8 / 29.4 | 0 | 0 | 0 |
+| custom on the shared block | 46.6 / 46.4 / 65.4 | 59.8 / 57.9 / 67.7 | 1 | 1 | 1 |
+| rename of the shared block | 1,837 / 1,867 / 1,982 | 112,977 / 113,192 / 108,090 | 9,001 | 1 | 1 |
+| `invalidateData(Selection)` on the shared block | 24.8 / 26.9 / 29.2 | 25.4 / 28.4 / 25.1 | 0 | 0 | 1 |
+
+- **The bar** (a row with the cheap bounds at least 100 µs over the floor, or more than twice the
+  `invalidateData(Selection)` row), row by row:
+  - **Lock on an object: not met.** 2 µs over the floor, no bounds call: one object is evaluated again.
+  - **Custom on an object: not met.** 2 to 4 µs over the floor, no bounds call.
+  - **Custom on the shared block: not met, but close.** 20 to 39 µs over the floor; 1.9, 1.7 and 2.2 times
+    the `invalidateData(Selection)` row, so twice only in the noisiest run. Its one bounds call is free
+    with the cheap variant; the rest is the bounds-only step for the 1,000 users. With the costly bounds
+    it is 35 to 40 µs over the floor, which is the 11.5 µs call and the same step.
+  - **Rename: met by the letter, not by what it means.** About 1,800 µs over the floor, but the epoch moves
+    and a full pass runs whatever the rename posts (9,001 bounds calls, every block's box forgotten). W2
+    can't save it; only the kernels would stop running.
+  - **What W2 would save, per write:** the difference between the custom-on-the-shared-block row and the
+    `invalidateData(Selection)` row, about 20 to 35 µs with a shared block of 1,000 users, and nothing
+    measurable for a write to one object. At 60 writes a second that is 1 to 2 ms a second.
+- **The kernels:** an all-aspects write to the shared block runs both; `invalidateData(Selection)` runs only
+  the one that follows everything, as it should. Writes to object 0 run neither, since neither follows it.
+- **Verdict:** the pressure test's estimate holds: tens of microseconds for a write to a shared block, about
+  nothing for an object, no saving for a rename. The bar is not met by any row W2 could change.
