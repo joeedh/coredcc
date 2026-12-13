@@ -487,14 +487,18 @@ code before changing the plan.
   may have no outputs; `replaceKernel` and `checkReplace` refuse it; `copy` keeps the kind; `validate` wants a
   kernel exactly for an evaluated type of role Kernel.
 - `GraphDef::kind()`, a `kind` argument on its constructor and on `newGraph` (NotFound for a kind that isn't
-  registered). `addNode`, `insertNode` and `setGroup` refuse another kind (InvalidArgument, both kinds named).
+  registered). `addNode`, `insertNode` and `setGroup` refuse another kind (InvalidArgument, both kinds named),
+  after Busy, as every edit does.
 - The evaluator fails a node with no kernel, and a group (or foreach) whose def isn't of the evaluated kind
   (`checkGroup`). `GraphInstance::evaluate` and `prepare` refuse a def that isn't evaluated.
 - `core.driver.add` refuses such a def; `SceneDrivers` reports one that a list names and drives the rest.
-- Payload version 2: the kind's name first. Version 1 reads as the evaluated kind. A kind that isn't a name
-  (empty or dotted identifiers) is InvalidArgument. `assignGraphDef` from another kind is FailedPrecondition,
+- Payload version 2: the kind's name first. Version 1 reads as the evaluated kind. A kind's name is either
+  empty or dotted identifiers; anything else is InvalidArgument. A kind's name has no length limit, as no
+  other registered name has one. `assignGraphDef` from another kind is FailedPrecondition,
   with nothing changed.
-- `tests/graph/test_graph_kinds.cc`, with version 1 bytes written by the code before G1.
+- `tests/graph/test_graph_kinds.cc`, with version 1 bytes written by the code before G1. Its pass-through
+  case (a compiled def of only `graph.input` -> `graph.output` behind an evaluated def's group) is the one
+  that fails if `checkGroup` stops checking the kind: no node in it would refuse.
 
 **Where it differs from the plan**
 
