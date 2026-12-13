@@ -1,185 +1,17 @@
 /* flattenGraph (graph/flat.h): what the comparison with the evaluator can't see, as
  * directed cases, and the order of the view. */
-#include "graph_fixture.h"
-
-#include "coredcc/graph/flat.h"
-#include "coredcc/graph/kind.h"
-#include "coredcc/graph/socket_type.h"
+#include "flat_fixture.h"
 
 #include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
 
-using namespace fixture;
+using namespace flat_fixture;
 
 test_init;
 
 namespace {
-
-constexpr const char *kShader = "test.shader";
-
-struct Closure {
-  int n = 0;
-};
-
-} // namespace
-
-template <> struct coredcc::PayloadTraits<Closure> {
-  static constexpr const char *name = "test.Closure";
-};
-
-namespace {
-
-using State = FlatInput::State;
-using From = FlatInput::From;
-
-Status sumKernel(NodeExecContext &ctx)
-{
-  return ctx.setOutput(
-      0, GraphValue::ofFloat(ctx.input("a")->asFloat() + ctx.input("b")->asFloat()));
-}
-
-void must(const Status &s)
-{
-  if (!s.ok()) {
-    printf("%s\n", s.toString().c_str());
-  }
-  test_assert(s.ok());
-}
-
-void remove(GraphDef &d, NodeId id)
-{
-  must(d.removeNode(id));
-}
-
-PropValue pointerTo(BlockId id, StructId type)
-{
-  StableRef r;
-  r.owner = OwnerKey::ofBlock(id);
-  r.type = type;
-  return PropValue::ofPointer(r);
-}
-
-NodePath pathOf(NodeId id)
-{
-  NodePath p;
-  p.node = id;
-  return p;
-}
-
-/* A compiled kind with a few shader-like types, and an evaluated `t.sum`. */
-struct World {
-  Runtime rt;
-  Library lib;
-  World() : lib(&rt)
-  {
-    must(registerGraphBlocks(rt));
-    addThings(rt);
-    must(rt.ext<GraphKindRegistry>().add(kShader));
-    must(rt.ext<SocketTypeRegistry>().addPayloadType<Closure>().status());
-    NodeTypeRegistry &types = rt.ext<NodeTypeRegistry>();
-    NodeTypeDef mix("shader.mix");
-    mix.kind(kShader)
-        .input(PropertyDef::floatProp("a"))
-        .input(PropertyDef::floatProp("b").defaultValue(PropValue::ofFloat(2)))
-        .output("value", "float");
-    must(types.add(std::move(mix)).status());
-    NodeTypeDef tint("shader.tint");
-    tint.kind(kShader)
-        .input(PropertyDef::vecProp("c", 3)
-                   .subtype(PropSubtype::Color)
-                   .defaultValue(PropValue::ofVec3(1, 0.5, 0)))
-        .output("c", "color");
-    must(types.add(std::move(tint)).status());
-    NodeTypeDef out("shader.out");
-    out.kind(kShader).input(PropertyDef::floatProp("surface"));
-    must(types.add(std::move(out)).status());
-    NodeTypeDef bsdf("shader.bsdf");
-    bsdf.kind(kShader)
-        .input(PropertyDef::floatProp("roughness"))
-        .output("bsdf", "test.Closure");
-    must(types.add(std::move(bsdf)).status());
-    NodeTypeDef material("shader.material");
-    material.kind(kShader)
-        .payloadInput("surface", "test.Closure")
-        .input(PropertyDef::floatProp("alpha"));
-    must(types.add(std::move(material)).status());
-    NodeTypeDef image("shader.image");
-    image.kind(kShader)
-        .param(PropertyDef::pointerProp("image", kThingStruct))
-        .param(PropertyDef::intProp("mode").defaultValue(PropValue::ofInt(1)))
-        .output("c", "color");
-    must(types.add(std::move(image)).status());
-    NodeTypeDef sum("t.sum");
-    sum.input(PropertyDef::floatProp("a"))
-        .input(PropertyDef::floatProp("b"))
-        .output("value", "float");
-    addType<sumKernel>(rt, sum, "t.sum");
-  }
-  Graph net(const char *name)
-  {
-    Result<BlockHandle> h = newGraph(lib, name, kShader);
-    must(h.status());
-    return Graph{*h, idOf(lib, *h), graphDefOf(lib, *h)};
-  }
-  const SocketType *type(const char *name)
-  {
-    return rt.ext<SocketTypeRegistry>().find(name);
-  }
-};
-
-FlatGraph flatten(const GraphDef &d, std::vector<NodeId> roots)
-{
-  Result<FlatGraph> f = flattenGraph(d, roots);
-  must(f.status());
-  return std::move(f).value();
-}
-
-const FlatNode &nodeOf(const FlatGraph &f, NodeId id, std::vector<NodeId> groups = {})
-{
-  NodePath p;
-  for (NodeId g : groups) {
-    p.groups.append(g);
-  }
-  p.node = id;
-  const int i = f.find(p);
-  if (i < 0) {
-    printf("no node %s in the view\n", p.toString().c_str());
-  }
-  test_assert(i >= 0);
-  return f.nodes[i];
-}
-
-bool chainIs(World &w, const FlatInput &in, std::vector<const char *> names)
-{
-  bool ok = int(in.chain.size()) == int(names.size());
-  for (size_t i = 0; ok && i < names.size(); i++) {
-    ok = in.chain[int(i)] == w.type(names[i]);
-  }
-  if (!ok) {
-    printf("chain:");
-    for (const SocketType *t : in.chain) {
-      printf(" %s", t ? t->name.c_str() : "?");
-    }
-    printf("\n");
-  }
-  return ok;
-}
-
-bool hasError(const FlatGraph &f, FlatError::Kind kind, StatusCode code)
-{
-  for (const FlatError &e : f.errors) {
-    if (e.kind == kind && e.status.code() == code) {
-      return true;
-    }
-  }
-  printf("no error of kind %d; %d errors\n", int(kind), int(f.errors.size()));
-  for (const FlatError &e : f.errors) {
-    printf("  %d %s\n", int(e.kind), e.status.toString().c_str());
-  }
-  return false;
-}
 
 /* ---- a network ---- */
 
@@ -201,6 +33,7 @@ void testCompiledRoot()
   test_assert(o.inputs.size() == 1 && o.inputs[0].state == State::Linked);
   test_assert(o.inputs[0].node == 0 && o.inputs[0].output == 0);
   test_assert(chainIs(w, o.inputs[0], {"float"}) && !o.inputs[0].luminance);
+  test_assert(!o.inputs[0].isDefault()); /* linked: no value */
   const FlatInput &a = m.inputs[0], &b = m.inputs[1];
   test_assert(a.state == State::Value && a.value.asFloat() == 3);
   test_assert(a.from == From::Literal && !a.isDefault() && a.origin.node == mix);
@@ -251,7 +84,8 @@ void testRootInterface()
   const FlatInput &a = f.nodes[0].inputs[0], &b = f.nodes[0].inputs[1];
   test_assert(a.state == State::RootInterface && a.interfaceIndex == 0 &&
               a.interfaceId == rough && a.value.asFloat() == 0.25);
-  test_assert(a.from == From::InterfaceDefault && chainIs(w, a, {"float"}));
+  test_assert(a.from == From::InterfaceDefault && chainIs(w, a, {"float"}) &&
+              a.isDefault());
   /* Not converted yet: the host applies the chain, through the luminance. */
   test_assert(b.state == State::RootInterface && b.interfaceIndex == 1 &&
               b.value.type() == GraphValue::Type::Vec3);
@@ -349,6 +183,11 @@ void testUnknownAndOtherKind()
   gone.typeName = "shader.gone";
   gone.inputs.append(SocketInfo{"x", "x", "float"});
   gone.outputs.append(SocketInfo{"y", "y", "color"});
+  /* Stored in the order set; the view sorts them by name. */
+  const BlockId thing = idOf(w.lib, newThing(w.lib, "thing", 1));
+  gone.params.append(NodeValue{"zeta", PropValue::ofFloat(1)});
+  gone.params.append(NodeValue{"alpha", PropValue::ofInt(2)});
+  gone.refs.append(NodeState::Ref{"mid", thing});
   must(d.insertNode(gone));
   must(d.insertLink(LinkState{LinkId{d.newId()}, gone.id, "y", out, "surface"}));
   must(d.insertLink(LinkState{LinkId{d.newId()}, mix, "value", gone.id, "x"}));
@@ -367,128 +206,16 @@ void testUnknownAndOtherKind()
   test_assert(u.outputs.size() == 1 &&
               strcmp(u.outputs[0].typeName.c_str(), "color") == 0);
   test_assert(f.find(pathOf(mix)) < 0); /* nothing follows an unknown node */
+  test_assert(u.params.size() == 3 && strcmp(u.params[0].name.c_str(), "alpha") == 0 &&
+              strcmp(u.params[1].name.c_str(), "mid") == 0 &&
+              strcmp(u.params[2].name.c_str(), "zeta") == 0);
+  test_assert(u.params[0].isSet && u.params[0].value.asInt() == 2);
+  test_assert(u.params[1].pointer && u.params[1].target == thing &&
+              u.params[1].targetType == kThing);
   const FlatInput &s = nodeOf(f, out).inputs[0];
   test_assert(s.state == State::Linked && chainIs(w, s, {"color", "float"}));
   const FlatNode &o = nodeOf(f, other.id);
   test_assert(o.otherKind && !o.unknownType && o.type && o.inputs.size() == 2);
-}
-
-void testCycle()
-{
-  World w;
-  GraphDef &d = *w.net("net").def;
-  const NodeId m1 = add(d, "shader.mix"), m2 = add(d, "shader.mix"),
-               out = add(d, "shader.out");
-  must(d.insertLink(LinkState{LinkId{d.newId()}, m1, "value", m2, "a"}));
-  must(d.insertLink(LinkState{LinkId{d.newId()}, m2, "value", m1, "a"}));
-  connect(d, m2, "value", out, "surface");
-  const FlatGraph f = flatten(d, {out});
-  test_assert(f.errors.size() == 1 &&
-              hasError(f, FlatError::Kind::Cycle, StatusCode::FailedPrecondition));
-  const FlatNode &a = nodeOf(f, m1), &b = nodeOf(f, m2), &o = nodeOf(f, out);
-  test_assert(a.cycle == 0 && b.cycle == 0 && o.cycle < 0);
-  test_assert(a.inputs[0].state == State::Error && a.inputs[0].error == 0);
-  test_assert(a.inputs[1].state == State::Value); /* not on the cycle */
-  test_assert(o.inputs[0].state == State::Linked && &f.nodes[o.inputs[0].node] == &b);
-}
-
-void testGroupErrors()
-{
-  World w;
-  /* G: v out of a mix. E: evaluated, with the same interface. */
-  Graph G = w.net("G");
-  const int64_t v = addSocket(*G.def, SocketSide::Output, "v", "float");
-  const NodeId gOut = add(*G.def, "graph.output"), gMix = add(*G.def, "shader.mix");
-  connect(*G.def, gMix, "value", gOut, key(v));
-  Graph E = makeGraph(w.lib, "E"), G2 = w.net("G2");
-  /* The same socket id, so that the links stay. */
-  must(E.def->addInterface(SocketSide::Output, "v", "float", -1, v).status());
-  must(G2.def->addInterface(SocketSide::Output, "v", "float", -1, v).status());
-
-  Graph N = w.net("net");
-  GraphDef &d = *N.def;
-  const NodeId none = add(d, "graph.group"), gone = add(d, "graph.group"),
-               kind = add(d, "graph.group");
-  std::vector<NodeId> roots;
-  for (NodeId g : {none, gone, kind}) {
-    must(d.setGroup(g, G.id));
-    const NodeId out = add(d, "shader.out");
-    connect(d, g, key(v), out, "surface");
-    roots.push_back(out);
-  }
-  must(d.setGroup(none, BlockId()));
-  must(d.restoreRef(kind, "", E.id)); /* checks no kinds */
-  must(d.setGroup(gone, G2.id));
-  must(w.lib.markDeleted(G2.h));
-  /* A group of A in B, and of B in A, by a path that checks nothing. */
-  Graph A = w.net("A"), B = w.net("B");
-  const int64_t av = addSocket(*A.def, SocketSide::Output, "v", "float");
-  const int64_t bv = addSocket(*B.def, SocketSide::Output, "v", "float");
-  const NodeId ga = add(*A.def, "graph.group"), aOut = add(*A.def, "graph.output");
-  const NodeId gb = add(*B.def, "graph.group"), bOut = add(*B.def, "graph.output");
-  must(A.def->setGroup(ga, B.id));
-  connect(*A.def, ga, key(bv), aOut, key(av));
-  must(B.def->restoreRef(gb, "", A.id));
-  must(B.def->insertLink(LinkState{LinkId{B.def->newId()}, gb, key(av), bOut, key(bv)}));
-  const NodeId rec = add(d, "graph.group");
-  must(d.setGroup(rec, A.id));
-  const NodeId recOut = add(d, "shader.out");
-  connect(d, rec, key(av), recOut, "surface");
-  roots.push_back(recOut);
-
-  const FlatGraph f = flatten(d, roots);
-  test_assert(hasError(f, FlatError::Kind::GroupMissing, StatusCode::NotFound));
-  test_assert(hasError(f, FlatError::Kind::GroupKind, StatusCode::FailedPrecondition));
-  test_assert(
-      hasError(f, FlatError::Kind::GroupRecursive, StatusCode::FailedPrecondition));
-  test_assert(f.errors.size() == 4);
-  int missing = 0;
-  for (const FlatError &e : f.errors) {
-    missing += e.kind == FlatError::Kind::GroupMissing;
-    if (e.kind == FlatError::Kind::GroupRecursive) {
-      test_assert(e.at.groups.size() == 2 && e.at.groups[0] == rec &&
-                  e.at.groups[1] == ga && e.at.node == gb);
-    }
-  }
-  test_assert(missing == 2);
-  for (NodeId out : roots) {
-    const FlatInput &in = nodeOf(f, out).inputs[0];
-    test_assert(in.state == State::Error && in.error >= 0);
-  }
-
-  /* A foreach node, in an evaluated def. */
-  Graph F = makeGraph(w.lib, "F");
-  const NodeId fe = add(*F.def, kGraphForeachType);
-  const FlatGraph ff = flatten(*F.def, {fe});
-  test_assert(ff.nodes.size() == 1 && ff.nodes[0].role == NodeRole::Foreach);
-  test_assert(hasError(ff, FlatError::Kind::Foreach, StatusCode::Unsupported));
-}
-
-void testWarnings()
-{
-  World w;
-  Graph G = w.net("G"); /* no output node */
-  const int64_t v = addSocket(*G.def, SocketSide::Output, "v", "color");
-  GraphDef &d = *w.net("net").def;
-  const NodeId mix = add(d, "shader.mix"), out = add(d, "shader.out"),
-               g = add(d, "graph.group");
-  must(d.setGroup(g, G.id));
-  must(d.insertLink(LinkState{LinkId{d.newId()}, mix, "value", out, "nope"}));
-  must(d.insertLink(LinkState{LinkId{d.newId()}, mix, "nope", out, "surface"}));
-  connect(d, g, key(v), mix, "a");
-  const FlatGraph f = flatten(d, {out, mix});
-  test_assert(f.warnings.size() == 3 && f.errors.size() == 0);
-  test_assert(f.warnings[0].kind == FlatWarning::Kind::MissingSocket);
-  test_assert(f.warnings[1].kind == FlatWarning::Kind::MissingSocket);
-  test_assert(strcmp(f.warnings[0].socket.c_str(), "nope") == 0 &&
-              strcmp(f.warnings[1].socket.c_str(), "surface") == 0);
-  test_assert(f.warnings[2].kind == FlatWarning::Kind::NoOutputNode &&
-              f.warnings[2].at.node == g);
-  /* What the evaluator makes of them: unlinked, and the type's default. */
-  test_assert(nodeOf(f, out).inputs[0].state == State::Value);
-  const FlatInput &a = nodeOf(f, mix).inputs[0];
-  test_assert(a.state == State::Value && a.from == From::TypeDefault &&
-              chainIs(w, a, {"color", "float"}) && a.value.asFloat() == 0);
 }
 
 void testRoots()
@@ -513,6 +240,47 @@ void testRoots()
 
 /* ---- the order ---- */
 
+/* add3 reads a, b and c from three chains of two; each chain comes before the next, in
+ * the type's order of the inputs, whatever the order of nodes. Then two roots. */
+void testInputOrder()
+{
+  World w;
+  GraphDef &d = *w.net("net").def;
+  NodeId s[3], m[3];
+  for (int i = 2; i >= 0; i--) {
+    m[i] = add(d, "shader.mix");
+    s[i] = add(d, "shader.mix");
+  }
+  const NodeId sum = add(d, "shader.add3");
+  const char *keys[3] = {"a", "b", "c"};
+  for (int i = 2; i >= 0; i--) {
+    connect(d, m[i], "value", sum, keys[i]);
+    connect(d, s[i], "value", m[i], "a");
+  }
+  const FlatGraph f = flatten(d, {sum});
+  test_assert(f.nodes.size() == 7);
+  for (int i = 0; i < 3; i++) {
+    test_assert(f.nodes[2 * i].at.node == s[i] && f.nodes[2 * i + 1].at.node == m[i]);
+  }
+  test_assert(f.roots[0] == 6);
+
+  NodeId o[2], p[2], q[2];
+  for (int i = 1; i >= 0; i--) {
+    o[i] = add(d, "shader.out");
+    q[i] = add(d, "shader.mix");
+    p[i] = add(d, "shader.mix");
+    connect(d, q[i], "value", p[i], "b");
+    connect(d, p[i], "value", o[i], "surface");
+  }
+  const FlatGraph g = flatten(d, {o[1], o[0]});
+  test_assert(g.nodes.size() == 6 && g.roots[0] == 2 && g.roots[1] == 5);
+  for (int i = 0; i < 2; i++) {
+    const int at = 3 * (1 - i);
+    test_assert(g.nodes[at].at.node == q[i] && g.nodes[at + 1].at.node == p[i] &&
+                g.nodes[at + 2].at.node == o[i]);
+  }
+}
+
 std::string text(const GraphValue &v)
 {
   std::string s = graphValueTypeName(v.type());
@@ -523,6 +291,12 @@ std::string text(const GraphValue &v)
     s += " " + std::to_string(v.asInt());
   }
   return s;
+}
+
+/* Where a node is, without ids: its index in the view, or how deep it is. */
+std::string place(const FlatGraph &f, const NodePath &at)
+{
+  return "@" + std::to_string(f.find(at)) + "/" + std::to_string(at.groups.size());
 }
 
 /* Everything but ids and paths. */
@@ -557,10 +331,13 @@ std::string describe(const FlatGraph &f)
     }
   }
   for (const FlatError &e : f.errors) {
-    s += "error " + std::to_string(int(e.kind)) + " " + e.socket.c_str() + "\n";
+    s += "error " + std::to_string(int(e.kind)) + " " + e.socket.c_str() + " " +
+         place(f, e.at) + "\n";
   }
   for (const FlatWarning &wn : f.warnings) {
-    s += "warning " + std::to_string(int(wn.kind)) + "\n";
+    const bool interior = wn.socket.c_str()[0] == '@';
+    s += "warning " + std::to_string(int(wn.kind)) + " " +
+         (interior ? "@" : wn.socket.c_str()) + " " + place(f, wn.at) + "\n";
   }
   return s;
 }
@@ -568,8 +345,8 @@ std::string describe(const FlatGraph &f)
 /*
  * One structure. G: x -> mixI.a; mixI.value -> tint.c (a color) -> v. T: m1 (a = 4) ->
  * m2.a and m3.b; m4 -> g.x; g.v -> m2.b; g's interior output @mixI.value -> m3.a; m2 ->
- * o1, m3 -> o2, and a link to a missing socket. `reverse` builds it in another order of
- * nodes, edits and links, with other ids.
+ * o1, m3 -> o2, and a link to a missing socket; c1 -> o3, on a cycle with c2. `reverse`
+ * builds it in another order of nodes, edits and links, with other ids.
  */
 FlatGraph build(World &w, bool reverse)
 {
@@ -615,9 +392,12 @@ FlatGraph build(World &w, bool reverse)
   innerLinks(reverse);
 
   GraphDef &d = *w.net(reverse ? "T2" : "T1").def;
-  NodeId o1, o2, m1, m2, m3, m4, g;
+  NodeId o1, o2, o3, m1, m2, m3, m4, g, c1, c2;
   if (reverse) {
     remove(d, add(d, "shader.mix"));
+    c2 = add(d, "shader.mix");
+    c1 = add(d, "shader.mix");
+    o3 = add(d, "shader.out");
     g = add(d, "graph.group");
     m4 = add(d, "shader.mix");
     m3 = add(d, "shader.mix");
@@ -633,6 +413,9 @@ FlatGraph build(World &w, bool reverse)
     m3 = add(d, "shader.mix");
     g = add(d, "graph.group");
     m4 = add(d, "shader.mix");
+    o3 = add(d, "shader.out");
+    c1 = add(d, "shader.mix");
+    c2 = add(d, "shader.mix");
   }
   must(d.setGroup(g, G.id));
   must(d.setLiteral(m1, "a", PropValue::ofFloat(4)));
@@ -645,14 +428,17 @@ FlatGraph build(World &w, bool reverse)
       [&] { connect(d, m4, "value", g, key(x)); },
       [&] { connect(d, m2, "value", o1, "surface"); },
       [&] { connect(d, m3, "value", o2, "surface"); },
-      [&] { must(d.insertLink(LinkState{LinkId{d.newId()}, m1, "nope", m3, "nope"})); }};
+      [&] { must(d.insertLink(LinkState{LinkId{d.newId()}, m1, "nope", m3, "nope"})); },
+      [&] { connect(d, c1, "value", o3, "surface"); },
+      [&] { must(d.insertLink(LinkState{LinkId{d.newId()}, c2, "value", c1, "b"})); },
+      [&] { must(d.insertLink(LinkState{LinkId{d.newId()}, c1, "value", c2, "a"})); }};
   if (reverse) {
     std::reverse(links.begin(), links.end());
   }
   for (auto &l : links) {
     l();
   }
-  return flatten(d, {o1, o2});
+  return flatten(d, {o1, o2, o3});
 }
 
 void testOrder()
@@ -664,7 +450,8 @@ void testOrder()
     printf("one order:\n%s\nthe other:\n%s\n", da.c_str(), db.c_str());
   }
   test_assert(da == db);
-  test_assert(a.nodes.size() == 8 && a.groups == 1 && a.warnings.size() == 1);
+  test_assert(a.nodes.size() == 11 && a.groups == 1 && a.warnings.size() == 1);
+  test_assert(a.errors.size() == 1 && a.errors[0].kind == FlatError::Kind::Cycle);
   /* The interior output reads the mix inside, which is in the view once. */
   const FlatInput &m3a = a.nodes[a.roots[1] - 1].inputs[0];
   test_assert(m3a.state == State::Linked && a.nodes[m3a.node].at.groups.size() == 1);
@@ -680,10 +467,8 @@ int main()
   testPointer();
   testNestedPaths();
   testUnknownAndOtherKind();
-  testCycle();
-  testGroupErrors();
-  testWarnings();
   testRoots();
+  testInputOrder();
   testOrder();
   return test_end();
 }

@@ -114,7 +114,7 @@ public:
   }
 
   void *userData = nullptr;
-  int maxFrames = 262144;
+  int maxFrames = GraphInstance::kDefaultMaxFrames;
   int maxCachedKernels = 131072;
   bool incremental = true;
   /** Vertices visited, and passes that kept nothing, for tests and profiling. */

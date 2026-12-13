@@ -119,11 +119,15 @@ struct FlatInput {
   /** Error: the index in FlatGraph::errors. */
   int error = -1;
 
-  /** For a Value or Nothing: whether no literal was set on the way, so the value is a
-   * default (of the node type, a group's interface, or the socket type). */
+  /** Whether `value` is a default (of the node type, a group's interface, or the socket
+   * type) rather than a literal set on the way. False for Linked, Error and NotFollowed,
+   * which have no value. For a RootInterface always true: `value` is the interface's
+   * default, which stands for what the host gives that input. */
   bool isDefault() const
   {
-    return from != From::Literal;
+    const bool valued =
+        state == State::Value || state == State::Nothing || state == State::RootInterface;
+    return valued && from != From::Literal;
   }
 };
 
@@ -170,8 +174,8 @@ struct FlatNode {
   /** In the type's order (or as last known). */
   litestl::util::Vector<FlatInput, 2> inputs;
   litestl::util::Vector<FlatOutput, 1> outputs;
-  /** In the type's order. For an unknown type, what is stored: the params set, and the
-   * pointers. */
+  /** In the type's order. For an unknown type, what is stored (the params set, and the
+   * pointers), sorted by name: the def keeps them in the order they were set. */
   litestl::util::Vector<FlatParam, 1> params;
 };
 
@@ -195,11 +199,18 @@ struct FlatError {
     UnknownType,
     /** A value's conversion failed. */
     Conversion,
+    /** The roots need more group frames than the evaluator allows (`maxFrames`). The
+     * evaluator fails the whole call, every socket asked for, with this status (an
+     * OutOfRange that names the group node where the budget ran out, `at`). So does the
+     * view: this is its only error, and it has no nodes, roots or warnings. */
+    TooManyGroups,
   };
   Kind kind = Kind::Cycle;
   /** The evaluator's status. */
   Status status;
-  /** The node: a group node for the group kinds; for a cycle, the first input on it. */
+  /** The node: a group node for the group kinds and TooManyGroups; for a cycle, the node
+   * of the cycle's input that the walk met first (the status's list is sorted by path,
+   * as the evaluator's is). */
   NodePath at;
   /** The input, where there is one. */
   litestl::util::string socket;
@@ -214,7 +225,9 @@ struct FlatWarning {
      * default. */
     NoOutputNode,
     /** An interior key of a group node (graph/interior.h) names nothing: the output
-     * type's default, or for an input, nothing replaced. */
+     * type's default, or for an input, nothing replaced. Not met through the API: the
+     * topology lists only the keys findInterior finds, in the defs the frames use, and a
+     * link by another is a MissingSocket. It mirrors the evaluator's fallback. */
     InteriorKeyNamesNothing,
     /** A step of a chain that no conversion makes, or of a type that isn't registered:
      * the evaluator fails there when a value comes. */
@@ -244,6 +257,8 @@ struct FlatGraph {
   litestl::util::Vector<int> roots;
   /** In the order the walk met them. */
   litestl::util::Vector<FlatError> errors;
+  /** In the order the walk met them, once per node path, socket and kind. The links into
+   * one node that name a missing socket are in the order of their input keys. */
   litestl::util::Vector<FlatWarning> warnings;
 
   /** What it was made from: the root def first, then each def a group expanded, once
@@ -259,7 +274,8 @@ struct FlatGraph {
    * counts twice. */
   int groups = 0;
 
-  /** The index in `nodes` of the node at `at`, or -1. */
+  /** The index in `nodes` of the node at `at`, or -1. Linear in the nodes: a caller that
+   * looks up many builds its own map. */
   int find(const NodePath &at) const;
 };
 
@@ -269,8 +285,15 @@ struct FlatGraph {
  * isn't `def`'s, is InvalidArgument. Errors in the graph are in the view, not a failure.
  *
  * Its order depends on the structure alone: the roots' order, and each node's inputs in
- * its type's order. Not on ids, the order of edits or of links, or of a hash map.
+ * its type's order. Not on ids, the order of edits or of links, or of a hash map. The
+ * same holds for `errors` and `warnings`, but for their texts, which name ids.
+ *
+ * `maxFrames` is the evaluator's group budget (GraphInstance::setMaxFrames): pass what
+ * the instance was given, if not the default. Past it, the view is one TooManyGroups
+ * error.
  */
-Result<FlatGraph> flattenGraph(const GraphDef &def, std::span<const NodeId> roots);
+Result<FlatGraph> flattenGraph(const GraphDef &def,
+                               std::span<const NodeId> roots,
+                               int maxFrames = GraphInstance::kDefaultMaxFrames);
 
 } // namespace coredcc

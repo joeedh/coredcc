@@ -236,6 +236,7 @@ coredcc_test(test_graph_kind_commands SOURCES graph/test_graph_kind_commands.cc 
 coredcc_test(test_graph_conversions SOURCES graph/test_graph_conversions.cc DEPS coredcc_graph)
 coredcc_test(test_graph_color SOURCES graph/test_graph_color.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat SOURCES graph/test_graph_flat.cc DEPS coredcc_graph)
+coredcc_test(test_graph_flat_errors SOURCES graph/test_graph_flat_errors.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat_random SOURCES graph/test_graph_flat_random.cc DEPS coredcc_graph)
 coredcc_test(test_bind_meta SOURCES bind/test_bind_meta.cc DEPS coredcc_bind)
 coredcc_test(test_bind_facades SOURCES bind/test_bind_facades.cc DEPS coredcc_bind)

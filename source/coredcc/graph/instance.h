@@ -176,6 +176,9 @@ struct GraphSource {
  */
 class GraphInstance {
 public:
+  /** The group budget an instance starts with (setMaxFrames). */
+  static constexpr int kDefaultMaxFrames = 262144;
+
   /** A block's def is found on every call, so it may be deleted and come back; `lib` is
    * its Library. Of a def that the client keeps, `lib` is the def's, or null to take the
    * def's. A def or Library of another Runtime, or a def of another Library, makes
@@ -275,10 +278,10 @@ public:
   Status setMonitor(GraphMonitor monitor);
   /** For kernels (NodeExecContext::userData). Not a dependency. */
   void setUserData(void *data);
-  /** Groups an instance may hold (default 262,144), so a graph that doubles at each level
-   * fails instead of running out of memory. Each element of a foreach may have as many
-   * inside. It is also how many elements, of all its foreach nodes, have a state of their
-   * own: more than that share one, as those over `maxCached` do. */
+  /** Groups an instance may hold (default kDefaultMaxFrames), so a graph that doubles at
+   * each level fails instead of running out of memory. Each element of a foreach may have
+   * as many inside. It is also how many elements, of all its foreach nodes, have a state
+   * of their own: more than that share one, as those over `maxCached` do. */
   void setMaxFrames(int n);
   /** Kernels that elements with a state of their own may hold, over all foreach nodes
    * (default 131,072, of about 0.7 KB each with their inputs). Elements that come when

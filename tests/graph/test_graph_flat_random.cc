@@ -8,6 +8,7 @@
  */
 #include "random_edits.h"
 
+#include "coredcc/graph/evaluator.h"
 #include "coredcc/graph/flat.h"
 #include "coredcc/graph/interior.h"
 #include "coredcc/graph/ops.h"
@@ -42,10 +43,31 @@ private:
   Library &lib_;
 };
 
+/* A value, or why there is none: the status, and the node and input it names when the
+ * view knows them (`where`). */
 struct Got {
   bool failed = false;
   StatusCode code = StatusCode::Ok;
+  std::string message;
+  bool where = false;
+  /* A cycle's: the evaluator's origin is the first in the message. */
+  bool cycle = false;
+  NodePath origin;
+  std::string socket;
   GraphValue value;
+
+  static Got
+  error(const Status &s, bool where, NodePath origin = {}, std::string socket = "")
+  {
+    Got g;
+    g.failed = true;
+    g.code = s.code();
+    g.message = s.message();
+    g.where = where;
+    g.origin = std::move(origin);
+    g.socket = std::move(socket);
+    return g;
+  }
 };
 
 class Interpreter {
@@ -56,8 +78,7 @@ public:
   }
 
   struct Node {
-    bool failed = false;
-    StatusCode code = StatusCode::Ok;
+    Got error; /* `failed` if it fails */
     litestl::util::Vector<GraphValue> outputs;
   };
 
@@ -78,16 +99,11 @@ public:
   Got input(const FlatInput &in)
   {
     Got g;
-    auto fail = [&g](StatusCode code) {
-      g.failed = true;
-      g.code = code;
-      return g;
-    };
     switch (in.state) {
     case FlatInput::State::Linked: {
       const Node &from = node(in.node);
-      if (from.failed) {
-        return fail(from.code);
+      if (from.error.failed) {
+        return from.error;
       }
       g.value = from.outputs[in.output];
       return along(in, g);
@@ -100,22 +116,30 @@ public:
       g.value = in.value;
       return g;
     case FlatInput::State::Error:
-      return fail(flat_.errors[in.error].status.code());
+      return fromView(flat_.errors[in.error]);
     case FlatInput::State::NotFollowed:
       break;
     }
-    return fail(StatusCode::Internal);
+    return Got::error(Status::error(StatusCode::Internal, "not followed"), false);
   }
 
 private:
-  /* Each step of the chain in turn. */
+  /* A cycle's `at` is the walk's first input on it; the evaluator's origin is the first
+   * by path, which the message names first. */
+  Got fromView(const FlatError &e)
+  {
+    const bool cycle = e.kind == FlatError::Kind::Cycle;
+    Got g = Got::error(e.status, !cycle, e.at, e.socket.c_str());
+    g.cycle = cycle;
+    return g;
+  }
+
+  /* Each step of the chain in turn. Which hop fails, the view doesn't say. */
   Got along(const FlatInput &in, Got g)
   {
     for (int i = 0; i < int(in.chain.size()); i++) {
       if (!in.chain[i]) {
-        g.failed = true;
-        g.code = StatusCode::NotFound;
-        return g;
+        return Got::error(graph::unknownType(), false);
       }
     }
     for (int i = 0; i + 1 < int(in.chain.size()); i++) {
@@ -124,9 +148,7 @@ private:
           *in.chain[i], *in.chain[i + 1], g.value, out);
       steps++;
       if (!s.ok()) {
-        g.failed = true;
-        g.code = s.code();
-        return g;
+        return Got::error(s, false);
       }
       g.value = std::move(out);
     }
@@ -136,26 +158,33 @@ private:
   Node run(const FlatNode &n)
   {
     Node out;
-    auto fail = [&out](StatusCode code) {
-      out.failed = true;
-      out.code = code;
+    auto fail = [&out](Got g) {
+      out.error = std::move(g);
       return out;
     };
     if (n.cycle >= 0) {
-      return fail(StatusCode::FailedPrecondition);
+      return fail(fromView(flat_.errors[n.cycle]));
     }
     if (n.unknownType) {
-      return fail(StatusCode::NotFound);
+      return fail(Got::error(
+          w_.rt.ext<NodeTypeRegistry>().unknown(n.typeName.c_str()), true, n.at));
     }
     std::vector<Got> got;
     for (const FlatInput &in : n.inputs) {
       got.push_back(input(in));
       if (got.back().failed) {
-        return fail(got.back().code);
+        return fail(got.back());
       }
     }
     if (n.role != NodeRole::Kernel || !n.type->kernel) {
-      return fail(StatusCode::FailedPrecondition);
+      return fail(
+          Got::error(Status::error(StatusCode::FailedPrecondition,
+                                   ("node type '" + std::string(n.typeName.c_str()) +
+                                    "' is of kind '" + n.type->kind.c_str() +
+                                    "', which is compiled, not evaluated")
+                                       .c_str()),
+                     true,
+                     n.at));
     }
     litestl::util::Vector<NodeExecContext::Input> inputs;
     for (size_t i = 0; i < got.size(); i++) {
@@ -183,7 +212,7 @@ private:
       s = ctx.checkOutputs();
     }
     if (!s.ok()) {
-      return fail(s.code());
+      return fail(Got::error(s, true, n.at));
     }
     out.outputs = ctx.outputs();
     return out;
@@ -199,6 +228,8 @@ private:
 
 struct Totals {
   uint64_t graphs = 0, nodes = 0, expansions = 0, sockets = 0, failures = 0, steps = 0;
+  /* Failures whose node and input the view can't name: see Got::where. */
+  uint64_t messageOnly = 0;
   uint64_t longChains = 0, passThroughs = 0, missingSockets = 0, noOutput = 0;
   uint64_t interior = 0, replaced = 0, cycles = 0, groupErrors = 0, unknown = 0;
   uint64_t rootInterface = 0;
@@ -220,7 +251,8 @@ bool under(const NodePath &inner, const litestl::util::Vector<NodeId, 2> &prefix
          std::equal(prefix.begin(), prefix.end(), inner.groups.begin());
 }
 
-/* Whether a group node around the input has a link into it, by an interior key. */
+/* Whether a group node around the input has a link into it, by an interior key. The
+ * caller counts only inputs the view resolved. */
 bool replaced(const GraphDef &root, const NodePath &at, const std::string &key)
 {
   for (int i = 0; i < int(at.groups.size()); i++) {
@@ -260,7 +292,9 @@ void count(const GraphDef &root, const FlatGraph &flat)
     const GraphNode &g = *d.node(n.at.node);
     for (const FlatInput &in : n.inputs) {
       g_totals.longChains += in.chain.size() >= 3;
-      g_totals.replaced += replaced(root, n.at, in.key.c_str());
+      const bool resolved = in.state != FlatInput::State::Error &&
+                            in.state != FlatInput::State::NotFollowed;
+      g_totals.replaced += resolved && replaced(root, n.at, in.key.c_str());
       g_totals.rootInterface += in.state == FlatInput::State::RootInterface;
       const GraphLink *l = g.linkInto(in.key.c_str());
       if (!l || !l->from->type() || l->from->type()->role != NodeRole::Group) {
@@ -269,7 +303,12 @@ void count(const GraphDef &root, const FlatGraph &flat)
       /* Through a group, from outside it. */
       litestl::util::Vector<NodeId, 2> inside = n.at.groups;
       inside.append(l->from->id());
-      g_totals.interior += isInteriorKey(l->fromKey.c_str());
+      /* An interior output read: the value comes from inside the group. */
+      const bool inner =
+          (in.state == FlatInput::State::Linked &&
+           under(flat.nodes[in.node].at, inside)) ||
+          (in.state == FlatInput::State::Value && under(in.origin, inside));
+      g_totals.interior += isInteriorKey(l->fromKey.c_str()) && inner;
       if (in.state == FlatInput::State::Linked && !isInteriorKey(l->fromKey.c_str()) &&
           !under(flat.nodes[in.node].at, inside))
       {
@@ -284,7 +323,8 @@ void count(const GraphDef &root, const FlatGraph &flat)
 std::string text(const Got &g, const std::string &type)
 {
   if (g.failed) {
-    return std::string("error ") + statusCodeName(g.code);
+    return std::string("error ") + statusCodeName(g.code) + " '" + g.message + "' at " +
+           g.origin.toString().c_str() + "." + g.socket;
   }
   const Value v = toValue(g.value, type);
   std::string s = v.type + " " + v.text;
@@ -294,10 +334,16 @@ std::string text(const Got &g, const std::string &type)
   return s;
 }
 
-bool same(const Got &a, const Got &b, const std::string &type)
+/* `mine` from the view, `theirs` from the evaluator. */
+bool same(const Got &mine, const Got &theirs, const std::string &type)
 {
+  const Got &a = mine, &b = theirs;
   if (a.failed || b.failed) {
-    return a.failed == b.failed && a.code == b.code;
+    const std::string first =
+        "a cycle through " + std::string(b.origin.toString().c_str()) + "." + b.socket;
+    return a.failed == b.failed && a.code == b.code && a.message == b.message &&
+           (!a.where || (a.origin == b.origin && a.socket == b.socket)) &&
+           (!a.cycle || a.message == first || a.message.rfind(first + ",", 0) == 0);
   }
   return sameAs(toValue(a.value, type), toValue(b.value, type));
 }
@@ -323,10 +369,12 @@ bool compare(World &w, const Graph &g)
   auto engine = [&](const SocketPath &p) {
     Got e;
     const Status s = inst.evaluate(p);
-    e.failed = !s.ok();
-    e.code = s.code();
     if (s.ok()) {
       e.value = *inst.value(p);
+    } else if (const GraphError *err = inst.error(p)) {
+      e = Got::error(err->status, true, err->origin, err->socket.c_str());
+    } else {
+      e = Got::error(s, false);
     }
     return e;
   };
@@ -335,6 +383,7 @@ bool compare(World &w, const Graph &g)
     const Got theirs = engine(p);
     g_totals.sockets++;
     g_totals.failures += theirs.failed;
+    g_totals.messageOnly += theirs.failed && mine.failed && !mine.where && !mine.cycle;
     if (!same(mine, theirs, type)) {
       printf("seed %llu, batch %d: %s %s.%s: the view gives %s, the evaluator %s\n",
              (unsigned long long)g_seed,
@@ -358,10 +407,8 @@ bool compare(World &w, const Graph &g)
     }
     const Interpreter::Node &out = interp.node(i);
     for (int o = 0; o < int(n.outputs.size()); o++) {
-      Got mine;
-      mine.failed = out.failed;
-      mine.code = out.code;
-      if (!out.failed) {
+      Got mine = out.error;
+      if (!out.error.failed) {
         mine.value = out.outputs[o];
       }
       check(SocketPath::of(n.at, n.outputs[o].key.c_str()),
@@ -617,8 +664,8 @@ int main(int argc, char **argv)
   }
   const Totals &t = g_totals;
   printf("seeds %llu to %llu: %llu graphs flattened, %llu view nodes, %llu group "
-         "expansions, %llu sockets compared (%llu failed in both), %llu chain steps "
-         "converted\n",
+         "expansions, %llu sockets compared (%llu failed in both: status and message, "
+         "and the node and input but for %llu), %llu chain steps converted\n",
          (unsigned long long)first,
          (unsigned long long)(first + uint64_t(worlds) - 1),
          (unsigned long long)t.graphs,
@@ -626,6 +673,7 @@ int main(int argc, char **argv)
          (unsigned long long)t.expansions,
          (unsigned long long)t.sockets,
          (unsigned long long)t.failures,
+         (unsigned long long)t.messageOnly,
          (unsigned long long)t.steps);
   printf("met: %llu chains of three or more types, %llu pass-throughs, %llu links to a "
          "missing socket, %llu outputs of a group with no output node, %llu interior "

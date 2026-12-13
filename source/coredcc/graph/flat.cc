@@ -83,6 +83,7 @@ struct InputState {
 struct KernelState {
   WalkState walk;
   int view = -1;
+  bool linksChecked = false;
 };
 
 struct Replacing {
@@ -97,15 +98,16 @@ struct Frame {
   int parent = -1;
   int groupIndex = -1;
   int depth = 0;
+  /* litestl's Vector: a debug std::vector allocates even empty, and there may be 262,144
+   * frames. */
   Vector<NodeId, 2> groups;
-  std::vector<InputState> inputs;
-  std::vector<KernelState> kernels;
+  Vector<InputState, 1> inputs;
+  Vector<KernelState, 1> kernels;
   /* By index in topo->groups: -2 until asked, -1 for an error, else the frame. */
-  std::vector<int> children;
-  std::vector<int> childErrors;
-  std::vector<Replacing> replacing;
-  std::vector<std::pair<int, Vertex>> replaced;
-  std::vector<bool> linksChecked;
+  Vector<int, 2> children;
+  Vector<int, 2> childErrors;
+  Vector<Replacing, 1> replacing;
+  Vector<std::pair<int, Vertex>, 1> replaced;
 
   const Vertex *replacedBy(int input) const
   {
@@ -127,8 +129,9 @@ struct Frame {
 
 class Flattener {
 public:
-  explicit Flattener(const GraphDef &root)
-      : root_(root), rt_(root.runtime()), types_(rt_.ext<SocketTypeRegistry>())
+  Flattener(const GraphDef &root, int maxFrames)
+      : root_(root), rt_(root.runtime()), types_(rt_.ext<SocketTypeRegistry>()),
+        maxFrames_(maxFrames)
   {
   }
 
@@ -158,11 +161,24 @@ public:
     out_.socketTypes = types_.stamp();
     out_.kinds = rt_.ext<GraphKindRegistry>().stamp();
     out_.epoch = root_.library() ? root_.library()->epoch() : 0;
-    for (const Vertex &v : starts) {
-      walk(v);
-      out_.roots.append(frames_[0]->kernels[v.index].view);
+    for (int i = 0; i < int(starts.size()) && !overBudget_; i++) {
+      walk(starts[i]);
+      out_.roots.append(frames_[0]->kernels[starts[i].index].view);
     }
     out_.groups = int(frames_.size()) - 1;
+    if (overBudget_) { /* Evaluator::endCall: the whole call fails */
+      out_.nodes.clear();
+      out_.roots.clear();
+      out_.errors.clear();
+      out_.warnings.clear();
+      addError(FlatError::Kind::TooManyGroups,
+               Status::error(StatusCode::OutOfRange,
+                             ("the graph needs more than " + std::to_string(maxFrames_) +
+                              " groups, at node " + overBudgetAt_.toString())
+                                 .c_str()),
+               overBudgetAt_,
+               "");
+    }
     return std::move(out_);
   }
 
@@ -182,11 +198,12 @@ private:
       f->groups = p.groups;
       f->groups.append(p.topo->nodes[groupIndex].id);
     }
-    f->inputs.resize(f->topo->inputs.size());
-    f->kernels.resize(f->topo->nodes.size());
-    f->children.assign(f->topo->groups.size(), -2);
-    f->childErrors.assign(f->topo->groups.size(), -1);
-    f->linksChecked.assign(f->topo->nodes.size(), false);
+    f->inputs.resize(size_t(f->topo->inputs.size()));
+    f->kernels.resize(size_t(f->topo->nodes.size()));
+    for (int i = 0; i < int(f->topo->groups.size()); i++) {
+      f->children.append(-2);
+      f->childErrors.append(-1);
+    }
     bool seen = false;
     for (const FlatSource &s : out_.sources) {
       seen = seen || s.serial == def.serial();
@@ -226,13 +243,19 @@ private:
     out_.warnings.append(std::move(w));
   }
 
-  Status checkGroup(int fi, const GraphNode &node, const GraphDef *def) const
+  /* The messages are the evaluator's; test_graph_flat_random compares them. */
+  Status checkGroup(int fi,
+                    const GraphNode &node,
+                    const GraphDef *def,
+                    FlatError::Kind &kind) const
   {
+    kind = FlatError::Kind::GroupMissing;
     if (!def) {
       return Status::error(StatusCode::NotFound,
                            node.group().isNull() ? "the group has no graph"
                                                  : "the group's graph isn't there");
     }
+    kind = FlatError::Kind::GroupKind;
     if (def->kind() != root_.kind()) {
       if (root_.kind().size() == 0) {
         return rt_.ext<GraphKindRegistry>().notEvaluated(def->kind().c_str());
@@ -243,11 +266,13 @@ private:
                             root_.kind().c_str() + "'")
                                .c_str());
     }
+    kind = FlatError::Kind::GroupRecursive;
     for (int a = fi; a >= 0; a = frames_[a]->parent) {
       if (frames_[a]->def == def) {
         return Status::error(StatusCode::FailedPrecondition, "the graph contains itself");
       }
     }
+    kind = FlatError::Kind::GroupTooDeep;
     if (frames_[fi]->depth + 1 > graph::Evaluator::kMaxGraphDepth) {
       return Status::error(StatusCode::OutOfRange,
                            ("graphs are nested deeper than " +
@@ -257,19 +282,8 @@ private:
     return Status();
   }
 
-  static FlatError::Kind groupErrorKind(const Status &s, const GraphDef *def)
-  {
-    if (!def) {
-      return FlatError::Kind::GroupMissing;
-    }
-    if (s.code() == StatusCode::OutOfRange) {
-      return FlatError::Kind::GroupTooDeep;
-    }
-    return strstr(s.message(), "contains itself") ? FlatError::Kind::GroupRecursive
-                                                  : FlatError::Kind::GroupKind;
-  }
-
-  /* The frame of group `group` of frame `fi`, or -1 with `error` set. */
+  /* The frame of group `group` of frame `fi`, or -1 with `error` set, or -1 over the
+   * budget (frame.cc's `child`: the root's frame doesn't count). */
   int child(int fi, int group, int &error)
   {
     if (frames_[fi]->children[group] != -2) {
@@ -278,12 +292,18 @@ private:
     }
     const GraphTopology::Group &g = frames_[fi]->topo->groups[group];
     const GraphDef *def = frames_[fi]->def->groupTarget(*g.node);
-    Status status = checkGroup(fi, *g.node, def);
+    FlatError::Kind kind;
+    Status status = checkGroup(fi, *g.node, def, kind);
     if (!status.ok()) {
-      const FlatError::Kind kind = groupErrorKind(status, def);
       error = addError(kind, std::move(status), frames_[fi]->pathOf(g.node->id()), "");
       frames_[fi]->children[group] = -1;
       frames_[fi]->childErrors[group] = error;
+      return -1;
+    }
+    if (int(frames_.size()) - 1 >= maxFrames_) {
+      overBudget_ = true;
+      overBudgetAt_ = frames_[fi]->pathOf(g.node->id());
+      error = -1;
       return -1;
     }
     const int c = newFrame(*def, fi, g.index);
@@ -299,7 +319,7 @@ private:
     const GraphTopology::Group &g = f.topo->groups[group];
     auto add = [&](const InteriorKey &key, int depth, const Vertex &by) {
       if (depth < int(key.groups.size())) {
-        c.replacing.push_back(Replacing{&key, depth, by});
+        c.replacing.append(Replacing{&key, depth, by});
         return;
       }
       const int at = c.topo->find(key.node);
@@ -320,7 +340,7 @@ private:
           return;
         }
       }
-      c.replaced.push_back({index, by});
+      c.replaced.append({index, by});
     };
     for (const GraphTopology::Interior &i : g.interior) {
       if (i.side == SocketSide::Input && i.index >= 0) {
@@ -339,10 +359,10 @@ private:
   void checkLinks(int fi, int node)
   {
     Frame &f = *frames_[fi];
-    if (f.linksChecked[node]) {
+    if (f.kernels[node].linksChecked) {
       return;
     }
-    f.linksChecked[node] = true;
+    f.kernels[node].linksChecked = true;
     const GraphTopology &t = *f.topo;
     const GraphTopology::Node &n = t.nodes[node];
     std::vector<std::pair<std::string, std::string>> found;
@@ -357,7 +377,10 @@ private:
                              (to < 0 ? " (the input)" : " (the output)")});
       }
     }
-    std::sort(found.begin(), found.end()); /* links are in no order */
+    /* Links are in no order; a node has one link into a key. */
+    std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
+      return a.first < b.first;
+    });
     for (const auto &[key, text] : found) {
       warn(FlatWarning::Kind::MissingSocket, fi, n.id, key, text);
     }
@@ -492,6 +515,11 @@ private:
       } else if (next == 0) {
         next = 1;
         to = follow(v);
+        if (overBudget_) {
+          stack_.clear();
+          component_.clear();
+          return;
+        }
       }
       if (to) {
         const WalkState &w = walkState(*to);
@@ -518,20 +546,18 @@ private:
       }
       /* A group's input can lead to itself directly, through an interior output. */
       const bool self = !v.kernel && frames_[v.frame]->inputs[v.index].source == v;
+      if (first == int(component_.size()) - 1 && !self) {
+        component_.pop_back();
+        walkState(v).onStack = false;
+        v.kernel ? addNode(v, -1) : resolve(v);
+        continue;
+      }
       std::vector<Vertex> members(component_.begin() + first, component_.end());
       component_.resize(size_t(first));
       for (const Vertex &m : members) {
         walkState(m).onStack = false;
       }
-      if (members.size() == 1 && !self) {
-        if (v.kernel) {
-          addNode(v, -1);
-        } else {
-          resolve(v);
-        }
-      } else {
-        failCycle(members);
-      }
+      failCycle(members);
     }
   }
 
@@ -545,6 +571,8 @@ private:
         list.push_back({f.pathOf(f.topo->nodes[in.node].id), in.key.c_str()});
       }
     }
+    /* `at` is the first the walk met; the text lists them as the evaluator does. */
+    const auto first = list[0];
     std::sort(list.begin(), list.end(), [](const auto &a, const auto &b) {
       return a.first < b.first || (a.first == b.first && a.second < b.second);
     });
@@ -558,8 +586,8 @@ private:
     const int error =
         addError(FlatError::Kind::Cycle,
                  Status::error(StatusCode::FailedPrecondition, text.c_str()),
-                 list[0].first,
-                 list[0].second);
+                 first.first,
+                 first.second);
     for (const Vertex &v : members) {
       if (!v.kernel) {
         Reached &r = frames_[v.frame]->inputs[v.index].reached;
@@ -765,6 +793,9 @@ private:
       for (const NodeBlockRef &r : g.blockRefs()) {
         pointer(r.name.c_str(), r.cell.target);
       }
+      std::sort(out.params.begin(), out.params.end(), [](const auto &a, const auto &b) {
+        return strcmp(a.name.c_str(), b.name.c_str()) < 0;
+      });
       return;
     }
     for (const NodeParamDef &d : g.type()->params) {
@@ -836,13 +867,17 @@ private:
   std::vector<std::pair<Vertex, int>> stack_;
   std::vector<Vertex> component_;
   int numbers_ = 0;
+  int maxFrames_;
+  bool overBudget_ = false;
+  NodePath overBudgetAt_;
 };
 
 } // namespace
 
-Result<FlatGraph> flattenGraph(const GraphDef &def, std::span<const NodeId> roots)
+Result<FlatGraph>
+flattenGraph(const GraphDef &def, std::span<const NodeId> roots, int maxFrames)
 {
-  Flattener f(def);
+  Flattener f(def, maxFrames);
   return f.run(roots);
 }
 
