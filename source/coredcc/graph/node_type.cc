@@ -73,10 +73,14 @@ int NodeType::outputIndex(std::string_view outputName) const
   return indexOfName(outputs, outputName);
 }
 
+bool NodeType::ofEveryKind() const
+{
+  return role == NodeRole::Input || role == NodeRole::Output || role == NodeRole::Group;
+}
+
 bool NodeType::belongsTo(std::string_view defKind) const
 {
-  return role == NodeRole::Input || role == NodeRole::Output || role == NodeRole::Group ||
-         defKind == kind.c_str();
+  return ofEveryKind() || defKind == kind.c_str();
 }
 
 int NodeType::paramIndex(std::string_view paramName) const

@@ -192,8 +192,11 @@ struct NodeType {
   int outputIndex(std::string_view outputName) const;
   int paramIndex(std::string_view paramName) const;
   /** Whether a def of `defKind` may have nodes of this type: its kind is that one, or it
-   * is `graph.input`, `graph.output` or `graph.group`. */
+   * is of every kind. */
   bool belongsTo(std::string_view defKind) const;
+  /** Whether it is `graph.input`, `graph.output` or `graph.group` (by role), which belong
+   * to every kind whatever `kind` says. */
+  bool ofEveryKind() const;
   /** The def of input `i`'s literal, or null for a payload. */
   const PropertyDef *literal(int i) const
   {

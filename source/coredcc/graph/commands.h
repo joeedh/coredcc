@@ -2,7 +2,9 @@
 
 /** \file
  * The graph commands. Each but the first takes a Pointer `graph` (into a graph block):
- * - `core.graph.new(name=<String>)`, output `graph`.
+ * - `core.graph.new(name=<String> kind=<String>)`, output `graph`. `kind` is the graph's
+ *   kind (graph/kind.h): empty, the default, for an evaluated graph. One that isn't
+ *   registered is NotFound, and nothing is made. It isn't remembered between runs.
  * - `core.graph.node.add(graph type=<String> position=<Vec2> label=<String>)`, output
  * `node`.
  * - `core.graph.node.remove(graph node=<Int>)`

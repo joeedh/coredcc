@@ -432,6 +432,12 @@ ApiStruct graphStruct()
     return lib->rename(lib->find(def.self()), v.asString().c_str());
   };
   st.add(PropertyDef::stringProp("name"), std::move(name));
+  PropertyDef kind = PropertyDef::stringProp("kind");
+  kind.description("What the graph is for: empty for an evaluated graph, else the name of "
+                   "the kind it is compiled as. Given when the graph is made");
+  readOnly(st, std::move(kind), [](const PointerRef &self, Context &) {
+    return text(graphOf(self).kind());
+  });
   st.addCollection(PropertyDef::collectionProp("nodes", StructId::of(kGraphNodeStruct)),
                    nodesAccessor());
   st.addCollection(PropertyDef::collectionProp("links", StructId::of(kLinkStruct)),

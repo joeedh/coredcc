@@ -104,7 +104,7 @@ struct CreateGraph {
   {
     Library &l = *ctx.library();
     lib = l.ref();
-    Result<BlockHandle> h = newGraph(l, stringInput(ctx, "name"));
+    Result<BlockHandle> h = newGraph(l, stringInput(ctx, "name"), stringInput(ctx, "kind"));
     if (!h.ok()) {
       return h.status();
     }
@@ -238,6 +238,10 @@ Status registerGraphCommands(Runtime &rt)
   CommandDef create(kNewGraphCommand);
   create.uiName("New Graph")
       .input(PropertyDef::stringProp("name").defaultValue(PropValue::ofString("Graph")))
+      /* Not remembered: one compiled graph mustn't make every later one compiled. */
+      .input(PropertyDef::stringProp("kind")
+                 .defaultValue(PropValue::ofString(""))
+                 .access(PropAccess::NotRemembered))
       .output(PropertyDef::pointerProp("graph", StructId::of(kGraphDefType)));
   CDCC_TRY(addOnce<CreateGraph>(rt, create));
 
