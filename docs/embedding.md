@@ -311,7 +311,16 @@ A compile is slow; most edits change a number, not the program. A view tells the
   uniform (a color, a factor). An evaluator treats both alike. A pointer param is neither (a value param can't
   be one): whether it has a target and the target's block type are structure, which block is a value. A
   node of unknown type has all its stored params structural. `FlatParam::structural` says which.
-- **An unlinked input's value is a value;** whether it is linked, and its chain, are structure.
+- **The key trusts `valueParam`, whatever the param's type.** A param that a program can't take as a number,
+  such as a string or an enum that selects code, should be a plain `param`. The key doesn't fix the fields of
+  a struct value param or the length of a list value param.
+- **An unlinked input's value is a value;** whether it is linked, and its chain, are structure. A string is
+  the exception: a program can't take one as a uniform. So a `Value` input's string, and a `RootInterface`'s
+  string default, are in the key and not in `values()`. Every other literal (bool, int, float, vectors,
+  color, mat4, quat) is a value.
+- **A host that folds a value into its code** (multiplies a constant out, drops a branch on a bool) has a
+  program that depends on that value, which the key leaves out. It hashes the folded values in with the key,
+  or it doesn't fold.
 - **`structureKey()`** is bytes equal for two views a compiler makes one program of, on any machine and in
   any session; `structureHash()` is their SipHash-128 with a fixed key. Not in it: ids, paths, labels,
   positions, where a value came from (`from`, `origin`, `isDefault()`), warnings, errors' texts, the stamps,
@@ -340,7 +349,14 @@ The host's loop:
 
 ```cpp
 if (!flat.current(def)) {
-  flat = *flattenGraph(def, roots, flat.maxFrames);
+  Result<FlatGraph> fresh = flattenGraph(def, roots, flat.maxFrames);
+  if (!fresh.ok()) {
+    /* A root is gone (the output node deleted): InvalidArgument. The material has no
+     * output now, so draw the fallback until the user gives it one. */
+    program = fallbackProgram();
+    return;
+  }
+  flat = std::move(fresh).value();
   Hash128 h = combine(flat.structureHash(), myCompilerVersion, myWeights);
   if (!(h == program.hash)) {
     program = compile(flat); /* slow */

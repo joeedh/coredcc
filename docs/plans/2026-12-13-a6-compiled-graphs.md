@@ -6,8 +6,8 @@ The owner answered the five open questions on 2026-12-13, each as recommended, a
 at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
 2026-12-13, after one review; "Results"). **G3 is done** (`76232d8`, 2026-12-13, after one review, which made the
 luminance a weighted mean; "Results"). **G4 is done** (`d287e7e`, 2026-12-13, after one review, which added
-the group budget; "Results"). **G5 is built** on branch `a6-g5` (2026-12-13, not yet reviewed or merged;
-"Results").
+the group budget; "Results"). **G5 is built** on branch `a6-g5` (2026-12-13, reviewed once, which put
+strings in the key; not yet merged; "Results").
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -261,6 +261,10 @@ and `Evaluator::follow` disagree, the evaluator is right and this section is wro
 - **A parameter is *structural* or a *value*.** `NodeTypeDef::param(def)` is structural, as an enum mode or
   an attribute's name is. `NodeTypeDef::valueParam(def)` is a value, as a color is.
 - **An unlinked input's value is always a value.** Whether an input is linked is structure.
+- **But a string is structure** (added after G5's review): a program can't take one as a uniform. A `Value`
+  input's string and a `RootInterface`'s string default go in the key, written as a param's value is, and
+  have no entry in `values()`. Every other literal (bool, int, float, vectors, color, mat4, quat) stays a value;
+  payloads have none. A value param is trusted whatever its type.
 - **`FlatGraph::structureKey`:** bytes that are equal for two networks that compile to the same program, on
   any machine and in any session. In them, in the view's order:
   - how many roots there are, and each one's place in the view;
@@ -924,3 +928,61 @@ took the stamp.
 
 - A node whose stored version is older than its type's has its own key until G6 upgrades it.
 - forgedcc hashes in its compiler's version and, if it bakes them, the luminance weights.
+
+**After the review** (2026-12-13)
+
+The review couldn't break the key's encoding or `current` (15 mutations, each caught by some test). It found
+one gap in §5 and gaps in the docs and tests.
+
+- **Strings are structure.** Two nets that differed only in an unlinked `string` input's literal shared a key,
+  and so did two that differed in a string RootInterface default; a program can't take a string as a uniform.
+  Now each `Value` and `RootInterface` input writes a byte (whether its value is a string) and then the
+  string, written as a param's value is; `values()` leaves such inputs out. The test is the value's type,
+  after conversion, so a constant converted to a string is keyed by the string it became, and a string
+  converted to a number is a value. `test_graph_flat_key_strings`: "uv" and "Col" give two keys; set to the
+  default and never set give one; two string root defaults give two; a float made a string through a group
+  has the key of that string given directly; a string made a float has the same key with other values. The
+  random test asserts that no entry of `values()` is a string (283 strings met in the key).
+- **The format stayed 1**, because no hash has been stored anywhere yet. Two constants changed, because
+  every Value and RootInterface input gained a byte: `824d7c2459ed60abee788ad7278b3985` (the fixed net) and
+  `8fa3ac7ad22394378e6d316df3da6c0f` (every record). `6ce2214c639065ef2f75c7371ff86f0e` (over the budget,
+  no inputs) is unchanged.
+- **Docs.** `node_type.h` and `embedding.md` say that the key trusts `valueParam`: a param a program can't
+  take as a number (a string, an enum that selects code) should be a plain `param`, and the key fixes neither
+  a struct value param's fields nor a list value param's length. `flat.h` and `embedding.md` say that a host
+  that folds a value into its code must add that value to its own hash. The host loop in `embedding.md` now
+  handles `flattenGraph` failing (the root node deleted: InvalidArgument) by drawing the fallback.
+  `structureHash`'s doc gives its cost: it builds the whole key, about 117 bytes a node, 34 ms for 100,000
+  nodes in release.
+- **The registered version's field test** used to null the node's type, which also made enums be written by
+  number, so the key differed even with the version left out. It now gives the ramp a copy of its type with
+  only the version raised. Leaving the registered version out now fails that field test.
+- **Injectivity of type names.** A pair of views whose names run into the bytes after them can't be built:
+  after a name come versions and counts with zero bytes, which no name can hold (names stop at a NUL), and the
+  records' tags don't line up again. So `test_graph_flat_key_bytes` (the injectivity cases, moved out of
+  `test_graph_flat_key`) reads the name's length where it is written. Writing the name without its length
+  fails it.
+- **The random test checks less than its pair counts suggest.** Its `program()` reads the same fields the key
+  writer does, so it can't show that a field is missing from both. And most of its equal-key pairs are a def
+  flattened again with nothing changed. So the directed field tests carry the claim that each field is in the
+  key. What the random test adds is pairs built on purpose. Every 10th batch, each def is copied (other block
+  ids; node and socket ids are kept, as `duplicateBlocks` keeps them), and the copy must give the same key and
+  the same values. The copy then gets value-only edits: a literal on its own node, a root interface default, a
+  value param, and a pointer moved to another live thing. It must then give the same key, values of the same
+  shape, and other values. A def whose view has a GroupRecursive error isn't copied, because the copy meets
+  itself a level later and so gives another view. The test fails if any of these categories never occurs.
+- **The default run now:**
+  - 7,720 views;
+  - `current` true 5,249 times and false 2,374, since each copy moves the Library's epoch;
+  - 27,491 key-equal pairs, 3,084 of them with other values;
+  - 770 copies, 2 not copied (recursive);
+  - 447 copies with value-only edits: 428 literals, 41 root defaults, 182 value params, 11 pointers;
+  - values met: 2,380 value params, 747 pointers, 22,763 inputs, 547 root interface inputs.
+- **Mutations:**
+  - Each failed a test: no registered version (`_key`'s field test); no string bytes (`_strings`); strings
+    left in `values()` (`_strings`, random); a type name without its length (`_bytes`, the constants); a
+    value param's value in the key (random).
+  - The random test doesn't catch the missing string bytes: none of the two-view pairs it keeps differs
+    only in a string.
+- **-0.0 and 0.0** in a structural float param give two keys, because files keep the sign. This is left as
+  it is: a shader can tell them apart.
