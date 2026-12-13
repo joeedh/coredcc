@@ -888,3 +888,56 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
 - **Unchanged, as before:** `strongUsersOf` and `usesNow` count a user whose provider failed as far as it got, so
   `destroyFromHistory` can miss a Strong ref held by such a user. Direct provider calls outside `forEachRefWith`
   (`block_io.cc`'s `checkRefs`, `fill.cc`'s sever loop) keep their own handling.
+
+### S4 (2026-12-13, `26b36ef`): the scene readers
+
+- **Built:**
+  - `detail::BlockKinds` (`lib/block_kinds.*`): records by type and records with overrides, not Doomed; kept in
+    `addRecord`, `setState` (which covers adopt, unadopt, readopt and fill), `setOverride`, `clearOverride` and
+    `destroyBlocks`; audited by `auditRelations()` and `validate()`. Public `forEachTypeInUse`, `forEachOfType`,
+    `forEachOverridden`.
+  - `Library::mayReference(targets, out)`: the index's users plus `dirtyBlocks()`, canonical, by handle, each once;
+    false with `out` empty when the index isn't `whole()`.
+  - `scene/children.*`: `declareParentReported(rt, type)` (a Runtime extension; Object and ForeignObject declare);
+    `unreportedParents(lib)`, the fallback set; `mayBeChildren`; `deletedChildren`, the old loop of
+    `DeleteObjects::children` unchanged over the candidates.
+  - `KeptWorlds::remember` walks down a level at a time, then adds the fallback set; its filter is unchanged.
+  - `detail::listsNaming` takes its candidates from `mayReference`.
+- **Tests:** new `tests/drive/test_relations_scene_readers.cc`: 12 seeds × 300 random edits (chains, cycles,
+  deleted parents, children in no scene, `test.Host`, an undeclared `test.Plain`, a declared type, overrides,
+  `queryInterface` answers, aliases, driver lists, throwing reads); after each, the readers equal the old walks in
+  set, order, depth, world and error. The only difference allowed is a throw from a block that isn't a candidate
+  (489 of 37,734 comparisons), where the reader must equal the old walk with that throw off. One delete with 40 or
+  2000 fillers reads 14 objects and enumerates 1 cell. No existing test changed, `test_scene_transforms.cc:582-600`
+  included (`test.Host` has `queryInterface`, so it is always in the fallback set). 19 of 21 deliberate faults
+  were caught; the two that survived are equivalent (dirty blocks are added anyway; `DriverList::of` is null unless
+  Live).
+- **Gates on the branch:** pre-commit 255; native-msvc-debug 254; wasm-st-debug 250 (its first run stopped in the
+  build with no compiler error; the rerun passed). Rebased onto master's graph kinds and aspects work, with one
+  conflict (`drive/commands.cc`: the evaluated-kind check beside `detail::listsNaming`); pre-commit passed again on the rebased commit (259).
+- **Where building corrected the design:**
+  - **The declaration is a function,** `declareParentReported(rt, type)`, not a flag on the Transformable
+    registration: `IfaceFlags` is in `base` and would carry a scene-only meaning.
+  - **Readers follow S3's rule** through `mayReference`: when the index isn't whole they walk as before; dirty
+    blocks are always candidates.
+  - **`KeptWorlds` offers the fallback set at every level of the walk,** not only at the start, or a declared child
+    of a fallback parent is missed; and adds it to the result, so a throwing fallback block still fails the command.
+  - **Only Transformable overrides** put a block in the fallback set.
+- **Host API:** additive. A host Transformable that doesn't declare keeps today's behaviour and cost. A declared
+  object whose read throws and isn't a candidate no longer fails delete, setParent or setTransformType.
+- **Bench** (`deleteone`, medians in ms, master `8067148` and S4 alternated, 4 runs each, 40-46% CPU load):
+
+  | Objects | master | S4 | master, evaluated | S4, evaluated |
+  |---|---|---|---|---|
+  | 400 | 0.141 | 0.048 | 0.227 | 0.143 |
+  | 1600 | 0.636 | 0.065 | 1.15 | 0.546 |
+  | 6400 | 2.23 | 0.208 | 4.81 | 2.66 |
+  | 400→6400 | 15.8× | 4.3× | 21× | 18.6× |
+
+  - S4's remaining growth is all in the first delete of a run: the bench's setup writes parents with the
+    two-argument `writeRef`, so the first preview does a full build (9.6 ms at 6400). Without it a delete is about
+    0.05 ms at every size; later previews enumerate nothing. S5 should settle before timing or write parents
+    with an owner.
+  - The evaluated case grows with the evaluator's `Scene::objects` (S0's follow-up, outside this plan).
+- **Follow-ups:** `drive/commands.cc`'s `libraryIn` → `DriverList::allLists` walks the library on every driver
+  command; `forEachOfType` would make it O(lists).
