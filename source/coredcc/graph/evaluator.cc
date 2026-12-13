@@ -667,16 +667,14 @@ static bool interfaceDefault(const GraphDef &def,
                              Origin &origin,
                              GraphValue &value)
 {
-  const InterfaceSocket &s = def.interfaceSockets(SocketSide::Input)[index];
-  Result<GraphValue> v = GraphValue::fromProp(s.defaultValue);
-  if (!v.ok() || !type.holds(*v)) {
+  const InterfaceSocket *s = usableInterfaceDefault(def, index, type, value);
+  if (!s) {
     return false;
   }
   origin.kind = Origin::Kind::InterfaceDefault;
   origin.a = def.serial();
-  origin.b = s.id;
-  origin.version = s.defaultVersion;
-  value = std::move(v).value();
+  origin.b = s->id;
+  origin.version = s->defaultVersion;
   return true;
 }
 

@@ -106,6 +106,20 @@ void GraphTopology::addInterior(const GraphDef &def, Node &n, int index)
   }
 }
 
+const InterfaceSocket *usableInterfaceDefault(const GraphDef &def,
+                                              int index,
+                                              const SocketType &type,
+                                              GraphValue &value)
+{
+  const InterfaceSocket &s = def.interfaceSockets(SocketSide::Input)[index];
+  Result<GraphValue> v = GraphValue::fromProp(s.defaultValue);
+  if (!v.ok() || !type.holds(*v)) {
+    return nullptr;
+  }
+  value = std::move(v).value();
+  return &s;
+}
+
 std::shared_ptr<const GraphTopology> GraphTopology::build(const GraphDef &def)
 {
   Runtime &rt = def.runtime();

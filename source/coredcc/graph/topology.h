@@ -123,6 +123,14 @@ private:
   litestl::util::Map<SocketAt, int> wide_;
 };
 
+/** The default of interface input `index` of `def`, as an unlinked input of `type` takes
+ * it: the socket, with `value` set, if it has a default that is a value of `type`; else
+ * null, and the type's default applies. The evaluator's rule, and flattenGraph's. */
+const InterfaceSocket *usableInterfaceDefault(const GraphDef &def,
+                                              int index,
+                                              const SocketType &type,
+                                              GraphValue &value);
+
 /** Interior keys that a reach table has, after the interface's sockets. An `in` replaces
  * the interior input's link, as it does in the group the table is for. */
 struct ReachKeys {

@@ -12,6 +12,7 @@ coredcc_library(coredcc_graph
     element_nodes.cc
     evaluator.cc
     exec_context.cc
+    flat.cc
     foreach.cc
     frame.cc
     incremental.cc
