@@ -396,6 +396,8 @@ void addGraphFacades(litestl::binding::BindingManager *mgr)
               "coredcc::nodeTypeDefRange",
               script::nodeTypeDefRange,
               MARGS("def", "name", "min", "max"));
+  BIND_FACADE(
+      mgr, "coredcc::nodeTypeDefColor", script::nodeTypeDefColor, MARGS("def", "name"));
   BIND_FACADE(mgr,
               "coredcc::nodeTypeDefItemParam",
               script::nodeTypeDefItemParam,

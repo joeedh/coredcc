@@ -193,16 +193,20 @@ export interface NodeTypeSpec {
   id: string
   uiName?: string
   /** Inputs by name, typed by their defaults (Bool, Int, Float, String, Vec2-4, Quat, Mat4). A
-   * whole number declares an Int: use `float(1)` for a Float. */
+   * whole number declares an Int: use `float(1)` for a Float. A Vec3 named in `colors` is a
+   * `color` socket. */
   inputs?: Record<string, Writable | PayloadInput>
   params?: Record<string, Writable | ItemParam | PointerParam>
-  /** Socket types by name: `{value: 'float'}`. */
+  /** Socket types by name: `{value: 'float'}`, `{tint: 'color'}`. */
   outputs: Record<string, string>
   /** What inputs and outputs are shown as, where it isn't made of their names. */
   inputNames?: Record<string, string>
   outputNames?: Record<string, string>
   /** The ranges of numbers, by the names of params and inputs: `{amount: [0, 1]}`. */
   ranges?: Record<string, readonly [number, number]>
+  /** Vec3 params and inputs that are linear RGB colors, by name: `['tint']`. Such an input
+   * is a `color` socket, not a `vec3` one. */
+  colors?: readonly string[]
   /** Programs look for nodes of the type, to do what they say (NodeTypeFlags::OutputAdapter). */
   outputAdapter?: boolean
   /** Sets every output. Synchronous. A throw fails the node (Internal, or a ScriptError's
@@ -230,6 +234,7 @@ function fill(def: NodeTypeDef, spec: NodeTypeSpec) {
   for (const [name, ui] of Object.entries(spec.inputNames ?? {})) check(cd.nodeTypeDefSocketName(def, false, name, ui))
   for (const [name, ui] of Object.entries(spec.outputNames ?? {})) check(cd.nodeTypeDefSocketName(def, true, name, ui))
   for (const [name, [min, max]] of Object.entries(spec.ranges ?? {})) check(cd.nodeTypeDefRange(def, name, min, max))
+  for (const name of spec.colors ?? []) check(cd.nodeTypeDefColor(def, name))
 }
 
 type Register = (ctx: Context, def: NodeTypeDef, kernel: number, slots: string) => Status

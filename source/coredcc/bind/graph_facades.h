@@ -58,6 +58,10 @@ Status nodeTypeDefSocketName(NodeTypeDef &def,
 /** The range of a number: of a param, else of an input. NotFound, or TypeMismatch for
  * others. */
 Status nodeTypeDefRange(NodeTypeDef &def, const string &name, double min, double max);
+/** Marks a Vec3 as a linear RGB color (PropSubtype::Color): of a param, else of an input,
+ * which makes the input a `color` socket. NotFound, or TypeMismatch for one that isn't a
+ * Vec3. */
+Status nodeTypeDefColor(NodeTypeDef &def, const string &name);
 /** NodeTypeFlags::OutputAdapter. The other flag, ThreadSafe, isn't for scripts. */
 Status nodeTypeDefOutputAdapter(NodeTypeDef &def);
 
@@ -146,8 +150,8 @@ IntResult graphAddInterface(Context &ctx,
  * `uiName` and `kind` (empty for the evaluated kind). `graph.input`, `graph.output` and
  * `graph.group` have the empty kind and `everyKind: true`: they belong to every kind.
  *
- * With `byKind`, only the types that a graph of `kind` may hold (NodeType::belongsTo), and
- * NotFound, with suggestions, for a kind that isn't registered. Without it, `kind` is
+ * With `byKind`, only the types that a graph of `kind` may hold (NodeType::belongsTo),
+ * and NotFound, with suggestions, for a kind that isn't registered. Without it, `kind` is
  * ignored.
  */
 StringResult nodeTypeList(Context &ctx, const string &kind, bool byKind);

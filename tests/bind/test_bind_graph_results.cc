@@ -150,6 +150,14 @@ void testDefs()
     test_assert(
         hasCode(sc::nodeTypeDefRange(*def, "mode", 0, 5), StatusCode::TypeMismatch));
     test_assert(hasCode(sc::nodeTypeDefRange(*def, "no", 0, 5), StatusCode::NotFound));
+    /* A Vec3 input made a color is a color socket; a param may be one too. */
+    test_assert(sc::nodeTypeDefInput(*def, "c", sc::makeVec3(1, 0.5, 0)).ok() &&
+                sc::nodeTypeDefInput(*def, "v", sc::makeVec3(0, 0, 0)).ok() &&
+                sc::nodeTypeDefParam(*def, "tint", sc::makeVec3(1, 1, 1)).ok());
+    test_assert(sc::nodeTypeDefColor(*def, "c").ok() &&
+                sc::nodeTypeDefColor(*def, "tint").ok());
+    test_assert(hasCode(sc::nodeTypeDefColor(*def, "m"), StatusCode::TypeMismatch));
+    test_assert(hasCode(sc::nodeTypeDefColor(*def, "no"), StatusCode::NotFound));
     test_assert(sc::nodeTypeDefSocketName(*def, false, "a", "Amount").ok());
     test_assert(sc::nodeTypeDefSocketName(*def, true, "value", "Result").ok());
     test_assert(
@@ -177,6 +185,10 @@ void testDefs()
     test_assert(finish(d, host, def, kernel).ok());
     const NodeType *t = d.rt.ext<NodeTypeRegistry>().find("js.full");
     test_assert(t->flags == NodeTypeFlags::OutputAdapter && t->params[3].weak);
+    const SocketTypeRegistry &types = d.rt.ext<SocketTypeRegistry>();
+    test_assert(t->inputs[2].type == types.find("color") &&
+                t->inputs[3].type == types.find("vec3"));
+    test_assert(t->params[5].def.subtype() == PropSubtype::Color);
     test_assert(strcmp(t->inputInfos[0].name.c_str(), "Amount") == 0);
     test_assert(strcmp(t->outputInfos[0].name.c_str(), "Result") == 0);
     test_assert(t->params[1].def.enumMeta()->findKey("A")->value == 1);

@@ -38,7 +38,7 @@ export function graphTests(env: Env) {
     const input = cdcc.addGraphNode(ctx, path, 'graph.input')
     const link = cdcc.addGraphLink(ctx, path, node, 'value', output, `#${out}`)
     cdcc.addGraphLink(ctx, path, input, `#${in_}`, node, 'a')
-    return {path, node, link, at: `${path}.nodes[#${node}]`}
+    return {path, node, link, output, at: `${path}.nodes[#${node}]`}
   }
 
   test('a TS node type: evaluated, cached, edited, undone', () => {
@@ -371,6 +371,53 @@ export function graphTests(env: Env) {
     }
     assert.throws(() => cdcc.replaceNodeType(ctx, spec), fails(StatusCode.FailedPrecondition, /compiled/))
     assert.throws(() => cdcc.defineNodeType(ctx, spec), fails(StatusCode.AlreadyExists, /testapp\.shader\.mix/))
+  })
+
+  test('colors: a TS node type with a color input, literals, and a color into a float', () => {
+    cdcc.defineNodeType(ctx, {
+      id: 'ts.tint',
+      inputs: {a: cdcc.float(1), c: [1, 0.5, 0.25], v: [0, 0, 0]},
+      colors: ['c'],
+      outputs: {value: 'float', color: 'color'},
+      evaluate(node) {
+        const c = node.input('c') as number[]
+        node.setOutput('color', [c[0], c[1], c[2]])
+        node.setOutput('value', node.input('a') as number)
+      },
+    })
+    assert.throws(
+      () => cdcc.defineNodeType(ctx, {id: 'ts.badcolor', inputs: {a: cdcc.float(1)}, colors: ['a'], outputs: {value: 'float'}, evaluate() {}}),
+      fails(StatusCode.TypeMismatch, /Vec3/)
+    )
+    const {path, at, node, output} = makeGraph('ts.tint')
+    assert.ok(cdcc.nodeTypes(ctx).some((t) => t.id === 'value.color'))
+    assert.deepEqual(cdcc.get(ctx, `${at}.inputs.c`), [1, 0.5, 0.25])
+    cdcc.set(ctx, `${at}.inputs.c`, [0, 1, 0])
+    assert.deepEqual(cdcc.get(ctx, `${at}.inputs.c`), [0, 1, 0])
+
+    /* The color output into a float: its luminance, by linear Rec. 709's weights. */
+    const lum = cdcc.addGraphInterface(ctx, path, 'output', 'lum', 'float')
+    using graph = new cdcc.GraphInstance(ctx, path)
+    const near = (a: unknown, b: number) => assert.ok(Math.abs((a as number) - b) < 1e-12, `${a} is not ${b}`)
+    cdcc.addGraphLink(ctx, path, node, 'color', output, `#${lum}`)
+    near(graph.evaluate('lum'), 0.7152)
+
+    /* A color interface: its default, and a value.color node's literal through it. */
+    const col = cdcc.addGraphInterface(ctx, path, 'input', 'col', 'color')
+    assert.equal(cdcc.get(ctx, `${path}.inputs["col"].type`), 'color')
+    cdcc.set(ctx, `${path}.inputs["col"].default`, [0.5, 0, 0])
+    assert.deepEqual(cdcc.get(ctx, `${path}.inputs["col"].default`), [0.5, 0, 0])
+    const input = cdcc.addGraphNode(ctx, path, 'graph.input')
+    cdcc.addGraphLink(ctx, path, input, `#${col}`, node, 'c')
+    near(graph.evaluate('lum'), 0.5 * 0.2126)
+    graph.setInput('col', [0, 0, 2])
+    near(graph.evaluate('lum'), 2 * 0.0722)
+    const value = cdcc.addGraphNode(ctx, path, 'value.color')
+    cdcc.set(ctx, `${path}.nodes[#${value}].params.value`, [0, 0, 1])
+    assert.deepEqual(cdcc.get(ctx, `${path}.nodes[#${value}].params.value`), [0, 0, 1])
+    cdcc.addGraphLink(ctx, path, value, 'value', node, 'v') /* a color into a vec3 */
+    cdcc.removeGraphNode(ctx, path, input)
+    near(graph.evaluate('lum'), 0.7152)
   })
 
   test('node type registration errors; an instance outlives its document', () => {

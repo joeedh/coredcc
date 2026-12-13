@@ -178,6 +178,21 @@ Status nodeTypeDefRange(NodeTypeDef &def, const string &name, double min, double
   return Status();
 }
 
+Status nodeTypeDefColor(NodeTypeDef &def, const string &name)
+{
+  PropertyDef *p = def.paramDef(view(name));
+  p = p ? p : def.inputDef(view(name));
+  if (!p) {
+    return notThere("nodeTypeDefColor", name);
+  }
+  if (p->kind() != PropKind::Vec3) {
+    return error(StatusCode::TypeMismatch,
+                 std::string("nodeTypeDefColor: '") + name.c_str() + "' isn't a Vec3");
+  }
+  p->subtype(PropSubtype::Color);
+  return Status();
+}
+
 Status nodeTypeDefOutputAdapter(NodeTypeDef &def)
 {
   def.flags(NodeTypeFlags::OutputAdapter);

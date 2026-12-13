@@ -56,6 +56,10 @@ check<Equal<ReturnType<typeof nodeTypes>, NodeTypeInfo[]>>(true)
 check<Equal<Parameters<typeof nodeTypes>, [Context, string?]>>(true)
 check<Equal<Parameters<typeof graphKinds>, [Context]>>(true)
 check<Equal<ReturnType<typeof graphKinds>, string[]>>(true)
+/* A color socket's value is a Vec3, as a vec3 socket's is: three numbers. */
+check<Equal<Structs['coredcc.GraphSocket:color']['value'], Structs['coredcc.GraphSocket:vec3']['value']>>(true)
+check<Equal<ValueOf<Structs['coredcc.GraphInterface:color']['default']>, [number, number, number]>>(true)
+check<Equal<ValueOf<Structs['coredcc.GraphSocket:color']['isSet']>, boolean>>(true)
 type Defaults = Structs['coredcc.CommandDefaults:ts.add']
 check<Equal<keyof Defaults, '$struct' | 'amount' | 'default'>>(true)
 
