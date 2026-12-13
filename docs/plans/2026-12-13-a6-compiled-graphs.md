@@ -3,7 +3,7 @@
 Status: plan, revised after its pressure test (the last section but one), which found that a value is
 converted at every group boundary it crosses and not once per link, and broke several smaller claims.
 The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
-at G1, which is being built on branch `a6-g1`.
+at G1, which is built on branch `a6-g1` ("Results").
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -476,4 +476,46 @@ code before changing the plan.
 
 ## Results
 
-Not yet built.
+### G1 (2026-12-13, branch `a6-g1`)
+
+**Built**
+
+- `graph/kind.h`: `GraphKindRegistry`, a Runtime extension. `add`, `has`, `unknown` with suggestions, `stamp`,
+  `validate`, and `notEvaluated(kind)`, the one FailedPrecondition that the evaluator, `GraphInstance` and
+  `SceneDrivers` give. Kits own kinds (`test_bind_kits` needed nothing: coredcc registers no kind).
+- `NodeTypeDef::kind`, `NodeType::kind`, `NodeType::belongsTo(defKind)`. A compiled type has no kernel and
+  may have no outputs; `replaceKernel` and `checkReplace` refuse it; `copy` keeps the kind; `validate` wants a
+  kernel exactly for an evaluated type of role Kernel.
+- `GraphDef::kind()`, a `kind` argument on its constructor and on `newGraph` (NotFound for a kind that isn't
+  registered). `addNode`, `insertNode` and `setGroup` refuse another kind (InvalidArgument, both kinds named).
+- The evaluator fails a node with no kernel, and a group (or foreach) whose def isn't of the evaluated kind
+  (`checkGroup`). `GraphInstance::evaluate` and `prepare` refuse a def that isn't evaluated.
+- `core.driver.add` refuses such a def; `SceneDrivers` reports one that a list names and drives the rest.
+- Payload version 2: the kind's name first. Version 1 reads as the evaluated kind. A kind that isn't a name
+  (empty or dotted identifiers) is InvalidArgument. `assignGraphDef` from another kind is FailedPrecondition,
+  with nothing changed.
+- `tests/graph/test_graph_kinds.cc`, with version 1 bytes written by the code before G1.
+
+**Where it differs from the plan**
+
+- `insertNode` also refuses a group node whose def is of another kind. It is the pasted form of `setGroup`,
+  which the plan has refuse it.
+- `GraphInstance::prepare` refuses as `evaluate` does, where the def is there when it is called.
+- The three node types of every kind keep the empty kind in `NodeType::kind`; `belongsTo` is what says they
+  belong to every kind. G2's script reads should show that, not the empty string alone.
+- `NodeTypeDef`'s getter is `kindName()`, since `kind(name)` is the setter.
+- `NodeTypeRegistry`'s constructor makes the kind registry, so that its `validate` reads it without making
+  an extension during `validateAll`.
+
+**Existing tests changed**
+
+- `test_graph_io_hostile`: its `Fields` writes payloads by hand at `kGraphDefPayload`, and now writes the
+  empty kind first.
+
+**Left for later stages**
+
+- G2: `core.graph.new`'s `kind` input, the facades, the datapath and script reads, listing the node types of
+  a kind.
+- Nothing reads `GraphKindRegistry::stamp` yet; G5's `current` does.
+- `bind/graph_facades.cc`'s `replaceWith` reads a type's kernel after `checkReplace`; it is safe for a
+  compiled type only because `checkReplace` refuses it first. Keep that order in G2.

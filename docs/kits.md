@@ -1,9 +1,9 @@
 # Kits
 
 A kit is a unit of code that registers things with a Runtime under one id (`base/kit.h`). coredcc records
-which kit registered each block type, attachment type, transform type, node type, socket type, struct,
-command, tool and stroke brush, so that a product can later show one kit's things and not another's. The plan
-is [A1: kits](plans/2026-12-01-a1-kits.md).
+which kit registered each block type, attachment type, transform type, node type, socket type, graph kind,
+struct, command, tool and stroke brush, so that a product can later show one kit's things and not another's.
+The plan is [A1: kits](plans/2026-12-01-a1-kits.md).
 
 ## Loading
 - **A host loads a kit** with `rt.kits().add(def)`. The `KitDef` is the kit's manifest: an id, a version, a

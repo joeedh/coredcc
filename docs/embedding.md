@@ -156,6 +156,25 @@ coredcc adds one global of its own, in N-API addons only:
   version must be as they were.
 - A program that evaluates graphs for the user's objects builds a standalone GraphDef around theirs, and
   connects with interior sockets (`graph/interior.h`). `tests/graph/test_graph_scene.cc` is an example.
+- **Kinds** (`graph/kind.h`): a graph is of the evaluated kind, or of a compiled kind that a host registers
+  with `GraphKindRegistry::add` (`forge.shader`, say), from a kit. coredcc evaluates only the first; a host
+  compiles the other into something of its own.
+  - **A node type has one kind:** `NodeTypeDef::kind`. A type of a compiled kind has no kernel, and may have
+    no outputs.
+  - **A def has one kind,** given when it is made (`newGraph(lib, name, kind)`) and never changed. It takes
+    nodes of that kind, and `graph.input`, `graph.output` and `graph.group`, which belong to every kind.
+    `addNode`, `insertNode` and `setGroup` refuse the rest (InvalidArgument).
+  - **What checks no kinds:** undo (`restoreNode`, `restoreRef`), files, and a node type registered after
+    its node was pasted. What they let in fails when it is evaluated (FailedPrecondition); nothing calls a
+    missing kernel.
+  - **A compiled def isn't evaluated:** `GraphInstance` refuses it (FailedPrecondition), and so does a group
+    node that evaluates one. `core.driver.add` refuses it, and `SceneDrivers` reports one that a list names.
+  - **A kind this build doesn't know** is kept by name. The def counts as compiled, takes no nodes but the
+    three of every kind, and is saved back as it was.
+  - **In files** the kind is in the graph's payload, at version 2. A build from before kinds loads any graph
+    saved after them as a placeholder.
+  - **A pointer can't say a kind:** a pointer param that names a graph accepts a graph of any kind. Check
+    the kind where the pointer is read.
 
 ## Layouts
 - **Text is untrusted.** `parseLayout` is linear in it and refuses what is over `LayoutLimits`. A Layout

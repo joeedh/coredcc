@@ -120,6 +120,7 @@ A module uses those above it, and no others.
 
 ### `graph/`
 - `node_type.h`: node types and `GraphKernel`. `def.h`: `GraphDef`, a graph's nodes and links.
+- `kind.h`: `GraphKindRegistry`, the kinds of graph: the evaluated one, and those a host compiles.
 - `instance.h`: `GraphInstance`, evaluation. Only what a change reaches is evaluated again.
 - `foreach.h`: a group for each element of a table. `interior.h`: links into groups, for programs that
   build graphs around a user's.

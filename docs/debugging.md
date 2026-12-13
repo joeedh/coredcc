@@ -12,6 +12,16 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ## Entries
 
+### A graph payload made by hand fails to read: "a count of more items than the data holds"
+- **Symptom:** a test that writes a `coredcc.GraphDef` payload byte by byte, and tags it with
+  `kGraphDefPayload`, fails to read it with that message, or with "a kind that isn't a name", near the start.
+- **Cause:** payload version 2 (2026-12-13, A6 stage G1) puts the def's kind first, as a string; the reader
+  takes the first count of the version 1 layout as the kind's length.
+- **Fix:** write the kind first (`str("")` for the evaluated kind), as `test_graph_io_hostile`'s `Fields`
+  does, or tag the bytes with version 1, which is read as the evaluated kind.
+- **How to spot it next time:** `BlockReader::version()` is what the graph reader branches on; compare it
+  with the layout the bytes have.
+
 ### "this object was saved before objects had a schema" on load
 - **Symptom:** a file opens with one issue per object, "this object was saved before objects had a schema,
   and only a build from before that change can read it: this build keeps it and saves it unchanged, so open
