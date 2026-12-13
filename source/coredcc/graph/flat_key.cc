@@ -37,6 +37,16 @@ enum Tag : uint8_t {
   kGraphError = 'E',
 };
 
+/* A Value input's literal, or a RootInterface's default, that is a string. A program
+ * can't take a string as a uniform, so the string is part of the structure: it goes in
+ * the key and not in values(). */
+bool stringLiteral(const FlatInput &in)
+{
+  return (in.state == FlatInput::State::Value ||
+          in.state == FlatInput::State::RootInterface) &&
+         in.value.type() == GraphValue::Type::String;
+}
+
 class KeyWriter {
 public:
   explicit KeyWriter(const FlatGraph &f) : f_(f), codec_(*f.runtime, nullptr)
@@ -112,6 +122,7 @@ private:
     case FlatInput::State::RootInterface:
       out_.i32(in.interfaceIndex);
       chain(in);
+      literal(in);
       break;
     case FlatInput::State::Error: {
       const bool known = in.error >= 0 && in.error < int(f_.errors.size());
@@ -120,9 +131,21 @@ private:
       break;
     }
     case FlatInput::State::Value: /* converted already: its type is the input's */
+      literal(in);
+      break;
     case FlatInput::State::Nothing:
     case FlatInput::State::NotFollowed:
       break;
+    }
+  }
+
+  /* Whether the value is a string; then the string, written as a param's value is. */
+  void literal(const FlatInput &in)
+  {
+    const bool keyed = stringLiteral(in);
+    out_.boolean(keyed);
+    if (keyed) {
+      writeValue(out_, in.value.toProp(), codec_);
     }
   }
 
@@ -206,9 +229,9 @@ Vector<FlatValue> FlatGraph::values() const
     const FlatNode &node = nodes[n];
     for (int i = 0; i < int(node.inputs.size()); i++) {
       const FlatInput &in = node.inputs[i];
-      if (in.state != FlatInput::State::Value &&
-          in.state != FlatInput::State::RootInterface)
-      {
+      const bool filled = in.state == FlatInput::State::Value ||
+                          in.state == FlatInput::State::RootInterface;
+      if (!filled || stringLiteral(in)) {
         continue;
       }
       FlatValue v;

@@ -254,6 +254,11 @@ public:
    * an evaluator treats both alike. A Pointer param can't be one (InvalidArgument when
    * registered): a pointer is neither, its target type in the key and its block in the
    * values. A list that sizes a buffer is structural, or the host fixes a largest length.
+   *
+   * The key trusts this declaration whatever the param's type. So a param that a program
+   * can't take as a number, such as a string or an enum that selects code, belongs in
+   * `param`. And the key fixes neither the fields of a struct value param nor the length
+   * of a list value param: `b` may have others.
    */
   NodeTypeDef &valueParam(PropertyDef def);
   NodeTypeDef &kernel(Owned<GraphKernel> kernel);

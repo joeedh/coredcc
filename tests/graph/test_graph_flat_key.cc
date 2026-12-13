@@ -1,6 +1,7 @@
 /* FlatGraph::structureKey, structureHash and values (graph/flat.h): what changes the key
- * and what only the values, what the key leaves out, that its bytes can't collide, and
- * hashes written down, so they can't drift between builds or platforms. */
+ * and what only the values, what the key leaves out, and hashes written down, so they
+ * can't drift between builds or platforms. That its bytes can't collide is
+ * test_graph_flat_key_bytes; strings, test_graph_flat_key_strings. */
 #include "flat_key_fixture.h"
 
 #include "coredcc/lib/duplicate.h"
@@ -388,10 +389,10 @@ void testMarks()
 /* ---- what the key holds, field by field ---- */
 
 /*
- * Every record kind: R holds a group of G (x and v colors, v read by a float), a ramp with
- * each sort of param, a closure left unlinked, an input of the root's interface, a node
- * of another kind, an unknown node, an unregistered socket type on a chain, a group whose
- * def was deleted, and a cycle.
+ * Every record kind: R holds a group of G (x and v colors, v read by a float), a ramp
+ * with each sort of param, a closure left unlinked, an input of the root's interface, a
+ * node of another kind, an unknown node, an unregistered socket type on a chain, a group
+ * whose def was deleted, and a cycle.
  */
 struct Everything {
   Graph R;
@@ -563,6 +564,15 @@ void testFields()
     return g.nodes[at.first].params[at.second];
   };
   const SocketType *vec2 = w.type("vec2");
+  /* The ramp's type with another version and nothing else changed: its enum is still
+   * written by key, so only the version can tell the keys apart. */
+  const NodeType *rampType = w.rt.ext<NodeTypeRegistry>().find("shader.ramp");
+  NodeType bumped;
+  bumped.name = rampType->name;
+  bumped.version = rampType->version + 1;
+  for (const NodeParamDef &p : rampType->params) {
+    bumped.params.append(p);
+  }
   const std::vector<std::pair<const char *, Edit>> inKey = {
       {"kind", [](FlatGraph &g) { g.kind = "other"; }},
       {"a root", [](FlatGraph &g) { g.roots[0] = g.roots[1]; }},
@@ -572,7 +582,7 @@ void testFields()
       {"a registered version",
        [&](FlatGraph &g) {
          for (FlatNode &n : g.nodes) {
-           n.type = n.type ? nullptr : n.type;
+           n.type = n.type == rampType ? &bumped : n.type;
          }
        }},
       {"unknown", [](FlatGraph &g) { g.nodes[0].unknownType = !g.nodes[0].unknownType; }},
@@ -654,95 +664,13 @@ void testFields()
   }
 }
 
-/* ---- bytes that can't collide ---- */
-
-/* A view of one node, of a type no one registered, whose params are set below. */
-FlatGraph oneNode(World &w)
-{
-  FlatGraph f = flatten(*w.net("x").def, {});
-  f.nodes.append(FlatNode());
-  f.nodes[0].typeName = "t";
-  f.nodes[0].unknownType = true;
-  return f;
-}
-
-FlatParam structuralParam(const char *name, PropValue v)
-{
-  FlatParam p;
-  p.name = name;
-  p.value = std::move(v);
-  return p;
-}
-
-void testInjective()
-{
-  World w;
-  /* Names that are prefixes: "ab" = "" and "a" = "b". */
-  FlatGraph a = oneNode(w), b = oneNode(w);
-  a.nodes[0].params.append(structuralParam("ab", PropValue::ofString("")));
-  b.nodes[0].params.append(structuralParam("a", PropValue::ofString("b")));
-  test_assert(!sameBytes(a.structureKey(), b.structureKey()));
-  /* A value whose bytes are those of the next record: one param, or two. */
-  auto bytes = [](std::string text) {
-    return PropValue::ofBytes(std::span<const uint8_t>(
-        reinterpret_cast<const uint8_t *>(text.data()), text.size()));
-  };
-  FlatGraph two = oneNode(w);
-  two.nodes[0].params.append(structuralParam("p", bytes("x")));
-  two.nodes[0].params.append(structuralParam("q", bytes("y")));
-  const Bytes k2 = two.structureKey();
-  /* The second record's bytes: oneNode's key ends with the count of params and the count
-   * of loose errors, and a record goes between them. */
-  FlatGraph probe = oneNode(w);
-  probe.nodes[0].params.append(structuralParam("q", bytes("y")));
-  const Bytes kp = probe.structureKey(), k0 = oneNode(w).structureKey();
-  const std::string tail(reinterpret_cast<const char *>(kp.data()) + k0.size() - 4,
-                         size_t(kp.size() - k0.size()));
-  FlatGraph one = oneNode(w);
-  one.nodes[0].params.append(structuralParam("p", bytes("x" + tail)));
-  test_assert(!sameBytes(k2, one.structureKey()));
-  /* As long, and the same bytes but for the counts: of params, and of p's bytes. */
-  test_assert(k2.size() == one.structureKey().size() && tail.size() > 8);
-  /* Struct names and list items alike. */
-  FlatGraph l1 = oneNode(w), l2 = oneNode(w);
-  l1.nodes[0].params.append(structuralParam("l", floats({1, 2})));
-  l2.nodes[0].params.append(structuralParam("l", floats({1})));
-  l2.nodes[0].params.append(structuralParam("l", floats({2})));
-  test_assert(!sameBytes(l1.structureKey(), l2.structureKey()));
-  /* An empty chain, a chain with an unregistered type, a chain of one: all others. */
-  FlatGraph c[3] = {oneNode(w), oneNode(w), oneNode(w)};
-  for (FlatGraph &g : c) {
-    FlatInput in;
-    in.key = "i";
-    in.state = State::Linked;
-    in.node = 0;
-    in.output = 0;
-    g.nodes[0].inputs.append(in);
-  }
-  c[1].nodes[0].inputs[0].chain.append(nullptr);
-  c[2].nodes[0].inputs[0].chain.append(w.type("float"));
-  test_assert(!sameBytes(c[0].structureKey(), c[1].structureKey()) &&
-              !sameBytes(c[1].structureKey(), c[2].structureKey()) &&
-              !sameBytes(c[0].structureKey(), c[2].structureKey()));
-  /* A type that isn't registered and one that is, of one name. */
-  FlatGraph o1 = oneNode(w), o2 = oneNode(w);
-  o1.nodes[0].outputs.append(FlatOutput{"o", "float", nullptr});
-  o2.nodes[0].outputs.append(FlatOutput{"o", "float", w.type("float")});
-  test_assert(!sameBytes(o1.structureKey(), o2.structureKey()));
-  /* A node's inputs, or the next node: counts come first. */
-  FlatGraph n1 = oneNode(w), n2 = oneNode(w);
-  n1.nodes.append(n1.nodes[0]);
-  FlatInput lone;
-  lone.key = "N";
-  lone.state = State::NotFollowed;
-  n2.nodes[0].inputs.append(lone);
-  test_assert(!sameBytes(n1.structureKey(), n2.structureKey()));
-}
-
 /* ---- hashes written down ----
  * Written from the first run, on Windows (clang-cl). The wasm gate runs this test too, so
  * the key's bytes and the hash are the same on both. A change of the key's format changes
- * them: raise kKeyFormat in flat_key.cc, and write the new ones here. */
+ * them: raise kKeyFormat in flat_key.cc, and write the new ones here.
+ * The first two changed after the review (2026-12-13), when strings joined the key: each
+ * Value and RootInterface input gained a byte. The format stayed 1, as no hash had been
+ * kept anywhere yet. */
 
 void expectHash(const char *what, const FlatGraph &f, const char *expected)
 {
@@ -762,11 +690,11 @@ void testConstants()
   const NodeId mix = add(d, "shader.mix"), out = add(d, "shader.out");
   must(d.setLiteral(mix, "a", PropValue::ofFloat(3)));
   connect(d, mix, "value", out, "surface");
-  expectHash("a fixed net", flatten(d, {out}), "35d5bf517eccfdaac171f2adf7f72f35");
+  expectHash("a fixed net", flatten(d, {out}), "824d7c2459ed60abee788ad7278b3985");
   Everything e = everything(w);
   const FlatGraph f = everythingView(e);
   checkEverything(f);
-  expectHash("every record", f, "77a14b207e7a8a4ce635edb8655e15cf");
+  expectHash("every record", f, "8fa3ac7ad22394378e6d316df3da6c0f");
   Result<FlatGraph> over = flattenGraph(*e.R.def, std::vector<NodeId>{e.out}, 0);
   must(over.status());
   expectHash("over the budget", *over, "6ce2214c639065ef2f75c7371ff86f0e");
@@ -782,7 +710,6 @@ int main()
   testSameStructure();
   testMarks();
   testFields();
-  testInjective();
   testConstants();
   return test_end();
 }

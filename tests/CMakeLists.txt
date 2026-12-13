@@ -239,6 +239,8 @@ coredcc_test(test_graph_flat SOURCES graph/test_graph_flat.cc DEPS coredcc_graph
 coredcc_test(test_graph_flat_errors SOURCES graph/test_graph_flat_errors.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat_random SOURCES graph/test_graph_flat_random.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat_key SOURCES graph/test_graph_flat_key.cc DEPS coredcc_graph)
+coredcc_test(test_graph_flat_key_strings SOURCES graph/test_graph_flat_key_strings.cc DEPS coredcc_graph)
+coredcc_test(test_graph_flat_key_bytes SOURCES graph/test_graph_flat_key_bytes.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat_current SOURCES graph/test_graph_flat_current.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat_key_random SOURCES graph/test_graph_flat_key_random.cc DEPS coredcc_graph)
 coredcc_test(test_bind_meta SOURCES bind/test_bind_meta.cc DEPS coredcc_bind)

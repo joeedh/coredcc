@@ -19,7 +19,9 @@
  *   crosses a `float` interface socket into a `color` input has the chain `color,
  *   float, color`: it arrives grey.
  * - **Value:** a constant, already converted along its chain. `from` says whether it
- *   was set (a literal) or is a default; a host passes it as a uniform, or folds it.
+ *   was set (a literal) or is a default. A host passes it as a uniform, or folds it into
+ *   the code. A folded value isn't in the structure key, so a host that folds adds the
+ *   folded values to its own hash (FlatGraph). A string is in the key already.
  * - **RootInterface:** fed by the root def's own `graph.input` node, which a network
  *   has no caller to fill. `value` is what the evaluator would use with nothing given:
  *   the interface socket's default, or its type's, of `chain[0]`, not yet converted.
@@ -267,11 +269,12 @@ struct FlatValue {
   enum class Kind : uint8_t {
     /** A value param (NodeTypeDef::valueParam): `param` is its effective value. */
     ValueParam,
-    /** A Value input: `value` is what it gets, converted along its chain already. */
+    /** A Value input: `value` is what it gets, converted along its chain already. Not
+     * when that is a string, which is in the key instead. */
     Input,
     /** A RootInterface input: `value` is the interface socket's default, not yet
      * converted (the host applies the chain, or makes the socket a parameter of the
-     * material). */
+     * material). Not when the default is a string, which is in the key instead. */
     RootInterface,
     /** A pointer param: `target` is the block it names, null if none. Which block it is
      * isn't in the key; whether it has one, and that block's type, are. */
@@ -312,9 +315,16 @@ struct FlatValue {
  *   `b`. (An Input's `luminance` may differ: it says how the constant was made, which the
  *   program doesn't see.)
  * - Equal hashes (structureHash()) mean equal keys, but for a collision of SipHash-128.
- * - What isn't in the key: ids, paths, labels, positions, `from`, `origin`, `isDefault()`,
- *   warnings, errors' texts, `sources` and the stamps, and the values themselves (a Value
- *   input's, a value param's, a RootInterface's default, a pointer's target block).
+ * - What isn't in the key: ids, paths, labels, positions, `from`, `origin`, and
+ *   `isDefault()`; warnings, errors' texts, `sources` and the stamps; and the values (a
+ *   Value input's, a value param's, a RootInterface's default, a pointer's block).
+ * - **A string is structure, not a value:** a program can't take one as a uniform. A
+ *   Value input's string, and a RootInterface's string default, are in the key and not in
+ *   values(). Every other literal (bool, int, float, vectors, color, mat4, quat) is a
+ *   value. A value param is whatever its kit declared (NodeTypeDef::valueParam).
+ * - **A host that folds a value into its code** (a constant multiplied out, a branch on a
+ *   bool removed) has a program that depends on that value, which the key leaves out. It
+ *   adds the folded values to its own hash, or it doesn't fold.
  * - **The luminance weights aren't in the key** either. A Value input that crosses a
  *   `color` to a number has them applied (`luminance`); a Linked or RootInterface input
  *   with such a step is converted by the program, so a host that bakes the weights into
@@ -323,7 +333,7 @@ struct FlatValue {
  *   another length in `b`. A host that sizes a buffer by it (a ramp's stops) makes that
  *   param structural, or fixes a largest length.
  * - **Set or left at the default** gives one key: a structural param is in the key by
- *   its effective value, and a Value input by its type alone.
+ *   its effective value, and a Value input by its type alone (a string by its value).
  *
  * **Knowing that it changed:** current() says, cheaply, whether flattenGraph would give
  * this view again. When it is false, flatten again and compare the hash with the
@@ -371,7 +381,8 @@ struct FlatGraph {
    * node its type name, its stored and its registered type version, the marks
    * `unknownType` and `otherKind`, its role, and which cycle it is on (by order among the
    * view's cycles); per input its key, socket type and state, with a Linked's node,
-   * output and chain, a RootInterface's index and chain, an Error's kind (and cycle); per
+   * output and chain, a RootInterface's index and chain, an Error's kind (and cycle), and
+   * for a Value or RootInterface whether its value is a string, and the string; per
    * output its key and socket type; per param its name, and a structural param's
    * effective value as files write it (props/value_io.h), a value param's type, a
    * pointer's presence and its target's block type. Last, the kinds of the errors that
@@ -381,11 +392,13 @@ struct FlatGraph {
    */
   litestl::util::Vector<uint8_t> structureKey() const;
   /** SipHash-128 of structureKey(), with a fixed key. A host that adds its own inputs
-   * (its compiler's version) hashes them with this. */
+   * (its compiler's version, values it folds) hashes them with this. It builds the whole
+   * key first, about 117 bytes a node: 34 ms for 100,000 nodes in a release build. */
   Hash128 structureHash() const;
   /** Everything two views with equal keys may differ in, in the view's order: per node,
    * its Value and RootInterface inputs in order, then its value and pointer params in
-   * order. Not Nothing inputs (nothing to fill), nor structural params. */
+   * order. Not Nothing inputs (nothing to fill), nor strings (in the key), nor structural
+   * params. */
   litestl::util::Vector<FlatValue> values() const;
 
   /**
