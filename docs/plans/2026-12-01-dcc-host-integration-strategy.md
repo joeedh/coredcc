@@ -515,6 +515,14 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
   - a literal socket type of the host's own (color);
   - a kind on a definition, so a shading network can't be put in the driver list;
   - a hook to upgrade a node when its type's version changes. Today the version is only stored.
+  - **Implicit conversion that a compiler can use** (added 2026-12-13). A link between two socket types is
+    allowed when a conversion is registered, but a conversion is a C++ function over run-time values
+    (`SocketTypeRegistry::addConversion`), which a compiler of nodes that are never evaluated can't call.
+    - **The owner's choice (2026-12-13): Blender's implicit casting.** Value sockets convert without a node:
+      float, int and bool to each other, a float to a vector or color, a vector or color to a float, a
+      vector to a color and back.
+    - **A shader closure socket converts to nothing and from nothing:** a closure links only to a closure.
+      A socket type with no registered conversion already behaves so.
 - None of forgedcc's node types is registered in Unreal.
 
 ## 9. Slang
