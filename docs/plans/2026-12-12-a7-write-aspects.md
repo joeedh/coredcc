@@ -431,7 +431,7 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
   - `bench_scene` (W0's build against W1's, in turns, twice): every case within noise, the largest
     difference 4 ms on "structural (a parent)" in a busy round, in W0's favour once and W1's once.
     `bench_scene` doesn't write through `setValue`, so it shows only that the evaluator didn't change.
-- **Not done:** `wasm-st-debug` on the final commit. It failed when the disk filled (other sessions' builds
-  and this one's took it to 0.3 GB free; `llvm-objcopy` crashed, see `docs/debugging.md`). Its build was
-  deleted, and with about 9 GB free it wasn't run again.
+- **Gates on `b980fad`** (the code of the branch's tip): pre-commit (255 tests), `native-clang-debug` (257),
+  `native-msvc-release` (254) and `wasm-st-debug` (250) passed. A first `wasm-st-debug` run, on `86f5d38`,
+  failed when the disk filled (`llvm-objcopy` crashed, see `docs/debugging.md`).
 
