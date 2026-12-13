@@ -149,6 +149,7 @@ Result<NodeId> GraphDef::addNode(std::string_view type)
 
 Status GraphDef::insertNode(const NodeState &state)
 {
+  CDCC_TRY(busy("insertNode"));
   if (const NodeType *t = rt_.ext<NodeTypeRegistry>().find(state.typeName.c_str())) {
     CDCC_TRY(checkKind(*t, kind_)); /* one of no type is taken, as restoreNode takes it */
   }

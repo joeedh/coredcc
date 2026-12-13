@@ -12,7 +12,9 @@
 #include "coredcc/lib/duplicate.h"
 
 #include <cstring>
+#include <span>
 #include <string>
+#include <string_view>
 
 using namespace drive_test;
 
@@ -326,6 +328,14 @@ void testRefusals()
   test_assert(
       hasCode(s.setGroup(sg, w.id(ev)), StatusCode::InvalidArgument, "evaluated kind"));
   test_assert(e.node(eg)->group().target.isNull() && s.node(sg)->group().target.isNull());
+  {
+    /* While a graph evaluates, an edit of the wrong kind is Busy, as every edit is. */
+    EvaluationScope scope(w.rt);
+    state.typeName = "shader.mix";
+    test_assert(hasCode(e.insertNode(state), StatusCode::Busy));
+    test_assert(hasCode(e.addNode("shader.mix"), StatusCode::Busy));
+    test_assert(hasCode(e.setGroup(eg, w.id(sh)), StatusCode::Busy));
+  }
   must(s.setGroup(sg, w.id(sh2)));
   NodeState pasted;
   pasted.id = NodeId{e.newId()};
@@ -609,6 +619,94 @@ void testUnknownKind()
   test_assert(!readInto(w, "bad", payload(2, "not a name")).ok());
 }
 
+/* A version 2 payload whose kind's length field says `claimed`, followed by `kind`. */
+BlockPayload hostileKind(std::string_view kind, uint32_t claimed, bool rest = true)
+{
+  BlockPayload p;
+  p.version = 2;
+  for (int i = 0; i < 4; i++) {
+    p.bytes.append(uint8_t(claimed >> (8 * i)));
+  }
+  for (char c : kind) {
+    p.bytes.append(uint8_t(c));
+  }
+  for (uint8_t b :
+       rest ? std::span<const uint8_t>(kVersion1) : std::span<const uint8_t>())
+  {
+    p.bytes.append(b);
+  }
+  return p;
+}
+
+void testHostileKind()
+{
+  World w;
+  const BlockHandle ev = w.graph("ev");
+  node(w.def(ev), "math.float");
+  const uint64_t version = w.def(ev).contentVersion();
+  using namespace std::string_view_literals;
+  const BlockPayload bad[] = {
+      hostileKind("test", 100000, false), /* truncated */
+      hostileKind("test", 100000),
+      hostileKind("a\0b"sv, 3),
+      hostileKind("test.shader\0"sv, 12),
+      hostileKind("not a name", 10),
+      hostileKind("a..b", 4),
+      hostileKind(".", 1),
+  };
+  for (const BlockPayload &p : bad) {
+    const Status s = assignPayload(w.lib, ev, p);
+    if (s.ok()) {
+      printf("a hostile kind assigned\n");
+    }
+    test_assert(!s.ok());
+    test_assert(w.def(ev).nodeCount() == 1 && w.def(ev).kind().size() == 0 &&
+                w.def(ev).contentVersion() == version);
+    test_assert(!readInto(w, "hostile", p).ok());
+  }
+  w.check();
+}
+
+/* A compiled def of only graph.input -> graph.output, behind the group of an evaluated
+ * def: the group itself refuses it, as no node in it would. */
+void testPassThrough()
+{
+  World w;
+  const BlockHandle sh = w.graph("pass", kShader);
+  GraphDef &s = w.def(sh);
+  const int64_t in = *s.addInterface(SocketSide::Input, "in", "float");
+  const int64_t out = *s.addInterface(SocketSide::Output, "out", "float");
+  link(s, node(s, kGraphInputType), key(in), node(s, kGraphOutputType), key(out));
+
+  /* The same def, of a kind that isn't registered. */
+  Result<BlockPayload> written = writePayload(w.lib, sh);
+  must(written.status());
+  BlockPayload other = hostileKind("other.kind", 10, false);
+  for (int i = 4 + int(strlen(kShader)); i < int(written->bytes.size()); i++) {
+    other.bytes.append(written->bytes[i]);
+  }
+  Result<BlockHandle> unregistered = readInto(w, "other", other);
+  must(unregistered.status());
+  test_assert(strcmp(w.def(*unregistered).kind().c_str(), "other.kind") == 0);
+
+  struct Case {
+    BlockHandle target;
+    const char *text;
+  } cases[] = {{sh, "a graph of kind 'test.shader' is compiled"},
+               {*unregistered, "a graph of kind 'other.kind' can't be evaluated"}};
+  for (const Case &c : cases) {
+    const BlockHandle g = w.graph("outer");
+    GraphDef &d = w.def(g);
+    Evaluated ev(d);
+    const NodeId group = node(d, kGraphGroupType);
+    must(d.restoreRef(group, "", w.id(c.target)));
+    link(d, group, key(out), ev.math, "a");
+    test_assert(hasCode(evaluate(w, g), StatusCode::FailedPrecondition, c.text));
+    test_assert(d.validate().ok());
+    w.check();
+  }
+}
+
 void testSavedAndDuplicated()
 {
   litestl::util::Vector<uint8_t> bytes;
@@ -714,6 +812,8 @@ int main()
   testInstance();
   testVersion1();
   testUnknownKind();
+  testHostileKind();
+  testPassThrough();
   testSavedAndDuplicated();
   testDrivers();
   return test_end();
