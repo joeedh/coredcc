@@ -940,6 +940,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Check:** run the test at twice the core count at once (`Start-Process` in a loop); the sampler then misses
   whole loads, and the test must still pass.
 
+### A test that bounds the ratio of two timings fails now and then
+
+- **Symptom:** a test that checks code is linear by timing it at two sizes fails once in the pre-commit gate
+  and passes when run alone (`test_scene_object_invariants`, 2026-12-13: `large < 96 * small`, with a
+  ratio of 98.7).
+- **Cause:** the bound was set from the sizes alone (32 times the fields, so "about 32 to 46 times the
+  time"). The measured ratio is about 80, because the large case doesn't fit the cache and the small one
+  does. Other tests running beside it then pushed it over 96.
+- **Rule:** measure the ratio before choosing the bound, and write both in the comment. Put the bound
+  several times over the measured ratio and several times under the ratio of the code it must catch. Take
+  the best of more runs for the small case, which is cheap and the noisier of the two.
+- **Check:** run the test alone several times and read the printed ratio; it varies by more than twice
+  (35 to 81 here) even on a quiet machine.
+
 ### Scripted edits on Windows: CRLF and clang-format noise
 - **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
   line. Pass `newline='

@@ -434,8 +434,8 @@ void testSchemaShare()
   test_assert(detail::internedSchemas(*d.lib) == before);
 }
 
-/* The best of three reads of an object with `n` fields no channel takes, in seconds. */
-double readTime(IoDoc &d, int n)
+/* The best of `reps` reads of an object with `n` fields no channel takes, in seconds. */
+double readTime(IoDoc &d, int n, int reps)
 {
   Vector<BlockEntry> plain;
   for (int i = 0; i < n; i++) {
@@ -452,7 +452,7 @@ double readTime(IoDoc &d, int n)
   f.value("transformType", PropValue::ofString(kTrsTransform));
   const BlockPayload p = f.payload();
   double best = 1e30;
-  for (int rep = 0; rep < 3; rep++) {
+  for (int rep = 0; rep < reps; rep++) {
     const auto t0 = std::chrono::steady_clock::now();
     BlockHandle h;
     must(readInto(d, kObjectType, p, &h));
@@ -463,15 +463,16 @@ double readTime(IoDoc &d, int n)
   return best;
 }
 
-/* 32 times the fields: linear is 32 times the time, n log n about 46, quadratic 1,024. The
- * bound is 96, which quadratic code misses by ten times. */
+/* 32 times the fields: linear is 32 times the time, quadratic 1,024. The linear code
+ * measures about 80, since the large read doesn't fit the cache, and up to 99 on a busy
+ * machine. The bound is 320: three times that, and a third of quadratic. */
 void testLinearRead()
 {
   IoDoc d;
-  const double small = readTime(d, 2048), large = readTime(d, 65536);
+  const double small = readTime(d, 2048, 9), large = readTime(d, 65536, 3);
   printf("a read of 2,048 fields: %.2f ms; of 65,536: %.2f ms (%.1f times)\n",
          small * 1e3, large * 1e3, large / small);
-  test_assert(large < 96 * small);
+  test_assert(large < 320 * small);
 }
 
 } // namespace
