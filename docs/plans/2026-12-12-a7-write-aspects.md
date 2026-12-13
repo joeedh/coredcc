@@ -1,7 +1,8 @@
 # A7: aspects of a datapath write
 
 Status: plan, revised after its pressure test (the last section but one), which broke the claim that the
-waste is large. Only W0, the measurement, is proposed now; W1 to W3 wait on its numbers and on the owner.
+waste is large. The owner, 2026-12-12, to open question 5: "Do 1 and 3", that is W0 (the measurement) and
+W1 (the mechanism, with nothing tagged). Both are being built on branch `a7-aspects`; W2 and W3 are not.
 Track A, step 7 of
 [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md); row 12c of
 [the task list](../implementation-tasklist.md).
@@ -183,9 +184,9 @@ capability reads what changed, and wherever the caller can't know.
 | W2 | The evaluator's rule (§5) and its safety test, with a test-only tagged member. | pre-commit, clang-debug |
 | W3 | The tags of §4, the opt-in for custom properties, the script constants (§6), the documents. | all four presets |
 
-- **Only W0 is proposed now.** The pressure test expects it to meet the stop condition below. W1 to W3 are
-  one branch and one review, and are built only if W0's bar is met or the owner asks for the mechanism
-  anyway (open question 5).
+- **W0 and W1 are built now** (the owner, 2026-12-12), on one branch with one review. The pressure test
+  expects W0 to meet the stop condition below; W1 is built whatever W0 says, so that kits can start
+  declaring. W2 and W3 wait on W0's numbers and on the owner.
 - **Documents W3 changes:** the aspects comment in `api/change_bus.h`; `bind/foreign_object.h:17-19` and
   `bind/ts/object.ts:39-41` (what a script's type is promised); the header of `scene/evaluator_dirty.cc`;
   `invalidateData` in `scene/capabilities.h`; `docs/embedding.md`.
@@ -252,7 +253,9 @@ capability reads what changed, and wherever the caller can't know.
 4. **The evaluator ignores a change with only client bits** (§5). The cautious alternative is to ignore
    only `kOtherAspect` exactly and keep marking the block dirty for a client bit.
 
-5. **Whether to build any of it now** (new, from the pressure test). The choices:
+5. **Whether to build any of it now** (new, from the pressure test). **Answered 2026-12-12: the first and
+   the third.** Building W1 follows the recommendations of questions 1 and 2 (on the member; one bit),
+   which the owner has seen and not changed. The choices were:
    - **Run W0 only** (recommended): one small stage, no library change, and it replaces an estimate with
      numbers.
    - **Put step 7 off** until a kernel exists that follows a block with fewer than all aspects (step 6, or
