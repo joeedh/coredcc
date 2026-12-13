@@ -1030,3 +1030,35 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **How to spot it next time:** `(Get-PSDrive C).Free/1GB` before and during a gate; a toolchain crash with no
   change to the toolchain is more often the disk than the compiler.
 
+
+### A graph keeps an old value after the luminance weights change
+- **Symptom:** after `SocketTypeRegistry::setLuminanceWeights`, a `GraphInstance` evaluated before gave the old
+  sum for a `color` into a `float`, even at an interface output with no kernel in between (found in G3 of
+  `docs/plans/2026-12-13-a6-compiled-graphs.md`, by `test_graph_color`'s `testWeights`).
+- **Cause:** the change moved the registry's stamp, so the pass was a full one and the topology was built again,
+  but an input's converted value is reused while its `TraceInput` (origin and chain of socket types) is the
+  same, and a kernel runs again only when a `TraceInput` it read changed. Neither moved: the types were the
+  same, the conversion's meaning wasn't.
+- **Fix:** `SocketTypeRegistry::conversionStamp(from, to)`, the stamp of the weights' last change for the
+  rows that use them (0 for the rest), goes into the chain (`TypeChains::extend`). Only what a color-to-number
+  conversion fed is converted and run again.
+- **How to spot it next time:** any registry setting that changes what an existing conversion gives needs
+  the same: evaluate, change it, evaluate the same instance, and compare with a fresh one.
+
+### `test_graph_random`: "changedAt stood still" for a socket that changed between vec3 and color
+- **Symptom:** `seed 14, batch 117: 0>s12: changedAt stood still`, where the oracle's old value was
+  `color(0 0 0)` and its new one `vec3(0 0 0)`.
+- **Cause:** the oracle (`naive_eval.h`) labels each value with its socket type; a GraphValue has only its
+  value type, so a `vec3` and a `color` of the same numbers are one value to the engine, which rightly kept
+  `changedAt`.
+- **Fix:** the oracle compares such values with `sameAs` (`random_world.h`), and relabels a Vec3 for the
+  socket that takes it (`Evaluation::as`).
+- **How to spot it next time:** print both values in the failing check; a difference in the type name only is
+  the oracle's.
+
+### Every line of a file shows as changed after a scripted edit on Windows
+- **Symptom:** git warns "CRLF will be replaced by LF" for files a Python script edited, and their diffs are
+  whole-file.
+- **Cause:** Python's text mode on Windows writes `\r\n`. The tree is LF.
+- **Fix:** open files with `newline=''` (or write bytes), or replace `\r\n` with `\n` afterwards.
+- **How to spot it next time:** `git diff --stat` far larger than the edit, or that warning.

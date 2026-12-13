@@ -186,6 +186,31 @@ coredcc adds one global of its own, in N-API addons only:
     saved after them as a placeholder.
   - **A pointer can't say a kind:** a pointer param that names a graph accepts a graph of any kind. Check
     the kind where the pointer is read.
+- **Socket types and conversions** (`graph/socket_type.h`, `SocketTypeRegistry`; its doc comment has the
+  table):
+  - Built in: `bool`, `int`, `float`, `vec2`, `vec3`, `vec4`, `mat4`, `quat`, `string`, and `color`. A host
+    adds payload types (`addPayloadType`), not types with a literal.
+  - **`color`** is linear RGB in the host's working color space, a Vec3 as `vec3` is. Alpha is a float of its
+    own. A node type's input given as a Vec3 property with subtype `Color` is a `color` socket (in TS: the
+    spec's `colors`); `ColorGamma`, and a Vec4 of subtype `Color`, stay `vec3` and `vec4`. `value.color` is
+    its constant node.
+  - **Only the socket says it is a color.** `builtin(Vec3)` and `typeOf` of a value answer `vec3`, so a
+    color put in a table column (`elements.value.*`, foreach columns) is a `vec3` when it is read out.
+  - **One table for every graph,** drivers and compiled kinds included: bool, int, float, vec2, vec3, vec4
+    and color convert to each other; mat4, quat, string and payloads to nothing unless a host adds a
+    conversion. `addConversion` of a pair of the table is AlreadyExists. A link between two types that
+    don't convert is refused (TypeMismatch).
+  - **A closure** (forgedcc's, say) is a payload type of an empty struct: no literal, and it links to nothing
+    but itself, on nodes and on groups' interfaces.
+  - **The luminance weights** (`setLuminanceWeights(r, g, b)`, `luminanceWeights()`) are what a `color`
+    into a `float` or an `int` sums. The default is linear Rec. 709's (0.2126, 0.7152, 0.0722). A host
+    whose working space is another (ACEScg, say) sets its own at startup: they are a setting of the
+    Runtime, and **no file saves them.** They are values, not structure: a compiler passes them as a
+    uniform. Setting them is Busy while a graph evaluates; a change moves the registry's stamp, and graphs
+    evaluated before convert again (what a color-to-number conversion fed runs again, and nothing else).
+  - **An older build** keeps a socket of a type it doesn't know (a `color` one, for a build from before it) by
+    name, with its links; what it feeds fails as "a socket's type isn't registered", and the def is saved
+    back as it was.
 
 ## Layouts
 - **Text is untrusted.** `parseLayout` is linear in it and refuses what is over `LayoutLimits`. A Layout

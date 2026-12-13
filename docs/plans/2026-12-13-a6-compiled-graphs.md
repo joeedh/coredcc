@@ -4,7 +4,8 @@ Status: plan, revised after its pressure test (the last section but one), which 
 converted at every group boundary it crosses and not once per link, and broke several smaller claims.
 The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
 at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
-2026-12-13, after one review; "Results"). G3 to G5 are not built.
+2026-12-13, after one review; "Results"). **G3 is built** on branch `a6-g3` (2026-12-13, not yet reviewed or
+merged; "Results"). G4 and G5 are not built.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -571,3 +572,84 @@ code before changing the plan.
   such a kind: list with no kind and keep the `everyKind` entries.
 - `nodeTypes(ctx, null)` lists everything, as `undefined` does; `test_bind_graph_kinds` checks the order of
   four entries and of three kinds on its own terms; `paths.types.ts` checks `graphKinds`.
+
+### G3 (2026-12-13, branch `a6-g3`)
+
+**Built**
+
+- `color`, a built-in socket type registered after the nine others: a Vec3 with `SocketType::subtype` Color
+  (reusing `PropSubtype`); `literalDef` gives a def with the subtype. `builtin(Vec3)` and `typeOf` answer
+  `vec3`. `value.color` is its constant node.
+- `SocketTypeRegistry::literalType(def)`: `color` for a Vec3 of subtype Color, else `builtin` of the kind.
+  `NodeTypeRegistry::build` uses it, so such an input is a `color` socket.
+- `addGraphStructs` makes the socket and interface structs for every type with a literal
+  (`forEachType`), so a color socket has `value`, `isSet` and `default`, with the subtype.
+- The table: one function per target value type (`convertTo<To>`), registered for the 42 pairs. The rows
+  from `color` to `float` and `int` are marked, and `convert` gives them the luminance as a float. Every
+  existing pair gives what it gave; `addConversion` of a pair of the table is AlreadyExists.
+- `setLuminanceWeights(r, g, b)` and `luminanceWeights()`: Busy while a graph evaluates, InvalidArgument for a
+  weight that isn't finite, nothing moved for the weights there are, else the stamp moves (`rt.touch()`).
+  `conversionStamp(from, to)` is the stamp of their last change for the two marked rows, 0 for the rest.
+- `validate` checks that only `color` has a subtype, that it comes after `vec3`, that every pair of the table
+  has its function and mark, and that the weights are finite.
+- Scripts: a node type spec's `colors: ['tint']` names the Vec3 inputs (or params) that are colors; the facade
+  is `nodeTypeDefColor` (NotFound, or TypeMismatch for one that isn't a Vec3).
+- Tests: `test_graph_conversions` (the 42 pairs with edge values, every refused pair, links of before, the
+  closure on nodes and on a group's interface), `test_graph_color` (the type, node types, datapaths, files and
+  duplicates, a socket type a build doesn't know, the weights), `test_drive_color` (a driver through a color
+  into a float, before and after the weights change), cases in `test_bind_graph_results`, `tests/wasm/graphs.ts`
+  and `paths.types.ts`.
+
+**What the weights test found**
+
+- **Moving the stamp was not enough.** The test was written first, and a graph evaluated before kept the old
+  sums, at a kernel's input and at an interface output alike. The pass was a full one and the topology was
+  built again (both follow the stamp), but the evaluator reuses an input's converted value while its
+  `TraceInput` (origin and chain of socket types) is equal, and runs a kernel again only when one it read
+  changed. A late `addConversion` never met this: it can't change a conversion that exists, only make one
+  that failed work, and a failure isn't kept that way.
+- **The fix:** `TypeChains::extend` takes the conversion's stamp, so a chain through `color` to a number is
+  another chain after a change. Only what such a conversion fed is converted and run again: the random test
+  changes the weights among its rare edits, and its oracle says which kernels may run.
+- Drivers needed nothing more (`test_drive_color`).
+
+**Where it differs from the plan or the brief**
+
+- Scripts could not say that an input is a color (a script input is typed by its default), so `colors` and
+  `nodeTypeDefColor` are new.
+- The plan is silent on other subtypes: a Vec3 of `ColorGamma` stays `vec3`, a Vec4 of `Color` stays `vec4`.
+- `validate` can't be shown to catch a broken color entry: nothing public can break one.
+- `test_graph_random` runs 30 worlds by default, not 20, and fails unless all 42 pairs were converted and a
+  color was converted to a number after a change of the weights. With 20, three pairs were never met.
+  Its world has two more node types (`r.mix`: vec2, vec4, color and bool; `r.all`: one input and output of
+  each type of the table), a third `graph.group` in its choices so groups stay about as common, and
+  `setWeights` among its rare edits.
+
+**Files:** no payload change. A socket's type is a name in the payload, and this build reads `color` as any
+other. An older build keeps a socket of a type it doesn't know by name, with its links; what it feeds fails
+as "a socket's type isn't registered", and the def is saved back as it was (`test_graph_color`, with a
+payload type standing in for `color`). Kernel nodes take their sockets from their type, not the file, so a
+`Color` input saved as `vec3` before G3 is a `color` socket when read.
+
+**Seen failing before the code:** `test_graph_conversions`, "reg.find(name) != nullptr failed" (no `color`);
+`test_graph_color`'s weights case, "f: 2.858400, not 4" and the same for `i`, `k` and `g`, before the chain
+took the stamp.
+
+**Existing tests changed**
+
+- `test_graph_values`: its refused examples are `vec3` to `quat` and `int` to `mat4` now.
+- `random_world.h`: the late conversion `vec3` to `float` is `string` to `vec3`; its table is the whole one,
+  written again, and its values tell `color` from `vec3` by the socket. `naive_eval.h`: Vec2 and Vec4 values,
+  a Vec3 relabelled for the socket that takes it, and the weights' changes in the chain.
+- `test_graph_random`: the count of pairs, and `changedAt` compared as the engine does (a `vec3` and a
+  `color` of the same numbers are one value).
+- `tests/wasm/graphs.ts`: its `makeGraph` also returns the output node.
+
+**For G4**
+
+- A color is told from a vec3 only by its `SocketType`: the view's chains must hold socket types, never value
+  types, and nothing may find a socket's type with `typeOf`.
+- Converting an unlinked value along its chain with `SocketTypeRegistry::convert` uses the current weights,
+  so such a value changes when they do. `current` compares the socket registry's stamp, which the weights
+  move, and the structure key must leave them out.
+
