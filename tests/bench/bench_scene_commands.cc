@@ -89,7 +89,11 @@ struct Doc {
   }
   void parent(int i, int above)
   {
-    must(lib->writeRef(obj(i).parent.cell(), lib->get(objects[size_t(above)])->id()));
+    /* With the owner: the two-argument form would make the next reader rebuild the
+     * relations index whole, inside whatever is timed first. */
+    must(lib->writeRef(objects[size_t(i)],
+                       obj(i).parent.cell(),
+                       lib->get(objects[size_t(above)])->id()));
   }
   PropValue ids(int n, int step = 1, int from = 0)
   {
@@ -212,6 +216,9 @@ void deletingOne(int)
         d.evaluate();
         d.history->setMemoryBudget(1); /* each delete then evicts the one before */
       }
+      /* Every new block waits to be enumerated once, at the relations index's next
+       * settle: here, not in the first delete. */
+      must(d.lib->auditRelations());
       double ms = 0;
       for (int k = 0; k < kDeletes; k++) {
         const int i = n - 3 - k * (n / kDeletes); /* i % 4 == 1: it has a child */

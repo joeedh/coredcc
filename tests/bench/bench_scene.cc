@@ -160,7 +160,7 @@ int main(int argc, char **argv)
     o->channels.set(trs::kLocation + 1, i / 317);
     o->channels.set(trs::kRotationEuler + 2, i * 0.01);
     if (i > star || (i < star && i % 4 != 0)) {
-      must(lib.writeRef(o->parent.cell(), lib.get(all[i > star ? star : i - 1])->id()));
+      must(lib.writeRef(*h, o->parent.cell(), lib.get(all[i > star ? star : i - 1])->id()));
     }
     Shape *s = litestl::alloc::New<Shape>("Shape");
     for (int k = 0; k < 3; k++) {
@@ -169,7 +169,7 @@ int main(int argc, char **argv)
     }
     Result<BlockHandle> data = lib.create(TypeId::of("bench.Shape"), "Shape", s);
     must(data.status());
-    must(lib.writeRef(o->data.cell(), lib.get(*data)->id()));
+    must(lib.writeRef(*h, o->data.cell(), lib.get(*data)->id()));
     must(scene.add(lib, *sceneBlock, *h));
     all.push_back(*h);
     objects.push_back(o);
@@ -207,7 +207,8 @@ int main(int argc, char **argv)
   measure(
       "structural (a parent)",
       [&](int i) {
-        must(lib.writeRef(objects[count - 1]->parent.cell(),
+        must(lib.writeRef(all[size_t(count - 1)],
+                          objects[count - 1]->parent.cell(),
                           lib.get(all[i % (count / 2)])->id()));
       },
       evaluate);

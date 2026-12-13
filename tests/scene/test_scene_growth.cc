@@ -64,6 +64,23 @@ struct Many : CommandDoc {
     }
     return blockList({ids.data(), size_t(ids.size())});
   }
+  /** Each object but every fourth the child of the one before it. */
+  void chainsOfFour()
+  {
+    for (size_t i = 0; i < all.size(); i++) {
+      if (i % 4) {
+        setParent(all[i], all[i - 1]);
+      }
+    }
+  }
+  /** One delete command per object, in order. */
+  void deleteEach()
+  {
+    for (BlockHandle h : all) {
+      select({h});
+      ok(kDeleteObjectCommand);
+    }
+  }
 };
 
 using Make = std::function<double(Many &)>;
@@ -124,11 +141,14 @@ void testMembers()
     test_assert(d.lib->size() == blocks - n);
     return t;
   }));
-  test_assert(many("a budget that drops as many deletions", 100, [](Many &d) {
-    for (BlockHandle h : d.all) {
-      d.select({h});
-      d.ok(kDeleteObjectCommand);
-    }
+  /* Each delete used to walk the library three times (the relations plan's S0). */
+  test_assert(many("delete every object, one at a time", 400, [](Many &d) {
+    d.chainsOfFour();
+    return secondsOf([&]() { d.deleteEach(); });
+  }));
+  test_assert(many("a budget that drops as many deletions", 400, [](Many &d) {
+    d.chainsOfFour();
+    d.deleteEach();
     const int blocks = d.lib->size();
     const double t = secondsOf([&]() { d.history->setMemoryBudget(1); });
     test_assert(d.lib->size() == blocks - int(d.all.size()) + 1 &&
@@ -204,10 +224,51 @@ void testEvaluate()
   }));
 }
 
+/* What one delete costs the relations index, counted rather than timed: an object with a
+ * parent and a child, among `n` in chains of four. */
+RelationsStats oneDelete(int n)
+{
+  Many d(n);
+  d.lib->setAuditRelations(true); /* ok() then also fails on a full build */
+  d.chainsOfFour();
+  const BlockHandle h = d.all[size_t(n - 3)];
+  const BlockHandle child = d.all[size_t(n - 2)];
+  test_assert(!d.obj(h).parent.target().isNull() &&
+              d.obj(child).parent.target() == d.idOf(h));
+  d.select({h});
+  must(d.lib->auditRelations()); /* settles what the setup reported */
+  const RelationsStats before = d.lib->relationsStats();
+  d.ok(kDeleteObjectCommand);
+  RelationsStats out = d.lib->relationsStats();
+  out.fullBuilds -= before.fullBuilds;
+  out.rescans -= before.rescans;
+  out.cells -= before.cells;
+  out.deltas -= before.deltas;
+  test_assert(d.obj(child).parent.target() == d.obj(h).parent.target());
+  return out;
+}
+
+void testOneDelete()
+{
+  const RelationsStats small = oneDelete(400), large = oneDelete(6400);
+  printf("one delete at 400 and 6400: cells %d and %d, rescans %d and %d, deltas %d and "
+         "%d\n",
+         int(small.cells),
+         int(large.cells),
+         int(small.rescans),
+         int(large.rescans),
+         int(small.deltas),
+         int(large.deltas));
+  test_assert(small.fullBuilds == 0 && large.fullBuilds == 0);
+  test_assert(small.cells == large.cells && small.rescans == large.rescans);
+  test_assert(small.deltas == large.deltas);
+}
+
 } // namespace
 
 int main()
 {
+  testOneDelete();
   testMembers();
   testChains();
   testEvaluate();

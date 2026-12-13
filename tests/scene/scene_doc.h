@@ -371,11 +371,11 @@ struct Doc {
   }
   void setParent(BlockHandle h, BlockHandle parent)
   {
-    must(lib->writeRef(obj(h).parent.cell(), parent ? idOf(parent) : BlockId()));
+    must(lib->writeRef(h, obj(h).parent.cell(), parent ? idOf(parent) : BlockId()));
   }
   void setData(BlockHandle h, BlockHandle data)
   {
-    must(lib->writeRef(obj(h).data.cell(), data ? idOf(data) : BlockId()));
+    must(lib->writeRef(h, obj(h).data.cell(), data ? idOf(data) : BlockId()));
   }
   void evaluate()
   {

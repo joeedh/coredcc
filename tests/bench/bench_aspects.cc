@@ -241,7 +241,7 @@ int main(int argc, char **argv)
     o->channels.set(trs::kLocation, (i % 100) * 3.0);
     o->channels.set(trs::kLocation + 1, (i / 100) * 3.0);
     const BlockHandle data = i < kObjects - kSharing ? newShape(i) : shared;
-    must(lib.writeRef(o->data.cell(), lib.get(data)->id()));
+    must(lib.writeRef(*h, o->data.cell(), lib.get(data)->id()));
     must(scene.add(lib, *sceneBlock, *h));
     objects.push_back(*h);
   }

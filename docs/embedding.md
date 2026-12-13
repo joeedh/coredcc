@@ -735,6 +735,12 @@ reports is reported, naming that block (its owner):
   restore, since a snapshot doesn't say what it touched. A `DelegatedUndo` that changes references reports them.
 - **What the Library does itself is reported already:** slots, ref tables, attachments, creating, loading,
   appending and duplicating blocks, and the commands and datapaths of coredcc's own types.
+- **The `Scene` methods that change members, the selection or the active cell take the scene's block** after
+  the Library (`add(lib, scene, h)`, `removeMany`, `putBack`, `prune`, `setSelection`, ...), and report each cell
+  they change. A handle that isn't the scene's own block counts as a null owner, which the audit reports.
+- **A new block is enumerated once,** at the index's next read. A host that creates or loads many blocks pays
+  O(their references) in the first command that reads the index (a delete, a collect) and nothing after.
+  Call `auditRelations()` after such a setup to move that cost out of what is timed, as the benchmarks do.
 - **A Transformable's parent** should be a reference that `forEachRef` reports, as coredcc's Object's is.
   Say so with `declareParentReported(rt, blockType)` (`scene/capabilities.h`) after registering the type's
   Transformable. The commands that look for an object's children (delete, and setParent and setTransformType

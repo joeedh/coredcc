@@ -301,11 +301,44 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   run's time is too good and the ratio sits near the limit of 64. Every part of dropping a record (discard, bags,
   command, free) slows by the same factor, about 2.3x per record from 1600 to 6400, which is the cache's signature
   rather than an algorithm's.
-- **Fix:** none yet for the margin. Raising the sizes to 400/6400 passes easily, but building 6400 blocks with one
-  delete each takes about a minute: each delete walks the whole library (`DeleteObjects::children`, and
-  `deletePreview`'s `usersOf`, which rebuilds the relations whenever the epoch moved).
+- **Fix:** the sizes are 400/6400 since the relations-index plan's S5 (2026-12-13). Before, building 6400 blocks
+  with one delete each took about a minute, because each delete walked the whole library three times
+  (`DeleteObjects::children`, `KeptWorlds::remember`, and `deletePreview`'s `usersOf`, which rebuilt the relations
+  whenever the epoch moved). The relations index (S1-S4) made a delete independent of the library's size, so the
+  case now takes about 0.13 s at 6400 in clang release and 1.5 s in msvc debug. Locally the ratio is about 30 at
+  400/6400, against the limit of 64.
 - **How to spot it next time:** make `grows()` print always, and time the phases with `steady_clock` around them. If
   every phase grows by the same factor, it is the cache; if one grows faster, that one is the algorithm.
+  `testOneDelete` in the same file counts what the relations index does for one delete at 400 and 6400 blocks; if
+  it fails, a delete has started to depend on the library's size again.
+
+### A relations audit fails: "the relations index is stale"
+- **Symptom:** `Library::auditRelations()` (or `collect()` while `auditsRelations()`, or `CommandDoc` after a
+  command, undo or redo) fails with Internal: "the relations index is stale: a reference of 'X' to 'Y' changed
+  without writeRef(owner, ...) or noteRefsChanged(owner)".
+- **What it means:** block X's `forEachRef` now reports a different number of references to Y (of some kind) than
+  the index counted. If X has no entry in the index at all, Y is any target X reports, or "nothing" when it
+  reports none; "a block with no record" is a target that isn't in the Library.
+  Some write to one of X's cells wasn't reported with X as the owner.
+- **The usual causes:**
+  - a cell assigned directly (`cell.target = ...`, or a struct copied over one) instead of `writeRef(owner, ...)`;
+  - `initRef` on a cell that then joined X's list without `noteRefAdded(X, cell)`, or a cell that left without
+    `noteRefRemoved`;
+  - a report naming the wrong owner: another block's handle, or a `Scene` method given a handle that isn't the
+    scene's own block (it is then a null owner, and nothing is reported);
+  - a provider whose `forEachRef` changes what it reports without any write (a kind that depends on state, cells
+    built on the fly), or a block restored by the host's own undo without `noteRefsChanged(X)`.
+- **The same message from a delta** ("stale", naming X and the target it lost): `noteRefRemoved` or
+  `writeRef(owner, ...)` took away a reference the index never counted. It is reported once, and the block is
+  enumerated again, so the next audit passes; the missing report happened earlier, when that reference came in.
+- **Finding the writer:** turn the audit on (`setAuditRelations(true)`) and call `auditRelations()` after smaller
+  and smaller steps of the failing test; the first step after which it fails holds the write. Then look in that
+  step for writes to X's cells (search for the cell's member name), and check each names X. A quick check that a
+  report is the culprit: add `noteRefsChanged(X)` after the suspect write; if the audit then passes, the write
+  was the unreported one.
+- **The other audit messages** ("has an entry for a block that isn't indexed", "reverse table names a user ...",
+  "reverse table misses users") are bugs of the index itself (`lib/relations.cc`), not of a writer. "a provider's
+  forEachRef failed" means a provider set a sticky error while being enumerated; take the error to see why.
 
 ### The test app's screenshot shows only the background
 - **Symptom:** in TA3, `shot()` gave a canvas of the background color, although `frame()` had drawn the
