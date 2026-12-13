@@ -138,7 +138,7 @@ struct TaggedDoc : CommandDoc {
   std::vector<Heard> heard;
   ScopedConnection listener;
 
-  TaggedDoc() : CommandDoc([](Runtime &rt, ApiStruct &) { addTaggedType(rt); })
+  TaggedDoc() : CommandDoc([](Runtime &r, ApiStruct &) { addTaggedType(r); })
   {
     tagged = addSlot<Tagged>("test.Tagged", "T");
     Tagged &t = raw();
