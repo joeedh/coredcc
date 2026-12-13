@@ -54,6 +54,9 @@ A host with only scripts has no C++ of its own to make a Runtime, a Library and 
   - It has no compiled kind of graph. Only C++ registers kinds and their node types; a script makes graphs of
     them (`newGraph(ctx, name, kind)`) and lists what they may hold (`nodeTypes(ctx, kind)`). The test app
     registers one, `testapp.shader`, for the tests.
+  - `nodeTypes(ctx, kind)` is NotFound for a kind that isn't registered. A graph from a file whose kind isn't
+    registered here still takes the three types of every kind: list with no kind and keep those with
+    `everyKind` (embedding.md, "Graphs").
 - **Its root** is the runtime owner `document`, of the struct `coredcc.Document`, with the members `scene` (the
   Context's scene), `commandDefaults`, `toolSettings`, `evaluated` and `driverGraphs`. There is no scene at
   first: `setScene(ctx, newScene(ctx, 'Scene'))`.

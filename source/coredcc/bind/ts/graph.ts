@@ -296,7 +296,8 @@ export interface NodeTypeInfo {
 /** The node types in the order registered. With `kind`, only those a graph of that kind may
  * hold: its own and the three of every kind. A kind that isn't registered throws NotFound. */
 export function nodeTypes(ctx: Context, kind?: string): NodeTypeInfo[] {
-  return take(cd.nodeTypeList(ctx, kind ?? '', kind !== undefined), (s) => JSON.parse(s) as NodeTypeInfo[])
+  const byKind = kind !== undefined && kind !== null /* null from an untyped caller: no filter */
+  return take(cd.nodeTypeList(ctx, byKind ? kind : '', byKind), (s) => JSON.parse(s) as NodeTypeInfo[])
 }
 
 /** The kinds of graph: '' (evaluated) first, then the compiled kinds hosts registered. */

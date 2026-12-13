@@ -54,6 +54,12 @@ std::string entry(const std::string &list, const char *id)
   return at == std::string::npos ? "" : list.substr(at, list.find('}', at) - at + 1);
 }
 
+/* Where node type `id` is in a list; npos when it isn't there. */
+size_t at(const std::string &list, const char *id)
+{
+  return list.find("{\"id\":\"" + std::string(id) + "\"");
+}
+
 void testLists()
 {
   Doc d;
@@ -84,7 +90,9 @@ void testLists()
   const std::string all = text(sc::nodeTypeList(d.ctx, "", false));
   test_assert(all.size() > evaluated.size() && entry(all, "shader.mix") == entry(shader, "shader.mix"));
   test_assert(entry(all, kGraphForeachType).find("\"kind\":\"\"}") != std::string::npos);
-  test_assert(all.find(entry(all, kGraphInputType)) < all.find(entry(all, "shader.mix")));
+  const size_t input = at(all, kGraphInputType), foreach = at(all, kGraphForeachType),
+               mix = at(all, "shader.mix"), out = at(all, "shader.out");
+  test_assert(out != std::string::npos && input < foreach && foreach < mix && mix < out);
   /* A kind that isn't asked about may be anything. */
   test_assert(text(sc::nodeTypeList(d.ctx, "no such kind", false)) == all);
 
@@ -92,7 +100,8 @@ void testLists()
   test_assert(hasCode(typo.status, StatusCode::NotFound));
   test_assert(typo.status.suggestions().size() > 0);
 
-  test_assert(text(sc::graphKindList(d.ctx)) == "[\"\",\"test.shader\"]");
+  test_assert(d.rt.ext<GraphKindRegistry>().add("test.later").ok());
+  test_assert(text(sc::graphKindList(d.ctx)) == "[\"\",\"test.shader\",\"test.later\"]");
 }
 
 void testNewGraph()

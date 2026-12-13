@@ -347,6 +347,7 @@ export function graphTests(env: Env) {
     assert.ok(evaluated.includes('graph.foreach') && evaluated.includes('graph.input'))
     assert.ok(!evaluated.includes('testapp.shader.mix'))
     assert.equal(cdcc.nodeTypes(ctx).find((t) => t.id === 'testapp.shader.out')?.kind, kind)
+    assert.deepEqual(cdcc.nodeTypes(ctx, null as never), cdcc.nodeTypes(ctx)) /* null filters nothing */
     assert.throws(() => cdcc.nodeTypes(ctx, 'testapp.shadr'), fails(StatusCode.NotFound, /testapp\.shader/))
 
     /* Its nodes, and not an evaluated one. */

@@ -5,6 +5,7 @@
  */
 import {
   get,
+  graphKinds,
   newGraph,
   nodeTypes,
   run,
@@ -53,6 +54,8 @@ check<Equal<Structs['coredcc.GraphDef']['kind'], Prop<'String', never, never, 'R
 check<Equal<Parameters<typeof newGraph>, [Context, string, string?]>>(true)
 check<Equal<ReturnType<typeof nodeTypes>, NodeTypeInfo[]>>(true)
 check<Equal<Parameters<typeof nodeTypes>, [Context, string?]>>(true)
+check<Equal<Parameters<typeof graphKinds>, [Context]>>(true)
+check<Equal<ReturnType<typeof graphKinds>, string[]>>(true)
 type Defaults = Structs['coredcc.CommandDefaults:ts.add']
 check<Equal<keyof Defaults, '$struct' | 'amount' | 'default'>>(true)
 

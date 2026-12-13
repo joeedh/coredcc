@@ -564,3 +564,10 @@ code before changing the plan.
 - `apiCatalog` still doesn't name node types or kinds.
 
 **Existing tests changed:** none.
+
+**After the review** (no behaviour bugs found; one commit of fixes)
+
+- The docs say that `nodeTypes` is NotFound for an unregistered kind, and what a host does for a def of
+  such a kind: list with no kind and keep the `everyKind` entries.
+- `nodeTypes(ctx, null)` lists everything, as `undefined` does; `test_bind_graph_kinds` checks the order of
+  four entries and of three kinds on its own terms; `paths.types.ts` checks `graphKinds`.
