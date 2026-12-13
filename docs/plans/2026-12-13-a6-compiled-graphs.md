@@ -3,8 +3,8 @@
 Status: plan, revised after its pressure test (the last section but one), which found that a value is
 converted at every group boundary it crosses and not once per link, and broke several smaller claims.
 The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
-at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is built** on `a6-g2`
-("Results"). G3 to G5 are not built.
+at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
+2026-12-13, after one review; "Results"). G3 to G5 are not built.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
