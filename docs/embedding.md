@@ -202,12 +202,20 @@ coredcc adds one global of its own, in N-API addons only:
     don't convert is refused (TypeMismatch).
   - **A closure** (forgedcc's, say) is a payload type of an empty struct: no literal, and it links to nothing
     but itself, on nodes and on groups' interfaces.
-  - **The luminance weights** (`setLuminanceWeights(r, g, b)`, `luminanceWeights()`) are what a `color`
-    into a `float` or an `int` sums. The default is linear Rec. 709's (0.2126, 0.7152, 0.0722). A host
-    whose working space is another (ACEScg, say) sets its own at startup: they are a setting of the
-    Runtime, and **no file saves them.** They are values, not structure: a compiler passes them as a
-    uniform. Setting them is Busy while a graph evaluates; a change moves the registry's stamp, and graphs
-    evaluated before convert again (what a color-to-number conversion fed runs again, and nothing else).
+  - **The luminance weights** (`setLuminanceWeights(r, g, b)`, `luminanceWeights()`): a `color` into a
+    `float` or an `int` is the mean of its components weighted by them, computed as
+    R + (g / s)(G - R) + (b / s)(B - R) with s = r + g + b, so a gray gives its own value exactly.
+    - **They are relative.** The default is linear Rec. 709's (0.2126, 0.7152, 0.0722), whose sum is 1. A
+      host that passes them to a shader divides them by their sum. One may be negative (ACES AP0's blue);
+      a weight that isn't finite, or a sum that isn't finite and above zero, is InvalidArgument.
+      `luminanceWeights()` returns them as they were set.
+    - **A host whose working space is another** (ACEScg, say) sets its own at startup: they are a setting of
+      the Runtime, and **no file saves them.** They are values, not structure: a compiler passes them as a
+      uniform.
+    - **Setting them** is Busy while a graph evaluates. Setting the values they already have changes nothing.
+      A change costs a full pass: when next asked, every graph instance walks its whole graph and rebuilds
+      its topology, and every foreach visits all its elements. Only the kernels fed by a color-to-number
+      conversion run again.
   - **An older build** keeps a socket of a type it doesn't know (a `color` one, for a build from before it) by
     name, with its links; what it feeds fails as "a socket's type isn't registered", and the def is saved
     back as it was.

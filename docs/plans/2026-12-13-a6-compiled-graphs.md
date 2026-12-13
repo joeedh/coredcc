@@ -166,7 +166,7 @@ each pair is fixed here.
 | bool, int, float | each other | as today: float to int truncates and saturates, NaN is 0 |
 | bool, int, float | vec2, vec3, vec4, color | the number in every component (bool and int by way of float) |
 | vec2, vec3, vec4 | float | the mean of the components |
-| color | float | luminance: 0.2126 R + 0.7152 G + 0.0722 B |
+| color | float | luminance: the mean weighted by (r, g, b), R + (g / s)(G - R) + (b / s)(B - R), s = r + g + b |
 | a vector or color | int | that float, then as float to int |
 | a vector or color | bool | whether any component isn't zero |
 | vec3 | color, and back | component by component |
@@ -175,6 +175,19 @@ each pair is fixed here.
 
 - **The luminance weights are a setting of the Runtime** (the owner, 2026-12-13), on the
   `SocketTypeRegistry`: `setLuminanceWeights(r, g, b)` and `luminanceWeights()`.
+  - **The luminance is the weighted mean of the components** (the owner, 2026-12-13, after G3's review),
+    computed from R as in the table. A gray (R = G = B) gives R exactly, whatever the weights; with weights
+    whose sum is 1 it is the weighted sum, up to rounding.
+    - **Why:** the plain weighted sum broke grays. The default weights as doubles sum to a little under 1,
+      so `color(5, 5, 5)` to a float gave 4.9999999999999991 and to an int 4, and for n in 1..100,000,
+      23,979 grays gave n - 1 as an int.
+  - **The weights are relative.** `setLuminanceWeights` refuses (InvalidArgument) a weight that isn't
+    finite, and a sum that isn't finite and greater than zero. One negative weight is allowed: ACES AP0's
+    blue coefficient is about -0.0721. `luminanceWeights()` returns them as they were set, and setting the
+    values already there changes nothing. A host that passes them to a shader divides them by their sum.
+    The default's sum is 1.
+  - **A color with an infinite component** makes the formula NaN (inf - inf); the registry then gives the
+    plain weighted sum over s, so `color(inf, 0, 1)` is inf, as its limit is.
   - **The default is linear Rec. 709's,** the sRGB primaries: 0.2126, 0.7152, 0.0722. That is the space
     forgedcc's renderer works in (2026-12-13: linear colors in `rgba16float`, an ACES fit that takes linear
     sRGB, then sRGB encoding; its documents say "linear" and name no primaries, and its one luminance sum
@@ -342,7 +355,7 @@ Proposed last, and it may wait: see open question 4.
   - a color literal set through the datapath, saved and read; a color socket's `value`, `isSet` and
     `default` members;
   - the random-graph test and its oracle with the whole table;
-  - the luminance weights set to others: a `color` into a `float` gives the new sum in a graph that was
+  - the luminance weights set to others: a `color` into a `float` gives the new luminance in a graph that was
     evaluated before, and setting them during an evaluation is Busy.
 - **G4, the comparison with the evaluator:** the random graphs of `tests/graph/random_world.h`, which
   already have groups, nested groups, interior keys and late registrations, with these added where
@@ -588,7 +601,9 @@ code before changing the plan.
   from `color` to `float` and `int` are marked, and `convert` gives them the luminance as a float. Every
   existing pair gives what it gave; `addConversion` of a pair of the table is AlreadyExists.
 - `setLuminanceWeights(r, g, b)` and `luminanceWeights()`: Busy while a graph evaluates, InvalidArgument for a
-  weight that isn't finite, nothing moved for the weights there are, else the stamp moves (`rt.touch()`).
+  weight that isn't finite, and setting the weights to the values they already have changes nothing; any other
+  change moves the stamp (`rt.touch()`). **After the review:** the luminance is the weighted mean, and a sum of
+  the weights that isn't finite and above zero is InvalidArgument (§3).
   `conversionStamp(from, to)` is the stamp of their last change for the two marked rows, 0 for the rest.
 - `validate` checks that only `color` has a subtype, that it comes after `vec3`, that every pair of the table
   has its function and mark, and that the weights are finite.
@@ -609,9 +624,28 @@ code before changing the plan.
   changed. A late `addConversion` never met this: it can't change a conversion that exists, only make one
   that failed work, and a failure isn't kept that way.
 - **The fix:** `TypeChains::extend` takes the conversion's stamp, so a chain through `color` to a number is
-  another chain after a change. Only what such a conversion fed is converted and run again: the random test
-  changes the weights among its rare edits, and its oracle says which kernels may run.
+  another chain after a change. Only the kernels such a conversion fed run again: the random test changes the
+  weights among its rare edits, and its oracle says which kernels may run.
+- **What a change costs:** `rt.touch()` makes every instance do a full pass when it next evaluates, every def
+  rebuild its topology, and every foreach count its world as moved (`foreach.cc:207`) and visit all its
+  elements again. Only the kernels fed by a color-to-number conversion run again (`testLuminanceWeights` in
+  `test_graph_foreach`).
+- **`TypeChains` grows:** each change adds an entry per chain through a color-to-number link, the next time it
+  is evaluated, and nothing prunes them: cached inputs hold the numbers, so none can be reused.
+  `GraphInstance::clear` frees them. This matters only for a host that changes the weights often.
 - Drivers needed nothing more (`test_drive_color`).
+
+**After the review** (2026-12-13, in new commits on `a6-g3`)
+
+- **A gray to a number gives that gray.** The luminance is the weighted mean, and the weights are relative
+  (§3 says why). New tests: grays 1..100,000 to float and int, exactly, by the default weights and by ACES
+  AP0's (one negative); weights (2, 2, 2) give the plain mean; a sum of zero, below zero or infinite is
+  refused and moves nothing. The random test's oracle computes the mean with its own code, and one of its
+  three sets of weights is (3, 2, -1).
+- `test_graph_conversions` also covers ±inf (to int, to bool, in a vector's mean, in a color), INT64_MAX and
+  INT64_MIN through float to a vector and back, and -0.0 in a color.
+- `test_graph_foreach`'s `testLuminanceWeights`: a foreach whose body converts a color to a number gives the
+  new value after a change of the weights, with only that kernel run again in each element.
 
 **Where it differs from the plan or the brief**
 
