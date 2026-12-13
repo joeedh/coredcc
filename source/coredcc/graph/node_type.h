@@ -127,6 +127,9 @@ struct NodeParamDef {
   PropertyDef def;
   /** Pointer params: the reference doesn't keep the block alive. */
   bool weak = false;
+  /** NodeTypeDef::valueParam: a change of it changes no compiled program, only a number
+   * in it (graph/flat.h). */
+  bool value = false;
 };
 
 enum class NodeTypeFlags : uint32_t {
@@ -243,6 +246,16 @@ public:
    * Registering makes a Pointer param Optional: a param nobody set has no block, and its
    * member reads empty once the block is deleted. */
   NodeTypeDef &param(PropertyDef def, bool weak = false);
+  /**
+   * A param whose value a compiled program takes as a number (a uniform), as a color or a
+   * factor: a change of it doesn't change the program. A param from `param` is
+   * structural: its value picks the program, as an enum mode or an attribute's name does.
+   * It matters only to graphs that are compiled (FlatGraph::structureKey and values());
+   * an evaluator treats both alike. A Pointer param can't be one (InvalidArgument when
+   * registered): a pointer is neither, its target type in the key and its block in the
+   * values. A list that sizes a buffer is structural, or the host fixes a largest length.
+   */
+  NodeTypeDef &valueParam(PropertyDef def);
   NodeTypeDef &kernel(Owned<GraphKernel> kernel);
 
   const litestl::util::string &name() const
@@ -332,10 +345,10 @@ public:
   /**
    * Replaces the kernel of a registered type by that of `def`, for code that is reloaded.
    * All nodes of the type run again when they are needed. FailedPrecondition unless the
-   * rest says the same as the type: the names, types and order of sockets and params, the
-   * items of enums, the version and the kind. Texts, ranges and defaults aren't compared,
-   * and stay the type's. A type of a compiled kind has no kernel to replace
-   * (FailedPrecondition).
+   * rest says the same as the type: the names, types and order of sockets and params,
+   * which params are weak or values, the items of enums, the version and the kind. Texts,
+   * ranges and defaults aren't compared, and stay the type's. A type of a compiled kind
+   * has no kernel to replace (FailedPrecondition).
    */
   Status replaceKernel(NodeTypeDef def);
   /** What replaceKernel would say of `def`, but for its kernel. */

@@ -164,6 +164,12 @@ NodeTypeDef &NodeTypeDef::param(PropertyDef def, bool weak)
   return *this;
 }
 
+NodeTypeDef &NodeTypeDef::valueParam(PropertyDef def)
+{
+  params_.append(NodeParamDef{std::move(def), false, true});
+  return *this;
+}
+
 NodeTypeDef &NodeTypeDef::kernel(Owned<GraphKernel> kernel)
 {
   kernel_ = std::move(kernel);
@@ -320,7 +326,7 @@ Result<const NodeType *> NodeTypeRegistry::add(NodeTypeDef def)
 static bool sameParam(const NodeParamDef &a, const NodeParamDef &b)
 {
   if (strcmp(a.def.apiName().c_str(), b.def.apiName().c_str()) != 0 ||
-      a.def.kind() != b.def.kind() || a.weak != b.weak ||
+      a.def.kind() != b.def.kind() || a.weak != b.weak || a.value != b.value ||
       a.def.hasAccess(PropAccess::Optional) != b.def.hasAccess(PropAccess::Optional))
   {
     return false;
@@ -535,6 +541,12 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
     }
     if (p.weak && p.def.kind() != PropKind::Pointer) {
       return invalid(where + ": param '" + name + "' is weak, but isn't a pointer");
+    }
+    if (p.value && p.def.kind() == PropKind::Pointer) {
+      return invalid(
+          where + ": param '" + name +
+          "' is a pointer, which can't be a value param: its block is a value, "
+          "and its target type part of the structure");
     }
     t->params.append(p);
   }
