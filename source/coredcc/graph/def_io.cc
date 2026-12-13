@@ -1,6 +1,7 @@
 #include "coredcc/graph/def_io.h"
 
 #include "coredcc/base/text.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/type_names.h"
 #include "coredcc/props/value_io.h"
@@ -126,6 +127,7 @@ void writeNode(const GraphDef &def, const GraphNode &n, BlockWriter &out)
 void writeGraphDef(const GraphDef &def, BlockWriter &out)
 {
   BytesWriter &b = out.bytes();
+  b.str(def.kind().c_str());
   for (const SocketSide side : {SocketSide::Input, SocketSide::Output}) {
     const Vector<InterfaceSocket> &list = def.interfaceSockets(side);
     b.u32(uint32_t(list.size()));
@@ -392,8 +394,16 @@ private:
 
 GraphDef *readGraphDef(BlockReader &in, BlockId self)
 {
+  BytesReader &b = in.bytes();
+  const string kind = lsString(in.version() >= 2 ? b.str() : std::string_view());
+  if (b.ok() && !GraphKindRegistry::isKindName(kind.c_str())) {
+    b.fail(StatusCode::InvalidArgument, "a graph: a kind that isn't a name");
+  }
+  if (!b.ok()) {
+    return nullptr;
+  }
   GraphDef *def = litestl::alloc::New<GraphDef>(
-      "coredcc::GraphDef", &in.library().runtime(), &in.library(), self);
+      "coredcc::GraphDef", &in.library().runtime(), &in.library(), self, kind.c_str());
   GraphDefReader(in, *def).read();
   if (!in.bytes().ok()) {
     litestl::alloc::Delete(def);
@@ -412,6 +422,14 @@ Status GraphDefReader::assign(GraphDef &def, BlockReader &in)
   if (Status s = in.finished(); !s.ok()) {
     litestl::alloc::Delete(read);
     return s;
+  }
+  if (read->kind_ != def.kind_) {
+    const std::string text = "restoring a graph: the payload's graph is of " +
+                             GraphKindRegistry::describe(read->kind_.c_str()) +
+                             ", and this one is of " +
+                             GraphKindRegistry::describe(def.kind_.c_str());
+    litestl::alloc::Delete(read);
+    return Status::error(StatusCode::FailedPrecondition, text.c_str());
   }
   /* The nodes and links move over; the old ones leave with `read`. */
   std::swap(def.first_, read->first_);

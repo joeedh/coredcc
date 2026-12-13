@@ -857,6 +857,14 @@ void Evaluator::computeKernel(Frame &f, int node)
     Status status = rt_.ext<NodeTypeRegistry>().unknown(n.node->typeName().c_str());
     return settle(k, makeError(f, n.node->id(), std::move(status)), false);
   }
+  if (!n.type->kernel) { /* of a compiled kind, put in by a path that checks no kinds */
+    Status status = Status::error(StatusCode::FailedPrecondition,
+                                  ("node type '" + std::string(n.type->name.c_str()) +
+                                   "' is of kind '" + n.type->kind.c_str() +
+                                   "', which is compiled, not evaluated")
+                                      .c_str());
+    return settle(k, makeError(f, n.node->id(), std::move(status)), false);
+  }
   bool same = k.ran && k.trace.paramVersion == n.node->paramVersion() &&
               k.trace.kernel == n.type->kernelStamp;
   for (int i = 0; i < n.inCount; i++) {

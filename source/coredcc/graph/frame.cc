@@ -2,6 +2,7 @@
 #include "coredcc/graph/evaluator.h"
 
 #include "coredcc/base/assert.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/graph/provider.h"
 #include "coredcc/lib/library.h"
 
@@ -121,11 +122,22 @@ GraphDef *Evaluator::findDef(Status &status) const
   return def;
 }
 
+Status Evaluator::checkKind() const
+{
+  Status status;
+  const GraphDef *def = findDef(status);
+  if (!def || def->kind().size() == 0) {
+    return Status();
+  }
+  return rt_.ext<GraphKindRegistry>().notEvaluated(def->kind().c_str());
+}
+
 Status Evaluator::prepareRoot()
 {
   Status status;
   GraphDef *def = findDef(status);
   CDCC_TRY(status);
+  CDCC_TRY(checkKind());
   if (!root_ || root_->def != def || root_->defSerial != def->serial()) {
     root_ = std::make_unique<Frame>();
     root_->top = root_.get();
@@ -227,6 +239,9 @@ Evaluator::checkGroup(const Frame &f, const GraphNode &node, const GraphDef *def
     return Status::error(StatusCode::NotFound,
                          node.group().isNull() ? "the group has no graph"
                                                : "the group's graph isn't there");
+  }
+  if (def->kind().size() > 0) { /* restoreRef and files check no kinds */
+    return rt_.ext<GraphKindRegistry>().notEvaluated(def->kind().c_str());
   }
   for (const Frame *a = &f; a; a = a->parent) {
     if (a->def == def) {

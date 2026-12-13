@@ -4,6 +4,7 @@
 #include "coredcc/base/iface/registry.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/graph/def_io.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/lib/provider.h"
 
 #include "litestl/binding/binding.h"
@@ -95,11 +96,14 @@ Status registerGraphBlocks(Runtime &rt)
   return types.add(std::move(info), std::move(provider).value()).status();
 }
 
-Result<BlockHandle> newGraph(Library &lib, std::string_view name)
+Result<BlockHandle> newGraph(Library &lib, std::string_view name, std::string_view kind)
 {
   Runtime &rt = lib.runtime();
+  if (const GraphKindRegistry &kinds = rt.ext<GraphKindRegistry>(); !kinds.has(kind)) {
+    return kinds.unknown(kind);
+  }
   const BlockId id{ClientId::of(kCoredccClient), rt.newLocalId()};
-  GraphDef *def = litestl::alloc::New<GraphDef>("coredcc::GraphDef", &rt, &lib, id);
+  GraphDef *def = litestl::alloc::New<GraphDef>("coredcc::GraphDef", &rt, &lib, id, kind);
   Result<BlockHandle> h = lib.createWithId(TypeId::of(kGraphDefType), id, name, def);
   if (!h.ok()) {
     litestl::alloc::Delete(def);

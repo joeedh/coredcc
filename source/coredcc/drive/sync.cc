@@ -3,9 +3,11 @@
  * document gives the same graph whatever the order of its edits. */
 #include "coredcc/api/ref_text.h"
 #include "coredcc/base/iface/registry.h"
+#include "coredcc/base/text.h"
 #include "coredcc/drive/driver_list.h"
 #include "coredcc/drive/state.h"
 #include "coredcc/graph/interior.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/graph/provider.h"
 #include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/scene.h"
@@ -161,6 +163,15 @@ drive::Description SceneDrivers::State::describe(Library &lib)
                                             NodePath(),
                                             "the list of drivers names a block "
                                             "that isn't a graph"});
+        continue;
+      }
+      if (const GraphDef *def = graphDefOf(lib, gh); def->kind().size() > 0) {
+        const Status why = rt->ext<GraphKindRegistry>().notEvaluated(def->kind().c_str());
+        diagnostics.append(DriverDiagnostic{
+            id,
+            NodePath(),
+            lsString("the list of drivers names a graph that can't drive: " +
+                     std::string(why.message()))});
         continue;
       }
       GraphDesc g;

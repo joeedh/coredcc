@@ -3,6 +3,7 @@
 #include "coredcc/base/text.h"
 #include "coredcc/graph/def.h"
 #include "coredcc/graph/interior.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/graph/provider.h"
 #include "coredcc/lib/library.h"
 
@@ -39,6 +40,32 @@ bool hasRefs(const NodeExtras &extras)
     }
   }
   return false;
+}
+
+/* InvalidArgument unless a def of `defKind` takes nodes of `type`. */
+Status checkKind(const NodeType &type, const string &defKind)
+{
+  if (type.belongsTo(defKind.c_str())) {
+    return Status();
+  }
+  return makeError(StatusCode::InvalidArgument,
+                   "node type '" + std::string(type.name.c_str()) + "' is of " +
+                       GraphKindRegistry::describe(type.kind.c_str()) +
+                       ", and the graph is of " +
+                       GraphKindRegistry::describe(defKind.c_str()));
+}
+
+/* InvalidArgument if the group def `target` is of another kind than `defKind`. */
+Status checkGroupKind(const Library &lib, BlockId target, const string &defKind)
+{
+  const GraphDef *def = graphDefOf(lib, lib.find(target));
+  if (!def || def->kind() == defKind) {
+    return Status();
+  }
+  return makeError(
+      StatusCode::InvalidArgument,
+      "the group's graph is of " + GraphKindRegistry::describe(def->kind().c_str()) +
+          ", and this graph is of " + GraphKindRegistry::describe(defKind.c_str()));
 }
 
 int indexOfSocket(const SocketInfos &list, std::string_view key)
@@ -112,6 +139,7 @@ Result<NodeId> GraphDef::addNode(std::string_view type)
   if (!t) {
     return types.unknown(type);
   }
+  CDCC_TRY(checkKind(*t, kind_));
   NodeState state;
   state.id = NodeId{newId()};
   state.typeName = t->name;
@@ -121,8 +149,14 @@ Result<NodeId> GraphDef::addNode(std::string_view type)
 
 Status GraphDef::insertNode(const NodeState &state)
 {
+  if (const NodeType *t = rt_.ext<NodeTypeRegistry>().find(state.typeName.c_str())) {
+    CDCC_TRY(checkKind(*t, kind_)); /* one of no type is taken, as restoreNode takes it */
+  }
   if (isGroupType(state.typeName) && !state.group.isNull()) {
     CDCC_TRY(checkRecursion(state.group));
+    if (const Library *lib = lib_.get()) {
+      CDCC_TRY(checkGroupKind(*lib, state.group, kind_));
+    }
   }
   return restoreNode(state);
 }
@@ -512,6 +546,7 @@ Status GraphDef::setGroup(NodeId id, BlockId def)
     if (!(block->type() == TypeId::of(kGraphDefType))) {
       return makeError(StatusCode::TypeMismatch, "setGroup: the block isn't a graph");
     }
+    CDCC_TRY(checkGroupKind(*lib, def, kind_));
     CDCC_TRY(checkRecursion(def));
   }
   if (lib) {

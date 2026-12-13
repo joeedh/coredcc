@@ -223,6 +223,7 @@ void Evaluator::markStale(const Vertex &v)
 Result<SocketHandle> Evaluator::prepare(const SocketPath &socket)
 {
   CDCC_TRY(rt_.busyIfEvaluating("GraphInstance::prepare"));
+  CDCC_TRY(checkKind());
   uint32_t at = uint32_t(prepared_.size());
   if (freePrepared_.size() > 0) {
     at = freePrepared_.pop_back();

@@ -192,7 +192,12 @@ public:
    * - a graph is evaluating, or the Library is sweeping (Busy);
    * - a sticky error is pending (FailedPrecondition);
    * - the def isn't there (NotFound);
+   * - the def is of a compiled kind, or of a kind that isn't registered (graph/kind.h:
+   *   FailedPrecondition, "a graph of kind 'forge.shader' is compiled, not evaluated");
    * - the instance would need more than maxFrames groups (OutOfRange).
+   *
+   * A node of a compiled type, and a group whose def is of a compiled kind, which paths
+   * that check no kinds can put in an evaluated def, fail with FailedPrecondition.
    */
   Status evaluate(std::span<const SocketPath> sockets,
                   litestl::util::Vector<Status> &results);
@@ -222,7 +227,9 @@ public:
    * above, and a socket may be prepared more than once. */
 
   /** A handle for a socket, there or not, until `release`. A socket that is gone is
-   * NotFound until it is back. Busy while a graph evaluates, as `release`. */
+   * NotFound until it is back. Busy while a graph evaluates, as `release`.
+   * FailedPrecondition for a graph of a compiled kind, or of one that isn't registered
+   * (graph/kind.h), as `evaluate` is: neither can be evaluated. */
   Result<SocketHandle> prepare(const SocketPath &socket);
   Status release(SocketHandle socket);
   /** Evaluates sockets, and gives the positions in `sockets` of those whose changedAt

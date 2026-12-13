@@ -371,7 +371,12 @@ public:
   /** Links a group node may have that use interior keys. */
   static constexpr int kMaxInteriorLinks = 8192;
 
-  explicit GraphDef(Runtime *rt, Library *lib = nullptr, BlockId self = {});
+  /** `kind` (graph/kind.h) is the def's for good. It isn't checked: a def read from a
+   * file keeps a kind that isn't registered. */
+  explicit GraphDef(Runtime *rt,
+                    Library *lib = nullptr,
+                    BlockId self = {},
+                    std::string_view kind = {});
   ~GraphDef();
   GraphDef(const GraphDef &) = delete;
   GraphDef &operator=(const GraphDef &) = delete;
@@ -389,6 +394,12 @@ public:
   BlockId self() const
   {
     return self_;
+  }
+  /** Its kind: empty for the evaluated kind. It takes nodes of that kind only, besides
+   * `graph.input`, `graph.output` and `graph.group` (NodeType::belongsTo). */
+  const litestl::util::string &kind() const
+  {
+    return kind_;
   }
   /** Unique per GraphDef object. */
   uint64_t serial() const
@@ -667,6 +678,7 @@ private:
   Runtime &rt_;
   LibraryRef lib_;
   BlockId self_;
+  litestl::util::string kind_;
   uint64_t serial_;
   uint64_t structureVersion_;
   uint64_t contentVersion_;

@@ -6,6 +6,7 @@
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/history_block.h"
 #include "coredcc/drive/driver_list.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/graph/provider.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/scene/commands.h"
@@ -166,6 +167,16 @@ struct AddGraph {
     CDCC_TRY(lib.status());
     Result<BlockHandle> g = graphInput(ctx);
     CDCC_TRY(g.status());
+    if (const GraphDef *def = graphDefOf(**lib, *g); def->kind().size() > 0) {
+      return Status::error(StatusCode::InvalidArgument,
+                           ("graph: " +
+                            std::string(ctx.runtime()
+                                            .ext<GraphKindRegistry>()
+                                            .notEvaluated(def->kind().c_str())
+                                            .message()) +
+                            "; only an evaluated graph drives")
+                               .c_str());
+    }
     if (listsNaming(**lib, (*lib)->get(*g)->id()).size() > 0) {
       return Status::error(StatusCode::AlreadyExists,
                            "graph: a list of drivers names it");

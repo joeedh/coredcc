@@ -26,6 +26,7 @@ struct Fields {
   BlockWriter out;
   explicit Fields(Library &l) : lib(&l), out(l)
   {
+    b().str(""); /* the evaluated kind, which payload version 2 puts first */
   }
   BytesWriter &b()
   {

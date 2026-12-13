@@ -229,6 +229,7 @@ coredcc_test(test_graph_index SOURCES graph/test_graph_index.cc DEPS coredcc_gra
 coredcc_test(test_graph_kernels SOURCES graph/test_graph_kernels.cc DEPS coredcc_graph)
 coredcc_test(test_graph_growth SERIAL SOURCES graph/test_graph_growth.cc DEPS coredcc_graph)
 coredcc_test(test_graph_random SOURCES graph/test_graph_random.cc DEPS coredcc_graph)
+coredcc_test(test_graph_kinds SOURCES graph/test_graph_kinds.cc DEPS coredcc_drive)
 coredcc_test(test_bind_meta SOURCES bind/test_bind_meta.cc DEPS coredcc_bind)
 coredcc_test(test_bind_facades SOURCES bind/test_bind_facades.cc DEPS coredcc_bind)
 coredcc_test(test_bind_kept_pointers SOURCES bind/test_bind_kept_pointers.cc DEPS coredcc_bind)

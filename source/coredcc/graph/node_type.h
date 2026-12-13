@@ -169,6 +169,10 @@ struct NodeType {
   NodeRole role = NodeRole::Kernel;
   NodeTypeFlags flags = NodeTypeFlags::None;
   uint32_t version = 1;
+  /** Its kind (graph/kind.h): empty for the evaluated kind. A type of a compiled kind has
+   * no kernel. `graph.input`, `graph.output` and `graph.group` have the empty kind, and
+   * belong to every kind all the same: see belongsTo. */
+  litestl::util::string kind;
   /** Empty for roles other than Kernel, whose sockets come from interfaces. */
   litestl::util::Vector<NodeInputDef> inputs;
   litestl::util::Vector<NodeOutputDef> outputs;
@@ -187,6 +191,9 @@ struct NodeType {
   int inputIndex(std::string_view inputName) const;
   int outputIndex(std::string_view outputName) const;
   int paramIndex(std::string_view paramName) const;
+  /** Whether a def of `defKind` may have nodes of this type: its kind is that one, or it
+   * is `graph.input`, `graph.output` or `graph.group`. */
+  bool belongsTo(std::string_view defKind) const;
   /** The def of input `i`'s literal, or null for a payload. */
   const PropertyDef *literal(int i) const
   {
@@ -219,6 +226,9 @@ public:
    * or param that has another name or meaning now. Nodes keep the version they were made
    * with (GraphNode::typeVersion), in files too. */
   NodeTypeDef &version(uint32_t v);
+  /** The type's kind (graph/kind.h), which must be registered; the evaluated kind unless
+   * set. A type of a compiled kind has no kernel, and may have no outputs. */
+  NodeTypeDef &kind(std::string_view kind);
   NodeTypeDef &input(PropertyDef def);
   NodeTypeDef &payloadInput(std::string_view name,
                             std::string_view socketType,
@@ -236,13 +246,18 @@ public:
   {
     return name_;
   }
+  /** What `kind` set; empty for the evaluated kind. */
+  const litestl::util::string &kindName() const
+  {
+    return kind_;
+  }
   /** What was given to `input` or `param` under that name, to change it; null if none
    * was. */
   PropertyDef *inputDef(std::string_view name);
   PropertyDef *paramDef(std::string_view name);
   /** Sets the uiName of a socket; false if there is none of that name. */
   bool setSocketUiName(bool output, std::string_view name, std::string_view uiName);
-  /** A copy without the kernel. */
+  /** A copy without the kernel, of the same kind. */
   NodeTypeDef copy() const;
   /** Bound without members: scripts use bind/'s facades. */
   static const litestl::binding::types::Struct<NodeTypeDef> *defineBindings();
@@ -266,6 +281,7 @@ private:
   litestl::util::string uiName_;
   NodeTypeFlags flags_ = NodeTypeFlags::None;
   uint32_t version_ = 1;
+  litestl::util::string kind_;
   litestl::util::Vector<Input> inputs_;
   litestl::util::Vector<Output> outputs_;
   litestl::util::Vector<PropertyDef> literalDefs_;
@@ -305,16 +321,18 @@ public:
    * Registers a type. Everything is checked before anything changes: names are unique
    * identifiers other than `length` and `active`, defs are valid, socket types exist, a
    * Pointer param names its target struct, there are no Collection params, no dynamic
-   * defs and no Optional inputs, the version isn't 0, and there is a kernel and an
-   * output.
+   * defs and no Optional inputs, the version isn't 0, and the kind is registered. A type
+   * of the evaluated kind has a kernel and an output; one of a compiled kind has no
+   * kernel (one given is InvalidArgument), and may have no outputs.
    */
   Result<const NodeType *> add(NodeTypeDef def);
   /**
    * Replaces the kernel of a registered type by that of `def`, for code that is reloaded.
    * All nodes of the type run again when they are needed. FailedPrecondition unless the
    * rest says the same as the type: the names, types and order of sockets and params, the
-   * items of enums, and the version. Texts, ranges and defaults aren't compared, and stay
-   * the type's.
+   * items of enums, the version and the kind. Texts, ranges and defaults aren't compared,
+   * and stay the type's. A type of a compiled kind has no kernel to replace
+   * (FailedPrecondition).
    */
   Status replaceKernel(NodeTypeDef def);
   /** What replaceKernel would say of `def`, but for its kernel. */

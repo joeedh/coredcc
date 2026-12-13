@@ -17,6 +17,7 @@ coredcc_library(coredcc_graph
     incremental.cc
     instance.cc
     interior.cc
+    kind.cc
     node_type.cc
     ops.cc
     payload.cc

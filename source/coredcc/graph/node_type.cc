@@ -8,6 +8,7 @@
 #include "coredcc/graph/builtin_nodes.h"
 #include "coredcc/graph/def.h"
 #include "coredcc/graph/foreach.h"
+#include "coredcc/graph/kind.h"
 
 #include "litestl/util/alloc.h"
 
@@ -72,6 +73,12 @@ int NodeType::outputIndex(std::string_view outputName) const
   return indexOfName(outputs, outputName);
 }
 
+bool NodeType::belongsTo(std::string_view defKind) const
+{
+  return role == NodeRole::Input || role == NodeRole::Output || role == NodeRole::Group ||
+         defKind == kind.c_str();
+}
+
 int NodeType::paramIndex(std::string_view paramName) const
 {
   for (int i = 0; i < int(params.size()); i++) {
@@ -104,6 +111,12 @@ NodeTypeDef &NodeTypeDef::flags(NodeTypeFlags f)
 NodeTypeDef &NodeTypeDef::version(uint32_t v)
 {
   version_ = v;
+  return *this;
+}
+
+NodeTypeDef &NodeTypeDef::kind(std::string_view kind)
+{
+  kind_ = lsString(kind);
   return *this;
 }
 
@@ -200,6 +213,7 @@ NodeTypeRegistry::NodeTypeRegistry(Runtime *rt) : rt_(*rt)
 {
   const bool ok = rt_.ext<SocketTypeRegistry>().addPayloadType<Elements>().ok();
   CDCC_CHECK(ok, "registering the elements payload");
+  rt_.ext<GraphKindRegistry>(); /* validate reads it */
   detail::addGraphStructs(rt_);
   struct Special {
     const char *name, *uiName;
@@ -244,6 +258,7 @@ NodeTypeDef NodeTypeDef::copy() const
   d.uiName_ = uiName_;
   d.flags_ = flags_;
   d.version_ = version_;
+  d.kind_ = kind_;
   d.inputs_ = inputs_;
   d.outputs_ = outputs_;
   d.literalDefs_ = literalDefs_;
@@ -281,8 +296,13 @@ Result<const NodeType *> NodeTypeRegistry::store(NodeType *type)
 Result<const NodeType *> NodeTypeRegistry::add(NodeTypeDef def)
 {
   CDCC_TRY(rt_.busyIfEvaluating("adding a node type"));
-  if (!def.kernel_) {
-    return invalid(std::string("node type '") + def.name_.c_str() + "' has no kernel");
+  const std::string where = std::string("node type '") + def.name_.c_str() + "'";
+  if (def.kind_.size() == 0 && !def.kernel_) {
+    return invalid(where + " has no kernel");
+  }
+  if (def.kind_.size() > 0 && def.kernel_) {
+    return invalid(where + " is of the compiled kind '" + def.kind_.c_str() +
+                   "', and has a kernel: a type of a compiled kind has none");
   }
   Result<NodeType *> type = build(def);
   if (!type.ok()) {
@@ -322,13 +342,21 @@ Status NodeTypeRegistry::checkReplace(const NodeTypeDef &def) const
   if (!old) {
     return unknown(def.name_.c_str());
   }
+  if (old->kind.size() > 0) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         (std::string("node type '") + def.name_.c_str() +
+                          "' is of the compiled kind '" + old->kind.c_str() +
+                          "': it has no kernel to replace")
+                             .c_str());
+  }
   Result<NodeType *> made = build(def, true);
   if (!made.ok()) {
     return made.status();
   }
   const NodeType &type = **made;
-  bool same = old->role == NodeRole::Kernel && old->version == type.version &&
-              old->flags == type.flags && old->inputs.size() == type.inputs.size() &&
+  bool same = old->role == NodeRole::Kernel && old->kind == type.kind &&
+              old->version == type.version && old->flags == type.flags &&
+              old->inputs.size() == type.inputs.size() &&
               old->outputs.size() == type.outputs.size() &&
               old->params.size() == type.params.size();
   for (int i = 0; same && i < int(type.inputs.size()); i++) {
@@ -396,7 +424,13 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
   if (!replaces) {
     CDCC_TRY(detail::checkNodeStructs(rt_, def.name_.c_str()));
   }
-  if (def.outputs_.size() == 0) {
+  if (const GraphKindRegistry &kinds = rt_.ext<GraphKindRegistry>();
+      !kinds.has(def.kind_.c_str()))
+  {
+    return kinds.unknown(def.kind_.c_str());
+  }
+  /* Nothing would run an evaluated type without outputs; a compiled one is the host's. */
+  if (def.outputs_.size() == 0 && def.kind_.size() == 0) {
     return invalid(where + " has no outputs");
   }
   if (def.version_ == 0) {
@@ -415,6 +449,7 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
   t->uiName = def.uiName_;
   t->flags = def.flags_;
   t->version = def.version_;
+  t->kind = def.kind_;
 
   for (const NodeTypeDef::Input &in : def.inputs_) {
     CDCC_TRY(checkMemberName(where, in.name.c_str()));
@@ -533,7 +568,10 @@ Status NodeTypeRegistry::unknown(std::string_view name) const
 Status NodeTypeRegistry::validate() const
 {
   for (const NodeType *t : types_) {
-    if (find(t->name.c_str()) != t || bool(t->kernel) != (t->role == NodeRole::Kernel)) {
+    const bool evaluated = t->role == NodeRole::Kernel && t->kind.size() == 0;
+    if (find(t->name.c_str()) != t || bool(t->kernel) != evaluated ||
+        !rt_.findExt<GraphKindRegistry>()->has(t->kind.c_str()))
+    {
       return Status::error(StatusCode::Internal,
                            (std::string("node type '") + t->name.c_str() +
                             "' isn't registered consistently")

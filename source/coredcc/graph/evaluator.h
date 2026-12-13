@@ -189,6 +189,8 @@ private:
 
   /** The def, if it is this Runtime's and Library's. */
   GraphDef *findDef(Status &status) const;
+  /** FailedPrecondition if findDef's def is of a kind that isn't evaluated. */
+  Status checkKind() const;
   Status prepareRoot();
   /** Drops the frames made in this call, which went over the budget. */
   void dropNewFrames();

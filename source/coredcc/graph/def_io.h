@@ -9,14 +9,17 @@
 
 namespace coredcc {
 
-/** The payload version writeGraphDef writes. */
-inline constexpr uint32_t kGraphDefPayload = 1;
+/** The payload version writeGraphDef writes. 2 put the def's kind first; a payload of
+ * version 1 is read as the evaluated kind. */
+inline constexpr uint32_t kGraphDefPayload = 2;
 
 /**
- * Writes nodes, links and the interface, with their ids. Versions aren't written.
+ * Writes the kind (graph/kind.h), then nodes, links and the interface, with their ids.
+ * Versions aren't written.
  *
  * Nodes also have their sockets as they are now, and values their types, so a build that
- * doesn't know a node's type reads and writes it without loss.
+ * doesn't know a node's type reads and writes it without loss. So is a kind it doesn't
+ * know kept by name.
  */
 void writeGraphDef(const GraphDef &def, BlockWriter &out);
 
@@ -27,6 +30,8 @@ void writeGraphDef(const GraphDef &def, BlockWriter &out);
  * between nodes that are there, at most one `graph.output`, unique names. Cycles and
  * recursions aren't: the evaluator reports them. A value of a type this build doesn't
  * know is Unsupported, and a type name with the id of another name is InvalidArgument.
+ * Kinds aren't either: a kind that isn't registered is kept, and nodes of another kind
+ * than the def's are read.
  */
 GraphDef *readGraphDef(BlockReader &in, BlockId self);
 
@@ -36,7 +41,8 @@ GraphDef *readGraphDef(BlockReader &in, BlockId self);
  * and its block; GraphNode, GraphLink and GraphSocketAddress pointers don't survive, and
  * neither do its topology, reach and diagnostics. Every version moves, and the block's
  * owner is notified with a structural epoch bump, as after a structural edit. Busy while
- * a graph evaluates. On an error nothing has changed.
+ * a graph evaluates. A payload of another kind than `def`'s is FailedPrecondition: a
+ * def's kind doesn't change. On an error nothing has changed.
  */
 Status assignGraphDef(GraphDef &def, BlockReader &in);
 

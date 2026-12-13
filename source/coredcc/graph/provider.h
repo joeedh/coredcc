@@ -17,8 +17,10 @@ inline constexpr const char *kGraphDefType = "coredcc.GraphDef";
 /** Registers the block type and its provider. Idempotent. */
 Status registerGraphBlocks(Runtime &rt);
 
-/** A new graph block, with an empty GraphDef. */
-Result<BlockHandle> newGraph(Library &lib, std::string_view name);
+/** A new graph block, with an empty GraphDef of `kind` (graph/kind.h): the evaluated kind
+ * unless given. NotFound, with suggestions, for a kind that isn't registered. */
+Result<BlockHandle>
+newGraph(Library &lib, std::string_view name, std::string_view kind = {});
 
 /** The GraphDef of a graph block; null for another type, or while it isn't Live. */
 GraphDef *graphDefOf(const Library &lib, BlockHandle h);
