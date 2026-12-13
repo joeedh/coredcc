@@ -24,6 +24,9 @@ struct SocketType {
   /** Its hash, under which files and other types find it. */
   TypeId id;
   GraphValue::Type valueType = GraphValue::Type::None;
+  /** What its values mean, where two types share a value type: Color for `color`, which
+   * is a Vec3 as `vec3` is. None for the rest. */
+  PropSubtype subtype = PropSubtype::None;
   /** The payload type, for valueType Payload. */
   TypeId payload;
   /** An unlinked socket's value when nothing else gives one: zero, the identity, "", or
@@ -37,21 +40,46 @@ struct SocketType {
   {
     return valueType != GraphValue::Type::Payload;
   }
-  /** The PropertyDef of a literal of this type. hasLiteral() only. */
+  /** The PropertyDef of a literal of this type, with its subtype. hasLiteral() only. */
   PropertyDef literalDef(std::string_view apiName) const;
 };
 
 /** Converts `in`, a value of the source type, to the target type. */
 using SocketConvertFn = Status (*)(const GraphValue &in, GraphValue &out);
 
+/** What a `color` is worth as a number: r R + g G + b B. */
+struct LuminanceWeights {
+  double r = 0.2126;
+  double g = 0.7152;
+  double b = 0.0722;
+  bool operator==(const LuminanceWeights &) const = default;
+};
+
 /**
- * Socket types and conversions. A Runtime extension, created with the types `bool`,
- * `int`, `float`, `vec2`, `vec3`, `vec4`, `mat4`, `quat` and `string`, and conversions
- * between bool, int and float in every direction, and from float to the vectors. Float to
- * int truncates and saturates, and NaN becomes 0.
+ * Socket types and conversions. A Runtime extension.
  *
- * What is registered can't be replaced or removed. Registering is Busy while a graph
- * evaluates.
+ * **The types** it is created with: `bool`, `int`, `float`, `vec2`, `vec3`, `vec4`,
+ * `mat4`, `quat` and `string`, one per GraphValue::Type, and then `color`: linear RGB in
+ * the host's working color space, a Vec3 with subtype Color. builtin() and typeOf() of a
+ * Vec3 answer `vec3`. A host adds payload types; it can't add a type with a literal.
+ *
+ * **The conversions** it is created with, one table for every graph: bool, int, float,
+ * vec2, vec3, vec4 and color each convert to every other of them (42 pairs), and nothing
+ * converts to or from mat4, quat, string or a payload unless a host adds it.
+ * - bool, int and float: false is 0 and true 1; to bool is `!= 0`; to int truncates
+ *   toward zero and saturates, and NaN becomes 0.
+ * - a number to a vector or color: the number (as a float) in every component.
+ * - a vector to float: the mean of its components. A color to float: its luminance,
+ *   by luminanceWeights().
+ * - a vector or color to int: that float, then as float to int.
+ * - a vector or color to bool: whether any component is `!= 0`. NaN is `!= 0`, so a NaN
+ *   anywhere gives true, as a NaN float does.
+ * - vec2, vec3 and vec4 to each other: components dropped from the end, or zeros added.
+ *   vec3 and color: component by component. vec2 and vec4 to and from color: by way of
+ *   vec3, so a color to vec4 has w = 0 and a vec4's w is dropped.
+ *
+ * What is registered can't be replaced or removed. Registering, and setting the weights,
+ * are Busy while a graph evaluates.
  */
 class SocketTypeRegistry {
 public:
@@ -68,8 +96,24 @@ public:
   {
     return addPayload(PayloadTraits<T>::name, litestl::binding::types::typeKeyOf<T>());
   }
-  /** Adds a conversion between two registered types. AlreadyExists if there is one. */
+  /** Adds a conversion between two registered types. AlreadyExists if there is one, which
+   * every pair of the built-in table has. */
   Status addConversion(std::string_view from, std::string_view to, SocketConvertFn fn);
+
+  /** Sets the weights of a color's luminance. The default is linear Rec. 709's (the sRGB
+   * primaries); a host that works in another color space sets its own at startup: they
+   * aren't saved in any file. Busy while a graph evaluates; InvalidArgument if one isn't
+   * finite. Setting the weights there are moves nothing. A change moves stamp(), and
+   * graphs evaluated before convert again. */
+  Status setLuminanceWeights(double r, double g, double b);
+  LuminanceWeights luminanceWeights() const
+  {
+    return weights_;
+  }
+  /** Moves when what the conversion from `from` to `to` gives may have changed: for those
+   * from `color` to a number, when the weights do. 0 for the rest, whose results never
+   * change. */
+  uint64_t conversionStamp(const SocketType &from, const SocketType &to) const;
 
   /** The type, or null. */
   const SocketType *find(std::string_view name) const;
@@ -78,8 +122,18 @@ public:
   /** The built-in type of a value type; null for None and Payload. */
   const SocketType *builtin(GraphValue::Type type) const;
   /** The type of a value; null for None, a null payload and a payload that isn't
-   * registered. */
+   * registered. A Vec3 is a `vec3`, never a `color`. */
   const SocketType *typeOf(const GraphValue &v) const;
+  /** The type of a socket whose literal is `def`: `color` for a Vec3 with subtype Color,
+   * else builtin() of its kind's value type. Null for a kind sockets can't carry. */
+  const SocketType *literalType(const PropertyDef &def) const;
+  /** Calls fn(const SocketType &) for every type, in the order they were registered. */
+  template <class Fn> void forEachType(Fn &&fn) const
+  {
+    for (const Entry *e : types_) {
+      fn(e->type);
+    }
+  }
 
   /** Whether a socket of `from` can feed one of `to`: the same type, or a conversion. */
   bool canConvert(const SocketType &from, const SocketType &to) const;
@@ -112,15 +166,25 @@ private:
     bool operator==(const PairKey &b) const = default;
   };
 
+  struct Conversion {
+    SocketConvertFn fn = nullptr;
+    /** The registry applies it to the luminance of `in`, a color. */
+    bool luminance = false;
+  };
+
   Result<const SocketType *> addPayload(const char *name, const void *typeKey);
   Result<Entry *> addEntry(SocketType type);
   Entry *entry(std::string_view name) const;
+  void addBuiltinConversions();
 
   Runtime &rt_;
   uint64_t stamp_ = 0;
   litestl::util::Vector<Entry *> types_;
   litestl::util::Map<uint64_t, Entry *> byId_;
-  litestl::util::Map<PairKey, SocketConvertFn> conversions_;
+  litestl::util::Map<PairKey, Conversion> conversions_;
+  LuminanceWeights weights_;
+  /** The stamp of the last change of the weights, or 0. */
+  uint64_t weightsStamp_ = 0;
 };
 
 } // namespace coredcc

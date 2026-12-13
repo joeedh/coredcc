@@ -474,7 +474,7 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
         return invalid(where + ": input '" + in.name.c_str() +
                        "' is dynamic or Optional, which inputs can't be");
       }
-      out.type = sockets.builtin(graphTypeFor(p.kind()));
+      out.type = sockets.literalType(p);
       if (!out.type) {
         return invalid(where + ": input '" + in.name.c_str() +
                        "' has a kind sockets can't carry");

@@ -57,8 +57,10 @@ struct Origin {
 class TypeChains {
 public:
   static constexpr int kEmpty = -1;
-  /** `chain` with `type` after it. */
-  int extend(int chain, const SocketType *type);
+  /** `chain` with `type` after it. `stamp` is the conversion's into it
+   * (SocketTypeRegistry::conversionStamp): a chain through a conversion whose result
+   * changed is another chain, so what it fed runs again. */
+  int extend(int chain, const SocketType *type, uint64_t stamp = 0);
   /** What they take, about. */
   size_t bytes() const
   {
@@ -69,9 +71,11 @@ private:
   struct Key {
     int chain = 0;
     const SocketType *type = nullptr;
+    uint64_t stamp = 0;
     uint64_t computeHash() const
     {
-      return uint64_t(uintptr_t(type)) * 0x9E3779B97F4A7C15ull + uint64_t(chain + 1);
+      return (uint64_t(uintptr_t(type)) * 0x9E3779B97F4A7C15ull + uint64_t(chain + 1)) ^
+             stamp;
     }
     bool operator==(const Key &) const = default;
   };

@@ -293,7 +293,7 @@ void testSocketTypes()
   const SocketType &mat4 = *reg.find("mat4");
   const SocketType &vec3 = *reg.find("vec3");
   const SocketType &text = *reg.find("string");
-  test_assert(!reg.canConvert(mat4, vec3) && !reg.canConvert(vec3, *reg.find("float")));
+  test_assert(!reg.canConvert(mat4, vec3) && !reg.canConvert(vec3, *reg.find("quat")));
   test_assert(reg.canConvert(mat4, mat4) &&
               reg.canConvert(*reg.find("bool"), *reg.find("int")));
   test_assert(reg.convert(mat4, vec3, GraphValue::identityMat4(), out).code() ==
@@ -329,10 +329,10 @@ void testSocketTypes()
 
   {
     EvaluationScope scope(rt);
-    test_assert(reg.addConversion("int", "vec2", liar).code() == StatusCode::Busy);
+    test_assert(reg.addConversion("int", "mat4", liar).code() == StatusCode::Busy);
     test_assert(reg.addPayloadType<Mesh>().status().code() == StatusCode::Busy);
   }
-  test_assert(!reg.canConvert(*reg.find("int"), *reg.find("vec2")));
+  test_assert(!reg.canConvert(*reg.find("int"), *reg.find("mat4")));
   test_assert(rt.validateAll().ok());
 }
 

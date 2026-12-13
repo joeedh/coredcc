@@ -801,8 +801,10 @@ void Evaluator::computeInput(Frame &f, int input)
   }
 
   /* To this socket's type. */
+  const SocketTypeRegistry &types = rt_.ext<SocketTypeRegistry>();
   if (type != in.type) {
-    s.origin.chain = chains_.extend(s.origin.chain, in.type);
+    s.origin.chain =
+        chains_.extend(s.origin.chain, in.type, types.conversionStamp(*type, *in.type));
   }
   if (type == in.type && value) {
     s.value = value;
@@ -812,8 +814,7 @@ void Evaluator::computeInput(Frame &f, int input)
     keep(s.origin, std::move(constant.value));
   } else {
     GraphValue out;
-    Status status = rt_.ext<SocketTypeRegistry>().convert(
-        *type, *in.type, value ? *value : constant.value, out);
+    Status status = types.convert(*type, *in.type, value ? *value : constant.value, out);
     if (!status.ok()) {
       return fail(std::move(status));
     }

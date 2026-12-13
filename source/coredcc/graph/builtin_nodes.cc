@@ -101,8 +101,16 @@ Status mat4Multiply(NodeExecContext &ctx)
 void detail::addValueNodes(Runtime &rt, NodeTypeRegistry &reg)
 {
   const SocketTypeRegistry &sockets = rt.ext<SocketTypeRegistry>();
-  for (const char *type :
-       {"bool", "int", "float", "vec2", "vec3", "vec4", "mat4", "quat", "string"})
+  for (const char *type : {"bool",
+                           "int",
+                           "float",
+                           "vec2",
+                           "vec3",
+                           "vec4",
+                           "mat4",
+                           "quat",
+                           "string",
+                           "color"})
   {
     const std::string name = std::string("value.") + type;
     NodeTypeDef def(name);

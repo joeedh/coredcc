@@ -4,9 +4,9 @@
 
 namespace coredcc::graph {
 
-int TypeChains::extend(int chain, const SocketType *type)
+int TypeChains::extend(int chain, const SocketType *type, uint64_t stamp)
 {
-  const Key key{chain, type};
+  const Key key{chain, type, stamp};
   if (const int *id = ids_.lookup_ptr(key)) {
     return *id;
   }

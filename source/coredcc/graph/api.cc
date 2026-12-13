@@ -648,11 +648,11 @@ void detail::addGraphStructs(Runtime &rt)
             reg.add(interfaceStruct()).ok();
   CDCC_CHECK(ok, "registering the graph structs");
   const SocketTypeRegistry &types = rt.ext<SocketTypeRegistry>();
-  for (int t = 0; t < int(GraphValue::Type::Payload); t++) {
-    if (const SocketType *type = types.builtin(GraphValue::Type(t))) {
-      addSocketStructs(reg, *type);
+  types.forEachType([&reg](const SocketType &type) {
+    if (type.hasLiteral()) { /* payloads have the parent structs alone */
+      addSocketStructs(reg, type);
     }
-  }
+  });
 }
 
 Status detail::checkNodeStructs(Runtime &rt, std::string_view type)

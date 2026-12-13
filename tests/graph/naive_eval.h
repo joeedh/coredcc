@@ -91,6 +91,14 @@ struct Environment {
       conversions;
   /* Socket types, with their defaults. */
   std::map<std::string, Value> types;
+  /* The luminance weights, and how many times they changed: a conversion from a color to
+   * a number is another one after each change. */
+  double luminance[3] = {0.2126, 0.7152, 0.0722};
+  int luminanceChanges = 0;
+  /* How many values each pair converted, and how many of those from a color to a number
+   * after a change of the weights: so a test can tell that it met them. */
+  mutable std::map<std::pair<std::string, std::string>, int> converted;
+  mutable int reweighed = 0;
   std::map<BlockId, int> notified;
 };
 
@@ -568,10 +576,26 @@ private:
   {
     return v.type == type;
   }
+  /* A color is a Vec3 as a vec3 is: either socket type holds a value of the other. */
+  static Value as(Value v, const std::string &type)
+  {
+    const auto three = [](const std::string &t) { return t == "vec3" || t == "color"; };
+    if (three(v.type) && three(type)) {
+      v.type = type;
+    }
+    return v;
+  }
   static Value fromProp(const PropValue &p)
   {
     Value v;
     switch (p.type()) {
+    case PropValue::Type::Vec2:
+      v = Value{"vec2", {p.component(0), p.component(1)}, ""};
+      break;
+    case PropValue::Type::Vec4:
+      v = Value{
+          "vec4", {p.component(0), p.component(1), p.component(2), p.component(3)}, ""};
+      break;
     case PropValue::Type::Bool:
       v = Value{"bool", {p.asBool() ? 1.0 : 0.0}, ""};
       break;
@@ -604,8 +628,8 @@ private:
       const InterfaceSocket &s =
           frames_[0].def->interfaceSockets(SocketSide::Input)[feed.interfaceIndex];
       auto it = external_.find(s.id);
-      if (it != external_.end() && it->second.first.type == feed.type) {
-        o.value = it->second.first;
+      if (it != external_.end() && as(it->second.first, feed.type).type == feed.type) {
+        o.value = as(it->second.first, feed.type);
         o.source.text =
             "external " + std::to_string(s.id) + " v" + std::to_string(it->second.second);
         return o;
@@ -619,7 +643,7 @@ private:
                         const GraphDef &def,
                         Outcome &o) const
   {
-    const Value v = fromProp(s.defaultValue);
+    const Value v = as(fromProp(s.defaultValue), type);
     if (v.type == type) {
       o.value = v;
       o.source.text = "default of " + std::to_string(def.serial()) + " #" +
@@ -635,8 +659,8 @@ private:
     o.source.text = "type default " + type;
     o.source.chain = type;
     for (const NodeValue &l : n.literals()) {
-      if (v.key == l.name.c_str() && !l.off && fromProp(l.value).type == type) {
-        o.value = fromProp(l.value);
+      if (v.key == l.name.c_str() && !l.off && as(fromProp(l.value), type).type == type) {
+        o.value = as(fromProp(l.value), type);
         o.source.text = "literal " + pathText(v.frame) + std::to_string(v.node) + "." +
                         v.key + " v" + std::to_string(l.version);
         return o;
@@ -646,7 +670,7 @@ private:
       const NodeType *t = env_.rt->ext<NodeTypeRegistry>().find(typeName(n));
       const int i = indexOf(sockets(def, n, SocketSide::Input), v.key);
       if (t->literal(i)) {
-        o.value = fromProp(t->literal(i)->defaultValue());
+        o.value = as(fromProp(t->literal(i)->defaultValue()), type);
       }
       o.source.text = "default of " + typeName(n) + "." + v.key;
     } else if (typeName(n) == "graph.group") {
@@ -726,6 +750,11 @@ private:
       } else {
         o.value = out;
         o.source.chain += ">" + type;
+        env_.converted[{feed.type, type}]++;
+        if (feed.type == "color" && (type == "float" || type == "int")) {
+          o.source.chain += "@" + std::to_string(env_.luminanceChanges);
+          env_.reweighed += env_.luminanceChanges > 0;
+        }
       }
     }
     return inputs_[v] = o;

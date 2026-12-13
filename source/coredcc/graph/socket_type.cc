@@ -32,7 +32,7 @@ PropertyDef SocketType::literalDef(std::string_view apiName) const
   case Type::Vec2:
     return PropertyDef::vecProp(apiName, 2);
   case Type::Vec3:
-    return PropertyDef::vecProp(apiName, 3);
+    return PropertyDef::vecProp(apiName, 3).subtype(subtype);
   case Type::Vec4:
     return PropertyDef::vecProp(apiName, 4);
   case Type::Mat4:
@@ -48,6 +48,11 @@ PropertyDef SocketType::literalDef(std::string_view apiName) const
 
 namespace {
 
+bool isNumber(Type t)
+{
+  return t == Type::Bool || t == Type::Int || t == Type::Float;
+}
+
 double asNumber(const GraphValue &v)
 {
   if (v.type() == Type::Bool) {
@@ -56,40 +61,103 @@ double asNumber(const GraphValue &v)
   return v.type() == Type::Int ? double(v.asInt()) : v.asFloat();
 }
 
-Status toBool(const GraphValue &in, GraphValue &out)
+/* A number as it is; a vector by the mean of its components. */
+double asFloat(const GraphValue &v)
 {
-  out = GraphValue::ofBool(asNumber(in) != 0.0);
-  return Status();
-}
-
-Status toInt(const GraphValue &in, GraphValue &out)
-{
-  const double x = asNumber(in);
-  constexpr double k63 = 9223372036854775808.0;
-  int64_t i = 0;
-  if (x >= k63) {
-    i = INT64_MAX;
-  } else if (x < -k63) {
-    i = INT64_MIN;
-  } else if (!std::isnan(x)) {
-    i = int64_t(x);
+  if (isNumber(v.type())) {
+    return asNumber(v);
   }
-  out = GraphValue::ofInt(i);
+  const int n = v.componentCount();
+  double sum = 0;
+  for (int i = 0; i < n; i++) {
+    sum += v.components()[i];
+  }
+  return sum / double(n);
+}
+
+int64_t toInt64(double x)
+{
+  constexpr double k63 = 9223372036854775808.0;
+  if (x >= k63) {
+    return INT64_MAX;
+  }
+  if (x < -k63) {
+    return INT64_MIN;
+  }
+  return std::isnan(x) ? 0 : int64_t(x);
+}
+
+/* `in` is a bool, int, float, vec2, vec3 (or color) or vec4. A color to a number is the
+ * registry's: it gives this the luminance, as a float. */
+template <Type To> Status convertTo(const GraphValue &in, GraphValue &out)
+{
+  if constexpr (To == Type::Bool) {
+    bool any = false;
+    if (isNumber(in.type())) {
+      any = asNumber(in) != 0.0;
+    }
+    for (int i = 0; !isNumber(in.type()) && i < in.componentCount(); i++) {
+      any = any || in.components()[i] != 0.0;
+    }
+    out = GraphValue::ofBool(any);
+  } else if constexpr (To == Type::Int) {
+    out = GraphValue::ofInt(toInt64(asFloat(in)));
+  } else if constexpr (To == Type::Float) {
+    out = GraphValue::ofFloat(asFloat(in));
+  } else {
+    double c[4] = {0, 0, 0, 0};
+    const int n = graphComponentCount(To);
+    if (isNumber(in.type())) {
+      c[0] = c[1] = c[2] = c[3] = asNumber(in);
+    }
+    for (int i = 0; !isNumber(in.type()) && i < n && i < in.componentCount(); i++) {
+      c[i] = in.components()[i];
+    }
+    out = GraphValue::ofComponents(To, c);
+  }
   return Status();
 }
 
-Status toFloat(const GraphValue &in, GraphValue &out)
+/* The table's types, with the value type each converts as. */
+struct TableType {
+  const char *name;
+  Type type;
+};
+constexpr TableType kTable[] = {{"bool", Type::Bool},
+                                {"int", Type::Int},
+                                {"float", Type::Float},
+                                {"vec2", Type::Vec2},
+                                {"vec3", Type::Vec3},
+                                {"vec4", Type::Vec4},
+                                {"color", Type::Vec3}};
+
+SocketConvertFn converterTo(Type t)
 {
-  out = GraphValue::ofFloat(asNumber(in));
-  return Status();
+  switch (t) {
+  case Type::Bool:
+    return convertTo<Type::Bool>;
+  case Type::Int:
+    return convertTo<Type::Int>;
+  case Type::Float:
+    return convertTo<Type::Float>;
+  case Type::Vec2:
+    return convertTo<Type::Vec2>;
+  case Type::Vec3:
+    return convertTo<Type::Vec3>;
+  default:
+    return convertTo<Type::Vec4>;
+  }
 }
 
-template <Type T> Status splat(const GraphValue &in, GraphValue &out)
+bool isColor(const SocketType &t)
 {
-  const double x = in.asFloat();
-  const double c[4] = {x, x, x, x};
-  out = GraphValue::ofComponents(T, c);
-  return Status();
+  return t.valueType == Type::Vec3 && t.subtype == PropSubtype::Color;
+}
+
+/* Whether the conversion is one the luminance weights take part in. */
+bool usesWeights(const SocketType &from, const SocketType &to)
+{
+  return isColor(from) && (to.valueType == Type::Float || to.valueType == Type::Int);
 }
 
 } // namespace
@@ -121,24 +189,29 @@ SocketTypeRegistry::SocketTypeRegistry(Runtime *rt) : rt_(*rt)
     const bool ok = addEntry(std::move(t)).ok();
     CDCC_CHECK(ok, "registering a built-in socket type");
   }
-  struct Conversion {
-    const char *from, *to;
-    SocketConvertFn fn;
-  };
-  const Conversion conversions[] = {
-      {"bool", "int", toInt},
-      {"bool", "float", toFloat},
-      {"int", "bool", toBool},
-      {"int", "float", toFloat},
-      {"float", "bool", toBool},
-      {"float", "int", toInt},
-      {"float", "vec2", splat<Type::Vec2>},
-      {"float", "vec3", splat<Type::Vec3>},
-      {"float", "vec4", splat<Type::Vec4>},
-  };
-  for (const Conversion &c : conversions) {
-    const PairKey key{entry(c.from)->type.id.value, entry(c.to)->type.id.value};
-    conversions_.add(key, c.fn);
+  SocketType color;
+  color.name = "color";
+  color.valueType = Type::Vec3;
+  color.subtype = PropSubtype::Color;
+  color.defaultValue = GraphValue::ofVec3(0, 0, 0);
+  const bool ok = addEntry(std::move(color)).ok();
+  CDCC_CHECK(ok, "registering the socket type color");
+  addBuiltinConversions();
+}
+
+void SocketTypeRegistry::addBuiltinConversions()
+{
+  for (const TableType &from : kTable) {
+    for (const TableType &to : kTable) {
+      if (from.name == to.name) {
+        continue;
+      }
+      const Entry *a = entry(from.name), *b = entry(to.name);
+      Conversion c;
+      c.fn = converterTo(to.type);
+      c.luminance = usesWeights(a->type, b->type);
+      conversions_.add(PairKey{a->type.id.value, b->type.id.value}, c);
+    }
   }
 }
 
@@ -218,7 +291,7 @@ Status SocketTypeRegistry::addConversion(std::string_view from,
     return Status::error(StatusCode::InvalidArgument,
                          "addConversion: it needs two types and a function");
   }
-  if (!conversions_.add(PairKey{a->type.id.value, b->type.id.value}, fn)) {
+  if (!conversions_.add(PairKey{a->type.id.value, b->type.id.value}, Conversion{fn})) {
     return Status::error(StatusCode::AlreadyExists,
                          ("there is a conversion from " + std::string(from) + " to " +
                           std::string(to) + " already")
@@ -249,7 +322,9 @@ Status SocketTypeRegistry::unknown(std::string_view name) const
 const SocketType *SocketTypeRegistry::builtin(Type type) const
 {
   for (const Entry *e : types_) {
-    if (e->type.valueType == type && type != Type::Payload) {
+    if (e->type.valueType == type && type != Type::Payload &&
+        e->type.subtype == PropSubtype::None)
+    {
       return &e->type;
     }
   }
@@ -269,6 +344,36 @@ const SocketType *SocketTypeRegistry::typeOf(const GraphValue &v) const
   return nullptr;
 }
 
+const SocketType *SocketTypeRegistry::literalType(const PropertyDef &def) const
+{
+  if (def.kind() == PropKind::Vec3 && def.subtype() == PropSubtype::Color) {
+    return find("color");
+  }
+  return builtin(graphTypeFor(def.kind()));
+}
+
+Status SocketTypeRegistry::setLuminanceWeights(double r, double g, double b)
+{
+  CDCC_TRY(rt_.busyIfEvaluating("setLuminanceWeights"));
+  if (!std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) {
+    return Status::error(StatusCode::InvalidArgument,
+                         "setLuminanceWeights: a weight isn't finite");
+  }
+  const LuminanceWeights w{r, g, b};
+  if (w == weights_) {
+    return Status();
+  }
+  weights_ = w;
+  stamp_ = weightsStamp_ = rt_.touch();
+  return Status();
+}
+
+uint64_t SocketTypeRegistry::conversionStamp(const SocketType &from,
+                                             const SocketType &to) const
+{
+  return usesWeights(from, to) && canConvert(from, to) ? weightsStamp_ : 0;
+}
+
 bool SocketTypeRegistry::canConvert(const SocketType &from, const SocketType &to) const
 {
   return &from == &to || conversions_.lookup_ptr(PairKey{from.id.value, to.id.value});
@@ -283,16 +388,22 @@ Status SocketTypeRegistry::convert(const SocketType &from,
     out = in;
     return Status();
   }
-  const SocketConvertFn *fn =
-      conversions_.lookup_ptr(PairKey{from.id.value, to.id.value});
-  if (!fn) {
+  const Conversion *c = conversions_.lookup_ptr(PairKey{from.id.value, to.id.value});
+  if (!c) {
     return Status::error(StatusCode::TypeMismatch,
                          (std::string("there is no conversion from ") +
                           from.name.c_str() + " to " + to.name.c_str())
                              .c_str());
   }
   GraphValue v;
-  CDCC_TRY((*fn)(in, v));
+  if (c->luminance) {
+    const double *rgb = in.components();
+    const GraphValue y = GraphValue::ofFloat(weights_.r * rgb[0] + weights_.g * rgb[1] +
+                                             weights_.b * rgb[2]);
+    CDCC_TRY(c->fn(y, v));
+  } else {
+    CDCC_TRY(c->fn(in, v));
+  }
   if (!to.holds(v)) {
     return Status::error(StatusCode::Internal,
                          (std::string("the conversion from ") + from.name.c_str() +
@@ -306,6 +417,10 @@ Status SocketTypeRegistry::convert(const SocketType &from,
 
 Status SocketTypeRegistry::validate() const
 {
+  auto broken = [](const char *what) {
+    return Status::error(StatusCode::Internal,
+                         (std::string("socket types: ") + what).c_str());
+  };
   for (const Entry *e : types_) {
     if (entry(e->type.name.c_str()) != e || !e->type.holds(e->type.defaultValue)) {
       return Status::error(StatusCode::Internal,
@@ -313,6 +428,30 @@ Status SocketTypeRegistry::validate() const
                             "' isn't registered consistently")
                                .c_str());
     }
+    if (e->type.subtype != PropSubtype::None && !isColor(e->type)) {
+      return broken("a subtype on a type that isn't color");
+    }
+  }
+  const SocketType *color = find("color");
+  if (!color || !isColor(*color) || builtin(Type::Vec3) != find("vec3")) {
+    return broken("color isn't a Vec3 of subtype Color, after vec3");
+  }
+  for (const TableType &from : kTable) {
+    for (const TableType &to : kTable) {
+      const Conversion *c = conversions_.lookup_ptr(
+          PairKey{find(from.name)->id.value, find(to.name)->id.value});
+      if (from.name != to.name &&
+          (!c || c->fn != converterTo(to.type) ||
+           c->luminance != usesWeights(*find(from.name), *find(to.name))))
+      {
+        return broken("a conversion of the built-in table is missing or replaced");
+      }
+    }
+  }
+  if (!std::isfinite(weights_.r) || !std::isfinite(weights_.g) ||
+      !std::isfinite(weights_.b))
+  {
+    return broken("a luminance weight isn't finite");
   }
   return Status();
 }

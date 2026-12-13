@@ -258,7 +258,7 @@ void pull(World &w, Client &c, const std::vector<SocketPath> &paths)
     const bool changed =
         l.changedAt == 0 || l.failed != r.outcome.failed ||
         (r.outcome.failed ? !(l.error == r.outcome.error) || l.message != message
-                          : !l.hasValue || !(l.good == r.outcome.value));
+                          : !l.hasValue || !sameAs(l.good, r.outcome.value));
     test_assert(check(!changed || at > l.changedAt, where + ": changedAt stood still"));
     test_assert(check(changed || payload || at == l.changedAt,
                       where + ": changedAt moved for nothing"));
@@ -516,6 +516,10 @@ void runWorld(uint64_t seed, int batches)
   for (const Client &c : clients) {
     (seed % 3 ? g_counts.fullPasses : g_counts.forcedPasses) += c.inst->totalFullPasses();
   }
+  for (const auto &[pair, n] : w.env.converted) {
+    g_converted[pair] += uint64_t(n);
+  }
+  g_reweighed += uint64_t(w.env.reweighed);
   if (!undoable || retval) {
     return;
   }
@@ -555,7 +559,8 @@ int main(int argc, char **argv)
 {
   const int scale = coredcc_test::testScale();
   const uint64_t first = argc > 1 ? uint64_t(atoll(argv[1])) : 1;
-  const int worlds = argc > 2 ? atoi(argv[2]) : 20 * scale;
+  /* With 20 worlds, some pairs of the conversion table were never met (checked below). */
+  const int worlds = argc > 2 ? atoi(argv[2]) : 30 * scale;
   const int batches = 250;
   for (int i = 0; i < worlds && !retval; i++) {
     runWorld(first + uint64_t(i), batches);
@@ -583,5 +588,32 @@ int main(int argc, char **argv)
          (unsigned long long)g_counts.forcedPasses,
          (unsigned long long)g_counts.handles,
          (unsigned long long)g_counts.moved);
+  /* The conversion table, met in links: each of its pairs, and colors to numbers after a
+   * change of the weights. */
+  const char *table[] = {"bool", "int", "float", "vec2", "vec3", "vec4", "color"};
+  int pairs = 0;
+  uint64_t least = UINT64_MAX;
+  for (const char *from : table) {
+    for (const char *to : table) {
+      if (std::string(from) != to) {
+        const auto it = g_converted.find({from, to});
+        const uint64_t n = it == g_converted.end() ? 0 : it->second;
+        pairs += n > 0;
+        least = std::min(least, n);
+        if (n == 0) {
+          printf("never converted: %s to %s\n", from, to);
+        }
+      }
+    }
+  }
+  printf(
+      "the table: %d of its 42 pairs converted (the least %llu times), %llu colors to a "
+      "number after a change of the weights\n",
+      pairs,
+      (unsigned long long)least,
+      (unsigned long long)g_reweighed);
+  if (argc <= 2 && !retval) { /* the default run */
+    test_assert(pairs == 42 && g_reweighed > 0);
+  }
   return test_end();
 }

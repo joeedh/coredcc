@@ -258,8 +258,14 @@ private:
     if (type == "int") {
       return PropValue::ofInt(n);
     }
-    if (type == "vec3") {
+    if (type == "vec2") {
+      return PropValue::ofVec2(n, 0);
+    }
+    if (type == "vec3" || type == "color") {
       return PropValue::ofVec3(n, 1, 2);
+    }
+    if (type == "vec4") {
+      return PropValue::ofVec4(0, n, 0, 1);
     }
     if (type == "string") {
       return PropValue::ofString(n % 2 ? "ab" : "abc");
@@ -268,9 +274,19 @@ private:
   }
   std::string randomType()
   {
-    const char *types[] = {
-        "float", "float", "float", "int", "bool", "vec3", "string", "r.P"};
-    return types[rng_.below(8)];
+    const char *types[] = {"float",
+                           "float",
+                           "float",
+                           "int",
+                           "bool",
+                           "vec3",
+                           "string",
+                           "r.P",
+                           "vec2",
+                           "vec4",
+                           "color",
+                           "color"};
+    return types[rng_.below(12)];
   }
 
   void addNode(GraphDef &def)
@@ -278,23 +294,13 @@ private:
     if (def.nodeCount() > 14) {
       return removeNode(def);
     }
-    const char *types[] = {"r.sum",
-                           "r.sum",
-                           "r.sum",
-                           "r.split",
-                           "r.block",
-                           "r.vec",
-                           "r.text",
-                           "r.pay",
-                           "r.count",
-                           "r.makeVec",
-                           "r.sum",
-                           "r.late",
-                           "graph.input",
-                           "graph.output",
-                           "graph.group",
-                           "graph.group"};
-    const std::string type = types[rng_.below(16)];
+    const char *types[] = {"r.sum",       "r.sum",       "r.sum",        "r.split",
+                           "r.block",     "r.vec",       "r.text",       "r.pay",
+                           "r.count",     "r.makeVec",   "r.sum",        "r.late",
+                           "r.mix",       "r.mix",       "r.all",        "r.all",
+                           "r.all",       "graph.input", "graph.output", "graph.group",
+                           "graph.group", "graph.group"};
+    const std::string type = types[rng_.below(22)];
     if (type != "r.late" || w_.late) {
       act(def, [&](auto &e) { return e.addNode(type).status(); }).ignore();
       return;
@@ -611,8 +617,10 @@ private:
     test_assert(c.batch->setInput(s.name.c_str(), v).ok());
     c.given[s.id] = v;
     auto it = c.external.find(s.id);
-    if (it == c.external.end() || type == "r.P" || !(it->second.first == toValue(v))) {
-      c.external[s.id] = {toValue(v), ++c.externalVersion};
+    if (it == c.external.end() || type == "r.P" ||
+        !(it->second.first == toValue(v, type)))
+    {
+      c.external[s.id] = {toValue(v, type), ++c.externalVersion};
     }
   }
   void rare(Graph &g)
@@ -666,6 +674,8 @@ private:
       }
       return;
     }
+    case 6:
+      return w_.setWeights(int(rng_.below(3)));
     case 4: {
       Client &c = clients_[rng_.below(uint32_t(clients_.size()))];
       test_assert(c.inst->retry().ok() && c.batch->retry().ok());

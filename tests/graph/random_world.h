@@ -99,12 +99,51 @@ inline Status lateKernel(NodeExecContext &ctx)
   return ctx.setOutput(1, GraphValue::ofPayload(makePayload(Q{3})));
 }
 
-inline Status vecToFloat(const GraphValue &in, GraphValue &out)
+/* vec2 a, vec4 b, color c and bool on, to vec2 p, vec4 q, color c and bool lit. */
+inline Status mixKernel(NodeExecContext &ctx)
 {
-  if (in.components()[0] == 3) {
+  const double *a = ctx.input(0).components();
+  const double *b = ctx.input(1).components();
+  const double *c = ctx.input(2).components();
+  const double on = ctx.input(3).asBool() ? 1 : 0;
+  CDCC_TRY(
+      ctx.setOutput(0, GraphValue::ofVec2(wrap(a[0] + b[3] + on), wrap(a[1] + c[1]))));
+  CDCC_TRY(ctx.setOutput(1, GraphValue::ofVec4(a[0], a[1], c[0], wrap(b[0] + 1))));
+  CDCC_TRY(ctx.setOutput(2, GraphValue::ofVec3(wrap(c[0] + a[0]), c[1], wrap(b[2]))));
+  return ctx.setOutput(3, GraphValue::ofBool(c[0] + a[0] > 2));
+}
+
+/* One input and one output of each type of the conversion table: the inputs summed, and
+ * the sum in each output. */
+inline Status allKernel(NodeExecContext &ctx)
+{
+  double sum = 0;
+  for (int k = 0; k < 7; k++) {
+    const GraphValue &v = ctx.input(k);
+    if (v.type() == GraphValue::Type::Bool || v.type() == GraphValue::Type::Int) {
+      sum +=
+          v.type() == GraphValue::Type::Bool ? (v.asBool() ? 1 : 0) : double(v.asInt());
+    }
+    for (int c = 0; c < v.componentCount(); c++) {
+      sum += v.components()[c];
+    }
+  }
+  const double s = wrap(sum);
+  CDCC_TRY(ctx.setOutput(0, GraphValue::ofBool(s > 8)));
+  CDCC_TRY(ctx.setOutput(1, GraphValue::ofInt(int64_t(s))));
+  CDCC_TRY(ctx.setOutput(2, GraphValue::ofFloat(s)));
+  CDCC_TRY(ctx.setOutput(3, GraphValue::ofVec2(s, 1)));
+  CDCC_TRY(ctx.setOutput(4, GraphValue::ofVec3(s, 0, 1)));
+  CDCC_TRY(ctx.setOutput(5, GraphValue::ofVec4(1, s, 0, 2)));
+  return ctx.setOutput(6, GraphValue::ofVec3(s, 0.5, 0));
+}
+
+inline Status textToVec(const GraphValue &in, GraphValue &out)
+{
+  if (in.asString().size() == 3) {
     return fail(StatusCode::Unsupported);
   }
-  out = GraphValue::ofFloat(in.components()[0]);
+  out = GraphValue::ofVec3(double(in.asString().size()), 0, 0);
   return Status();
 }
 inline Status textToFloat(const GraphValue &in, GraphValue &out)
@@ -133,9 +172,17 @@ inline Value nullOf(const char *type)
   return Value{type, {-1}, "null"};
 }
 
-inline Value toValue(const GraphValue &v)
+/* `type` says which socket type a Vec3 is of: a color, or else a vec3. */
+inline Value toValue(const GraphValue &v, const std::string &type = "")
 {
   switch (v.type()) {
+  case GraphValue::Type::Vec2:
+    return Value{"vec2", {v.components()[0], v.components()[1]}, ""};
+  case GraphValue::Type::Vec4:
+    return Value{
+        "vec4",
+        {v.components()[0], v.components()[1], v.components()[2], v.components()[3]},
+        ""};
   case GraphValue::Type::Bool:
     return num("bool", v.asBool());
   case GraphValue::Type::Int:
@@ -143,7 +190,9 @@ inline Value toValue(const GraphValue &v)
   case GraphValue::Type::Float:
     return num("float", v.asFloat());
   case GraphValue::Type::Vec3:
-    return Value{"vec3", {v.components()[0], v.components()[1], v.components()[2]}, ""};
+    return Value{type == "color" ? "color" : "vec3",
+                 {v.components()[0], v.components()[1], v.components()[2]},
+                 ""};
   case GraphValue::Type::String:
     return Value{"string", {}, v.asString().c_str()};
   case GraphValue::Type::Payload:
@@ -159,9 +208,20 @@ inline Value toValue(const GraphValue &v)
   }
 }
 
+/* Whether two of the oracle's values are one GraphValue: a vec3 and a color of the same
+ * numbers are, as a socket that changes between the two types keeps its value. */
+inline bool sameAs(Value a, const Value &b)
+{
+  if ((a.type == "vec3" || a.type == "color") && (b.type == "vec3" || b.type == "color"))
+  {
+    a.type = b.type;
+  }
+  return a == b;
+}
+
 inline bool sameValue(const GraphValue &engine, const Value &oracle)
 {
-  const Value v = toValue(engine);
+  const Value v = toValue(engine, oracle.type);
   if (v.text == "null") { /* GraphValue doesn't say which type */
     return oracle.text == "null";
   }
@@ -180,7 +240,7 @@ struct World {
   std::vector<Graph> defs;
   std::vector<BlockId> things;
   std::vector<std::pair<std::string, std::string>> lateConversions = {
-      {"vec3", "float"}, {"string", "float"}, {"r.P", "int"}};
+      {"string", "vec3"}, {"string", "float"}, {"r.P", "int"}};
   bool late = false;
   int names = 0;
   /** Edits go through commands, and are undone and redone. */
@@ -210,7 +270,10 @@ struct World {
     env.types = {{"bool", num("bool", 0)},
                  {"int", num("int", 0)},
                  {"float", num("float", 0)},
+                 {"vec2", Value{"vec2", {0, 0}, ""}},
                  {"vec3", Value{"vec3", {0, 0, 0}, ""}},
+                 {"vec4", Value{"vec4", {0, 0, 0, 0}, ""}},
+                 {"color", Value{"color", {0, 0, 0}, ""}},
                  {"string", Value{"string", {}, ""}},
                  {"r.P", nullOf("r.P")}};
     builtinConversions();
@@ -264,6 +327,60 @@ struct World {
       out = {Value{"vec3", {x, wrap(x + 1), 0}, ""}};
       return StatusCode::Ok;
     };
+    NodeTypeDef mx("r.mix");
+    mx.input(PropertyDef::vecProp("a", 2))
+        .input(PropertyDef::vecProp("b", 4))
+        .input(PropertyDef::vecProp("c", 3)
+                   .subtype(PropSubtype::Color)
+                   .defaultValue(PropValue::ofVec3(1, 0.5, 0)))
+        .input(PropertyDef::boolProp("on"))
+        .output("p", "vec2")
+        .output("q", "vec4")
+        .output("c", "color")
+        .output("lit", "bool");
+    addType<mixKernel>(rt, mx, "r.mix");
+    env.kernels["r.mix"] = [](auto &in, auto &, auto &, std::vector<Value> &out) {
+      const auto &a = in[0].numbers, &b = in[1].numbers, &c = in[2].numbers;
+      const double on = in[3].numbers[0] != 0 ? 1 : 0;
+      out = {Value{"vec2", {wrap(a[0] + b[3] + on), wrap(a[1] + c[1])}, ""},
+             Value{"vec4", {a[0], a[1], c[0], wrap(b[0] + 1)}, ""},
+             Value{"color", {wrap(c[0] + a[0]), c[1], wrap(b[2])}, ""},
+             num("bool", c[0] + a[0] > 2)};
+      return StatusCode::Ok;
+    };
+    NodeTypeDef all("r.all");
+    all.input(PropertyDef::boolProp("b"))
+        .input(PropertyDef::intProp("i"))
+        .input(PropertyDef::floatProp("f"))
+        .input(PropertyDef::vecProp("v2", 2))
+        .input(PropertyDef::vecProp("v3", 3))
+        .input(PropertyDef::vecProp("v4", 4))
+        .input(PropertyDef::vecProp("c", 3).subtype(PropSubtype::Color))
+        .output("b", "bool")
+        .output("i", "int")
+        .output("f", "float")
+        .output("v2", "vec2")
+        .output("v3", "vec3")
+        .output("v4", "vec4")
+        .output("c", "color");
+    addType<allKernel>(rt, all, "r.all");
+    env.kernels["r.all"] = [](auto &in, auto &, auto &, std::vector<Value> &out) {
+      double sum = 0;
+      for (const Value &v : in) {
+        for (double d : v.numbers) {
+          sum += d; /* in the kernel's order */
+        }
+      }
+      const double s = wrap(sum);
+      out = {num("bool", s > 8),
+             num("int", double(int64_t(s))),
+             num("float", s),
+             Value{"vec2", {s, 1}, ""},
+             Value{"vec3", {s, 0, 1}, ""},
+             Value{"vec4", {1, s, 0, 2}, ""},
+             Value{"color", {s, 0.5, 0}, ""}};
+      return StatusCode::Ok;
+    };
     NodeTypeDef t("r.text");
     t.param(PropertyDef::stringProp("text")).output("s", "string");
     addType<textKernel>(rt, t, "r.text");
@@ -295,29 +412,74 @@ struct World {
     }
   }
 
+  /* The table, as socket_type.h says it, written again here: the oracle doesn't ask the
+   * registry. */
   void builtinConversions()
   {
-    const char *numeric[] = {"bool", "int", "float"};
-    for (const char *from : numeric) {
-      for (const char *to : numeric) {
-        if (from != to) {
-          const std::string t = to;
-          env.conversions[{from, to}] = [t](const Value &in, Value &out) {
-            const double x = in.numbers[0];
-            out = num(t.c_str(),
-                      t == "bool"  ? double(x != 0)
-                      : t == "int" ? std::trunc(x)
-                                   : x);
-            return StatusCode::Ok;
-          };
+    const char *table[] = {"bool", "int", "float", "vec2", "vec3", "vec4", "color"};
+    for (const char *from : table) {
+      for (const char *to : table) {
+        if (std::string(from) != to) {
+          env.conversions[{from, to}] =
+              [this, f = std::string(from), t = std::string(to)](const Value &in,
+                                                                 Value &out) {
+                out = convert(f, t, in);
+                return StatusCode::Ok;
+              };
         }
       }
     }
-    env.conversions[{"float", "vec3"}] = [](const Value &in, Value &out) {
-      const double x = in.numbers[0];
-      out = Value{"vec3", {x, x, x}, ""};
-      return StatusCode::Ok;
-    };
+  }
+  Value convert(const std::string &from, const std::string &to, const Value &in) const
+  {
+    const bool number = from == "bool" || from == "int" || from == "float";
+    const std::vector<double> &c = in.numbers;
+    double x = number ? c[0] : 0;
+    if (from == "color" && (to == "float" || to == "int")) {
+      const double *w = env.luminance;
+      x = w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
+    } else if (!number) {
+      double sum = 0;
+      for (double d : c) {
+        sum += d;
+      }
+      x = sum / double(c.size());
+    }
+    if (to == "bool") {
+      bool any = false;
+      for (double d : c) {
+        any = any || d != 0;
+      }
+      return num("bool", any);
+    }
+    if (to == "int") {
+      return num("int",
+                 std::isnan(x) ? 0 : std::trunc(x)); /* nothing here is past 2^63 */
+    }
+    if (to == "float") {
+      return num("float", x);
+    }
+    const size_t n = to == "vec2" ? 2 : to == "vec4" ? 4 : 3;
+    std::vector<double> v(n, number ? x : 0.0);
+    for (size_t i = 0; !number && i < n && i < c.size(); i++) {
+      v[i] = c[i];
+    }
+    return Value{to, v, ""};
+  }
+
+  /* Weights from a few, so that some changes are to the same. */
+  void setWeights(int which)
+  {
+    const double sets[3][3] = {{0.2126, 0.7152, 0.0722}, {0.25, 0.5, 0.25}, {1, 0, 0}};
+    const double *w = sets[which % 3];
+    test_assert(rt.ext<SocketTypeRegistry>().setLuminanceWeights(w[0], w[1], w[2]).ok());
+    if (w[0] != env.luminance[0] || w[1] != env.luminance[1] || w[2] != env.luminance[2])
+    {
+      env.luminanceChanges++;
+      for (int i = 0; i < 3; i++) {
+        env.luminance[i] = w[i];
+      }
+    }
   }
 
   void registerLateConversion()
@@ -328,19 +490,20 @@ struct World {
     const auto c = lateConversions.back();
     lateConversions.pop_back();
     SocketTypeRegistry &sockets = rt.ext<SocketTypeRegistry>();
-    const SocketConvertFn fn = c.first == "vec3"     ? vecToFloat
+    const SocketConvertFn fn = c.second == "vec3"    ? textToVec
                                : c.first == "string" ? textToFloat
                                                      : payToInt;
     test_assert(sockets.addConversion(c.first, c.second, fn).ok());
     env.conversions[c] = [c](const Value &in, Value &out) {
+      if (c.second == "vec3") {
+        out = Value{"vec3", {double(in.text.size()), 0, 0}, ""};
+        return in.text.size() == 3 ? StatusCode::Unsupported : StatusCode::Ok;
+      }
       if (c.first == "string") {
         out = num("float", double(in.text.size()));
         return StatusCode::Ok;
       }
       out = num(c.second.c_str(), in.numbers[0]);
-      if (c.first == "vec3") {
-        return in.numbers[0] == 3 ? StatusCode::Unsupported : StatusCode::Ok;
-      }
       return in.text == "null" ? StatusCode::Cancelled : StatusCode::Ok;
     };
   }
@@ -456,6 +619,9 @@ struct Counts {
            forcedPasses = 0, handles = 0, moved = 0;
 };
 inline Counts g_counts;
+/* Over all worlds: what the oracle converted, by pair. */
+inline std::map<std::pair<std::string, std::string>, uint64_t> g_converted;
+inline uint64_t g_reweighed = 0;
 inline uint64_t g_seed = 0;
 inline int g_batch = 0;
 
