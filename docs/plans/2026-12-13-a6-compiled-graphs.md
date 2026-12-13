@@ -168,6 +168,11 @@ each pair is fixed here.
 | vec2, vec3, vec4 | each other | components dropped from the end, or zeros added |
 | vec2, vec4 | color, and back | by way of vec3 |
 
+- **The luminance weights are those of linear Rec. 709,** the sRGB primaries. That is the space forgedcc's
+  renderer works in (2026-12-13: linear colors in `rgba16float`, an ACES fit that takes linear sRGB, then
+  sRGB encoding; its documents say "linear" and name no primaries, and its one luminance sum uses these
+  weights, `host/render_api.cc:201`). Blender reads the weights from its color configuration. If a host ever
+  works in another space, the weights become the Runtime's to set; until then they are constants.
 - **No conversion** for mat4, quat, string or any payload. A closure is a payload.
 - **`addConversion` keeps asking for a function.** A conversion that only a compiler implements isn't
   needed while every type in the table can be evaluated. It is left out, not designed around.
