@@ -5,8 +5,8 @@ converted at every group boundary it crosses and not once per link, and broke se
 The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
 at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
 2026-12-13, after one review; "Results"). **G3 is done** (`76232d8`, 2026-12-13, after one review, which made the
-luminance a weighted mean; "Results"). **G4 is built** on branch `a6-g4` (2026-12-13, reviewed once and fixed,
-not merged yet; "Results"). G5 is not built.
+luminance a weighted mean; "Results"). **G4 is done** (`d287e7e`, 2026-12-13, after one review, which added
+the group budget; "Results"). G5 is not built.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
