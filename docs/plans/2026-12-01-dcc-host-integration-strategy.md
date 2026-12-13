@@ -523,6 +523,9 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
       vector to a color and back.
     - **A shader closure socket converts to nothing and from nothing:** a closure links only to a closure.
       A socket type with no registered conversion already behaves so.
+    - **One rule for every graph (the owner, 2026-12-13):** the same conversions hold in evaluated graphs,
+      drivers included, as Blender has one rule for every node tree. Some links a driver graph refuses
+      today (a vector into a float) become legal.
 - None of forgedcc's node types is registered in Unreal.
 
 ## 9. Slang
