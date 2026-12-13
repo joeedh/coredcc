@@ -220,6 +220,79 @@ coredcc adds one global of its own, in N-API addons only:
     name, with its links; what it feeds fails as "a socket's type isn't registered", and the def is saved
     back as it was.
 
+### Flattening a network for a compiler
+`flattenGraph(def, roots)` (`graph/flat.h`) gives a `FlatGraph`: what the roots reach, with groups
+expanded, as a value that points at nothing in the def. A host that compiles a graph (a shading network)
+walks it and emits code. **It says what the evaluator would use**, case by case; it works for any def, and
+`test_graph_flat_random` holds it to the evaluator.
+
+- **Roots** are nodes of the def, in your order: kernel nodes (a material output with no outputs, say), a
+  foreach node, or `graph.output`. A group or input node, or a node of another def, is InvalidArgument.
+  `roots[i]` is the index in `nodes` of the i-th root; a root given twice is there twice.
+- **`nodes`** come depth first from the roots, each after every node it reads (but for nodes on a cycle),
+  following each node's inputs in its type's order. The order depends on the structure only: not on ids, the
+  order of edits or links, or a hash map. Emit them in that order.
+- **Groups are expanded.** No group node, `graph.input`, or `graph.output` inside a group is in the view. A
+  node inside has its path in `at`: the group nodes it sits under, outermost first, then its own id. A def
+  used by two group nodes gives two sets of nodes, each with its own path and inputs.
+- **Each input is in one state:**
+  - `Linked`: read output `output` of node `node`, then convert along `chain`, one step at a time. The chain
+    is the output's type, each group interface socket the value crossed, and the input's type, with equal
+    neighbours merged: the evaluator converts at every boundary, so a `color` through a `float` interface
+    socket into a `color` input is `color, float, color`, and arrives grey.
+  - `Value`: a constant, converted already. `from` says where it is from: a `Literal` set on the node at
+    `origin` (this node, or a group node around it whose input feeds this one), or a default (`NodeDefault`,
+    `InterfaceDefault` of a group's def, `TypeDefault`); `isDefault()` is true for the defaults.
+  - `RootInterface`: fed by the root def's own `graph.input`, which nothing fills when a graph is compiled.
+    `value` is the interface socket's default (or its type's), before the chain; use it, or make the socket a
+    parameter of the material, and convert along `chain`.
+  - `Nothing`: unlinked, and its type has no literal (a closure). `value` is the null payload.
+  - `Error`: the evaluator would fail here; `errors[error]` says why.
+  - `NotFollowed`: an input of a node of unknown type. The evaluator doesn't follow them, since the node fails.
+- `luminance` says a step of the chain is `color` to `float` or `int`, which depends on the luminance
+  weights.
+- **Params** are listed in the type's order with their effective value (`isSet` says whether one was set).
+  A pointer has its target's `BlockId` and the block's type; not its data.
+- **Marks, not errors:** a node of an unknown type (`unknownType`, sockets as last known) and a node of
+  another kind than the def's (`otherKind`). Fall back and report.
+- **`errors`:** a cycle (nodes on it have `cycle`, and their inputs on it are Errors); a group with no def, a
+  missing one, one of another kind than the root def's, one that contains itself, or nested deeper than 64; a
+  foreach node (not expanded); a socket type that isn't registered, or a constant whose conversion fails,
+  where a value is converted.
+- **`warnings`:** what the evaluator works around. A link that names a missing socket is ignored, and its
+  input is unlinked (an interior key that names nothing is one of these). An output of a group whose def has
+  no `graph.output` is its type's default. A step of a chain with no conversion fails when a value comes.
+- **What it was made from:** `sources` (the root def, then each def a group expanded, with its
+  `contentVersion`), the stamps of the node type, socket type and kind registries, and the Library's epoch.
+
+```cpp
+const NodeId roots[] = {materialOutput};
+Result<FlatGraph> flat = flattenGraph(def, roots);
+CDCC_TRY(flat.status());
+for (const FlatError &e : flat->errors) {
+  report(e.at.toString(), e.status.message());
+}
+for (const FlatNode &n : flat->nodes) {
+  if (n.unknownType || n.otherKind) {
+    emitFallback(n);
+    continue;
+  }
+  for (const FlatInput &in : n.inputs) {
+    switch (in.state) {
+    case FlatInput::State::Linked:
+      emitRead(in.node, in.output, in.chain); /* a cast per step of the chain */
+      break;
+    case FlatInput::State::Value:
+      emitUniform(in.value);
+      break;
+    default:
+      break; /* RootInterface, Nothing, Error, NotFollowed */
+    }
+  }
+  emitNode(n.typeName, n.params);
+}
+```
+
 ## Layouts
 - **Text is untrusted.** `parseLayout` is linear in it and refuses what is over `LayoutLimits`. A Layout
   is well formed, but may name what doesn't exist.

@@ -10,21 +10,24 @@
  * evaluated ones too, which is how the tests hold it to the evaluator.
  *
  * **Writing a compiler from it.** Walk `nodes` in their order: a node comes after every
- * node it reads, so each can be emitted once its inputs are. For each input:
- * - **Linked:** read output `output` of node `node`, and apply each step of `chain` in
- * turn
- *   (`chain[0]` to `chain[1]`, then `chain[1]` to `chain[2]`, ...). The first type is the
- *   output's, the last the input's; those between are group interface sockets the value
- *   crossed, each of which converts it. A `color` that crosses a `float` interface socket
- *   into a `color` input has the chain `color, float, color`: it arrives grey.
- * - **Value:** a constant, already converted along its chain. `from` says whether it was
- *   set (a literal) or is a default; a host passes it as a uniform, or folds it.
- * - **RootInterface:** fed by the root def's own `graph.input` node, which a network has
- * no caller to fill. `value` is what the evaluator would use with nothing given: the
- *   interface socket's default, or its type's, of `chain[0]`, and not yet converted. A
- * host uses it, or makes the socket a parameter of the material, and applies the chain.
- * - **Nothing:** an unlinked input whose type has no literal (a payload: a closure, say).
- *   There is nothing to put there; `value` is the type's default (a null payload).
+ * node it reads, so each can be emitted once its inputs are. (Nodes on a cycle, marked by
+ * `cycle`, are the exception: their inputs on the cycle are Errors.) For each input:
+ * - **Linked:** read output `output` of node `node`, and apply each step of `chain`
+ *   in turn: `chain[0]` to `chain[1]`, then `chain[1]` to `chain[2]`, and so on. The
+ *   first type is the output's, the last the input's; those between are group
+ *   interface sockets the value crossed, each of which converts it. A `color` that
+ *   crosses a `float` interface socket into a `color` input has the chain `color,
+ *   float, color`: it arrives grey.
+ * - **Value:** a constant, already converted along its chain. `from` says whether it
+ *   was set (a literal) or is a default; a host passes it as a uniform, or folds it.
+ * - **RootInterface:** fed by the root def's own `graph.input` node, which a network
+ *   has no caller to fill. `value` is what the evaluator would use with nothing given:
+ *   the interface socket's default, or its type's, of `chain[0]`, not yet converted.
+ *   A host uses it, or makes the socket a parameter of the material, and applies the
+ *   chain.
+ * - **Nothing:** an unlinked input whose type has no literal (a payload: a closure,
+ *   say). There is nothing to put there; `value` is the type's default (a null
+ *   payload).
  * - **Error:** the evaluator would fail here: `error` is the index in `errors`.
  * - **NotFollowed:** an input of a node of unknown type. The evaluator doesn't look at
  *   them, as the node fails anyway, so nothing they read is in the view.
@@ -68,7 +71,8 @@ struct FlatInput {
     /** An input of a node of unknown type, which nothing follows. */
     NotFollowed,
   };
-  /** Where a Value's (or Nothing's) value comes from. */
+  /** Where the value of a Value, a Nothing or a RootInterface comes from. For a
+   * RootInterface, InterfaceDefault or TypeDefault, with no `origin`. */
   enum class From : uint8_t {
     None,
     /** A literal set on the node at `origin`: this node, or a group node it sits under

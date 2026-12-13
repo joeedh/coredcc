@@ -5,7 +5,8 @@ converted at every group boundary it crosses and not once per link, and broke se
 The owner answered the five open questions on 2026-12-13, each as recommended, and said to start building
 at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
 2026-12-13, after one review; "Results"). **G3 is done** (`76232d8`, 2026-12-13, after one review, which made the
-luminance a weighted mean; "Results"). G4 and G5 are not built.
+luminance a weighted mean; "Results"). **G4 is built** on branch `a6-g4` (2026-12-13, not reviewed or merged
+yet; "Results"). G5 is not built.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -687,3 +688,96 @@ took the stamp.
   so such a value changes when they do. `current` compares the socket registry's stamp, which the weights
   move, and the structure key must leave them out.
 
+
+### G4 (2026-12-13, branch `a6-g4`)
+
+**Built**
+
+- `graph/flat.h`: `flattenGraph(def, roots)` gives a `FlatGraph`, a value.
+  - `nodes`: `FlatNode`s, each with its path (`at`, a `NodePath`), type name, stored type version, type
+    (null if unknown), role (Kernel, Output for a root `graph.output`, Foreach), the marks `unknownType`
+    and `otherKind`, `cycle`, and its inputs, outputs and params in the type's order.
+  - `FlatInput`: key, socket type, a state (`Linked`, `Value`, `RootInterface`, `Nothing`, `Error`,
+    `NotFollowed`), the source node and output, the `chain` of `const SocketType *`, `luminance` (a step is
+    `color` to a number), the value with `from` (`Literal`, `NodeDefault`, `InterfaceDefault`,
+    `TypeDefault`) and `origin` (the node whose literal or group interface it is), `interfaceId`,
+    `interfaceIndex`, and `error`.
+  - `FlatParam`: the effective value and `isSet`; a pointer's target and its block's type.
+  - `roots`, `errors` (`FlatError`: kind, status, node, socket), `warnings` (`FlatWarning`), and what it was
+    made from: `sources` (the root def and each group def expanded, once each, with `contentVersion`), the
+    stamps of the node type, socket type and kind registries, the Library's epoch, the kind, and `groups`,
+    the count of group expansions.
+- `flat.cc` walks the def by the evaluator's rules: Tarjan's components on an explicit stack over the same
+  vertices (kernel nodes and input sockets per frame), `follow`, `feed`, `child`, `checkGroup`,
+  `setReplaced` and `computeInput`, each with its twin in `evaluator.cc` and `frame.cc`, and the same
+  `GraphTopology` (`def.topology()`), so missing sockets and interior keys resolve as they do there.
+- **Shared with the evaluator:** the topology, `SocketTypeRegistry::convert`, and the rule for a usable
+  interface default, moved out of `evaluator.cc` into `usableInterfaceDefault` (`topology.h`). **Not
+  shared:** the walk itself. The evaluator's `follow`, `feed` and `computeInput` are members over its frames,
+  kernel states, traces, dependents, budget and pins, and compute values as they go; sharing them would mean
+  templating the hot path. `flat.cc` repeats them rule for rule, and the comparison test holds the two
+  together.
+- Tests: `test_graph_flat_random` (the comparison) and `test_graph_flat` (directed cases and the order).
+- Docs: `flat.h`'s doc comments, "Flattening a network for a compiler" in `docs/embedding.md`,
+  `docs/modules.md`, two entries in `docs/debugging.md`.
+
+**Where the evaluator differed from §4, and the view follows the evaluator**
+
+- **An interior key that names nothing** is a link to a missing socket: the topology lists only interior keys
+  that `findInterior` finds, and is rebuilt when one stops being found (`GraphDef::topologyCurrent`). So the
+  input is unlinked (its literal or default), not the type's default. Only an output of a group whose def has
+  no `graph.output` gives the type's default. `feed`'s case of a key that names nothing is kept, with its own
+  warning, but no test reaches it.
+- **A node of unknown type:** the evaluator doesn't follow its inputs (`walk` needs a type), so its inputs
+  are `NotFollowed` and nothing they read is in the view. A cycle through it isn't one to the evaluator.
+- **Two more states:** `Error` (a cycle, a group that fails, a socket type that isn't registered, a constant
+  whose conversion fails) and `NotFollowed`.
+- **A cycle** is a strongly connected component, as the evaluator finds it: its nodes are in the view with
+  `cycle`, their inputs on it are Errors, and a node that only reads one isn't marked (it fails with the
+  cycle's error, as an input does). "A node after everything it reads" holds but on a cycle.
+- **A chain step with no conversion** (an unchecked link, an interface type changed): a `Linked` or
+  `RootInterface` input keeps its chain, with a warning, because the evaluator reports a failure of the node
+  it reads before the conversion's. A constant fails at once: an Error.
+- **The root's interface:** `value` is the interface default if it is a value of its type, else the type's
+  default, before the chain (the evaluator's `external` with nothing set).
+- **"Whether it is the node's default"** is `from`, with `origin`: a literal on a group node around the input
+  counts as set (`Literal`, `origin` the group node), the group's interface default as a default.
+- **A group of another kind** is one of another kind than the root def's. For an evaluated root that is the
+  evaluator's own error (any compiled kind); for a compiled root, a group of the evaluated kind is one too.
+  Groups nested deeper than 64 are an error as well.
+- **A foreach node** is in the view (role Foreach, inputs followed) with an error, Unsupported.
+- **A root** may be a kernel node, a foreach node or `graph.output`. One that isn't a node of the def, or is a
+  group or input node, is InvalidArgument: a mistake of the caller, not of the graph.
+
+**What the comparison covered** (the default run, 40 worlds of 100 batches)
+
+- `seeds 1 to 40: 7513 graphs flattened, 26950 view nodes, 2578 group expansions, 115669 sockets compared
+  (5489 failed in both), 8016 chain steps converted`
+- `met: 490 chains of three or more types, 30 pass-throughs, 4156 links to a missing socket, 606 outputs of a
+  group with no output node, 1255 interior outputs read, 44 inputs replaced by interior links, 405 cycles,
+  332 group errors, 866 unknown nodes, 2860 root interface inputs`
+- It fails if a long chain, a pass-through, a missing socket, a no-output group, an interior output or a
+  replaced input never occurred.
+
+**Mutations** (each made a test fail; run by hand, not kept)
+
+- A kernel chain's last step dropped; constants not converted; literals ignored; cycles not found: the
+  comparison.
+- Interior inputs ignored (`replacedBy`): **survived at first**, as the comparison met no replaced input. Its
+  interior edit now picks a group node, it counts replaced inputs and needs one; then it failed.
+- The path dropped: both tests.
+- Inputs followed in link order: **survived the order test at first** (see `docs/debugging.md`); with the
+  structure changed, the order test failed. The comparison can't see the order.
+- The tests were written after the code; none failed against it except as above.
+
+**For G5**
+
+- The key and `values` can be computed from the view alone: roots' indices, each node's type name, stored
+  type version, marks and `cycle`, each input's state, chain (by type name), source node and output, and
+  interface index; Errors are structure. Values: `Value` inputs (`value`, `from`, `origin`), `RootInterface`
+  defaults, value params. `luminance` says which values the weights change.
+- `FlatParam` is in the type's order, one per param, so a `structural` flag fits it; an unknown type lists what
+  is stored (its params, then its pointers).
+- `current(lib)` needs the defs again: `sources` has each one's `BlockId` and serial; a standalone root def has
+  no block, so `current` will want the def (or the caller passes it). A def used by two group nodes is in
+  `sources` once.

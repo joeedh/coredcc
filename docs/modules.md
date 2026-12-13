@@ -130,6 +130,9 @@ A module uses those above it, and no others.
 - `instance.h`: `GraphInstance`, evaluation. Only what a change reaches is evaluated again.
 - `foreach.h`: a group for each element of a table. `interior.h`: links into groups, for programs that
   build graphs around a user's.
+- `flat.h`: `flattenGraph`, a graph with its groups expanded as a compiler reads it (a shading network):
+  each input linked, a value, the root's interface or nothing, with the chain of types it crosses. It walks
+  a def by the evaluator's rules (`flat.cc` beside `evaluator.cc` and `frame.cc`).
 
 ### `drive/`
 - `drive.h`: `SceneDrivers`, the Library's `OverrideProvider` for the graphs of the document's list of

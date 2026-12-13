@@ -1056,6 +1056,26 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **How to spot it next time:** print both values in the failing check; a difference in the type name only is
   the oracle's.
 
+### A test of "the order doesn't depend on edits" passes with the order broken
+- **Symptom:** in G4 (`flattenGraph`), a mutation that followed each node's inputs in link order instead of
+  the type's left `test_graph_flat`'s order test passing.
+- **Cause:** in the structure built, both inputs of the node whose links were made in another order reached
+  the same node first, through a group; the walk met the nodes in one order either way.
+- **Fix:** give the node's inputs disjoint sources (`m4` feeds the group in `build`), so that the order of the
+  walk shows in the view.
+- **How to spot it next time:** prove an order test by such a mutation before trusting it; the comparison
+  with the evaluator can't see the order at all.
+
+### A mutation run leaves the mutated source behind, or a BOM in it
+- **Symptom:** after mutating a file for a test and "restoring" it with `git checkout -- file`, the mutation
+  was still there; after a PowerShell `Set-Content -Encoding utf8`, the file had a UTF-8 BOM.
+- **Cause:** `git checkout` restores nothing for a file that isn't committed yet. Windows PowerShell 5.1's
+  `utf8` writes a BOM.
+- **Fix:** keep a copy of the good file outside the tree and copy it back in a `finally`; write with
+  `[IO.File]::WriteAllText` (no BOM). From Git Bash, `cmd //c` with `MSYS_NO_PATHCONV=1` passes `//c` as is,
+  and `cmd` waits for input: run `tools\devshell.cmd` from PowerShell instead.
+- **How to spot it next time:** `git status` and `file <path>` after any mutation run.
+
 ### Every line of a file shows as changed after a scripted edit on Windows
 - **Symptom:** git warns "CRLF will be replaced by LF" for files a Python script edited, and their diffs are
   whole-file.
