@@ -2,7 +2,9 @@
  * saved by this build, as a hex dump. The test fails when the bytes change, so the
  * document can't fall behind the format; run it through ctest with
  * COREDCC_UPDATE_FORMAT_DOC=1 to print the dump to put there instead. */
+#ifndef _CRT_SECURE_NO_WARNINGS /* a host's build may define it already */
 #define _CRT_SECURE_NO_WARNINGS /* fopen and getenv */
+#endif
 #include "fields_fixture.h"
 
 #include <cctype>
