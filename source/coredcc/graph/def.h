@@ -371,12 +371,12 @@ public:
   /** Links a group node may have that use interior keys. */
   static constexpr int kMaxInteriorLinks = 8192;
 
-  /** `kind` (graph/kind.h) is the def's for good. It isn't checked: a def read from a
-   * file keeps a kind that isn't registered. */
+  /** `graphKind` (graph/kind.h) is the def's for good. It isn't checked: a def read from
+   * a file keeps a kind that isn't registered. */
   explicit GraphDef(Runtime *rt,
                     Library *lib = nullptr,
                     BlockId self = {},
-                    std::string_view kind = {});
+                    std::string_view graphKind = {});
   ~GraphDef();
   GraphDef(const GraphDef &) = delete;
   GraphDef &operator=(const GraphDef &) = delete;

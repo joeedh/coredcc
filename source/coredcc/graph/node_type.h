@@ -228,7 +228,7 @@ public:
   NodeTypeDef &version(uint32_t v);
   /** The type's kind (graph/kind.h), which must be registered; the evaluated kind unless
    * set. A type of a compiled kind has no kernel, and may have no outputs. */
-  NodeTypeDef &kind(std::string_view kind);
+  NodeTypeDef &kind(std::string_view name);
   NodeTypeDef &input(PropertyDef def);
   NodeTypeDef &payloadInput(std::string_view name,
                             std::string_view socketType,

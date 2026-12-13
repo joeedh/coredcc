@@ -114,9 +114,9 @@ NodeTypeDef &NodeTypeDef::version(uint32_t v)
   return *this;
 }
 
-NodeTypeDef &NodeTypeDef::kind(std::string_view kind)
+NodeTypeDef &NodeTypeDef::kind(std::string_view name)
 {
-  kind_ = lsString(kind);
+  kind_ = lsString(name);
   return *this;
 }
 

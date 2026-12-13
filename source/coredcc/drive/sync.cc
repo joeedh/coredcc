@@ -165,8 +165,9 @@ drive::Description SceneDrivers::State::describe(Library &lib)
                                             "that isn't a graph"});
         continue;
       }
-      if (const GraphDef *def = graphDefOf(lib, gh); def->kind().size() > 0) {
-        const Status why = rt->ext<GraphKindRegistry>().notEvaluated(def->kind().c_str());
+      if (const GraphDef *graphDef = graphDefOf(lib, gh); graphDef->kind().size() > 0) {
+        const Status why =
+            rt->ext<GraphKindRegistry>().notEvaluated(graphDef->kind().c_str());
         diagnostics.append(DriverDiagnostic{
             id,
             NodePath(),

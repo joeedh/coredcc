@@ -127,8 +127,8 @@ bool isInterfaceName(std::string_view name)
 
 /* ---- GraphDef ---- */
 
-GraphDef::GraphDef(Runtime *rt, Library *lib, BlockId self, std::string_view kind)
-    : rt_(*rt), lib_(libraryRef(lib)), self_(self), kind_(lsString(kind)),
+GraphDef::GraphDef(Runtime *rt, Library *lib, BlockId self, std::string_view graphKind)
+    : rt_(*rt), lib_(libraryRef(lib)), self_(self), kind_(lsString(graphKind)),
       serial_(rt->nextVersion())
 {
   CDCC_CHECK(self.isNull() || lib, "a block's GraphDef needs its Library");
