@@ -825,7 +825,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      it. Nothing in coredcc is tagged, so nothing behaves differently.
    - **Measured first:** a lock or custom-property write costs the scene evaluator 0 to 39 µs over an
      evaluation with no write, below the plan's bar of 100 µs. The evaluator's rule and the tags (the
-     plan's W2 and W3) are not built and wait on the owner.
+     plan's W2 and W3) are not built; the owner put them off until later (2026-12-13).
 
 Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
 inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`, "Schedule of plans 13 to 16"):
