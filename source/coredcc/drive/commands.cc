@@ -60,35 +60,6 @@ void report(Context &ctx, const Status &s)
   }
 }
 
-/* The places of a list's cells that name the graph, ascending. */
-Vector<int> placesOf(const Library &lib, const DriverList &list, const BlockId &graph)
-{
-  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
-  Vector<int> places;
-  for (int i = 0; i < int(list.cells().size()); i++) {
-    if (clients.canonical(list.cells()[i].target) == clients.canonical(graph)) {
-      places.append(i);
-    }
-  }
-  return places;
-}
-
-/* The Live lists that name the graph, in the Library's order. */
-Vector<BlockHandle> listsNaming(const Library &lib, const BlockId &graph)
-{
-  Vector<BlockHandle> out;
-  const TypeId type = TypeId::of(kDriverListType);
-  lib.forEach([&](BlockHandle h, const Datablock &b) {
-    const DriverList *l = b.type() == type && b.state() == BlockState::Live
-                              ? DriverList::of(lib, h)
-                              : nullptr;
-    if (l && placesOf(lib, *l, graph).size() > 0) {
-      out.append(h);
-    }
-  });
-  return out;
-}
-
 /* Cells of one list that name the graph, at `places` (ascending). */
 struct ListCells {
   HistoryBlock list;
@@ -177,7 +148,7 @@ struct AddGraph {
                             "; only an evaluated graph drives")
                                .c_str());
     }
-    if (listsNaming(**lib, (*lib)->get(*g)->id()).size() > 0) {
+    if (detail::listsNaming(**lib, (*lib)->get(*g)->id()).size() > 0) {
       return Status::error(StatusCode::AlreadyExists,
                            "graph: a list of drivers names it");
     }
@@ -264,7 +235,7 @@ struct RemoveGraph {
       return g.ok() ? Status::error(StatusCode::InvalidArgument, "graph: none is given")
                     : g.status();
     }
-    if (listsNaming(**lib, (*lib)->get(*g)->id()).size() == 0) {
+    if (detail::listsNaming(**lib, (*lib)->get(*g)->id()).size() == 0) {
       return Status::error(StatusCode::NotFound, "graph: no list of drivers names it");
     }
     return Status();
@@ -277,11 +248,11 @@ struct RemoveGraph {
     const BlockId id = lib.get(g)->id();
     cells.lib = lib.ref();
     cells.graph = HistoryBlock(lib, g);
-    for (BlockHandle h : listsNaming(lib, id)) {
+    for (BlockHandle h : detail::listsNaming(lib, id)) {
       DriverList &list = *DriverList::of(lib, h);
       ListCells l;
       l.list = HistoryBlock(lib, h);
-      l.places = placesOf(lib, list, id);
+      l.places = detail::placesOf(lib, list, id);
       CDCC_TRY(list.remove(lib, h, id).status());
       GraphCells::changed(ctx, l);
       cells.lists.append(std::move(l));

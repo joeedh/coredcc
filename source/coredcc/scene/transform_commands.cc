@@ -4,6 +4,7 @@
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/executor.h"
+#include "coredcc/scene/children.h"
 #include "coredcc/scene/kept_worlds.h"
 #include "coredcc/scene/models.h"
 #include "coredcc/scene/object_command.h"
@@ -405,61 +406,11 @@ struct SetRotationMode : ChangesCommand {
 /* ---- delete ---- */
 
 struct DeleteObjects : ChangesCommand {
-  /* A child that stays, and where it goes. */
-  struct Child {
-    BlockHandle object;
-    BlockHandle parent;
-    TransformState world;
-    int depth = 0;
-  };
+  using Child = detail::DeletedChild;
 
   Status canRun(Context &ctx) const
   {
     return detail::targetObjects(ctx).status();
-  }
-  /* Children of the blocks in `gone` that aren't in it, parents first. */
-  static Status
-  children(const Library &lib, const HandleSet &gone, double time, Vector<Child> &out)
-  {
-    Vector<BlockHandle> all;
-    lib.forEach([&](BlockHandle h, const Datablock &b) {
-      if (b.state() == BlockState::Live && !gone.lookup_ptr(h)) {
-        all.append(h);
-      }
-    });
-    detail::StateCache states(lib, time);
-    detail::Ancestry ancestry(lib, gone);
-    for (BlockHandle h : all) {
-      const Transformable t = lib.query<Transformable>(h);
-      if (!t || !t.hasSetParentId()) {
-        continue;
-      }
-      Result<BlockHandle> p = parentOf(lib, h);
-      if (!p.ok()) {
-        return p.status();
-      }
-      if (!*p || !gone.lookup_ptr(*p)) {
-        continue;
-      }
-      Result<detail::Ancestry::Place> place = ancestry.place(h);
-      Result<detail::Ancestry::Place> above = ancestry.place(*p);
-      Result<TransformState> world = states.state(h);
-      if (!place.ok() || !above.ok() || !world.ok()) {
-        return !place.ok()   ? place.status()
-               : !above.ok() ? above.status()
-                             : world.status();
-      }
-      Child c;
-      c.object = h;
-      c.parent = place->cycle ? BlockHandle() : above->outside;
-      c.world = *world;
-      c.depth = place->parentDepth;
-      out.append(c);
-    }
-    std::stable_sort(out.data(),
-                     out.data() + out.size(),
-                     [](const Child &a, const Child &b) { return a.depth < b.depth; });
-    return Status();
   }
   Status exec(Context &ctx)
   {
@@ -474,7 +425,7 @@ struct DeleteObjects : ChangesCommand {
         gone.add(x, 0);
       }
       Vector<Child> found;
-      CDCC_TRY(children(*s.lib, gone, time, found));
+      CDCC_TRY(detail::deletedChildren(*s.lib, gone, time, found));
       HandleSet moving;
       for (const Child &c : found) {
         moving.add(c.object, 0);

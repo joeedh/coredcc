@@ -116,6 +116,21 @@ struct Transformable : IfaceRef {
 };
 
 /**
+ * Declares that the Transformable registered for block type `blockType` keeps the parent
+ * that `read` gives in a reference which the type's BlockProvider::forEachRef reports (of
+ * any kind, the id as written). Commands that look for the objects below others (delete
+ * with `keepChildrenWorld`; setParent and setTransformType when they keep the world of
+ * those below) then find that type's children through the Library's relations index, in
+ * O(children).
+ *
+ * Optional. Without it the blocks of the type are read on each such command, as every
+ * block was before the index: correct, in O(blocks of the type). The same goes, whatever
+ * is declared, for blocks whose Transformable comes from an override (setOverride) or from
+ * a provider's queryInterface. Idempotent. coredcc.Object and script objects declare it.
+ */
+void declareParentReported(Runtime &rt, TypeId blockType);
+
+/**
  * Geometry that can be found by position. All coordinates are the block's own.
  *
  * - `localBounds`: a box around the geometry; empty for none.

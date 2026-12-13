@@ -153,6 +153,16 @@ template <class P> void addTagType(Runtime &rt, Hooks &hooks, const char *name)
   must(rt.ext<AttachmentTypeRegistry>().add(info, std::move(owned).value()).status());
 }
 
+/** Whether `got` is `want`; says what differs if not. */
+inline bool sameText(const std::string &got, const std::string &want, const char *what)
+{
+  if (got == want) {
+    return true;
+  }
+  fprintf(stderr, "%s: got '%s', want '%s'\n", what, got.c_str(), want.c_str());
+  return false;
+}
+
 /* Before DriveDoc, so the hooks outlive the Library. */
 struct HooksHolder {
   Hooks hooks;

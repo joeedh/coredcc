@@ -433,6 +433,38 @@ Status registerDriverListType(Runtime &rt)
   return rt.ext<BlockTypeRegistry>().add(std::move(info), std::move(*provider)).status();
 }
 
+Vector<int> placesOf(const Library &lib, const DriverList &list, const BlockId &graph)
+{
+  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
+  const BlockId want = clients.canonical(graph);
+  Vector<int> places;
+  for (int i = 0; i < int(list.cells().size()); i++) {
+    if (clients.canonical(list.cells()[i].target) == want) {
+      places.append(i);
+    }
+  }
+  return places;
+}
+
+Vector<BlockHandle> listsNaming(const Library &lib, const BlockId &graph)
+{
+  Vector<BlockHandle> users, out;
+  if (!lib.mayReference(std::span<const BlockId>(&graph, 1), users)) {
+    lib.forEach([&](BlockHandle h, const Datablock &) { users.append(h); });
+  }
+  const TypeId type = TypeId::of(kDriverListType);
+  for (BlockHandle h : users) {
+    const Datablock *b = lib.get(h);
+    const DriverList *l = b && b->type() == type && b->state() == BlockState::Live
+                              ? DriverList::of(lib, h)
+                              : nullptr;
+    if (l && placesOf(lib, *l, graph).size() > 0) {
+      out.append(h);
+    }
+  }
+  return out;
+}
+
 } // namespace detail
 
 } // namespace coredcc

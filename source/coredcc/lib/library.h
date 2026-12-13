@@ -9,6 +9,7 @@
 #include "coredcc/base/name_table.h"
 #include "coredcc/base/runtime.h"
 #include "coredcc/lib/block.h"
+#include "coredcc/lib/block_kinds.h"
 #include "coredcc/lib/file_kits.h"
 #include "coredcc/lib/id_key.h"
 #include "coredcc/lib/registry.h"
@@ -282,6 +283,19 @@ public:
    * pointing at `target`. O(users), from the same index. */
   litestl::util::Vector<RefUse> usesOf(BlockHandle target) const;
   /**
+   * For readers that decide from the answer (commands): the blocks that may reference one
+   * of `targets`, with any kind, each once, by ascending handle index. They are the users
+   * the relations index knows, and the blocks whose references it doesn't know now (a
+   * failed rescan left them dirty). A superset: the caller checks each block. The index is
+   * settled first unless the library is busy.
+   *
+   * False, with `out` empty, when the index can't answer at all (a provider called back
+   * during a settle; the Library is being destroyed): any block may, so walk them all.
+   * Unlike usersOf, it never answers from counts that may be stale.
+   */
+  bool mayReference(std::span<const BlockId> targets,
+                    litestl::util::Vector<BlockHandle> &out) const;
+  /**
    * Compares the relations index with a fresh enumeration of every record that isn't
    * Doomed. Internal when they differ, naming a block whose report was missing. Busy
    * while the library is. collect() runs it while auditsRelations().
@@ -324,6 +338,28 @@ public:
         fn(o.iface, o.ref);
       }
     }
+  }
+
+  /* ---- records by type, and records with overrides ---- */
+
+  /** Calls fn(TypeId) once for each type that a record that isn't Doomed has, in no
+   * particular order. A placeholder's type is the one it was saved as, or null. O(types).
+   */
+  template <class Fn> void forEachTypeInUse(Fn &&fn) const
+  {
+    kinds_.forEachType(fn);
+  }
+  /** Calls fn(BlockHandle) for each record of `type` that isn't Doomed, in no particular
+   * order. O(their number). */
+  template <class Fn> void forEachOfType(TypeId type, Fn &&fn) const
+  {
+    kinds_.forEachOfType(type, fn);
+  }
+  /** Calls fn(BlockHandle) for each record that isn't Doomed and has an override
+   * (setOverride), in no particular order. O(their number). */
+  template <class Fn> void forEachOverridden(Fn &&fn) const
+  {
+    kinds_.forEachOverridden(fn);
   }
 
   /* ---- attachments ---- */
@@ -557,6 +593,8 @@ private:
 
   /** Who references whom (lib/relations.h). Settled from const readers. */
   mutable detail::RelationsIndex relations_{*this};
+  /** Records by type and with overrides (lib/block_kinds.h). */
+  detail::BlockKinds kinds_;
 };
 
 template <class T, RefKind K> T *TypedRef<T, K>::get(const Library &lib) const

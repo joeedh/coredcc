@@ -21,11 +21,17 @@ public:
   /** How many of them are elsewhere now. */
   int moved(const Library &lib) const;
 
-private:
   struct Place {
     BlockHandle object;
     mat4d world;
   };
+  /** What remember found, by handle index. */
+  const litestl::util::Vector<Place> &places() const
+  {
+    return places_;
+  }
+
+private:
   litestl::util::Vector<Place> places_;
   double time_ = 0.0;
 };

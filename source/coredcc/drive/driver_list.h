@@ -95,6 +95,12 @@ void addDriverGraphsMember(ApiStruct &root);
 namespace detail {
 /** The block type and its struct; idempotent. Part of registerDriveTypes. */
 Status registerDriverListType(Runtime &rt);
+/** The places of the list's cells that name the graph (under any alias), ascending. */
+litestl::util::Vector<int>
+placesOf(const Library &lib, const DriverList &list, const BlockId &graph);
+/** The Live lists whose cells name the graph, by ascending handle index. O(the blocks
+ * that reference it), from the relations index. */
+litestl::util::Vector<BlockHandle> listsNaming(const Library &lib, const BlockId &graph);
 } // namespace detail
 
 } // namespace coredcc

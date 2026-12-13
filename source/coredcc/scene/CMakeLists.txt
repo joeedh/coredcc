@@ -10,6 +10,7 @@ coredcc_library(coredcc_scene
     custom/defs.cc
     custom/io.cc
     channel_io.cc
+    children.cc
     duplicate_commands.cc
     evaluated.cc
     evaluator.cc

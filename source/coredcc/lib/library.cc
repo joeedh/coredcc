@@ -110,6 +110,7 @@ Library::addRecord(TypeId type, BlockId id, std::string_view name, void *clientD
   b->clientData_ = clientData;
   byId_.add(keyOf(id), h);
   relations_.markDirty(h);
+  kinds_.update(h, *b);
   epoch_++;
   if (BlockLatch *latch = rt_.blockLatch()) {
     latch->blockMade(*this, id);
@@ -295,8 +296,12 @@ void Library::setState(BlockHandle h, BlockState state)
   epoch_++;
   if (state == BlockState::Doomed) {
     relations_.remove(h); /* Doomed records aren't enumerated */
-  } else if (wasState == BlockState::Doomed ||
-             wasPlaceholder != (b.dataState() == BlockState::Placeholder))
+    kinds_.remove(h);
+    return;
+  }
+  kinds_.update(h, b); /* adopt, unadopt and readopt change the type before */
+  if (wasState == BlockState::Doomed ||
+      wasPlaceholder != (b.dataState() == BlockState::Placeholder))
   {
     relations_.markDirty(h); /* back, or now the provider's refs or the rows */
   }
@@ -648,6 +653,9 @@ Status Library::setOverride(BlockHandle h, InterfaceId iface, IfaceRef ref)
   b->overrides_.append(Datablock::Override{iface, ref});
   epoch_++;
   b->flags_ = b->flags_ | BlockFlags::HasOverrides;
+  if (b->state_ != BlockState::Doomed) {
+    kinds_.update(h, *b);
+  }
   return Status();
 }
 
@@ -667,6 +675,9 @@ void Library::clearOverride(BlockHandle h, InterfaceId iface)
     }
     if (b->overrides_.size() == 0) {
       b->flags_ = b->flags_ & ~BlockFlags::HasOverrides;
+    }
+    if (b->state_ != BlockState::Doomed) {
+      kinds_.update(h, *b);
     }
   });
 }
@@ -858,7 +869,7 @@ Status Library::validate() const
           Status::error(StatusCode::Internal, "Library: HasOverrides is out of date");
     }
   });
-  return status;
+  return status.ok() ? kinds_.audit(*this) : status;
 }
 
 } // namespace coredcc

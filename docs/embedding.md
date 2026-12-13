@@ -557,9 +557,12 @@ reports is reported, naming that block (its owner):
 - **What the Library does itself is reported already:** slots, ref tables, attachments, creating, loading,
   appending and duplicating blocks, and the commands and datapaths of coredcc's own types.
 - **A Transformable's parent** should be a reference that `forEachRef` reports, as coredcc's Object's is.
-  Today the commands that look for an object's children ask every Live block; once they read the index,
-  blocks of a type whose parent isn't a reported reference will be found through a slower fallback that
-  scans every block of such types (docs/plans/2026-12-08-relations-index.md, §4.7).
+  Say so with `declareParentReported(rt, blockType)` (`scene/capabilities.h`) after registering the type's
+  Transformable. The commands that look for an object's children (delete, and setParent and setTransformType
+  when they keep the world of the objects below) then find that type's children through the index.
+  Without the declaration they still find them, by reading every block of the type on each such command:
+  correct, but O(those blocks). Blocks whose Transformable comes from an override or a provider's
+  `queryInterface` are always read that way.
 - **To find a missing report,** call `Library::auditRelations()`: it compares the index with a fresh
   enumeration, and names a block whose report was missing. `collect()` runs it while `auditsRelations()`,
   which is on by default in debug builds; tests turn it on with `setAuditRelations(true)`.

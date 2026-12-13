@@ -281,15 +281,6 @@ bool samePreview(const Library &lib, const Walk &walk, const std::vector<BlockHa
   return same;
 }
 
-bool sameText(const std::string &got, const std::string &want, const char *what)
-{
-  if (got == want) {
-    return true;
-  }
-  fprintf(stderr, "%s: got '%s', want '%s'\n", what, got.c_str(), want.c_str());
-  return false;
-}
-
 /* ---- the random edits ---- */
 
 class Edits {

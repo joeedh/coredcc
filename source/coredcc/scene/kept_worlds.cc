@@ -1,7 +1,9 @@
 #include "coredcc/scene/kept_worlds.h"
 
+#include "coredcc/scene/children.h"
 #include "coredcc/scene/solve.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace coredcc::detail {
@@ -33,18 +35,66 @@ bool inheritsOtherwise(const TransformState &a, const TransformState &b)
   return !same;
 }
 
+namespace {
+
+/* The Live blocks that may be below `changing`, by handle index: those found going down
+ * from it, a level at a time (a child is among mayBeChildren of its parent), and
+ * unreportedParents. Every Live block when the relations index can't answer. A superset:
+ * KeptWorlds::remember's filter decides. One whose place can't be read is kept, so that
+ * the filter reports it, and the walk doesn't go below it. */
+Vector<BlockHandle>
+below(const Library &lib, const HandleSet &changing, Ancestry &ancestry)
+{
+  Vector<BlockHandle> level, next, users, found;
+  HandleSet seen, parents;
+  for (const auto &pair : changing) {
+    level.append(pair.key);
+  }
+  while (level.size() > 0) {
+    if (!mayBeChildren(
+            lib, std::span<const BlockHandle>(level.data(), size_t(level.size())), users))
+    {
+      return users;
+    }
+    parents.clear();
+    for (BlockHandle h : level) {
+      parents.add(h, 0);
+    }
+    next.clear();
+    for (BlockHandle u : users) {
+      if (seen.lookup_ptr(u) || changing.lookup_ptr(u) || !lib.query<Transformable>(u)) {
+        continue;
+      }
+      Result<Ancestry::Place> p = ancestry.place(u);
+      if (!p.ok() || (p->parent && parents.lookup_ptr(p->parent))) {
+        seen.add(u, 0);
+        found.append(u);
+        if (p.ok()) {
+          next.append(u);
+        }
+      }
+    }
+    std::swap(level, next);
+  }
+  for (BlockHandle h : unreportedParents(lib)) {
+    if (!seen.lookup_ptr(h)) {
+      found.append(h);
+    }
+  }
+  std::sort(found.data(), found.data() + found.size(), [](BlockHandle a, BlockHandle b) {
+    return a.index < b.index;
+  });
+  return found;
+}
+
+} // namespace
+
 Status KeptWorlds::remember(const Library &lib, const HandleSet &changing, double time)
 {
   time_ = time;
-  Vector<BlockHandle> all;
-  lib.forEach([&](BlockHandle h, const Datablock &b) {
-    if (b.state() == BlockState::Live) {
-      all.append(h);
-    }
-  });
   StateCache states(lib, time);
   Ancestry ancestry(lib, changing);
-  for (BlockHandle h : all) {
+  for (BlockHandle h : below(lib, changing, ancestry)) {
     if (!lib.query<Transformable>(h) || changing.lookup_ptr(h)) {
       continue;
     }

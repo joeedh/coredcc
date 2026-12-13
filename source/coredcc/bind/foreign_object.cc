@@ -328,6 +328,7 @@ Status registerWith(Runtime &rt,
   }
 
   CDCC_TRY((registerImpl<Transformable, ForeignObject>(rt, name)));
+  declareParentReported(rt, TypeId::of(name)); /* `parent`, in forEachRef */
   CDCC_TRY((registerImpl<Invalidation, ForeignObject>(rt, name)));
   if (model.hasLocalBounds()) {
     CDCC_TRY((registerImpl<Spatial, ForeignObject>(rt, name)));

@@ -85,10 +85,41 @@ Library::usesNow(std::span<const BlockIdKey> targets,
   return out;
 }
 
+bool Library::mayReference(std::span<const BlockId> targets, Vector<BlockHandle> &out) const
+{
+  out.clear();
+  if (!busy()) {
+    relations_.settle();
+  }
+  if (!relations_.whole()) {
+    return false;
+  }
+  for (const BlockId &target : targets) {
+    for (const RefUse &use : relations_.usesOf(keyOf(clients_.canonical(target)), true)) {
+      out.append(use.user);
+    }
+  }
+  for (BlockHandle h : relations_.dirtyBlocks()) {
+    out.append(h);
+  }
+  std::sort(out.data(), out.data() + out.size(), [](BlockHandle a, BlockHandle b) {
+    return a.index < b.index;
+  });
+  int kept = 0;
+  for (int i = 0; i < int(out.size()); i++) {
+    if (kept == 0 || !(out[kept - 1] == out[i])) {
+      out[kept++] = out[i];
+    }
+  }
+  out.resize(kept);
+  return true;
+}
+
 Status Library::auditRelations() const
 {
   CDCC_TRY(busyIfSweeping("auditRelations"));
   relations_.settle();
+  CDCC_TRY(kinds_.audit(*this));
   return relations_.audit();
 }
 
@@ -300,6 +331,7 @@ void Library::destroyBlocks(const Vector<BlockHandle> &garbage)
       p.destroy(a.data);
     }
     relations_.remove(h); /* by its forward table: its cells are severed */
+    kinds_.remove(h);
     if (b->state_ == BlockState::Doomed) {
       doomedCount_--; /* its id may be another record's */
     } else {

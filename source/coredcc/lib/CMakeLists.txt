@@ -6,6 +6,7 @@ coredcc_library(coredcc_lib
     bag_refs.cc
     bindings.cc
     block_fields.cc
+    block_kinds.cc
     block_list.cc
     block_io.cc
     duplicate.cc

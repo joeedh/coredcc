@@ -620,6 +620,7 @@ Status addObjectBlock(Runtime &rt)
   const std::string impl = std::string(kObjectType) + "#provider";
   CDCC_TRY((registerImpl<BlockProvider, ObjectProvider>(rt, impl)));
   CDCC_TRY((registerImpl<Transformable, Object>(rt, kObjectType)));
+  declareParentReported(rt, TypeId::of(kObjectType)); /* `parent`, in forEachRef */
   Result<Owned<BlockProvider>> provider = own<BlockProvider>(
       rt, impl, litestl::alloc::New<ObjectProvider>("coredcc::ObjectProvider"));
   if (!provider.ok()) {

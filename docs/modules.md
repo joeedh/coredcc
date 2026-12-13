@@ -52,7 +52,9 @@ A module uses those above it, and no others.
 
 ### `lib/`
 - `library.h`: `Library`. `block.h`: block records and their states.
-- `relations.h`: the relations index, who references each block (`Library::usersOf`, `usesOf`, `auditRelations`).
+- `relations.h`: the relations index, who references each block (`Library::usersOf`, `usesOf`, `mayReference`,
+  `auditRelations`). `block_kinds.h`: the records by type and those with overrides (`Library::forEachOfType`,
+  `forEachOverridden`).
 - `provider.h`: `BlockProvider`, which a block type implements: its data, references and serialization.
 - `attachment.h`: data that other modules hang on blocks.
 - `type_names.h`: `TypeAliases`, so that a renamed block, attachment, slot, transform, node or socket type
@@ -105,6 +107,8 @@ A module uses those above it, and no others.
 - `transform.h`: `TransformModel`, for transform types. `models.h` has the built-in ones.
 - `overrides.h`: `OverrideProvider`, for channels that something else drives.
 - `pick.h`: picking. `commands.h`: `core.object.*` and `core.scene.*`.
+- `children.h` (internal): how the commands find the objects below others through the relations index, and
+  which blocks they read anyway (`declareParentReported`).
 
 ### `draw/`
 - `view.h`: `View`, what a host says of a viewport, and `ViewMath`, conversions between the world and pixels.
