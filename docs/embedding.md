@@ -271,8 +271,9 @@ walks it and emits code. **It says what the evaluator would use**, case by case;
   kind. A link that names a missing socket is ignored, and its
   input is unlinked (an interior key that names nothing is one of these). An output of a group whose def has
   no `graph.output` is its type's default. A step of a chain with no conversion fails when a value comes.
-- **What it was made from:** `sources` (the root def, then each def a group expanded, with its
-  `contentVersion`), the stamps of the node type, socket type and kind registries, and the Library's epoch.
+- **What it was made from:** `sources` (the root def, then each def a group expanded or whose interface or
+  nodes a group's sockets were found in, with its `contentVersion`), the stamps of the node type, socket
+  type and kind registries, the Library's epoch, and the group budget (`maxFrames`).
 
 ```cpp
 const NodeId roots[] = {materialOutput};
@@ -299,6 +300,53 @@ for (const FlatNode &n : flat->nodes) {
     }
   }
   emitNode(n.typeName, n.params);
+}
+```
+
+### Compiling again only when the program would differ
+A compile is slow; most edits change a number, not the program. A view tells the two apart.
+
+- **Params are structural or values.** `NodeTypeDef::param(def)` is structural: its value picks the program
+  (an enum mode, an attribute's name). `NodeTypeDef::valueParam(def)` is a value: the program takes it as a
+  uniform (a color, a factor). An evaluator treats both alike. A pointer param is neither (a value param can't
+  be one): whether it has a target and the target's block type are structure, which block is a value. A
+  node of unknown type has all its stored params structural. `FlatParam::structural` says which.
+- **An unlinked input's value is a value;** whether it is linked, and its chain, are structure.
+- **`structureKey()`** is bytes equal for two views a compiler makes one program of, on any machine and in
+  any session; `structureHash()` is their SipHash-128 with a fixed key. Not in it: ids, paths, labels,
+  positions, where a value came from (`from`, `origin`, `isDefault()`), warnings, errors' texts, the stamps,
+  and the values. A structural param set to its default and one left at it give one key, and so do nodes
+  moved into a group with the same chains, and a constant reached through a converting group socket or given
+  directly.
+- **`values()`** is the rest, in the view's order: per node its `Value` inputs (converted) and `RootInterface`
+  inputs (the default, before the chain), then its value params and pointers (the target block). Each names
+  its node and input or param by index. Two views with equal keys have lists of one length, whose entries
+  match in kind, place and type: a program built for one is filled from the other's list.
+- **A list's length isn't in the key.** A host that sizes a buffer by a list param (a ramp's stops) makes it
+  structural, or fixes a largest length.
+- **The luminance weights aren't in the key.** A `Value` that crossed `color` to a number has them applied
+  (`luminance` is set on its entry); a `Linked` or `RootInterface` input with such a step is converted by the
+  program, so a host that bakes the weights into its code hashes them in, with its compiler's version.
+- **`current(rootDef)`** says whether `flattenGraph` with the same roots and budget would give this view
+  again. It compares what the view was made from: the root's and each source's serial and `contentVersion`,
+  the registries' stamps, the Library's epoch. It is never true when a fresh view would differ; it is false
+  for some changes no compiler sees (a block renamed or deleted elsewhere, a node added that nothing reads,
+  a param set to what it was): the hash settles those. Positions, labels and extras move nothing, so after
+  them it stays true.
+- **A block a pointer names** (an image) changes without the network changing: hear it on the `ChangeBus`, as
+  any block's change.
+
+The host's loop:
+
+```cpp
+if (!flat.current(def)) {
+  flat = *flattenGraph(def, roots, flat.maxFrames);
+  Hash128 h = combine(flat.structureHash(), myCompilerVersion, myWeights);
+  if (!(h == program.hash)) {
+    program = compile(flat); /* slow */
+    program.hash = h;
+  }
+  program.fill(flat.values()); /* uniforms, textures */
 }
 ```
 

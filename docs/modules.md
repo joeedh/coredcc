@@ -132,7 +132,9 @@ A module uses those above it, and no others.
   build graphs around a user's.
 - `flat.h`: `flattenGraph`, a graph with its groups expanded as a compiler reads it (a shading network):
   each input linked, a value, the root's interface or nothing, with the chain of types it crosses. It walks
-  a def by the evaluator's rules (`flat.cc` beside `evaluator.cc` and `frame.cc`).
+  a def by the evaluator's rules (`flat.cc` beside `evaluator.cc` and `frame.cc`). A view's structure key
+  and hash pick the compiled program, its `values()` fill it, and `current()` says whether it is out of date
+  (`flat_key.cc`); `NodeTypeDef::valueParam` marks a param that is a value, not structure.
 
 ### `drive/`
 - `drive.h`: `SceneDrivers`, the Library's `OverrideProvider` for the graphs of the document's list of

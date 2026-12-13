@@ -1097,3 +1097,26 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **Cause:** Python's text mode on Windows writes `\r\n`. The tree is LF.
 - **Fix:** open files with `newline=''` (or write bytes), or replace `\r\n` with `\n` afterwards.
 - **How to spot it next time:** `git diff --stat` far larger than the edit, or that warning.
+
+### `FlatGraph::current` says true, and a fresh view differs
+- **Symptom:** in G5 of `docs/plans/2026-12-13-a6-compiled-graphs.md`, a link from a group node's output
+  that its def didn't have (a socket removed) left the input unlinked; adding the socket back to that def made
+  the input linked in a fresh view, while the old view's `current()` still said true.
+- **Cause:** the view recorded as sources only the defs it expanded. A group that nothing reads isn't
+  expanded, but the root's topology took that group node's sockets from its def, and found interior keys in
+  it: so whether a link works depends on a def the walk never entered. Its edits move its own
+  `contentVersion` and the ChangeBus's epoch, not the Library's.
+- **Fix:** `flattenGraph` adds to `sources`, once per def, every Live def a frame's group nodes point at, and
+  each def along an interior key's path (`addConsulted` in `flat.cc`).
+- **How to spot it next time:** for anything that caches by versions, list what the cached answer was
+  computed from, including what was looked up and found missing; `test_graph_flat_current` has a case for
+  each.
+
+### A view goes out of date when another def is edited
+- **Symptom:** `current()` turned false after an edit of a def the view never read (`setGroup` in another
+  graph).
+- **Cause:** a block reference written anywhere in the Library moves `Library::epoch`, which `current()`
+  compares; so do renames, deletes and new blocks.
+- **Fix:** none needed: `current()` may say false when nothing a compiler reads changed, and the hash settles
+  it. A test that wants `current()` true makes its other defs first.
+- **How to spot it next time:** compare the Library's epoch before and after the step in question.

@@ -6,7 +6,8 @@ The owner answered the five open questions on 2026-12-13, each as recommended, a
 at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
 2026-12-13, after one review; "Results"). **G3 is done** (`76232d8`, 2026-12-13, after one review, which made the
 luminance a weighted mean; "Results"). **G4 is done** (`d287e7e`, 2026-12-13, after one review, which added
-the group budget; "Results"). G5 is not built.
+the group budget; "Results"). **G5 is built** on branch `a6-g5` (2026-12-13, not yet reviewed or merged;
+"Results").
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -816,3 +817,110 @@ took the stamp.
 - `current(lib)` needs the defs again: `sources` has each one's `BlockId` and serial; a standalone root def has
   no block, so `current` will want the def (or the caller passes it). A def used by two group nodes is in
   `sources` once.
+
+### G5 (2026-12-13, branch `a6-g5`)
+
+**Built**
+
+- `NodeTypeDef::valueParam(def)`: a param a program takes as a number. `NodeParamDef::value` is the flag (in
+  padding: the struct's size is the same); `replaceKernel` wants it unchanged; a Pointer param can't be one
+  (InvalidArgument). `FlatParam::structural`: true for `param`'s and for every stored param of an unknown
+  type, false for value params and pointers.
+- On `FlatGraph`, computed on demand (`graph/flat_key.cc`), so `flattenGraph` does no more for them:
+  - `Vector<uint8_t> structureKey() const`;
+  - `Hash128 structureHash() const`: `sipHash128` of the key with a fixed key; the caller doesn't hold the
+    bytes;
+  - `Vector<FlatValue> values() const`: entries of kind `ValueParam` (node, param index, the value), `Input`
+    (node, input index, the converted value, `luminance`), `RootInterface` (and the interface index, the
+    default before the chain), `Pointer` (the target block);
+  - `bool current(const GraphDef &root) const`.
+  - New fields: `runtime` (the key writes values through `props/value_io.h`, whose codec wants it) and
+    `maxFrames`, so a host flattens again with the same budget.
+- **The key's format,** version 1, in the view's order: a format byte; the kind; the roots by index; per node
+  (tag `N`) its type name, stored and registered version (0 if unknown), a byte of marks, its role, its cycle
+  by order among the view's cycles; per input (`I`) key, socket type, state, then a Linked's node, output and
+  chain, a RootInterface's index and chain, an Error's kind and cycle order; per output (`O`) key and socket
+  type; per param `S` (name, effective value as files write it: `storedValue`, then `writeValue`), `V` (name,
+  value tag), `P` (name, has a target, target's block type); last the TooManyGroups errors (`E`). A socket type
+  is a byte (registered or not) and a name (the name it had, empty in a chain). Strings and lists are
+  length-first, numbers little-endian.
+- Docs: `flat.h`'s doc comments (what equal keys promise), "Compiling again only when the program would
+  differ" in `docs/embedding.md`, `docs/modules.md`, two entries in `docs/debugging.md`.
+
+**What I found**
+
+- **A bug in the view's sources, fixed.** `current` could say true while a fresh view differed: a link from a
+  group node's socket that its def didn't have, or by an interior key naming nothing, leaves its input
+  unlinked, and the group isn't expanded; when that def got the socket or node, nothing the view recorded
+  moved (the def's `contentVersion` and the ChangeBus's epoch did, not the Library's). `flattenGraph` now adds
+  to `sources` every Live def a frame's group nodes point at and each def along an interior key's path
+  (`addConsulted`). Shown failing first by `test_graph_flat_current`.
+- **What moves what.** `contentVersion` moves with every edit of a def but labels, positions and extras (an
+  extra moves nothing at all), including a group pointed at another def (`setGroup`, which also moves the
+  epoch, as any reference written does), a pointer param's target, and an undo that restores the def's state
+  (`assignGraphDef` stamps). The Library's epoch moves with a block made, deleted, restored, renamed, its data
+  replaced, and any reference written anywhere. So `current` is false, with the same hash, after a rename, a
+  delete of a pointer's target (the record stays, with its type) or an edit of a def the view never read.
+  After a position, label or extra, `current` stays true (nothing in the view changed).
+- **Registering a type late** moves the node type registry's stamp, so `current` is false; the unknown mark
+  and `NotFollowed` inputs leave the key, so it differs (`testMarks`).
+- **Type versions.** A node made by `addNode` has its type's version; one read from a file or put in by
+  `insertNode` keeps the version it has, so the two differ only for nodes made before a type's version was
+  raised. Both are in the key, so such a network compiles separately from a fresh one; G6 would upgrade them.
+- **Values in files** are a tag and a body, numbers as f64 bits and i64 little-endian (`base/bytes.h` swaps on
+  a big-endian host), enums and flags by key (`storedValue`): so one structure gives one key in two Runtimes
+  whose enum items have other numbers (`testSameStructure`), and on wasm (the constants below run there).
+
+**Differences from §5, §6 and the brief**
+
+- **Value inputs' luminance:** two views with one key may differ in an Input entry's `luminance` (a constant
+  made through `color` to `float` and one given directly have one key). The promise covers it for
+  RootInterface entries only. The luminance weights are in no key: a host that bakes them into code hashes
+  them in.
+- **An Error input's key** has its cycle's order too, and the input's socket type is written for every state
+  (not only Value and Nothing): redundant for a known type, and it tells apart two unknown nodes' sockets.
+- **"Errors that belong to no node"** are TooManyGroups only: every other error is named by an input or a
+  node (a cycle, a foreach), which the key holds.
+- **`sources`** holds more defs than "each def a group expanded" (above).
+- **`values()`** lists a pointer whether or not it has a target, so its place is fixed by the key.
+
+**Tests**
+
+- `test_graph_flat_key`: the flags and their refusals; one key with other values (an unlinked input, a value
+  param, a pointer's block, a list's length); other keys (a structural enum and string, which output is
+  linked, an input linked, a pointer's presence and its target's type, an interface socket's type a link
+  crosses, the kind, the roots' order); one key for a param set to its default, a constant through a converting
+  group socket, nodes moved into a group, a duplicate and another Runtime; marks, a cycle, the budget; every
+  field of a view with every record kind changed in turn, in the key (29) or not (16); injectivity (prefix
+  names, a value whose bytes are the next record's, empty and unregistered chains); three hashes written down:
+  `35d5bf517eccfdaac171f2adf7f72f35` (mix with a = 3 into an output), `77a14b207e7a8a4ce635edb8655e15cf`
+  (every record kind), `6ce2214c639065ef2f75c7371ff86f0e` (over the budget). It runs in the wasm gate.
+- `test_graph_flat_current`: 28 edits of the def, a group's def, the Library and the registries, each with
+  what `current` must say and whether the key must change, and that a fresh view is identical when it says
+  true.
+- `test_graph_flat_key_random`: the random worlds (odd seeds by undoable commands, even ones with
+  `test_graph_flat_random`'s extra edits, now in `flat_edits.h`), each def flattened after every batch. The
+  default run (20 worlds of 100 batches): 7,720 views; `current` true 5,761 times, each compared with a fresh
+  view, false 1,862 times; 27,491 pairs with one key, 3,084 of them with other values; values met: 2,380 value
+  params, 747 pointers, 23,046 inputs, 547 root interface inputs. It writes the program a compiler would make from the view, apart from the key,
+  and fails on two views with one key and two programs, with one program and two keys, with one key and values
+  of two shapes, or with one key and one set of values but a difference a compiler reads.
+- `test_graph_flat`'s order test: the two orders give one key and the same values. `r.sum`'s `gain` is a value
+  param in the random world.
+
+**Mutations** (each run by hand, not kept)
+
+- Caught: no consulted defs (`test_graph_flat_current`); no chain in the key (`_key`, `_current`); structural
+  values left out, enums by number, a value param's value in the key, no value type, no registered version, no
+  marks, no input type, no TooManyGroups record, the flag ignored (`_key`, and most of them the random test);
+  pointers left out of the values (`_key`, random); group sources not compared, the epoch not compared
+  (`_current`, random); RootInterface entries left out (`_key` once it checked each kind, random).
+- **Survived at first:** an Error's kind left out, as the field test changed a cycle's kind and so its order
+  too; it now changes a group error's. The random test catches neither a missing chain nor the consulted defs:
+  its edits make no chain that differs by an interface socket alone with the rest equal, nor a link to a socket
+  a def gets later.
+
+**For G6 or forgedcc**
+
+- A node whose stored version is older than its type's has its own key until G6 upgrades it.
+- forgedcc hashes in its compiler's version and, if it bakes them, the luminance weights.
