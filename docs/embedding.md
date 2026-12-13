@@ -482,7 +482,7 @@ A Pointer member whose target struct is known only per instance sets `PointerAcc
 A datapath write (`setValue`, and `core.property.set` with its undo and redo) tells change listeners which
 aspects of the owner changed (`ChangeAspects`, `api/aspects.h`). The member says which:
 `.posts(aspects)` on the `ApiMember&` that `add`, `addField`, `addPointer` and `addCollection` return.
-- **The default is every aspect** (`kAllAspects`), as before: a member that isn't tagged changes nothing.
+- **The default is every aspect** (`kAllAspects`): a member that isn't tagged posts what it posted before.
 - **`kOtherAspect`** is for stored data that is none of the `InvalidateKinds` and that no capability is made
   from: a name, a lock, a material's roughness. A graph kernel that follows the block with every aspect
   still runs again after such a write; one that follows only Positions doesn't.
@@ -490,8 +490,15 @@ aspects of the owner changed (`ChangeAspects`, `api/aspects.h`). The member says
   `Spatial`, `RenderGeometry` or `Transformable`, nor anything the scene evaluator reads. A wrong tag
   leaves boxes, the BVH and picking stale, with no error. Finer bits will be added beside `kOtherAspect`,
   never in place of it.
-- **Bits 16 to 31 are the client's,** for its own listeners and kernels. Zero is allowed: a change of no
-  aspect.
+- **Bits 16 to 31 are the client's,** for its own listeners and kernels.
+- **Zero is allowed, but use `kOtherAspect` instead.** A graph kernel that follows the block with every
+  aspect doesn't run again after a write of zero aspects (graphs move a version only when the change
+  shares a bit with what the kernel follows), so a kernel that read the member keeps an old result.
+  `kOtherAspect` exists so that such kernels still run.
+- **Only the write itself posts the member's aspects.** An `update` hook that calls `notify` itself adds a
+  post of every aspect, so tagging such a member gains nothing; the custom property's `value` member is
+  one (`scene/custom/api.cc`). A block type's `setUndo` handler, and an undo by block snapshot, post what
+  they post: every aspect for a snapshot, not the member's.
 - **A write below a member** (a component, a field, an item of a list) posts the member's aspects. A
   member of a struct reached through a pointer or a collection says for itself; the owner is still the
   block. A dynamic hook doesn't change them.

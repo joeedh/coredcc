@@ -32,6 +32,9 @@ struct Tagged {
   Vector<double> weights;
   TaggedSub sub;
   TaggedSub items[2];
+  /* Written by a ValueAccessor with `save`, and a Pointer member with a cell. */
+  double saved = 0.0;
+  RefCell link;
 
   void read(ObjectInfo &out, ChannelBlock &c) const
   {
@@ -55,6 +58,33 @@ struct Tagged {
 
 const StructId kSub = StructId::of("test.TaggedSub");
 
+/* PlainProvider, which also reports `link`. */
+struct TaggedProvider {
+  void *data(const Datablock &b) const
+  {
+    return static_cast<Slot *>(b.clientData())->data;
+  }
+  void forEachRef(const Datablock &b, RefVisitor &v) const
+  {
+    v.visit(static_cast<Tagged *>(static_cast<Slot *>(b.clientData())->data)->link);
+  }
+  void destroy(const Datablock &b)
+  {
+    Slot *s = static_cast<Slot *>(b.clientData());
+    s->free(s->data);
+    litestl::alloc::Delete(s);
+  }
+  static lbt::Struct<TaggedProvider> *defineBindings()
+  {
+    auto *st =
+        new lbt::Struct<TaggedProvider>("test::TaggedProvider", sizeof(TaggedProvider));
+    BIND_STRUCT_METHOD(st, data, MARGS("block"));
+    BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "visitor"));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
+    return st;
+  }
+};
+
 PropertyDef svDef()
 {
   Vector<PropertyDef> fields;
@@ -66,9 +96,9 @@ PropertyDef svDef()
 /* Registers test.Tagged, a block type whose struct inherits coredcc.SceneObject. */
 void addTaggedType(Runtime &rt)
 {
-  must(registerImpl<BlockProvider, PlainProvider>(rt, "test.Tagged#provider"));
+  must(registerImpl<BlockProvider, TaggedProvider>(rt, "test.Tagged#provider"));
   Result<Owned<BlockProvider>> p = own<BlockProvider>(
-      rt, "test.Tagged#provider", litestl::alloc::New<PlainProvider>("provider"));
+      rt, "test.Tagged#provider", litestl::alloc::New<TaggedProvider>("provider"));
   must(p.status());
   BlockTypeInfo info;
   info.name = "test.Tagged";
@@ -124,6 +154,46 @@ void addTaggedType(Runtime &rt)
     return KeySegment::stringKey(first ? "a" : "b");
   };
   st.addCollection(PropertyDef::collectionProp("items", kSub), std::move(items));
+  /* Undo puts back what `save` kept: SetProperty's restore branch. */
+  ValueAccessor saved;
+  saved.get = [](const PointerRef &self, Context &) {
+    return PropValue::ofFloat(static_cast<Tagged *>(self.data)->saved);
+  };
+  saved.set = [](const PointerRef &self, Context &, const PropValue &v) {
+    static_cast<Tagged *>(self.data)->saved = v.asFloat();
+    return Status();
+  };
+  saved.save = [](const PointerRef &self, Context &) {
+    const double was = static_cast<Tagged *>(self.data)->saved;
+    ValueAccessor::Stored out;
+    out.restore = [was](const PointerRef &at, Context &) {
+      static_cast<Tagged *>(at.data)->saved = was;
+      return Status();
+    };
+    out.bytes = sizeof(double);
+    return out;
+  };
+  st.add(PropertyDef::floatProp("saved"), std::move(saved)).posts(kOtherAspect);
+  /* A link to a test.Shape block, in a cell: undo to a block that isn't Live writes it. */
+  PointerAccessor link;
+  link.target = StructId::of("test.Shape");
+  link.get = [](const PointerRef &self, Context &ctx) {
+    const BlockHandle h = ctx.library()->resolveRef(static_cast<Tagged *>(self.data)->link);
+    return h ? detail::blockRoot(ctx, h) : PointerRef();
+  };
+  link.set = [](const PointerRef &self, Context &ctx, const PointerRef &target) {
+    Library &lib = *ctx.library();
+    return lib.writeRef(lib.find(self.owner.block),
+                        static_cast<Tagged *>(self.data)->link,
+                        target.owner.block);
+  };
+  link.cell = [](const PointerRef &self, Context &) {
+    return &static_cast<Tagged *>(self.data)->link;
+  };
+  st.addPointer(PropertyDef::pointerProp("link", StructId::of("test.Shape"))
+                    .access(PropAccess::Optional),
+                std::move(link))
+      .posts(kOtherAspect);
   must(api.add(std::move(st)).status());
 }
 
@@ -253,6 +323,37 @@ void testCommand()
   }
 }
 
+/* The restore branch of core.property.set's undo and redo (a member with `save`), and the
+ * cell branch (a Pointer member with a cell whose old target isn't Live). */
+void testRestoreAndCell()
+{
+  TaggedDoc d;
+  must(setValueUndo(*d.ctx, TaggedDoc::at("saved"), PropValue::ofFloat(4.0)));
+  test_assert(d.heardOnly("saved: setValueUndo", "saved", kOtherAspect));
+  d.undo();
+  test_assert(d.raw().saved == 0.0 && d.heardOnly("saved: undo", "saved", kOtherAspect));
+  d.redo();
+  test_assert(d.raw().saved == 4.0 && d.heardOnly("saved: redo", "saved", kOtherAspect));
+
+  /* T links a block that is missing: a placeholder, not Live. */
+  const BlockId lostId{ClientId::of(kCoredccClient), d.rt.newLocalId()};
+  PlaceholderInfo info;
+  info.reason = PlaceholderReason::MissingBlock;
+  must(d.lib->addPlaceholder(lostId, info).status());
+  must(d.lib->writeRef(d.tagged, d.raw().link, lostId));
+  const BlockHandle shape = d.shapeBlock("S", 1.0);
+  d.heard.clear();
+  must(setValueUndo(*d.ctx, TaggedDoc::at("link"), d.ptr(shape)));
+  test_assert(d.raw().link.target == d.idOf(shape));
+  test_assert(d.heardOnly("link: setValueUndo", "link", kOtherAspect));
+  d.undo();
+  test_assert(d.raw().link.target == lostId); /* written through the cell */
+  test_assert(d.heardOnly("link: undo", "link", kOtherAspect));
+  d.redo();
+  test_assert(d.raw().link.target == d.idOf(shape));
+  test_assert(d.heardOnly("link: redo", "link", kOtherAspect));
+}
+
 /* A watcher of each member fires, whatever the member posts. */
 void testWatchers()
 {
@@ -350,6 +451,7 @@ int main()
 {
   testSetValue();
   testCommand();
+  testRestoreAndCell();
   testWatchers();
   testKernels(true);
   testKernels(false);

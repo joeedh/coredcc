@@ -198,7 +198,11 @@ public:
    *   of a list) posts the member's aspects. A member of a struct reached through a
    *   pointer or a collection says for itself; the owner posted is still its block.
    * - A dynamic hook (`dynamic`) doesn't change them.
-   * - Zero is allowed: listeners are told of a change of no aspect.
+   * - Zero is allowed, but prefer kOtherAspect: a graph kernel that follows the block with
+   *   every aspect doesn't run again after a write of zero aspects, since graphs move a
+   *   version only when the change shares a bit with what the kernel follows.
+   * - Only the write posts these. An `update` hook that calls `notify` itself adds a post
+   *   of every aspect; a block type's `setUndo` handler and a snapshot undo post their own.
    * - Watchers go by owner and member, not by aspects: they hear every write.
    * - **kOtherAspect only for what no capability reads:** tag a member with it only if no
    *   capability of its owner's type (Spatial, RenderGeometry, Transformable, anything
