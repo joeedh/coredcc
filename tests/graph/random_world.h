@@ -281,7 +281,8 @@ struct World {
     NodeTypeDef s("r.sum");
     s.input(PropertyDef::floatProp("a"))
         .input(PropertyDef::floatProp("b").defaultValue(PropValue::ofFloat(2)))
-        .param(
+        /* To a compiler, a number (test_graph_flat_key_random). */
+        .valueParam(
             PropertyDef::intProp("gain").range(-2, 3).defaultValue(PropValue::ofInt(1)))
         .output("value", "float");
     addType<sumKernel>(rt, s, "r.sum");

@@ -450,6 +450,17 @@ void testOrder()
     printf("one order:\n%s\nthe other:\n%s\n", da.c_str(), db.c_str());
   }
   test_assert(da == db);
+  /* One key, and the same values (graph/flat.h). */
+  const auto ka = a.structureKey(), kb = b.structureKey();
+  test_assert(ka.size() == kb.size() &&
+              memcmp(ka.data(), kb.data(), size_t(ka.size())) == 0);
+  test_assert(a.structureHash() == b.structureHash());
+  const auto va = a.values(), vb = b.values();
+  test_assert(va.size() == vb.size() && va.size() > 0);
+  for (int i = 0; i < int(va.size()); i++) {
+    test_assert(va[i].kind == vb[i].kind && va[i].node == vb[i].node &&
+                va[i].index == vb[i].index && va[i].value == vb[i].value);
+  }
   test_assert(a.nodes.size() == 11 && a.groups == 1 && a.warnings.size() == 1);
   test_assert(a.errors.size() == 1 && a.errors[0].kind == FlatError::Kind::Cycle);
   /* The interior output reads the mix inside, which is in the view once. */

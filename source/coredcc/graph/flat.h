@@ -39,8 +39,14 @@
  *
  * **Not here:** group nodes and their sockets, `graph.input` nodes, and `graph.output`
  * nodes inside groups. A value passes through them, and they add steps to chains.
+ *
+ * **Code and values.** A program depends on the structure key (FlatGraph::structureKey,
+ * structureHash), and is filled from FlatGraph::values(): the numbers that may change
+ * without a compile. FlatGraph::current() says whether the view is out of date. See
+ * FlatGraph for what equal keys promise.
  */
 
+#include "coredcc/base/sip_hash.h"
 #include "coredcc/graph/instance.h"
 #include "coredcc/graph/node_type.h"
 #include "coredcc/graph/value.h"
@@ -147,6 +153,11 @@ struct FlatParam {
   /** Whether a value (or a pointer's target) is set on the node. */
   bool isSet = false;
   bool pointer = false;
+  /** Whether its value picks the program (NodeTypeDef::param): it is in the structure
+   * key. False for a value param (NodeTypeDef::valueParam), which is in `values()`, and
+   * for a pointer, which is neither. Every stored param of a node of unknown type is
+   * structural. */
+  bool structural = true;
   /** A pointer's target, null if it has none; and the type of that block, null if the
    * Library has no such block. */
   BlockId target;
@@ -247,8 +258,77 @@ struct FlatSource {
   uint64_t contentVersion = 0;
 };
 
+/**
+ * Something a host fills in a compiled program without compiling it again: an entry of
+ * FlatGraph::values(). Each names its place by the index of a node of the view and of an
+ * input or param of that node, never by an id.
+ */
+struct FlatValue {
+  enum class Kind : uint8_t {
+    /** A value param (NodeTypeDef::valueParam): `param` is its effective value. */
+    ValueParam,
+    /** A Value input: `value` is what it gets, converted along its chain already. */
+    Input,
+    /** A RootInterface input: `value` is the interface socket's default, not yet
+     * converted (the host applies the chain, or makes the socket a parameter of the
+     * material). */
+    RootInterface,
+    /** A pointer param: `target` is the block it names, null if none. Which block it is
+     * isn't in the key; whether it has one, and that block's type, are. */
+    Pointer,
+  };
+  Kind kind = Kind::Input;
+  /** The index in FlatGraph::nodes. */
+  int node = -1;
+  /** The index in that node's `params` (ValueParam, Pointer) or `inputs` (Input,
+   * RootInterface). */
+  int index = -1;
+  /** RootInterface: the index in the root def's interface inputs. */
+  int interfaceIndex = -1;
+  /** Input and RootInterface. */
+  GraphValue value;
+  /** ValueParam. */
+  PropValue param;
+  /** Pointer. */
+  BlockId target;
+  /** Input and RootInterface: the chain has a step from `color` to `float` or `int`, so
+   * the luminance weights (SocketTypeRegistry::setLuminanceWeights) change the number.
+   * For an Input, `value` has them applied already; for a RootInterface, the host applies
+   * them along with the chain. */
+  bool luminance = false;
+};
+
 /** A graph with its groups expanded, as a compiler reads it. A value: it points at
- * nothing in any def. */
+ * nothing in any def.
+ *
+ * **Recompiling only when the program would differ.** structureKey() holds everything a
+ * compiler reads but numbers it can pass as uniforms; values() holds those numbers. The
+ * promise, for two views `a` and `b`, of any defs, on any machine, in any session:
+ * - `a.structureKey() == b.structureKey()` means `a.values()` and `b.values()` have the
+ *   same length, and their entries match pairwise in `kind`, `node`, `index`,
+ *   `interfaceIndex` and the type of their value (`value.type()` or `param.type()`); a
+ *   RootInterface's `luminance` too. Everything else a compiler reads from the view is in
+ *   the key: so a program compiled for `a`, filled from `b.values()`, is the program for
+ *   `b`. (An Input's `luminance` may differ: it says how the constant was made, which the
+ *   program doesn't see.)
+ * - Equal hashes (structureHash()) mean equal keys, but for a collision of SipHash-128.
+ * - What isn't in the key: ids, paths, labels, positions, `from`, `origin`, `isDefault()`,
+ *   warnings, errors' texts, `sources` and the stamps, and the values themselves (a Value
+ *   input's, a value param's, a RootInterface's default, a pointer's target block).
+ * - **The luminance weights aren't in the key** either. A Value input that crosses a
+ *   `color` to a number has them applied (`luminance`); a Linked or RootInterface input
+ *   with such a step is converted by the program, so a host that bakes the weights into
+ *   its code adds them to its own hash, as it adds its compiler's version.
+ * - **A list's length isn't fixed by the key:** a value param that is a list may have
+ *   another length in `b`. A host that sizes a buffer by it (a ramp's stops) makes that
+ *   param structural, or fixes a largest length.
+ * - **Set or left at the default** gives one key: a structural param is in the key by
+ *   its effective value, and a Value input by its type alone.
+ *
+ * **Knowing that it changed:** current() says, cheaply, whether flattenGraph would give
+ * this view again. When it is false, flatten again and compare the hash with the
+ * program's: recompile if it differs, else refill from values().
+ */
 struct FlatGraph {
   /** Depth first from the roots, a node after everything it reads; each node once. */
   litestl::util::Vector<FlatNode> nodes;
@@ -261,15 +341,19 @@ struct FlatGraph {
    * one node that name a missing socket are in the order of their input keys. */
   litestl::util::Vector<FlatWarning> warnings;
 
-  /** What it was made from: the root def first, then each def a group expanded, once
-   * each; the stamps of the node type, socket type and kind registries; the Library's
-   * epoch (0 without one). */
+  /** What it was made from: the root def first, then each def that a group expanded or
+   * whose interface or nodes the groups' sockets were found in (a group that nothing
+   * reads, an interior key), once each; the stamps of the node type, socket type and kind
+   * registries; the Library's epoch (0 without one). The Runtime, which structureKey()
+   * needs. The group budget it was made with. */
   litestl::util::string kind;
   litestl::util::Vector<FlatSource, 2> sources;
   uint64_t nodeTypes = 0;
   uint64_t socketTypes = 0;
   uint64_t kinds = 0;
   uint64_t epoch = 0;
+  Runtime *runtime = nullptr;
+  int maxFrames = 0;
   /** How many group nodes were expanded: one per path, so a def that two group nodes use
    * counts twice. */
   int groups = 0;
@@ -277,6 +361,45 @@ struct FlatGraph {
   /** The index in `nodes` of the node at `at`, or -1. Linear in the nodes: a caller that
    * looks up many builds its own map. */
   int find(const NodePath &at) const;
+
+  /**
+   * Bytes that are equal for two views a compiler makes one program of (see above), and
+   * differ otherwise. The same on every platform and in every build that writes format 1
+   * (the first byte). Computed on each call, in time linear in the view.
+   *
+   * In the view's order: the format; the root def's kind; the roots, by index; then per
+   * node its type name, its stored and its registered type version, the marks
+   * `unknownType` and `otherKind`, its role, and which cycle it is on (by order among the
+   * view's cycles); per input its key, socket type and state, with a Linked's node,
+   * output and chain, a RootInterface's index and chain, an Error's kind (and cycle); per
+   * output its key and socket type; per param its name, and a structural param's
+   * effective value as files write it (props/value_io.h), a value param's type, a
+   * pointer's presence and its target's block type. Last, the kinds of the errors that
+   * belong to no node (TooManyGroups). Strings and lists have their length first, numbers
+   * are little-endian, each record has a tag byte, and an unregistered socket type is a
+   * mark of its own: so no two structures give the same bytes.
+   */
+  litestl::util::Vector<uint8_t> structureKey() const;
+  /** SipHash-128 of structureKey(), with a fixed key. A host that adds its own inputs
+   * (its compiler's version) hashes them with this. */
+  Hash128 structureHash() const;
+  /** Everything two views with equal keys may differ in, in the view's order: per node,
+   * its Value and RootInterface inputs in order, then its value and pointer params in
+   * order. Not Nothing inputs (nothing to fill), nor structural params. */
+  litestl::util::Vector<FlatValue> values() const;
+
+  /**
+   * Whether flattenGraph(root, the same roots, maxFrames) would give this view again,
+   * exactly; `root` is the def it was made from. It compares what the view was made from:
+   * the root's serial and contentVersion, each other source's (found by its block, which
+   * must be a Live graph), the three registries' stamps and the Library's epoch. Never
+   * true when a fresh view would differ; may be false when nothing a compiler reads
+   * changed (a block renamed, a node's param set to what it was): the hash settles that.
+   *
+   * A block a pointer param names can change without the network changing; a host hears
+   * that on the ChangeBus, as it hears any block's change.
+   */
+  bool current(const GraphDef &root) const;
 };
 
 /**

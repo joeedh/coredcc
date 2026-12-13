@@ -160,12 +160,15 @@ public:
     out_.nodeTypes = rt_.ext<NodeTypeRegistry>().stamp();
     out_.socketTypes = types_.stamp();
     out_.kinds = rt_.ext<GraphKindRegistry>().stamp();
-    out_.epoch = root_.library() ? root_.library()->epoch() : 0;
+    out_.runtime = &rt_;
+    out_.maxFrames = maxFrames_;
     for (int i = 0; i < int(starts.size()) && !overBudget_; i++) {
       walk(starts[i]);
       out_.roots.append(frames_[0]->kernels[starts[i].index].view);
     }
     out_.groups = int(frames_.size()) - 1;
+    /* After the walk: resolving references may renormalize ids, which moves it. */
+    out_.epoch = root_.library() ? root_.library()->epoch() : 0;
     if (overBudget_) { /* Evaluator::endCall: the whole call fails */
       out_.nodes.clear();
       out_.roots.clear();
@@ -204,15 +207,43 @@ private:
       f->children.append(-2);
       f->childErrors.append(-1);
     }
-    bool seen = false;
-    for (const FlatSource &s : out_.sources) {
-      seen = seen || s.serial == def.serial();
-    }
-    if (!seen) {
-      out_.sources.append(FlatSource{def.self(), def.serial(), def.contentVersion()});
+    addSource(def);
+    if (consulted_.insert(def.serial()).second) {
+      addConsulted(def, *f->topo);
     }
     frames_.push_back(std::move(f));
     return int(frames_.size()) - 1;
+  }
+
+  void addSource(const GraphDef &def)
+  {
+    if (sourced_.insert(def.serial()).second) {
+      out_.sources.append(FlatSource{def.self(), def.serial(), def.contentVersion()});
+    }
+  }
+
+  /* The topology of `def` took its group nodes' sockets from their defs, and found
+   * interior keys in them and in theirs; a def that is never expanded (a group that
+   * nothing reads) still decides whether a link works. So current() compares them too. */
+  void addConsulted(const GraphDef &def, const GraphTopology &topo)
+  {
+    for (const GraphTopology::Group &g : topo.groups) {
+      const GraphDef *target = def.groupTarget(*g.node);
+      if (!target) {
+        continue; /* not Live: a change of that moves the Library's epoch */
+      }
+      addSource(*target);
+      for (const GraphTopology::Interior &i : g.interior) {
+        const GraphDef *d = target;
+        for (int k = 0; d && k < int(i.key.groups.size()); k++) {
+          const GraphNode *n = d->node(i.key.groups[k]);
+          d = n ? d->groupTarget(*n) : nullptr;
+          if (d) {
+            addSource(*d);
+          }
+        }
+      }
+    }
   }
 
   int addError(FlatError::Kind kind, Status status, NodePath at, std::string_view socket)
@@ -777,6 +808,7 @@ private:
       FlatParam p;
       p.name = name;
       p.pointer = true;
+      p.structural = false;
       p.target = target;
       p.isSet = !target.isNull();
       if (lib && p.isSet) {
@@ -788,7 +820,11 @@ private:
     };
     if (!g.type()) {
       for (const NodeValue &v : g.params()) {
-        out.params.append(FlatParam{v.name, v.value, true, false, {}, {}});
+        FlatParam p;
+        p.name = v.name;
+        p.value = v.value;
+        p.isSet = true;
+        out.params.append(std::move(p));
       }
       for (const NodeBlockRef &r : g.blockRefs()) {
         pointer(r.name.c_str(), r.cell.target);
@@ -804,8 +840,12 @@ private:
         pointer(name, g.blockTarget(name));
         continue;
       }
-      out.params.append(FlatParam{
-          name, f.def->paramValue(g, name), g.param(name) != nullptr, false, {}, {}});
+      FlatParam p;
+      p.name = name;
+      p.value = f.def->paramValue(g, name);
+      p.isSet = g.param(name) != nullptr;
+      p.structural = !d.value;
+      out.params.append(std::move(p));
     }
   }
 
@@ -864,6 +904,7 @@ private:
   FlatGraph out_;
   std::vector<std::unique_ptr<Frame>> frames_;
   std::set<std::tuple<int, int, int64_t, std::string>> warned_;
+  std::set<uint64_t> sourced_, consulted_;
   std::vector<std::pair<Vertex, int>> stack_;
   std::vector<Vertex> component_;
   int numbers_ = 0;
