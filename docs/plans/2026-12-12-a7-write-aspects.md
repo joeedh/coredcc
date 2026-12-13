@@ -338,8 +338,10 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
   - The kernels are two nodes of one graph instance (incremental, the default), evaluated after each
     repetition outside the time, as is a `ChangeBus::flush`.
   - Times are of the write and one `evaluateScene`, 41 repetitions a row.
-- **Results,** median µs of three runs (best within 1 to 3 µs of the median, except the rename). Bounds calls
-  are of one repetition; the kernels ran this many times per write:
+- **Results,** median µs of three runs (the best is within 1 to 3 µs of the median, except for the rename
+  and run 3's shared-block row with the cheap bounds, 54.7 against 65.4). Bounds calls are of one
+  repetition. The bench prints the kernels' runs summed over the 41 repetitions; the table gives those sums
+  divided by 41, the runs per write:
 
 | Row | cheap, run 1 / 2 / 3 | costly, run 1 / 2 / 3 | bounds calls | Positions kernel | all kernel |
 |---|---|---|---|---|---|
@@ -352,18 +354,24 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
 
 - **The bar** (a row with the cheap bounds at least 100 µs over the floor, or more than twice the
   `invalidateData(Selection)` row), row by row:
-  - **Lock on an object: not met.** 2 µs over the floor, no bounds call: one object is evaluated again.
+  - **Lock on an object: not met.** 0 to 3 µs over the floor, no bounds call: one object is evaluated
+    again.
   - **Custom on an object: not met.** 2 to 4 µs over the floor, no bounds call.
-  - **Custom on the shared block: not met, but close.** 20 to 39 µs over the floor; 1.9, 1.7 and 2.2 times
+  - **Custom on the shared block: not met, but close.** 21 to 39 µs over the floor; 1.9, 1.7 and 2.2 times
     the `invalidateData(Selection)` row, so twice only in the noisiest run. Its one bounds call is free
     with the cheap variant; the rest is the bounds-only step for the 1,000 users. With the costly bounds
-    it is 35 to 40 µs over the floor, which is the 11.5 µs call and the same step.
-  - **Rename: met by the letter, not by what it means.** About 1,800 µs over the floor, but the epoch moves
+    it is 32 to 40 µs over the floor, which is the 11.5 µs call and the same step, and more than twice
+    the `invalidateData(Selection)` row in all three runs (2.35, 2.04 and 2.70 times). The bar is on the
+    cheap bounds, so the verdict stands; a host without a cache of its bounds would meet it.
+  - **Rename: met by the letter, not by what it means.** 1,815 to 1,955 µs over the floor, but the epoch moves
     and a full pass runs whatever the rename posts (9,001 bounds calls, every block's box forgotten). W2
     can't save it; only the kernels would stop running.
-  - **What W2 would save, per write:** the difference between the custom-on-the-shared-block row and the
-    `invalidateData(Selection)` row, about 20 to 35 µs with a shared block of 1,000 users, and nothing
-    measurable for a write to one object. At 60 writes a second that is 1 to 2 ms a second.
+  - **What W2 would save, per write:** §5's rule marks nothing dirty for a `kOtherAspect` write, so a
+    tagged write would cost the floor. The saving is a row's distance from the floor: 21 to 39 µs for a
+    write to the shared block with 1,000 users (32 to 40 µs with the costly bounds), and 0 to 4 µs for a
+    write to one object. At 60 writes a second that is 1.3 to 2.3 ms a second.
+  - **The `invalidateData(Selection)` row** is what a write costs that marks the block dirty and keeps its
+    box: within 3 µs of the floor. It is the bar's comparison, not what W2 would cost.
 - **The kernels:** an all-aspects write to the shared block runs both; `invalidateData(Selection)` runs only
   the one that follows everything, as it should. Writes to object 0 run neither, since neither follows it.
 - **Verdict:** the pressure test's estimate holds: tens of microseconds for a write to a shared block, about
@@ -392,6 +400,14 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
   Watchers fire for each. A kernel following the block with every aspect runs after a write to the tagged
   member and one following Positions doesn't, in the incremental and the full graph evaluator. The
   evaluator still reads the object again after a tagged write (W2 isn't built).
+  - **Added after the review:** a tagged member whose accessor has `save` (`core.property.set`'s undo and
+    redo go through `restore`), and a tagged Pointer member with a cell whose old target is a placeholder
+    (the undo writes the cell). Before them, `SetProperty::written` was never reached: with its line set
+    back to every aspect the test still passed.
+  - **Mutation checks:** with `written` posting every aspect, the new cases fail (`saved: undo`, `saved:
+    redo` and `link: undo: heard 1 changes of T, not one of ... with 0x4000: ... 0xffffffff`); with
+    `writeAt` posting every aspect, `saved: setValueUndo`, `link: setValueUndo` and `link: redo` fail the
+    same way (the pointer set is `writeAt`'s `setPointer` branch).
 - **Seen failing first,** with the API in place and the write paths not yet changed: every tagged case
   of `setValue`, `setValueUndo`, `runSetProperty`, undo and redo (`heard 1 changes of T, not one of other
   with 0x4000: other 0xffffffff`), and the Positions-only kernel in both evaluators (`a kernel of aspects
@@ -399,7 +415,11 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
 - **Sizes** (a temporary `static_assert` in the test, clang-cl x64, removed before the commit):
   `PropertyDef` 680, `PropertyBag` 3,200, `Object` 328, `BlockPayload` 240, `BlockEntry` 208, `Context`
   496, all unchanged. No function holds an `ApiMember` by value: the only ones are `ApiStruct::members_`
-  and the local each `add*` builds and moves into it (`api/struct.cc`).
+  and the local each `add*` builds and moves into it (`api/struct.cc`). `members_` is
+  `Vector<ApiMember, 1>`, so each `ApiStruct` holds one `ApiMember` inline. An `ApiStruct` is held by value
+  only while it is built, in registration functions (`api/format.cc:349`, `graph/api.cc`,
+  `bind/foreign_object.cc` and the like); the resolver's files (`api/resolve*.cc`, `api/static_resolve.cc`)
+  have none, and reach members through pointers into the registry.
 - **After W1, the benchmarks** (nothing is tagged, so nothing should move). The machine was busy with other
   sessions, so `bench.mjs --against` never found it quiet; instead the W0 build of `bench_aspects` (kept by
   `--keep`, built from W1's tree with W1's library changes stashed) and W1's ran in turns, three times each.
