@@ -995,3 +995,14 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
 - **Tests of the tools:** `node --test tools/cache.test.mjs`.
+
+### wasm: `llvm-objcopy` crashes with a stack dump while linking a test
+- **Symptom:** `wasm-st-debug` stops with "PLEASE submit a bug report to https://github.com/llvm/llvm-project/issues/"
+  and a stack dump of `llvm-objcopy.exe ... --remove-section=llvm.func_attr.annotate.*`, then
+  "em++: error: ... failed (returned 1)".
+- **Cause:** the disk was full (0.3 GB free, 2026-12-12). A wasm build of the tests takes about 9 GB, a
+  native-msvc one about 14 GB, and other sessions' builds share the drive.
+- **Fix:** free the space (delete a build directory you no longer need) and run it again.
+- **How to spot it next time:** `(Get-PSDrive C).Free/1GB` before and during a gate; a toolchain crash with no
+  change to the toolchain is more often the disk than the compiler.
+

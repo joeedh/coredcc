@@ -400,4 +400,18 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
   `PropertyDef` 680, `PropertyBag` 3,200, `Object` 328, `BlockPayload` 240, `BlockEntry` 208, `Context`
   496, all unchanged. No function holds an `ApiMember` by value: the only ones are `ApiStruct::members_`
   and the local each `add*` builds and moves into it (`api/struct.cc`).
+- **After W1, the benchmarks** (nothing is tagged, so nothing should move). The machine was busy with other
+  sessions, so `bench.mjs --against` never found it quiet; instead the W0 build of `bench_aspects` (kept by
+  `--keep`, built from W1's tree with W1's library changes stashed) and W1's ran in turns, three times each.
+  - Every row's bounds calls and kernel runs are the same as W0's.
+  - Times are within the noise between runs. In the quietest round (the third), the floor, lock, custom and
+    `invalidateData` rows are 1 to 2 µs slower with W1 (as the floor is) and the shared block's custom row
+    4 µs faster; the rename is 1,857 against 2,136 µs, and it moved as much between W0's own runs (1,857
+    to 2,099). In the second round W1 was faster on every row; the first was disturbed for both.
+  - `bench_scene` (W0's build against W1's, in turns, twice): every case within noise, the largest
+    difference 4 ms on "structural (a parent)" in a busy round, in W0's favour once and W1's once.
+    `bench_scene` doesn't write through `setValue`, so it shows only that the evaluator didn't change.
+- **Not done:** `wasm-st-debug` on the final commit. It failed when the disk filled (other sessions' builds
+  and this one's took it to 0.3 GB free; `llvm-objcopy` crashed, see `docs/debugging.md`). Its build was
+  deleted, and with about 9 GB free it wasn't run again.
 
