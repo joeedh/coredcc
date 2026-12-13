@@ -3,16 +3,17 @@
  *
  *   node tools/bench.mjs aspects [-- [--reps N] [--loop N]]
  *
- * A scene of 10,000 objects: 1,000 share one data block, the others have one each. The data
- * type has Invalidation, so the evaluator keeps its box. Its localBounds runs in two
- * variants: cheap (computed once and kept by a stamp that only Topology and Positions move,
- * as a host with a cache) and costly (a loop of `--loop` steps at every call, as a host
- * without one).
+ * A scene of 10,000 objects: 1,000 share one data block, the others have one each. The
+ * data type has Invalidation, so the evaluator keeps its box. Its localBounds runs in two
+ * variants: cheap (computed once and kept by a stamp that only Topology and Positions
+ * move, as a host with a cache) and costly (a loop of `--loop` steps at every call, as a
+ * host without one).
  *
  * Each row is a write, then one evaluateScene; both are timed. The floor is an evaluation
- * with nothing written before it. Per row: the best and the median time in microseconds, the
- * localBounds calls of one repetition, and how often each of two graph kernels ran in all
- * repetitions: one follows the shared block with Positions only, one with every aspect. */
+ * with nothing written before it. A line per variant and row: the best and the median time
+ * in microseconds, the localBounds calls of one repetition, and how often each of two graph
+ * kernels ran in all repetitions: one follows the shared block with Positions only, one
+ * with every aspect. `--against` compares the best times (in us, though it says ms). */
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/resolve.h"
 #include "coredcc/graph/def.h"
@@ -159,11 +160,13 @@ Status allKernel(NodeExecContext &ctx)
   return ctx.setOutput(0, GraphValue::ofFloat(s ? s.localBounds().max[0] : -1.0));
 }
 
-template <Status (*Fn)(NodeExecContext &)> void addKernelType(Runtime &rt, const char *name)
+template <Status (*Fn)(NodeExecContext &)>
+void addKernelType(Runtime &rt, const char *name)
 {
   NodeTypeDef t(name);
   t.output("value", "float");
-  Result<Owned<GraphKernel>> k = makeKernel<FnKernel<Fn>>(rt, std::string(name) + "#kernel");
+  Result<Owned<GraphKernel>> k =
+      makeKernel<FnKernel<Fn>>(rt, std::string(name) + "#kernel");
   must(k.status());
   t.kernel(std::move(k).value());
   must(rt.ext<NodeTypeRegistry>().add(std::move(t)).status());
@@ -171,7 +174,8 @@ template <Status (*Fn)(NodeExecContext &)> void addKernelType(Runtime &rt, const
 
 double usSince(std::chrono::steady_clock::time_point from)
 {
-  return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from)
+  return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() -
+                                                   from)
       .count();
 }
 
@@ -230,7 +234,8 @@ int main(int argc, char **argv)
   g_shared = lib.get(shared)->id();
   std::vector<BlockHandle> objects;
   for (int i = 0; i < kObjects; i++) {
-    Result<BlockHandle> h = newObject(lib, ("Object" + std::to_string(i)).c_str(), kTrsTransform);
+    Result<BlockHandle> h =
+        newObject(lib, ("Object" + std::to_string(i)).c_str(), kTrsTransform);
     must(h.status());
     Object *o = static_cast<Object *>(lib.data(*h));
     o->channels.set(trs::kLocation, (i % 100) * 3.0);
@@ -240,9 +245,9 @@ int main(int argc, char **argv)
     must(scene.add(lib, *sceneBlock, *h));
     objects.push_back(*h);
   }
-  /* Writes go to object 0 (with a block of its own, not followed by the kernels) and to the
-   * shared block. The custom properties are there before the first evaluation: the first
-   * one moves the epoch. */
+  /* Writes go to object 0 (with a block of its own, not followed by the kernels) and to
+   * the shared block. The custom properties are there before the first evaluation: the
+   * first one moves the epoch. */
   const BlockHandle object = objects[0];
   must(CustomProperties::add(lib, object, PropertyDef::floatProp("c")));
   must(CustomProperties::add(lib, shared, PropertyDef::floatProp("c")));
@@ -295,7 +300,8 @@ int main(int argc, char **argv)
       {"floor (no write)", nullptr},
       {"lock on an object",
        [&](int i) {
-         must(setValue(objectCtx, "locks", PropValue::ofString(i % 2 ? "" : "location.0")));
+         must(setValue(
+             objectCtx, "locks", PropValue::ofString(i % 2 ? "" : "location.0")));
        }},
       {"custom on an object",
        [&](int i) {
@@ -318,14 +324,6 @@ int main(int argc, char **argv)
 
   for (bool costly : {false, true}) {
     g_costly = costly;
-    printf("\n%s localBounds\n", costly ? "costly" : "cheap");
-    printf("  %-34s %10s %10s %8s %10s %10s\n",
-           "row",
-           "best us",
-           "median us",
-           "bounds",
-           "pos runs",
-           "all runs");
     settle();
     for (const Row &row : rows) {
       settle();
@@ -346,7 +344,8 @@ int main(int argc, char **argv)
         bus.flush();
       }
       std::sort(times.begin(), times.end());
-      printf("  %-34s %10.1f %10.1f %8.1f %10d %10d\n",
+      printf("%-6s %-34s best %8.1f  median %8.1f  bounds %7.1f  kernels %d %d\n",
+             costly ? "costly" : "cheap",
              row.name,
              times.front(),
              times[times.size() / 2],

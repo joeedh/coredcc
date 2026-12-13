@@ -6,6 +6,7 @@
  * are registered.
  */
 
+#include "coredcc/api/aspects.h"
 #include "coredcc/api/context.h"
 #include "coredcc/lib/block.h"
 #include "coredcc/lib/registry.h"
@@ -187,6 +188,28 @@ public:
     undoHandler_ = std::move(fn);
     return *this;
   }
+  /**
+   * The aspects of its owner that a write to this member changes (api/aspects.h): what
+   * the two datapath write paths post to change listeners, `setValue` (with
+   * setStoredValue) and the `core.property.set` command (its exec, undo and redo).
+   * kAllAspects, the default, is every aspect, as for a member that doesn't say.
+   *
+   * - A write below the member (a vector's component, a field of a struct value, an item
+   *   of a list) posts the member's aspects. A member of a struct reached through a
+   *   pointer or a collection says for itself; the owner posted is still its block.
+   * - A dynamic hook (`dynamic`) doesn't change them.
+   * - Zero is allowed: listeners are told of a change of no aspect.
+   * - Watchers go by owner and member, not by aspects: they hear every write.
+   * - **kOtherAspect only for what no capability reads:** tag a member with it only if no
+   *   capability of its owner's type (Spatial, RenderGeometry, Transformable, anything
+   *   the scene evaluator reads) is computed from it. A wrong tag gives stale results
+   *   with no error. A finer bit is later added beside kOtherAspect, never in place of it.
+   */
+  ApiMember &posts(ChangeAspects aspects)
+  {
+    posts_ = aspects;
+    return *this;
+  }
 
   const PropertyDef &def() const
   {
@@ -235,6 +258,11 @@ public:
   {
     return dynamic_;
   }
+  /** What a write to it posts: see `posts`. */
+  ChangeAspects postedAspects() const
+  {
+    return posts_;
+  }
 
 private:
   friend class ApiStruct;
@@ -245,6 +273,7 @@ private:
   MemberUpdateFn update_;
   MemberDynamicFn dynamic_;
   SetUndoFn undoHandler_;
+  ChangeAspects posts_ = kAllAspects;
 };
 
 namespace detail {

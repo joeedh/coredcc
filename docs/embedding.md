@@ -478,6 +478,27 @@ A Pointer member whose target struct is known only per instance sets `PointerAcc
 - **Give it `cell`** when the pointer is a cell, so that `core.property.set` undoes it through the cell and
   puts back a link to a block deleted since.
 
+## What a write to a member posts
+A datapath write (`setValue`, and `core.property.set` with its undo and redo) tells change listeners which
+aspects of the owner changed (`ChangeAspects`, `api/aspects.h`). The member says which:
+`.posts(aspects)` on the `ApiMember&` that `add`, `addField`, `addPointer` and `addCollection` return.
+- **The default is every aspect** (`kAllAspects`), as before: a member that isn't tagged changes nothing.
+- **`kOtherAspect`** is for stored data that is none of the `InvalidateKinds` and that no capability is made
+  from: a name, a lock, a material's roughness. A graph kernel that follows the block with every aspect
+  still runs again after such a write; one that follows only Positions doesn't.
+- **Tag a member `kOtherAspect` only if no capability of its owner's type is computed from it:** not
+  `Spatial`, `RenderGeometry` or `Transformable`, nor anything the scene evaluator reads. A wrong tag
+  leaves boxes, the BVH and picking stale, with no error. Finer bits will be added beside `kOtherAspect`,
+  never in place of it.
+- **Bits 16 to 31 are the client's,** for its own listeners and kernels. Zero is allowed: a change of no
+  aspect.
+- **A write below a member** (a component, a field, an item of a list) posts the member's aspects. A
+  member of a struct reached through a pointer or a collection says for itself; the owner is still the
+  block. A dynamic hook doesn't change them.
+- **Watchers don't go by aspects:** a watcher of a member hears every write to it.
+- **The scene evaluator doesn't go by them yet** (the A7 plan's W2): a write to a tagged member still
+  makes it evaluate the owner again. What it saves today is a kernel's run.
+
 ## References between blocks
 The Library keeps an index of who references whom, which deleting, the garbage collector and the history
 read. It is kept current from reports, not rebuilt, so every change of a cell that a block's `forEachRef`

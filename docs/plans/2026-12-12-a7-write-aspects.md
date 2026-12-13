@@ -2,7 +2,8 @@
 
 Status: plan, revised after its pressure test (the last section but one), which broke the claim that the
 waste is large. The owner, 2026-12-12, to open question 5: "Do 1 and 3", that is W0 (the measurement) and
-W1 (the mechanism, with nothing tagged). Both are being built on branch `a7-aspects`; W2 and W3 are not.
+W1 (the mechanism, with nothing tagged). Both are built on branch `a7-aspects` ("Results"); W2 and W3 are
+not.
 Track A, step 7 of
 [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md); row 12c of
 [the task list](../implementation-tasklist.md).
@@ -367,3 +368,36 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
   the one that follows everything, as it should. Writes to object 0 run neither, since neither follows it.
 - **Verdict:** the pressure test's estimate holds: tens of microseconds for a write to a shared block, about
   nothing for an object, no saving for a rename. The bar is not met by any row W2 could change.
+
+### W1: the mechanism, nothing tagged
+
+- **Built:**
+  - `kOtherAspect` (bit 14), with §1's meaning and the warning in its doc comment.
+  - `ApiMember::posts(ChangeAspects)` and `postedAspects()` (`api/struct.h`), default `kAllAspects`.
+  - `writeAt` (`api/resolve_write.cc`, so `setValue` and `setStoredValue`) and `SetProperty::written`
+    (`command/set_property.cc`) post `postedAspects()`. Nothing else changed: no member in coredcc is
+    tagged, the evaluator, the graph system and every direct `notify` are as they were.
+  - A section "What a write to a member posts" in `docs/embedding.md`.
+- **Different from the plan:**
+  - **The constants moved to a new header, `api/aspects.h`**: `ChangeAspects`, `kAllAspects`,
+    `kDrivenAspect` and `kOtherAspect`. `struct.h` couldn't see `ChangeAspects`, and including
+    `change_bus.h` there would have pulled the bus into every struct. Both headers include it, so every
+    existing include still works.
+  - `ApiMember` grows by 4 bytes of field (and the padding the alignment gives).
+- **Tests:** `tests/command/test_command_aspects.cc`, on a test-only host object type `test.Tagged` (a
+  `Transformable`) with members tagged `kOtherAspect`, a client bit (`1 << 16`), zero, and none; a
+  dynamic member; a vector, a struct value and a list; a pointer and a collection to a struct with a
+  tagged and an untagged member. A change listener hears exactly one change of the member's aspects, with
+  the block as owner, for `setValue`, `setValueUndo`, `runSetProperty`, and each one's undo and redo.
+  Watchers fire for each. A kernel following the block with every aspect runs after a write to the tagged
+  member and one following Positions doesn't, in the incremental and the full graph evaluator. The
+  evaluator still reads the object again after a tagged write (W2 isn't built).
+- **Seen failing first,** with the API in place and the write paths not yet changed: every tagged case
+  of `setValue`, `setValueUndo`, `runSetProperty`, undo and redo (`heard 1 changes of T, not one of other
+  with 0x4000: other 0xffffffff`), and the Positions-only kernel in both evaluators (`a kernel of aspects
+  0x2 ran 1 times`). The watcher, untagged and evaluator cases passed before and after, as pins.
+- **Sizes** (a temporary `static_assert` in the test, clang-cl x64, removed before the commit):
+  `PropertyDef` 680, `PropertyBag` 3,200, `Object` 328, `BlockPayload` 240, `BlockEntry` 208, `Context`
+  496, all unchanged. No function holds an `ApiMember` by value: the only ones are `ApiStruct::members_`
+  and the local each `add*` builds and moves into it (`api/struct.cc`).
+

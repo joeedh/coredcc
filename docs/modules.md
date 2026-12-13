@@ -67,7 +67,8 @@ A module uses those above it, and no others.
 ### `api/`
 - `context.h`: `Context`. `struct.h`: `ApiStruct`, the members that paths go through.
 - `resolve.h`: reading, writing and canonicalizing paths.
-- `change_bus.h`: who is told what changed.
+- `change_bus.h`: who is told what changed. `aspects.h`: `ChangeAspects`, which aspects of an owner a
+  change touched.
 - `format.h`: values as text and back, in the scene's units.
 
 ### `command/`

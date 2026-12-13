@@ -4,6 +4,7 @@
  * ChangeBus: change notifications for datapath watchers (architecture §5, "ChangeBus").
  */
 
+#include "coredcc/api/aspects.h"
 #include "coredcc/api/context.h"
 #include "coredcc/base/signal.h"
 #include "coredcc/parse/path.h"
@@ -18,13 +19,7 @@
 
 namespace coredcc {
 
-/** Which aspects of an owner changed, as bits. Bits 0 to 15 are coredcc's: geometry's are
- * InvalidateKinds. The others are the client's, whose owners it is. */
-using ChangeAspects = uint32_t;
-inline constexpr ChangeAspects kAllAspects = ~ChangeAspects(0);
-/** An aspect beside InvalidateKinds (base/invalidate.h): an object's driven channels
- * (OverrideProvider) have other values. Its stored data didn't change. */
-inline constexpr ChangeAspects kDrivenAspect = 1u << 15;
+/* ChangeAspects, kAllAspects, kOtherAspect and kDrivenAspect are in api/aspects.h. */
 
 /** What a change listener is told. */
 struct BusChange {
@@ -39,7 +34,8 @@ struct BusChange {
  * Collects changes and tells watchers about them at `flush()`.
  *
  * - A **change** is `(owner, member)`; an empty member means "anything in owner".
- *   `setValue` posts its own; C++ that mutates data directly calls `notify`.
+ *   `setValue` posts its own, with the aspects its member says (ApiMember::posts); C++
+ *   that mutates data directly calls `notify`.
  * - The **structural epoch** is bumped by anything that can re-route a path without
  *   writing a member on it: a collection's active item, insert, remove or reorder.
  * - A **watcher** holds a Path and its Context. At flush, a watcher is resolved again

@@ -294,7 +294,8 @@ struct SetProperty {
   /* What setValue does after a write. */
   static void written(Context &ctx, const ResolvedPath &rp)
   {
-    ctx.runtime().ext<ChangeBus>().notify(rp.canonical.owner, rp.member->name());
+    ctx.runtime().ext<ChangeBus>().notify(
+        rp.canonical.owner, rp.member->name(), rp.member->postedAspects());
     if (rp.member->updateFn()) {
       rp.member->updateFn()(rp.ptr, ctx);
     }

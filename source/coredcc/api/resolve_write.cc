@@ -195,7 +195,7 @@ writeAt(Context &ctx, const ResolvedPath &rp, const PropValue &value, bool check
       noteOwnerRefs(ctx, rp.canonical.owner);
     }
   }
-  ctx.runtime().ext<ChangeBus>().notify(rp.canonical.owner, m.name());
+  ctx.runtime().ext<ChangeBus>().notify(rp.canonical.owner, m.name(), m.postedAspects());
   if (m.updateFn()) {
     m.updateFn()(rp.ptr, ctx);
   }
