@@ -455,7 +455,12 @@ void addGraphFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(
       mgr, "coredcc::tableGet", script::tableGet, MARGS("table", "column", "row"));
 
-  BIND_FACADE(mgr, "coredcc::newGraph", script::newGraph, MARGS("ctx", "name"));
+  BIND_FACADE(mgr, "coredcc::newGraph", script::newGraph, MARGS("ctx", "name", "kind"));
+  BIND_FACADE(mgr,
+              "coredcc::nodeTypeList",
+              script::nodeTypeList,
+              MARGS("ctx", "kind", "byKind"));
+  BIND_FACADE(mgr, "coredcc::graphKindList", script::graphKindList, MARGS("ctx"));
   BIND_FACADE(mgr,
               "coredcc::graphAddNode",
               script::graphAddNode,

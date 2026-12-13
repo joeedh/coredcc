@@ -9,6 +9,7 @@
 #include "coredcc/bind/foreign_command.h"
 #include "coredcc/bind/graph_detail.h"
 #include "coredcc/graph/commands.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/graph/provider.h"
 #include "coredcc/lib/library.h"
 
@@ -466,13 +467,14 @@ static IntResult intOutput(const Result<PropertyBag> &out, const char *name)
                   : failed<IntResult>(out.status());
 }
 
-ValueResult newGraph(Context &ctx, const string &name)
+ValueResult newGraph(Context &ctx, const string &name, const string &kind)
 {
   Result<PropertyBag> out = runGraph(ctx,
                                      "newGraph",
                                      kNewGraphCommand,
                                      nullptr,
-                                     {{"name", PropValue::ofString(view(name))}});
+                                     {{"name", PropValue::ofString(view(name))},
+                                      {"kind", PropValue::ofString(view(kind))}});
   return out.ok() ? ok<ValueResult>(*out->get("graph"))
                   : failed<ValueResult>(out.status());
 }
@@ -541,6 +543,55 @@ IntResult graphAddInterface(Context &ctx,
                              {"name", PropValue::ofString(view(name))},
                              {"type", PropValue::ofString(view(type))}}),
                    "socket");
+}
+
+/* ---- node types and kinds ---- */
+
+StringResult nodeTypeList(Context &ctx, const string &kind, bool byKind)
+{
+  if (Status s = detail::kernelGate(ctx, "nodeTypeList"); !s.ok()) {
+    return failed<StringResult>(std::move(s));
+  }
+  Runtime &rt = ctx.runtime();
+  const GraphKindRegistry &kinds = rt.ext<GraphKindRegistry>();
+  if (byKind && !kinds.has(view(kind))) {
+    return failed<StringResult>(kinds.unknown(view(kind)));
+  }
+  const NodeTypeRegistry &types = rt.ext<NodeTypeRegistry>();
+  JsonWriter out;
+  out.beginArray();
+  for (int i = 0; i < types.size(); i++) {
+    const NodeType &t = types.at(i);
+    if (byKind && !t.belongsTo(view(kind))) {
+      continue;
+    }
+    out.beginObject();
+    out.key("id").string(t.name.c_str());
+    out.key("uiName").string(t.uiName.c_str());
+    out.key("kind").string(t.kind.c_str());
+    if (t.ofEveryKind()) {
+      out.key("everyKind").boolean(true);
+    }
+    out.endObject();
+  }
+  out.endArray();
+  return ok<StringResult>(string(out.take().c_str()));
+}
+
+StringResult graphKindList(Context &ctx)
+{
+  if (Status s = detail::kernelGate(ctx, "graphKindList"); !s.ok()) {
+    return failed<StringResult>(std::move(s));
+  }
+  const GraphKindRegistry &kinds = ctx.runtime().ext<GraphKindRegistry>();
+  JsonWriter out;
+  out.beginArray();
+  out.string("");
+  for (int i = 0; i < kinds.size(); i++) {
+    out.string(kinds.at(i).c_str());
+  }
+  out.endArray();
+  return ok<StringResult>(string(out.take().c_str()));
 }
 
 /* ---- looking at a graph ---- */

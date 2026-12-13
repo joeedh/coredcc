@@ -116,8 +116,10 @@ nodeSetOutputTable(NodeExecContext &node, const string &name, const ScriptTable 
 
 /* ---- editing: undoable commands, allowed where `invoke` is ---- */
 
-/** Makes a graph. Its value is a pointer to it, for a Pointer member or input. */
-ValueResult newGraph(Context &ctx, const string &name);
+/** Makes a graph of `kind` (graph/kind.h): empty for an evaluated graph. Its value is a
+ * pointer to it, for a Pointer member or input. NotFound, with nothing made, for a kind
+ * that isn't registered. */
+ValueResult newGraph(Context &ctx, const string &name, const string &kind = string());
 /** Adds a node to the graph at `graphPath`; its id. */
 IntResult graphAddNode(
     Context &ctx, const string &graphPath, const string &type, double x, double y);
@@ -136,6 +138,22 @@ IntResult graphAddInterface(Context &ctx,
                             bool output,
                             const string &name,
                             const string &type);
+
+/* ---- node types and kinds ---- */
+
+/**
+ * The node types, as a JSON array in the order they were registered. Each has `id`,
+ * `uiName` and `kind` (empty for the evaluated kind). `graph.input`, `graph.output` and
+ * `graph.group` have the empty kind and `everyKind: true`: they belong to every kind.
+ *
+ * With `byKind`, only the types that a graph of `kind` may hold (NodeType::belongsTo), and
+ * NotFound, with suggestions, for a kind that isn't registered. Without it, `kind` is
+ * ignored.
+ */
+StringResult nodeTypeList(Context &ctx, const string &kind, bool byKind);
+/** The kinds of graph, as a JSON array of names: the evaluated kind, "", first, then the
+ * compiled ones in the order they were registered. */
+StringResult graphKindList(Context &ctx);
 
 /* ---- looking at a graph ---- */
 

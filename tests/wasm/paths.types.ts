@@ -5,7 +5,11 @@
  */
 import {
   get,
+  newGraph,
+  nodeTypes,
   run,
+  type Context,
+  type NodeTypeInfo,
   type At,
   type FloatValue,
   type InputsOf,
@@ -44,6 +48,11 @@ void id
 // @ts-expect-error: no such command
 const none: CommandId = 'ts.nope'
 void none
+/* A graph's kind is read, never written; `newGraph` takes one, or none as before. */
+check<Equal<Structs['coredcc.GraphDef']['kind'], Prop<'String', never, never, 'ReadOnly'>>>(true)
+check<Equal<Parameters<typeof newGraph>, [Context, string, string?]>>(true)
+check<Equal<ReturnType<typeof nodeTypes>, NodeTypeInfo[]>>(true)
+check<Equal<Parameters<typeof nodeTypes>, [Context, string?]>>(true)
 type Defaults = Structs['coredcc.CommandDefaults:ts.add']
 check<Equal<keyof Defaults, '$struct' | 'amount' | 'default'>>(true)
 

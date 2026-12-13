@@ -265,24 +265,53 @@ function register(what: string, ctx: Context, spec: NodeTypeSpec, enter: Registe
   }
 }
 
-/** Registers a node type, for as long as the document is open. */
+/** Registers a node type, for as long as the document is open. It is of the evaluated kind:
+ * node types of a compiled kind have no kernel, and only a host registers them. */
 export function defineNodeType(ctx: Context, spec: NodeTypeSpec) {
   register('defineNodeType', ctx, spec, cd.registerForeignNodeType)
 }
 
 /** Replaces the kernel of a node type that a script defined, for code that is reloaded. Its
  * nodes run again when they are needed. The rest of `spec` has to say what it did; texts, ranges
- * and defaults stay as they were. */
+ * and defaults stay as they were. A type of a compiled kind has no kernel to replace
+ * (FailedPrecondition). */
 export function replaceNodeType(ctx: Context, spec: NodeTypeSpec) {
   register('replaceNodeType', ctx, spec, cd.replaceForeignNodeType)
+}
+
+/* ---- kinds and the node types of each ---- */
+
+/** A registered node type. */
+export interface NodeTypeInfo {
+  /** As `addGraphNode` takes it. */
+  id: string
+  uiName: string
+  /** '' for the evaluated kind. */
+  kind: string
+  /** `graph.input`, `graph.output` and `graph.group`: they belong to every kind, though their
+   * `kind` is ''. */
+  everyKind?: true
+}
+
+/** The node types in the order registered. With `kind`, only those a graph of that kind may
+ * hold: its own and the three of every kind. A kind that isn't registered throws NotFound. */
+export function nodeTypes(ctx: Context, kind?: string): NodeTypeInfo[] {
+  return take(cd.nodeTypeList(ctx, kind ?? '', kind !== undefined), (s) => JSON.parse(s) as NodeTypeInfo[])
+}
+
+/** The kinds of graph: '' (evaluated) first, then the compiled kinds hosts registered. */
+export function graphKinds(ctx: Context): string[] {
+  return take(cd.graphKindList(ctx), (s) => JSON.parse(s) as string[])
 }
 
 /* ---- editing ---- */
 
 /** Makes a graph block; a pointer to it, for a pointer member. Undoable, as are the other
- * edits, which take a path to a graph or to a pointer to one. */
-export function newGraph(ctx: Context, name: string): PropValue {
-  return take(cd.newGraph(ctx, name), copyValue)
+ * edits, which take a path to a graph or to a pointer to one. `kind` is what the graph is for
+ * (`graphKinds`): '' for an evaluated graph, the default, or a compiled kind a host
+ * registered. It can't be changed later, and is the graph's `kind` member. */
+export function newGraph(ctx: Context, name: string, kind = ''): PropValue {
+  return take(cd.newGraph(ctx, name, kind), copyValue)
 }
 /** The new node's id. */
 export function addGraphNode(ctx: Context, path: string, type: string, x = 0, y = 0): number {

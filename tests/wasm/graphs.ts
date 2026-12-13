@@ -326,6 +326,52 @@ export function graphTests(env: Env) {
     assert.throws(() => graph!.evaluate('out'), /graph instance was disposed/)
   })
 
+  test('a network of a compiled kind: made, read, listed, edited, and its kernels kept away', () => {
+    const kind = 'testapp.shader' /* the test app registers it, and its two types */
+    assert.deepEqual(cdcc.graphKinds(ctx), ['', kind])
+    const path = 'graphs["net"]'
+    cdcc.newGraph(ctx, 'net', kind)[Symbol.dispose]()
+    assert.equal(cdcc.get(ctx, `${path}.kind`), kind)
+    assert.throws(() => cdcc.set(ctx, `${path}.kind`, ''), fails(StatusCode.FailedPrecondition, /read-only/))
+    cdcc.newGraph(ctx, 'plain')[Symbol.dispose]()
+    assert.equal(cdcc.get(ctx, 'graphs["plain"].kind'), '')
+    assert.throws(() => cdcc.newGraph(ctx, 'typo', 'testapp.shadr'), fails(StatusCode.NotFound, /testapp\.shadr/))
+
+    /* What it may hold: its own types and the three of every kind, nothing evaluated. */
+    const ids = (list: cdcc.NodeTypeInfo[]) => list.map((t) => t.id).sort()
+    const mine = cdcc.nodeTypes(ctx, kind)
+    assert.deepEqual(ids(mine), ['graph.group', 'graph.input', 'graph.output', 'testapp.shader.mix', 'testapp.shader.out'])
+    assert.deepEqual(mine.find((t) => t.id === 'graph.input'), {id: 'graph.input', uiName: 'Group Input', kind: '', everyKind: true})
+    assert.equal(mine.find((t) => t.id === 'testapp.shader.mix')?.kind, kind)
+    const evaluated = ids(cdcc.nodeTypes(ctx, ''))
+    assert.ok(evaluated.includes('graph.foreach') && evaluated.includes('graph.input'))
+    assert.ok(!evaluated.includes('testapp.shader.mix'))
+    assert.equal(cdcc.nodeTypes(ctx).find((t) => t.id === 'testapp.shader.out')?.kind, kind)
+    assert.throws(() => cdcc.nodeTypes(ctx, 'testapp.shadr'), fails(StatusCode.NotFound, /testapp\.shader/))
+
+    /* Its nodes, and not an evaluated one. */
+    const mix = cdcc.addGraphNode(ctx, path, 'testapp.shader.mix')
+    const out = cdcc.addGraphNode(ctx, path, 'testapp.shader.out')
+    cdcc.addGraphLink(ctx, path, mix, 'value', out, 'surface')
+    cdcc.set(ctx, `${path}.nodes[#${mix}].inputs.a`, 0.5)
+    assert.equal(cdcc.get(ctx, `${path}.nodes.length`), 2)
+    assert.throws(() => cdcc.addGraphNode(ctx, path, 'math.float'), fails(StatusCode.InvalidArgument, /testapp\.shader/))
+    using graph = new cdcc.GraphInstance(ctx, path)
+    assert.throws(() => graph.evaluate('out'), fails(StatusCode.FailedPrecondition, /compiled/))
+
+    /* A script can't give a compiled type a kernel. */
+    const spec = {
+      id: 'testapp.shader.mix',
+      inputs: {a: cdcc.float(0), b: cdcc.float(0)},
+      outputs: {value: 'float'},
+      evaluate(node: cdcc.NodeExecContext) {
+        node.setOutput('value', 1)
+      },
+    }
+    assert.throws(() => cdcc.replaceNodeType(ctx, spec), fails(StatusCode.FailedPrecondition, /compiled/))
+    assert.throws(() => cdcc.defineNodeType(ctx, spec), fails(StatusCode.AlreadyExists, /testapp\.shader\.mix/))
+  })
+
   test('node type registration errors; an instance outlives its document', () => {
     const spec = {id: 'ts.n', outputs: {value: 'float'}, evaluate() {}}
     assert.throws(() => cdcc.defineNodeType(ctx, {...spec, id: 'graph.n'}), fails(StatusCode.InvalidArgument, /reserved/))

@@ -17,6 +17,7 @@
 #include "coredcc/drive/drive.h"
 #include "coredcc/drive/driver_list.h"
 #include "coredcc/graph/commands.h"
+#include "coredcc/graph/kind.h"
 #include "coredcc/graph/provider.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/scene/commands.h"
@@ -118,6 +119,24 @@ Status registerEcho(Runtime &rt)
   }
   def.output(PropertyDef::intProp("count"));
   return addNativeCommand<EchoCommand>(rt, std::move(def)).status();
+}
+
+/* A compiled kind, `testapp.shader`, for scripts to make networks of: `testapp.shader.mix`
+ * (a and b to value) and `testapp.shader.out` (surface, and no outputs). */
+Status registerShaderKind(Runtime &rt)
+{
+  constexpr const char *kKind = "testapp.shader";
+  CDCC_TRY(rt.ext<GraphKindRegistry>().add(kKind));
+  NodeTypeRegistry &types = rt.ext<NodeTypeRegistry>();
+  NodeTypeDef mix("testapp.shader.mix");
+  mix.kind(kKind)
+      .input(PropertyDef::floatProp("a"))
+      .input(PropertyDef::floatProp("b"))
+      .output("value", "float");
+  CDCC_TRY(types.add(std::move(mix)).status());
+  NodeTypeDef out("testapp.shader.out");
+  out.kind(kKind).input(PropertyDef::floatProp("surface"));
+  return types.add(std::move(out)).status();
 }
 
 } // namespace
@@ -328,6 +347,7 @@ private:
                    .ui(PropUi{true, false, SliderStyle::Default, false}),
                &Data::flags);
     CDCC_CHECK(registerGraphCommands(rt_).ok(), "testapp: registering graphs");
+    CDCC_CHECK(registerShaderKind(rt_).ok(), "testapp: registering its shader kind");
     s.addCollection(PropertyDef::collectionProp("graphs", StructId::of(kGraphDefType)),
                     graphsAccessor());
     s.addField(PropertyDef::intProp("big"), &Data::big);
