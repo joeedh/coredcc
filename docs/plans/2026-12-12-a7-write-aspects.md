@@ -2,8 +2,8 @@
 
 Status: plan, revised after its pressure test (the last section but one), which broke the claim that the
 waste is large. The owner, 2026-12-12, to open question 5: "Do 1 and 3", that is W0 (the measurement) and
-W1 (the mechanism, with nothing tagged). Both are built on branch `a7-aspects` ("Results"); W2 and W3 are
-not.
+W1 (the mechanism, with nothing tagged). Both are done (`b980fad`, 2026-12-12, after one review;
+"Results"). W2 and W3 are not built: no row W2 could change met W0's bar, so they wait on the owner.
 Track A, step 7 of
 [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md); row 12c of
 [the task list](../implementation-tasklist.md).
