@@ -92,7 +92,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   walk of the whole library.
 - [Evaluator: structural changes](plans/2026-12-13-evaluator-structural-changes.md): `evaluateScene` patches its
   lookups for the blocks a change names, from a Library change log, and keeps places stable, so that an evaluated
-  delete, reparent or selection click no longer redoes every object. Draft, not yet pressure-tested.
+  delete, reparent or selection click no longer redoes every object. Draft v2, after one pressure test.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
