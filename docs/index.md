@@ -90,6 +90,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Relations index](plans/2026-12-08-relations-index.md): the Library keeps who references whom up to date as
   references change, instead of rebuilding it after every command, so that deleting one object no longer costs a
   walk of the whole library.
+- [Evaluator: structural changes](plans/2026-12-13-evaluator-structural-changes.md): `evaluateScene` patches its
+  lookups for the blocks a change names, from a Library change log, and keeps places stable, so that an evaluated
+  delete, reparent or selection click no longer redoes every object. Draft, not yet pressure-tested.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
