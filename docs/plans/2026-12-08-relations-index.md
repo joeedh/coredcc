@@ -1,6 +1,7 @@
 # Relations index: who references a block, kept current as references change (2026-12-08)
 
-- **Status:** draft v2, revised after review 1 (§9). v1 was committed as `26224d3`.
+- **Status:** done (2026-12-13): S0-S5 are built, and §10 records what each stage found. The design is
+  draft v2, revised after review 1 (§9); v1 was committed as `26224d3`.
 - **Verified against:** coredcc master `12d674e`. Line numbers are from that commit. Hosts read (read only):
   `C:\dev\UberTopo` and `C:\dev\forgedcc` as of 2026-12-08.
 
@@ -941,3 +942,47 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
   - The evaluated case grows with the evaluator's `Scene::objects` (S0's follow-up, outside this plan).
 - **Follow-ups:** `drive/commands.cc`'s `libraryIn` → `DriverList::allLists` walks the library on every driver
   command; `forEachOfType` would make it O(lists).
+
+### S5 (2026-12-13, `95f836b`): growth and docs
+
+- **Built:**
+  - `test_scene_growth.cc`: `testOneDelete` counts one delete (an object with a parent and a child, in chains of
+    four) at 400 and 6400: no full build, and the same cells, rescans and deltas at both sizes (2, 1 and 0).
+    `grows()` gains "delete every object, one at a time" at 400/6400, and "a budget that drops as many deletions"
+    moves from 100/1600 to 400/6400.
+  - `tests/scene/scene_doc.h`: `setParent` and `setData` write with the owner, so tests using them no longer
+    set `full_`.
+  - Benches: parent and data writes name the owner in `bench_scene_commands`, `bench_scene` (inside its measured
+    "structural (a parent)"), `bench_drive` and `bench_aspects`; `deletingOne` settles (`auditRelations()`) before
+    timing.
+  - Docs: `docs/embedding.md` (the Scene methods take the scene's block; settle after a bulk setup);
+    `docs/debugging.md` (a new entry on reading a relations audit failure; the `test_scene_growth` entry brought up
+    to date). `docs/modules.md` already listed the new files.
+- **Where building corrected the design:**
+  - **S4's account of the remaining growth was half right.** With parents written with an owner there was no full
+    build, but the first delete still grew: `addRecord` marks every new block dirty, so the first settle after a
+    setup rescans all n blocks. Only settling before timing made a delete flat.
+  - **One delete applies no delta:** `readObject` always marks the object dirty (S2a), so the child's reparent
+    delta is absorbed by its rescan. Constant, so harmless.
+  - **`auditRelations()` is how tests and benches settle;** there is no public settle, and it works with
+    `setAuditRelations(false)`.
+- **Growth tests:** "delete every object" 6.3 → 126 ms (20×) and the budget case 0.90 → 26.4 ms (29.5×) in clang
+  release; 14.7× and 15× in msvc debug; the limit is 64×. `test_scene_growth` takes 1.6 s (clang release), 12.9 s
+  (msvc debug) and 17.1 s (wasm-st-debug).
+- **Gates:** pre-commit 265, native-msvc-debug 264, wasm-st-debug 260 on the branch; pre-commit again after
+  rebasing onto master's graph work (270).
+- **Bench** (`deleteone`, ms per delete, medians of 4, 10-30% CPU load):
+
+  | Objects | S0 | S0, evaluated | S5 | S5, evaluated |
+  |---|---|---|---|---|
+  | 400 | 0.26 | 0.33 | 0.024 | 0.118 |
+  | 1600 | 0.69 | 1.12 | 0.026 | 0.351 |
+  | 6400 | 2.66 | 5.11 | 0.024 | 2.33 |
+  | 400→6400 | 10.2× | 15.5× | 1.0× | 19.7× |
+
+  The evaluated case grows with the evaluator's `Scene::objects` (C13).
+- **Left:** only D4 (`snapshot_undo.cc:169`) in `source/` uses the forms without an owner. Tests (`test_resolve`,
+  `test_block_io`, `random_edits.h`, graph tests) and the setups of `bench_files`, `bench_objects` and
+  `bench_values_kept` still do; they must move before the two-argument `writeRef` is removed.
+- **Follow-ups outside the plan (C13):** the evaluator's `Scene::objects`; `DriverList::allLists` on each driver
+  command (`forEachOfType` makes it O(lists)); `scanLists`; `pruneRemoved`; OQ2's `setValue` rescan.
