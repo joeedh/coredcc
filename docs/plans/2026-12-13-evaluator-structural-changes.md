@@ -1,6 +1,6 @@
 # Evaluator: structural changes without a full lookup (2026-12-13)
 
-- **Status:** draft v2, revised after review 1 (§10); v1 was committed as `9788b28`. Nothing is built.
+- **Status:** draft v2, revised after review 1 (§10); v1 was committed as `9788b28`. The owner settled OQ1, OQ2 and OQ13 as recommended (2026-12-13); a second review of v2 comes before S0. Nothing is built.
 - **Verified against:** coredcc master `842fdaa` (v1) and `9788b28` (v2); line numbers are from those commits.
   forgedcc and UberTopo were read (read only) for readers of the evaluated results, as of 2026-12-13.
 - **Follows:** the relations index plan (`2026-12-08-relations-index.md`), whose C13 named this as the next
@@ -439,7 +439,7 @@ bug, applied alone, that a test must catch.
 
 ## 9. Open questions
 
-- **OQ1 (v2)** Narrow the notification rule: an epoch move means "the blocks it names changed", only an unnamed
+- **OQ1 (v2; settled 2026-12-13: narrowed, with the `askOnEpoch` opt-in, as recommended)** Narrow the notification rule: an epoch move means "the blocks it names changed", only an unnamed
   report means "anything". This reverses P5c's "an epoch move must stay full" and **breaks a documented promise**
   to script hosts (`docs/script-hosts.md:232`: any epoch move re-asks kept bounds; three tests, C5).
   Recommendation: narrow it, with `askOnEpoch` (§5.4): foreign object types (`defineObjectType`) default to it, so
@@ -447,7 +447,7 @@ bug, applied alone, that a test must catch.
   (`embedding.md` and `test_scene_bulk.cc:300-302` change); forgedcc and UberTopo look for cross-block answers with
   the audit on. The alternative, the old rule for all types, re-asks every Invalidation box per epoch move: O(n)
   foreign calls per delete.
-- **OQ2** Stable places with vacancies (recommended), or a dense remap (§5.5)? The remap keeps every contract but
+- **OQ2 (settled 2026-12-13: stable places, as recommended)** Stable places with vacancies (recommended), or a dense remap (§5.5)? The remap keeps every contract but
   stays O(n) (0.3-0.5 ms at 6400) and reports `changes.all`. Review 1 lengthened the list of readers to update
   (§4.3) but found none that can't be.
 - **OQ3 (v2)** A vacant place: null handle, `member = false`, status `NoTransform` (recommended, changed), so
@@ -470,7 +470,7 @@ bug, applied alone, that a test must catch.
   is in CI) and turns alternating hosts' FailedPrecondition into Internal; native harnesses switch it on in debug.
 - **OQ12** `children()` and `recorded()` keep lazy O(n) rebuilds paid by whoever asks? Recommendation: yes;
   `children()` could later read S5's child lists.
-- **OQ13 (new)** May another object reuse a vacant place? It avoids BVH builds on add, but a listed place can then
+- **OQ13 (new; settled 2026-12-13: yes, another object may reuse a vacant place)** May another object reuse a vacant place? It avoids BVH builds on add, but a listed place can then
   hold another handle (§5.5). Recommendation: allow it and document it in `Scene::Changes`. Otherwise reuse only
   an object's own place and append, a BVH build per added object until S4.
 

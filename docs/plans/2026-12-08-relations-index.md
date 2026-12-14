@@ -985,4 +985,6 @@ Each stage builds, passes `node tools/gate.mjs pre-commit`, and is committed alo
   `test_block_io`, `random_edits.h`, graph tests) and the setups of `bench_files`, `bench_objects` and
   `bench_values_kept` still do; they must move before the two-argument `writeRef` is removed.
 - **Follow-ups outside the plan (C13):** the evaluator's `Scene::objects`; `DriverList::allLists` on each driver
-  command (`forEachOfType` makes it O(lists)); `scanLists`; `pruneRemoved`; OQ2's `setValue` rescan.
+  command, done (`6f1f50a`, 2026-12-13: it reads the index by type); `scanLists` (its placeholder walk is still O(n));
+  `pruneRemoved`; OQ2's `setValue` rescan. The evaluator's part has its own plan,
+  `2026-12-13-evaluator-structural-changes.md`.
