@@ -1,7 +1,7 @@
 # Evaluator: structural changes without a full lookup (2026-12-13)
 
 - **Status:** draft v3, revised after review 2 (§10); v1 `9788b28`, v2 `a26b34e`. The owner settled OQ1, OQ2 and
-  OQ13 (2026-12-13). Nothing is built.
+  OQ13, then OQ3, OQ14 and OQ15 (2026-12-13), all as recommended. S0 is being built (2026-12-13).
 - **Verified against:** master `842fdaa` (v1), `9788b28` (v2), `708f634` (v3); line numbers are from those.
   forgedcc and UberTopo were read (read only) for readers of evaluated results, 2026-12-13.
 - **Follows:** the relations index plan (`2026-12-08-relations-index.md`), whose C13 named this cost, and P5c
@@ -438,7 +438,7 @@ needed-parent vacating; S4 and S5 are optional for correctness.
   (`embedding.md`, `test_scene_bulk.cc:300-302` change); forgedcc and UberTopo check for cross-block answers with
   the audit on. Its scope is OQ15.
 - **OQ2 (settled 2026-12-13: stable places, as recommended)** Rather than a dense remap (O(n), `changes.all`).
-- **OQ3 (v3)** How a vacant place reads. Recommendation (changed): a new `EvalStatus::Vacant`, with a null handle
+- **OQ3 (v3; settled 2026-12-13: a new `EvalStatus::Vacant`, as recommended)** How a vacant place reads. Recommendation (changed): a new `EvalStatus::Vacant`, with a null handle
   and `member = false`. `NoTransform` (v2) can't be told from a non-transformable non-member parent; the bindings,
   JS `sceneResults` and tests learn the new value, and `object.test.ts:344`'s `placeCount` becomes "no member
   place".
@@ -456,11 +456,11 @@ needed-parent vacating; S4 and S5 are optional for correctness.
   (recommended); never on by default in the library.
 - **OQ12** `children()` and `recorded()` keep lazy O(n) rebuilds? Recommendation: yes.
 - **OQ13 (settled 2026-12-13: another object may reuse a vacant place)** Documented in `Scene::Changes`.
-- **OQ14 (new)** `setValue`'s safety net (`resolve_write.cc:91`) reports a kindless rescan of the owner after every
+- **OQ14 (new; settled 2026-12-13: accept the full path for now, as recommended)** `setValue`'s safety net (`resolve_write.cc:91`) reports a kindless rescan of the owner after every
   Pointer set, so setting `activeObject` through a path takes the full path (the `SetActive` command doesn't).
   Recommendation: skip the net for members whose `cell` setter reports with an owner (the relations plan's OQ2),
   in a separate change; until then accept the full path.
-- **OQ15 (new)** `askOnEpoch`'s scope: forget kept boxes only (recommended; that is what `script-hosts.md:232`
+- **OQ15 (new; settled 2026-12-13: forget kept boxes only, as recommended)** `askOnEpoch`'s scope: forget kept boxes only (recommended; that is what `script-hosts.md:232`
   promises, and `read` answers already need a notification), or also mark the objects dirty so `read` is asked
   again (O(objects of such types) foreign reads per epoch move)?
 
