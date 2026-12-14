@@ -3,15 +3,22 @@
  *
  *   node tools/bench.mjs scene_commands [-- [--count N] [--only PART]]
  *
- * One line per case, in ms. Parts: members, history, delete, deleteone, transforms, chain,
- * types. deleteone ignores --count: it runs at 400, 1600 and 6400 objects. */
+ * One line per case, in ms. Parts: members, history, delete, deleteone, evaluated,
+ * transforms, chain, types. deleteone and evaluated ignore --count: they run at 400, 1600
+ * and 6400 objects. */
+#include "coredcc/api/change_bus.h"
 #include "coredcc/api/ref_text.h"
 #include "coredcc/command/executor.h"
+#include "coredcc/lib/provider.h"
 #include "coredcc/scene/builtins.h"
+#include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/scene.h"
 
+#include "litestl/util/alloc.h"
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -22,8 +29,67 @@
 
 using namespace coredcc;
 using litestl::util::Vector;
+namespace lbt = litestl::binding::types;
 
 namespace {
+
+/* localBounds calls of every bench.Shape. */
+uint64_t g_boundsCalls = 0;
+
+/* A data block with bounds that the evaluator keeps (Invalidation). */
+struct Shape {
+  Box3d box;
+
+  Box3d localBounds() const
+  {
+    g_boundsCalls++;
+    return box;
+  }
+  uint32_t domains() const
+  {
+    return 1;
+  }
+  void closestElements(const NearQuery &, NearSink &) const
+  {
+  }
+  void invalidate(uint32_t)
+  {
+  }
+  static lbt::Struct<Shape> *defineBindings()
+  {
+    auto *st = new lbt::Struct<Shape>("bench::CommandsShape", sizeof(Shape));
+    BIND_STRUCT_METHOD(st, localBounds, MARGS());
+    BIND_STRUCT_METHOD(st, domains, MARGS());
+    BIND_STRUCT_METHOD(st, closestElements, MARGS("query", "sink"));
+    BIND_STRUCT_METHOD(st, invalidate, MARGS("kinds"));
+    return st;
+  }
+};
+
+struct ShapeProvider {
+  void *data(const Datablock &b) const
+  {
+    return b.clientData();
+  }
+  void forEachRef(const Datablock &, RefVisitor &) const
+  {
+  }
+  void destroy(const Datablock &b)
+  {
+    litestl::alloc::Delete(static_cast<Shape *>(b.clientData()));
+  }
+  static lbt::Struct<ShapeProvider> *defineBindings()
+  {
+    auto *st = new lbt::Struct<ShapeProvider>("bench::CommandsShapeProvider",
+                                              sizeof(ShapeProvider));
+    BIND_STRUCT_METHOD(st, data, MARGS("block"));
+    BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "visitor"));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
+    return st;
+  }
+};
+
+constexpr const char *kShapeType = "bench.Shape";
 
 void must(const Status &s)
 {
@@ -31,6 +97,27 @@ void must(const Status &s)
     fprintf(stderr, "failed: %s\n", s.message());
     exit(1);
   }
+}
+
+void registerShape(Runtime &rt)
+{
+  must(registerImpl<BlockProvider, ShapeProvider>(rt, "bench.Shape#provider"));
+  must(registerImpl<Spatial, Shape>(rt, kShapeType));
+  must(registerImpl<Invalidation, Shape>(rt, kShapeType));
+  Result<Owned<BlockProvider>> provider = own<BlockProvider>(
+      rt, "bench.Shape#provider", litestl::alloc::New<ShapeProvider>("provider"));
+  must(provider.status());
+  BlockTypeInfo info;
+  info.name = kShapeType;
+  info.client = ClientId::of(kCoredccClient);
+  info.dataStruct = StructId::of(kShapeType);
+  info.storage = BlockStorage::Transient;
+  must(rt.ext<BlockTypeRegistry>().add(info, std::move(*provider)).status());
+  ApiRegistry &api = rt.ext<ApiRegistry>();
+  ApiStruct shapeStruct(kShapeType);
+  shapeStruct.parent(StructId::of(kObjectDataStruct));
+  must(api.add(std::move(shapeStruct)).status());
+  must(api.validate());
 }
 
 template <class Fn> double timeOf(Fn &&fn)
@@ -58,9 +145,13 @@ struct Doc {
   BlockHandle scene;
   std::vector<BlockHandle> objects;
 
-  explicit Doc(int count, const char *type = kTrsTransform)
+  /** `shapes`: bench.Shape is there, for data blocks. */
+  explicit Doc(int count, const char *type = kTrsTransform, bool shapes = false)
   {
     must(registerSceneCommands(rt));
+    if (shapes) {
+      registerShape(rt);
+    }
     lib = std::make_unique<Library>(&rt);
     lib->setQuarantine(false);
     lib->setAuditRelations(false);
@@ -124,6 +215,35 @@ struct Doc {
   void evaluate()
   {
     must(evaluateScene(*ctx));
+  }
+  /** Objects in chains of four: each but every fourth the child of the one before. */
+  void chainsOfFour()
+  {
+    for (int i = 0; i < int(objects.size()); i++) {
+      if (i % 4) {
+        parent(i, i - 1);
+      }
+    }
+  }
+  BlockHandle shape()
+  {
+    Shape *s = litestl::alloc::New<Shape>("Shape");
+    for (int i = 0; i < 3; i++) {
+      s->box.min[i] = -1.0;
+      s->box.max[i] = 1.0;
+    }
+    Result<BlockHandle> h = lib->create(TypeId::of(kShapeType), "Shape", s);
+    must(h.status());
+    return *h;
+  }
+  void setData(int i, BlockHandle data)
+  {
+    must(lib->writeRef(objects[size_t(i)], obj(i).data.cell(), lib->get(data)->id()));
+  }
+  /** As a host does when it changes an object: the evaluator hears of it. */
+  void notify(int i)
+  {
+    rt.ext<ChangeBus>().notify(OwnerKey::ofBlock(lib->get(objects[size_t(i)])->id()));
   }
 };
 
@@ -239,6 +359,179 @@ void deletingOne(int)
   }
 }
 
+/* ---- evaluated: one step at a time, each followed by evaluateScene (the evaluator
+ * plan's S0) ---- */
+
+constexpr int kCounts = 11;
+using Counts = std::array<double, kCounts>;
+const char *const kCountNames[kCounts] = {"lookups",
+                                          "memberFor",
+                                          "evaluated",
+                                          "visited",
+                                          "boxes scanned",
+                                          "objects()",
+                                          "copied",
+                                          "BVH builds",
+                                          "partial refits",
+                                          "full refits",
+                                          "bounds"};
+
+Counts countsOf(Doc &d)
+{
+  const Scene::Counters &s = d.sc().counters();
+  const SceneBvh::Counters &b = d.sc().bvh().counters();
+  return {double(s.rebuilds),
+          double(s.memberForCalls),
+          double(s.objectsEvaluated),
+          double(s.placesVisited),
+          double(s.boxesScanned),
+          double(s.objectsRebuilds),
+          double(s.placesCopied),
+          double(b.builds),
+          double(b.partialRefits),
+          double(b.fullRefits),
+          double(g_boundsCalls)};
+}
+
+constexpr int kSteps = 50;
+
+/* The k-th of kSteps objects that have a parent and a child, from the end. */
+int withChild(const Doc &d, int k)
+{
+  const int n = int(d.objects.size());
+  return n - 3 - k * (n / kSteps);
+}
+
+/* kSteps steps: `before(k)` untimed, then `step(k)` and an evaluation timed. Prints the
+ * mean ms, and what the counters counted per timed step. */
+template <class Before, class Step>
+void evaluatedSteps(Doc &d, const std::string &name, Before &&before, Step &&step)
+{
+  d.evaluate();
+  must(d.lib->auditRelations()); /* settles the setup, as deletingOne */
+  double ms = 0;
+  Counts sum = {};
+  for (int k = 0; k < kSteps; k++) {
+    before(k);
+    const Counts from = countsOf(d);
+    ms += timeOf([&] {
+      step(k);
+      d.evaluate();
+    });
+    const Counts to = countsOf(d);
+    for (int c = 0; c < kCounts; c++) {
+      sum[size_t(c)] += to[size_t(c)] - from[size_t(c)];
+    }
+  }
+  printf("  %-52s %10.4f\n", name.c_str(), ms / kSteps);
+  std::string counts = "     ";
+  for (int c = 0; c < kCounts; c++) {
+    char text[64];
+    snprintf(text, sizeof(text), " %s %g", kCountNames[c], sum[size_t(c)] / kSteps);
+    counts += text;
+  }
+  printf("%s\n", counts.c_str());
+  fflush(stdout);
+}
+
+void evaluated(int)
+{
+  const auto nothing = [](int) {};
+  for (int n : {400, 1600, 6400}) {
+    const std::string at = std::to_string(n) + " objects, ";
+    {
+      Doc d(n);
+      d.chainsOfFour();
+      d.history->setMemoryBudget(1); /* each delete evicts the one before */
+      double runMs = 0;
+      evaluatedSteps(d, at + "delete, budget of one", nothing, [&](int k) {
+        runMs += timeOf([&] {
+          d.run(kDeleteObjectCommand, {{"objects", d.ids(1, 0, withChild(d, k))}});
+        });
+      });
+      printf("  %-52s %10.4f\n", "  of which the command", runMs / kSteps);
+    }
+    {
+      Doc d(n);
+      d.chainsOfFour();
+      evaluatedSteps(
+          d,
+          at + "undo of a delete",
+          [&](int k) {
+            d.run(kDeleteObjectCommand, {{"objects", d.ids(1, 0, withChild(d, k))}});
+            d.evaluate();
+          },
+          [&](int) { d.undo(); });
+    }
+    {
+      Doc d(n);
+      d.chainsOfFour();
+      const PropValue first = detail::pointerTo(*d.lib, d.objects[0]);
+      evaluatedSteps(d, at + "reparent one", nothing, [&](int k) {
+        d.run(kSetObjectParentCommand,
+              {{"objects", d.ids(1, 0, withChild(d, k))}, {"parent", first}});
+      });
+    }
+    {
+      Doc d(n, kTrsTransform, true);
+      d.chainsOfFour();
+      const BlockHandle data = d.shape();
+      evaluatedSteps(d, at + "set one object's data", nothing, [&](int k) {
+        d.setData(withChild(d, k), data);
+      });
+    }
+    {
+      Doc d(n);
+      d.chainsOfFour();
+      evaluatedSteps(d, at + "selection click", nothing, [&](int k) {
+        d.run(kSelectSceneCommand, {{"objects", d.ids(1, 0, withChild(d, k))}});
+      });
+    }
+    {
+      Doc d(n);
+      d.chainsOfFour();
+      evaluatedSteps(d, at + "add one", nothing, [&](int) { d.run(kNewObjectCommand); });
+    }
+    {
+      Doc d(n);
+      d.chainsOfFour();
+      evaluatedSteps(
+          d,
+          at + "one object notified (incremental)",
+          [&](int k) {
+            d.obj(withChild(d, k)).channels.set(trs::kLocation, 1.0 + k);
+            d.notify(withChild(d, k));
+          },
+          nothing);
+    }
+    /* Each chain of four shares a data block whose box is kept: n / 4 boxes. */
+    for (const bool deleting : {false, true}) {
+      Doc d(n, kTrsTransform, true);
+      d.chainsOfFour();
+      BlockHandle data;
+      for (int i = 0; i < n; i++) {
+        data = i % 4 ? data : d.shape();
+        d.setData(i, data);
+      }
+      if (!deleting) {
+        evaluatedSteps(
+            d,
+            at + "one notified, shared data",
+            [&](int k) {
+              d.obj(withChild(d, k)).channels.set(trs::kLocation, 1.0 + k);
+              d.notify(withChild(d, k));
+            },
+            nothing);
+        continue;
+      }
+      d.history->setMemoryBudget(1);
+      evaluatedSteps(d, at + "delete, shared data, budget of one", nothing, [&](int k) {
+        d.run(kDeleteObjectCommand, {{"objects", d.ids(1, 0, withChild(d, k))}});
+      });
+    }
+  }
+}
+
 void transforms(int count)
 {
   Doc d(count);
@@ -340,6 +633,7 @@ int main(int argc, char **argv)
   part("history", history, count);
   part("delete", deleting, count);
   part("deleteone", deletingOne, 6400);
+  part("evaluated", evaluated, 6400);
   part("transforms", transforms, count);
   part("chain", chains, std::min(4000, count));
   part("types", types, count);

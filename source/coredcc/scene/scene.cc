@@ -98,6 +98,7 @@ const Vector<BlockHandle> &Scene::objects(const Library &lib) const
 {
   const uint64_t clients = lib.runtime().ext<ClientRegistry>().generation();
   if (liveEpoch_ != lib.epoch() || liveGeneration_ != clients) {
+    evaluator_->counters.objectsRebuilds++;
     live_.clear();
     Vector<uint8_t> seen;
     for (const RefCell &c : cells_) {

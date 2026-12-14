@@ -151,6 +151,7 @@ SceneMember SceneEvaluator::memberFor(const Library &lib,
                                       bool inScene,
                                       const SceneMember *before)
 {
+  counters.memberForCalls++;
   Runtime &rt = lib.runtime();
   Status ignored; /* what throws says so when it is evaluated */
   SceneMember m;
@@ -187,6 +188,7 @@ SceneMember SceneEvaluator::memberFor(const Library &lib,
 
 void SceneEvaluator::lookUp(const Scene &scene, const Library &lib)
 {
+  counters.rebuilds++;
   const Vector<SceneMember> old = std::move(members_);
   members_ = Vector<SceneMember>();
   const std::shared_ptr<const HandleIndex> oldIndex = index_;
@@ -518,6 +520,7 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
     syncBack();
     differs = true; /* the back store is the front one now, and is written in place */
     boxStale_.resize(boxes_.size());
+    counters.boxesScanned += int64_t(boxes_.size());
     for (int b = 0; b < int(boxes_.size()); b++) {
       boxStale_[b] = !boxes_[b].valid;
     }
@@ -564,6 +567,7 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
   for (int k = 0; k < n; k++) {
     const int i = order_[k];
     const SceneMember &m = members_[i];
+    counters.placesVisited++;
     if (batching && k == levelEnd) {
       while (levelEnd < n && members_[order_[levelEnd]].parentDepth == m.parentDepth) {
         levelEnd++;
@@ -579,6 +583,7 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
       }
       continue;
     }
+    counters.objectsEvaluated++;
     if (k + kPrefetchAhead < n) {
       const PrefetchHint &ahead = hints_[order_[k + kPrefetchAhead]];
       for (int a = 0; a < 5; a++) {
@@ -746,7 +751,6 @@ Status SceneEvaluator::run(const Scene &scene,
       valid_ = false;
     }
     if (!valid_ || !stillValid(scene, lib)) {
-      counters.rebuilds++;
       lookUp(scene, lib);
     }
     valid_ = true;
@@ -803,7 +807,6 @@ Status SceneEvaluator::run(const Scene &scene,
     }
     movedList_.clear();
     if (attempt == 0) {
-      counters.rebuilds++;
       lookUp(scene, lib);
     }
   }

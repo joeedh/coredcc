@@ -154,12 +154,40 @@ public:
    */
   std::span<const BlockHandle> children(BlockHandle h) const;
 
-  /** How often evaluateScene ran, how often it made its lookups again, and how often they
-   * had changed. */
+  /** What evaluateScene did, counted since the scene was made. Always on, and cheap:
+   * tests compare them before and after a step, to count work rather than time it. Calls
+   * made by an audit, once there is one, aren't counted. */
   struct Counters {
+    /** evaluateScene calls that reached the evaluator. */
     int evaluations = 0;
+    /** Runs that found the Library's epoch, its interface tables or its clients moved
+     * since the last one, and checked whether their lookups still hold. */
     int revalidations = 0;
+    /** Full lookups: each asks `memberFor` of every Live member and its parents, and lays
+     * the places out again. After a revalidation that finds them stale, and after a pass
+     * that finds a `read` answer other than the lookup's (Stale). */
     int rebuilds = 0;
+    /** Lookups patched for the blocks that changed, in place of a full one. Always 0 so
+     * far: nothing patches yet (the evaluator plan's S2). */
+    int patches = 0;
+    /** Objects looked up: their type, interface modes, and `read`'s parent and data. */
+    int64_t memberForCalls = 0;
+    /** Objects a pass evaluated: `read`, the transform and the bounds. Not those an
+     * incremental pass skipped, or whose bounds alone it asked for. A pass that ends
+     * Stale counts what it evaluated before, and the pass after it counts again. */
+    int64_t objectsEvaluated = 0;
+    /** Places a pass went through, evaluated or skipped. An incremental pass goes through
+     * all of them. */
+    int64_t placesVisited = 0;
+    /** Kept boxes an incremental pass looked at to see which were stale: all of them. */
+    int64_t boxesScanned = 0;
+    /** How often `objects()` made its list of Live members again: once for each move of
+     * the Library's epoch or client generation, by whoever asked first (a command, or
+     * the evaluator). */
+    int64_t objectsRebuilds = 0;
+    /** Results copied into the back store to bring it up to the front one, before an
+     * incremental pass: all of them after a pass that changed which objects are where. */
+    int64_t placesCopied = 0;
   };
   const Counters &counters() const;
 

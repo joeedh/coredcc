@@ -63,8 +63,16 @@ public:
 
   /** How often it was built, and how often refitted. */
   struct Counters {
+    /** Builds: the first, after the objects or their places changed, after a refit made
+     * the tree too loose, or for a primitive that had no bounds when it was built. */
     int builds = 0;
+    /** All refits: `partialRefits + fullRefits`. */
     int refits = 0;
+    /** Refits of the boxes of the places that changed, one by one: when they are at most
+     * 1% of the places. */
+    int partialRefits = 0;
+    /** Refits of every box, the same objects in the same places. */
+    int fullRefits = 0;
   };
   const Counters &counters() const
   {

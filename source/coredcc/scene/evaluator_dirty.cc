@@ -61,7 +61,9 @@ void SceneEvaluator::syncBack()
   EvaluatedStore &back = stores_[1 - front_];
   if (backAll_ || back.objects.size() != front.objects.size()) {
     back.objects = front.objects;
+    counters.placesCopied += int64_t(front.objects.size());
   } else {
+    counters.placesCopied += int64_t(backDiff_.size());
     for (int32_t p : backDiff_) {
       back.objects[p] = front.objects[p];
     }

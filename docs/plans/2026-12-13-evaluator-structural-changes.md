@@ -529,4 +529,96 @@ needed-parent vacating; S4 and S5 are optional for correctness.
 
 ## 11. What building found
 
-Nothing built yet.
+### S0 (2026-12-13): counters, and what each step costs today
+
+- **Built:**
+  - `Scene::Counters` (`scene.h`), each documented: `rebuilds` (full lookups, now counted inside `lookUp`),
+    `patches` (always 0), `memberForCalls`, `objectsEvaluated`, `placesVisited`, `boxesScanned` (the
+    `boxStale_` scan, for S5), `objectsRebuilds` (`Scene::objects`), `placesCopied` (`syncBack`).
+  - `SceneBvh::Counters` (`scene_bvh.h`): `partialRefits` and `fullRefits`; `refits` stays, as their sum.
+  - `bench_scene_commands`, part `evaluated` (`node tools/bench.mjs scene_commands -- --only evaluated`): at
+    400/1600/6400 objects in chains of four, 50 steps per case, each followed by `evaluateScene`; the mean ms
+    per step, and below it the counters per step. A `bench.Shape` data type (Spatial, Invalidation) for the
+    data cases. Each case settles (`auditRelations()`) before timing.
+  - `test_scene_growth.cc`: `oneEvaluatedDelete`, `oneEvaluatedReparent`, `oneSelectionClick` and
+    `oneNotified` count one step after a warm-up step, under a budget of one, at 400 and 6400, print the
+    counters, and assert today's numbers.
+- **Counters per step** (the test's, at 400 / 6400; exact):
+
+  | Step | Full lookups | `memberFor` | Evaluated | Visited | `objects()` | Copied | BVH |
+  |---|---|---|---|---|---|---|---|
+  | Delete, evaluated | 1 / 1 | 398 / 6398 | 398 / 6398 | 398 / 6398 | 1 / 1 | 0 / 0 | build |
+  | Reparent, evaluated | 1 / 1 | 400 / 6400 | 794 / 12794 | 794 / 12794 | 1 / 1 | 0 / 0 | full refit |
+  | Selection click | 0 / 0 | 0 / 0 | 400 / 6400 | 400 / 6400 | 1 / 1 | 0 / 0 | none |
+  | One object notified | 0 / 0 | 0 / 0 | 3 / 3 | 400 / 6400 | 0 / 0 | 3 / 3 | partial refit |
+
+  The bench's means over 50 steps, at 400 / 6400 (patches 0 everywhere; boxes scanned 0 but where shown):
+
+  | Case | Full lookups | `memberFor` | Evaluated | Visited | Copied | BVH per step | `localBounds` |
+  |---|---|---|---|---|---|---|---|
+  | Delete, budget of one | 1 | 374.5 / 6374.5 | 374.5 / 6374.5 | same | 0 | 1 build | 0 |
+  | Undo of a delete | 1 | 400 / 6400 | 400 / 6400 | same | 0 | 1 build | 0 |
+  | Reparent one | 1 | 400 / 6400 | 602 / 9662 | same | 0 | 1 full refit | 0 |
+  | Set one object's data | 1 | 400 / 6400 | 602 / 9662 | same | 0 | 1 build | 1 |
+  | Selection click | 0 | 0 | 400 / 6400 | same | 0 | none | 0 |
+  | Add one | 1 | 425.5 / 6425.5 | 425.5 / 6425.5 | same | 0 | 1 build | 0 |
+  | One notified (incremental) | 0 | 0 | 3 | 400 / 6400 | 10.9 / 130.9 | 1 partial refit | 0 |
+  | One notified, shared data | 0 | 0 | 3 | 400 / 6400; 100 / 1600 boxes | 10.9 / 130.9 | 1 partial refit | 0 |
+  | Delete, shared data | 1 | 374.5 / 6374.5 | 374.5 / 6374.5 | same | 0 | 1 build | 100 / 1600 |
+
+  `objects()` rebuilds once per structural step (the evaluator asks first after the command's last epoch move),
+  and not in incremental steps.
+- **Bench** (ms per step, medians of 4 runs, clang RelWithDebInfo, `eb95533` with S0's changes):
+
+  | Case | 400 | 1600 | 6400 | 400→6400 |
+  |---|---|---|---|---|
+  | Delete, budget of one | 0.090 | 0.342 | 1.391 | 15× |
+  | of which `d.run(delete)` | 0.019 | 0.023 | 0.034 | 1.8× |
+  | the evaluator's share (total minus `d.run`) | 0.071 | 0.319 | 1.357 | 19× |
+  | Undo of a delete | 0.075 | 0.292 | 1.305 | 17× |
+  | Reparent one | 0.113 | 0.410 | 1.850 | 16× |
+  | Set one object's data | 0.104 | 0.426 | 2.051 | 20× |
+  | Selection click | 0.055 | 0.204 | 0.860 | 16× |
+  | Add one | 0.097 | 0.317 | 1.448 | 15× |
+  | One notified (the incremental walk) | 0.0023 | 0.0073 | 0.028 | 12× |
+  | One notified, shared data | 0.0043 | 0.0076 | 0.031 | 7× |
+  | Delete, shared data, budget of one | 0.126 | 0.484 | 2.306 | 18× |
+
+  `deleteone`'s evaluated line in the same session: 0.087, 0.404, 1.631. §2's 1.93-3.16 ms at 6400 and the
+  relations plan's 2.33 were under other load; compare within one run.
+- **Where building corrected the design:**
+  - **A reparent or a data change passes `stillValid`:** the old parent or data is still Live, so `sameTarget`
+    holds (§4.1 implied a failed `stillValid`). The full pass runs until it reaches the object, ends Stale at
+    `evaluateAll`'s id check, looks up, and runs a second full pass: about 1.5n evaluations (602 at 400, 9662
+    at 6400), which makes them the costliest steps (1.85 and 2.05 ms at 6400). §2 profiled only the delete.
+    S2's named entries patch the object before the pass, so the design holds.
+  - **A selection click does no lookup today;** its cost (0.86 ms at 6400) is the full pass that any epoch
+    move forces (`full_`, `forgetBoxes`). S2's gain there comes from §5.4 step 6 (no `full_` on a patched
+    epoch move), not from avoiding a lookup.
+  - **`syncBack` copies every place** in the first incremental pass after a step that changed the index
+    (`backAll_`): 130.9 copies per notified step at 6400 is 6400 once, then 3 per step. The evaluated delete
+    loop doesn't show it, since all its passes are full. After S3 the index is patched, not replaced, so this
+    should go; S3's counted test should end with a notified step and assert `placesCopied`.
+  - **Setting data builds the BVH:** the object had no bounds when the tree was built, so the refit fails
+    (C10). After S3 an object that first gains bounds still builds, as a reused place does (§5.7).
+  - **Kept boxes:** a delete with shared Invalidation data asks every kept box again (n/4 `localBounds`
+    calls), and costs 2.31 against 1.39 ms at 6400, with a `localBounds` that only returns a box. The
+    `boxStale_` scan of 1600 boxes adds about 3 µs to an incremental pass at 6400 (0.031 against 0.028 ms):
+    S5's incremental `boxStale_` matters less than its walk.
+  - **Counters not in §7's list:** `boxesScanned` (S5's counted test needs it). `rebuilds` already counted
+    full lookups and keeps its name; its increments moved into `lookUp`. `SceneBvh::Counters::refits` stays as
+    the sum, so existing tests keep their meaning.
+- **The time target** (§3's "comes from S0"):
+  - **After S3:** the evaluator's share of an evaluated delete at 6400 is at most 0.1 ms (today 1.36), and at
+    most 4× the same run's incremental walk at 6400 (0.028 ms today). What is left then is the walk, about
+    0.03 ms, `sortByParent`, about 0.02 ms (§2), and a patch of a few `memberFor` calls. Counted: no full
+    lookup, and `memberFor` calls and evaluations equal at 400 and 6400.
+  - **After S5:** flat, the share at 6400 within 1.5× of the share at 400 in the same run.
+  - **The other steps:** after S2 a selection click costs about the incremental walk (at most 0.05 ms at
+    6400; today 0.86). Undo, reparent and set data meet the delete's target after S3. Add one appends, so it
+    keeps a BVH build (0.2-0.3 ms at 6400, §5.7) unless S4 is built.
+- **Mutation checks:** without `memberForCalls++` in `memberFor`, `test_scene_growth` fails
+  (`s.memberForCalls == live`); without `fullRefits++` in `SceneBvh::update`, it fails
+  (`parent.bvh.fullRefits == 1`).
+- **Gates:** pre-commit 270; native-msvc-debug 269; wasm-st-debug 265 (it builds the benchmarks).
+  `test_scene_growth` takes 13.2 s in msvc debug and 10.7 s in wasm-st-debug.

@@ -264,10 +264,168 @@ void testOneDelete()
   test_assert(small.deltas == large.deltas);
 }
 
+/* What one evaluated step costs the evaluator, counted: Scene's counters and its BVH's,
+ * after less before. */
+struct Counted {
+  Scene::Counters scene;
+  SceneBvh::Counters bvh;
+};
+
+Counted countersOf(Many &d)
+{
+  return {d.sc().counters(), d.sc().bvh().counters()};
+}
+
+Counted since(const Counted &before, const Counted &after)
+{
+  Counted c = after;
+  Scene::Counters &s = c.scene;
+  const Scene::Counters &b = before.scene;
+  s.evaluations -= b.evaluations;
+  s.revalidations -= b.revalidations;
+  s.rebuilds -= b.rebuilds;
+  s.patches -= b.patches;
+  s.memberForCalls -= b.memberForCalls;
+  s.objectsEvaluated -= b.objectsEvaluated;
+  s.placesVisited -= b.placesVisited;
+  s.boxesScanned -= b.boxesScanned;
+  s.objectsRebuilds -= b.objectsRebuilds;
+  s.placesCopied -= b.placesCopied;
+  c.bvh.builds -= before.bvh.builds;
+  c.bvh.refits -= before.bvh.refits;
+  c.bvh.partialRefits -= before.bvh.partialRefits;
+  c.bvh.fullRefits -= before.bvh.fullRefits;
+  return c;
+}
+
+void print(const char *what, int n, const Counted &c)
+{
+  const Scene::Counters &s = c.scene;
+  printf(
+      "%s at %d: lookups %d, patches %d, memberFor %lld, evaluated %lld, visited %lld, "
+      "boxes %lld, objects() %lld, copied %lld; BVH builds %d, partial refits %d, full "
+      "refits %d\n",
+      what,
+      n,
+      s.rebuilds,
+      s.patches,
+      (long long)s.memberForCalls,
+      (long long)s.objectsEvaluated,
+      (long long)s.placesVisited,
+      (long long)s.boxesScanned,
+      (long long)s.objectsRebuilds,
+      (long long)s.placesCopied,
+      c.bvh.builds,
+      c.bvh.partialRefits,
+      c.bvh.fullRefits);
+}
+
+/* `n` objects in chains of four, evaluated, under a history budget of one byte, as the
+ * bench's evaluated delete. `step(d, 0)` runs once to settle, then `step(d, 1)` is
+ * counted, each followed by an evaluation. */
+Counted oneEvaluated(int n, const std::function<void(Many &, int)> &step)
+{
+  Many d(n);
+  d.chainsOfFour();
+  d.evaluate();
+  d.history->setMemoryBudget(1);
+  must(d.lib->auditRelations()); /* settles what the setup reported */
+  step(d, 0);
+  d.evaluate();
+  const Counted before = countersOf(d);
+  step(d, 1);
+  d.evaluate();
+  return since(before, countersOf(d));
+}
+
+/* An object with a parent and a child, as the bench deletes: the k-th from the end. */
+BlockHandle withChild(Many &d, int k)
+{
+  return d.all[d.all.size() - 3 - 4 * size_t(k)];
+}
+
+Counted oneEvaluatedDelete(int n)
+{
+  return oneEvaluated(n, [](Many &d, int k) {
+    d.select({withChild(d, k)});
+    d.ok(kDeleteObjectCommand);
+  });
+}
+
+/* The second of a chain of four goes under the first object of the scene. */
+Counted oneEvaluatedReparent(int n)
+{
+  return oneEvaluated(n, [](Many &d, int k) {
+    d.ok(kSetObjectParentCommand,
+         {{"objects", d.refsTo({withChild(d, k)})}, {"parent", d.ptr(d.all[0])}});
+  });
+}
+
+Counted oneSelectionClick(int n)
+{
+  return oneEvaluated(n, [](Many &d, int k) {
+    d.ok(kSelectSceneCommand, {{"objects", d.refsTo({withChild(d, k)})}});
+  });
+}
+
+/* A host changes an object and says so: the incremental pass. */
+Counted oneNotified(int n)
+{
+  return oneEvaluated(n, [](Many &d, int k) {
+    d.obj(withChild(d, k)).channels.set(trs::kLocation, 2.0 + k); /* each is at 1 */
+  });
+}
+
+/* Today's counts. A delete, a reparent and a click move the epoch, so the next evaluation
+ * evaluates every object, and the first two look every one up. The evaluator plan's S2
+ * and S3 tighten them. */
+void testEvaluatedSteps()
+{
+  for (const int n : {400, 6400}) {
+    const Counted del = oneEvaluatedDelete(n);
+    print("one evaluated delete", n, del);
+    const Scene::Counters &s = del.scene;
+    const int live = n - 2; /* two deleted, and no parent outside the scene */
+    test_assert(s.evaluations == 1 && s.revalidations == 1 && s.rebuilds == 1);
+    test_assert(s.patches == 0 && s.memberForCalls == live);
+    test_assert(s.objectsEvaluated == live && s.placesVisited == live);
+    test_assert(s.boxesScanned == 0 && s.placesCopied == 0 && s.objectsRebuilds >= 1);
+    test_assert(del.bvh.builds == 1 && del.bvh.refits == 0);
+
+    /* `read` answers another parent: the pass ends Stale at the object and looks up
+     * again. The same objects in the same places keep the index, so the BVH refits all.
+     */
+    const Counted parent = oneEvaluatedReparent(n);
+    print("one evaluated reparent", n, parent);
+    test_assert(parent.scene.rebuilds == 1 && parent.scene.memberForCalls == n);
+    test_assert(parent.scene.objectsEvaluated > n && parent.scene.placesVisited > n);
+    test_assert(parent.bvh.builds == 0 && parent.bvh.fullRefits == 1);
+
+    /* No lookup, but a full pass: the epoch moved. Nothing differs, so no BVH work. */
+    const Counted click = oneSelectionClick(n);
+    print("one selection click", n, click);
+    test_assert(click.scene.rebuilds == 0 && click.scene.memberForCalls == 0);
+    test_assert(click.scene.objectsEvaluated == n && click.scene.placesVisited == n);
+    test_assert(click.bvh.builds == 0 && click.bvh.refits == 0);
+
+    /* The object and the two below it, but a walk of every place. The step before was
+     * incremental too, so only the places it changed are copied back. */
+    const Counted notified = oneNotified(n);
+    print("one object notified", n, notified);
+    test_assert(notified.scene.revalidations == 0 && notified.scene.memberForCalls == 0);
+    test_assert(notified.scene.objectsEvaluated == 3 &&
+                notified.scene.placesVisited == n);
+    test_assert(notified.scene.placesCopied == 3 && notified.scene.objectsRebuilds == 0);
+    test_assert(notified.bvh.partialRefits == 1 && notified.bvh.fullRefits == 0 &&
+                notified.bvh.builds == 0);
+  }
+}
+
 } // namespace
 
 int main()
 {
+  testEvaluatedSteps();
   testOneDelete();
   testMembers();
   testChains();

@@ -17,6 +17,7 @@ Status SceneBvh::update(const detail::EvaluatedStore &results, const BvhOptions 
   index_ = results.index;
   if (sameObjects && boxes_.refit(source).ok() && boxes_.bvh().growth() <= 2.0) {
     counters_.refits++;
+    counters_.fullRefits++;
     sinceGrowth_ = 0;
     return Status();
   }
@@ -50,6 +51,7 @@ Status SceneBvh::update(const detail::EvaluatedStore &results,
     return update(results, options);
   }
   counters_.refits++;
+  counters_.partialRefits++;
   sinceGrowth_ += int(changed.size());
   if (sinceGrowth_ * 10 >= n) {
     sinceGrowth_ = 0;
