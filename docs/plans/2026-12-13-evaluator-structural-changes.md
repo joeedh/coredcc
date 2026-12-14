@@ -1,7 +1,7 @@
 # Evaluator: structural changes without a full lookup (2026-12-13)
 
 - **Status:** draft v3, revised after review 2 (§10); v1 `9788b28`, v2 `a26b34e`. The owner settled OQ1, OQ2 and
-  OQ13, then OQ3, OQ14 and OQ15 (2026-12-13), all as recommended. S0 is being built (2026-12-13).
+  OQ13, then OQ3, OQ14 and OQ15 (2026-12-13), all as recommended. S0 is done (`a71e164`; §11).
 - **Verified against:** master `842fdaa` (v1), `9788b28` (v2), `708f634` (v3); line numbers are from those.
   forgedcc and UberTopo were read (read only) for readers of evaluated results, 2026-12-13.
 - **Follows:** the relations index plan (`2026-12-08-relations-index.md`), whose C13 named this cost, and P5c
