@@ -64,11 +64,7 @@ Vector<BlockHandle> DriverList::allLists(const Library &lib)
   const TypeId type = TypeId::of(kDriverListType);
   const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
   Vector<BlockHandle> out;
-  lib.forEach([&](BlockHandle h, const Datablock &b) {
-    if (b.type() == type) {
-      out.append(h);
-    }
-  });
+  lib.forEachOfType(type, [&](BlockHandle h) { out.append(h); }); /* O(lists) */
   std::sort(out.begin(), out.end(), [&](BlockHandle x, BlockHandle y) {
     return clients.canonical(lib.get(x)->id()) < clients.canonical(lib.get(y)->id());
   });

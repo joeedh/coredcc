@@ -33,8 +33,8 @@ public:
    * (the document's own) before others (appended or duplicated ones), then the one with
    * the least id. Null if none. */
   static BlockHandle find(const Library &lib);
-  /** Every block of the type, in any state, by id: the order SceneDrivers reads them in.
-   */
+  /** Every block of the type that isn't Doomed, by id: the order SceneDrivers reads them
+   * in. O(lists log lists), from the Library's index by type. */
   static litestl::util::Vector<BlockHandle> allLists(const Library &lib);
   /** The Live graphs of every Live list, in that order, each once: those that drive. */
   static litestl::util::Vector<BlockHandle> allGraphs(const Library &lib);
