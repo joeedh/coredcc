@@ -10,6 +10,7 @@
 #include "coredcc/base/runtime.h"
 #include "coredcc/lib/block.h"
 #include "coredcc/lib/block_kinds.h"
+#include "coredcc/lib/change_log.h"
 #include "coredcc/lib/file_kits.h"
 #include "coredcc/lib/id_key.h"
 #include "coredcc/lib/registry.h"
@@ -22,6 +23,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace coredcc {
 
@@ -219,6 +221,10 @@ public:
   /** `cell`, with the target and kind it had, left `owner`'s references. One delta; bumps
    * the epoch. */
   void noteRefRemoved(BlockHandle owner, const RefCell &cell);
+  /** The same two reports, made by Scene's member methods alone: the change log marks
+   * them as a scene's member cells (RefDelta::members). */
+  void noteRefAdded(BlockHandle owner, const RefCell &cell, detail::MemberCell);
+  void noteRefRemoved(BlockHandle owner, const RefCell &cell, detail::MemberCell);
   /** `owner`'s references changed in ways the caller doesn't itemize (cells written
    * directly, an undo that restored the data). The relations index enumerates `owner`
    * again at its next read: O(its references). Bumps the epoch; with a null `owner`, that
@@ -233,6 +239,11 @@ public:
   uint64_t epoch() const
   {
     return epoch_;
+  }
+  /** Which block each move of the epoch was about (lib/change_log.h). */
+  const detail::ChangeLog &changeLog() const
+  {
+    return log_;
   }
 
   /* ---- ref slots: element-level references held by the record ---- */
@@ -501,8 +512,40 @@ private:
   /** writeRef and initRef: sets the cell, canonical and cached. */
   Status setRefCell(RefCell &cell, BlockId target, const char *what);
   Status busyIfSweeping(const char *what) const;
-  /** Runs `fn` now, or after the sweep if one is running. */
-  void runOrDefer(litestl::util::function<void()> fn);
+  /** Runs `fn` now, or after the sweep or load if one is running. */
+  template <class Fn> void runOrDefer(Fn &&fn)
+  {
+    if (sweeping_ || loading_) {
+      deferred_.append(litestl::util::function<void()>(std::forward<Fn>(fn)));
+    } else {
+      fn();
+    }
+  }
+  /* ---- the change log: every move of the epoch goes through these ---- */
+  /** One move of the epoch, about `h`; unnamed if `h` has no record. */
+  void
+  changed(BlockHandle h, detail::ChangeKinds kinds, const detail::RefDelta &delta = {});
+  /** One move that names nothing: anything may have changed. */
+  void changedUnnamed();
+  /** The parts, for a move that names several blocks or ids taken earlier (a deferred
+   * report): moveEpoch, then name each. A null id is unnamed. */
+  void moveEpoch();
+  void name(BlockHandle h,
+            const BlockId &id,
+            detail::ChangeKinds kinds,
+            const detail::RefDelta &delta = {});
+  BlockId idOf(BlockHandle h) const
+  {
+    const Datablock *b = rec(h);
+    return b ? b->id_ : BlockId();
+  }
+  /** `id` canonical, or null. */
+  BlockId canonicalOrNull(const BlockId &id) const
+  {
+    return id.isNull() ? id : clients_.canonical(id);
+  }
+  /** noteRefAdded and noteRefRemoved. */
+  void noteRef(BlockHandle owner, const RefCell &cell, bool added, bool members);
   /** Two-phase destruction of `garbage` (see collect). */
   void destroyBlocks(const litestl::util::Vector<BlockHandle> &garbage);
   /** Tells weak users outside `lost` that its blocks go. Doomed ones were told before. */
@@ -595,6 +638,8 @@ private:
   mutable detail::RelationsIndex relations_{*this};
   /** Records by type and with overrides (lib/block_kinds.h). */
   detail::BlockKinds kinds_;
+  /** Which block each epoch move was about (lib/change_log.h). */
+  detail::ChangeLog log_{epoch_};
 };
 
 template <class T, RefKind K> T *TypedRef<T, K>::get(const Library &lib) const

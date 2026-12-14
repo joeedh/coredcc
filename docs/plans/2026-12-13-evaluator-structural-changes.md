@@ -156,7 +156,7 @@ reuses a vacant place or is appended. A layout version replaces pointer identity
   `find()` or report anything: callers copy entries and work after the visit.
 - `bool changesSince(uint64_t &cursor, Fn fn) const`: false, without visiting, if entries after `cursor` were
   dropped or one is unnamed.
-- Capacity 4096 (about 200 KB); consumers add thresholds (§5.10).
+- Capacity 1024 entries, 128 KB (the owner, 2026-12-14; v3 said 4096); consumers add thresholds (§5.10).
 - **Coalescing:** a delta matching the owner, kind and `members` flag of a rescan at the head is absorbed, and
   the head entry takes a **new seq**, so a cursor that already passed it sees it again. 16 consecutive such deltas
   become one rescan. A select-all is then one entry.
@@ -444,7 +444,7 @@ needed-parent vacating; S4 and S5 are optional for correctness.
   place".
 - **OQ4** `objectsInRegion` in place order (recommended), or scene order by sorting hits (O(n) index after an epoch
   move, C17)? Ties resolve by place, so tests compare sets.
-- **OQ5 (v3)** Thresholds: max(64, n/8) entries and candidates; compaction above max(64, n/4) vacancies; 4096 log
+- **OQ5 (v3)** Thresholds: max(64, n/8) entries and candidates; compaction above max(64, n/4) vacancies; 1024 log
   entries; 16 deltas before coalescing; any coalesced or kindless rescan of the scene goes full.
   Recommendation: start there, tune with S0.
 - **OQ6** Appends build the BVH (recommended; deletes never append), or a side list (S4)?
@@ -622,3 +622,98 @@ needed-parent vacating; S4 and S5 are optional for correctness.
   (`parent.bvh.fullRefits == 1`).
 - **Gates:** pre-commit 270; native-msvc-debug 269; wasm-st-debug 265 (it builds the benchmarks).
   `test_scene_growth` takes 13.2 s in msvc debug and 10.7 s in wasm-st-debug.
+
+### S1 (2026-12-14): the change log, no consumer
+
+- **Built:**
+  - `detail::ChangeLog` (`lib/change_log.h`, `.cc`), owned by the Library: a ring of 1024 `ChangeEntry`
+    (`seq`, `firstEpoch` and `epoch`, handle, id, `ChangeKinds`, `RefDelta`, `unnamed`). Read access is
+    `Library::changeLog()`, as `relationsStats()` is; `changesSince(cursor, fn)` is the log's.
+  - Every epoch move goes through `Library::changed(h, kinds, delta)` or `changedUnnamed()`, or their parts,
+    `moveEpoch()` then `name(h, id, …)`, for a move that names several blocks or ids captured earlier. A null
+    handle or id is unnamed. `epoch_` is now written only in `moveEpoch()`; `LibraryFiller` no longer writes it
+    (C1).
+  - `runOrDefer` is a template: the immediate path builds no `std::function`, so the bigger captures of
+    deferred reports don't allocate when nothing is deferred.
+  - `RefDelta::members` is set only through `noteRefAdded` and `noteRefRemoved` overloads taking a
+    `detail::MemberCell` tag, which only `Scene` can construct (C21). `add`, `addMany`, `remove`,
+    `removeMany`, `putBack` and `prune` use them; `pruneRemoved` goes through `prune`.
+  - `LibraryFiller::Scope` takes `Reading::File` in `fillFile` (load and append) and `resolvePlaceholders`;
+    at its end, if the epoch moved inside it, the log gets an unnamed entry. It doesn't move the epoch itself.
+  - `tests/lib/test_change_log.cc` (needs `coredcc_scene`, for the member tests): §7's S1 row. A `Reader`
+    checks after every read that each epoch move since the last read is covered by an entry's
+    `[firstEpoch, epoch]`, that entries are in seq and epoch order, and that the log's last epoch is the
+    Library's.
+- **The 26 sites** (§4.1) and what they log:
+
+  | Site | Entry |
+  |---|---|
+  | `addRecord` | `Made` |
+  | `renormalizeIds` (const, through `find()`) | unnamed |
+  | `setState` (delete, restore, host destroy and restore, adopt, doom) | `State` |
+  | `writeRef(owner, …)` | `Refs`, `from` and `to`; unnamed with a null or dead owner |
+  | two-argument `writeRef` | unnamed |
+  | `noteRefAdded`, `noteRefRemoved` | `Refs`, `to` or `from`; deferred with owner, id and delta by value |
+  | `noteRefsChanged(owner)` | `Refs` rescan of any kind; deferred by value |
+  | `noteRefsChanged(span)` | one move, a `Refs` rescan per owner (an empty span: unnamed) |
+  | `noteRefsChanged()` | unnamed |
+  | `setSlot`, `removeSlot` | `Refs` delta; a slot that changes kind is a rescan |
+  | `setOverride` (two sites), `clearOverride` (deferred) | `Overrides` |
+  | `attach`, `detach`, `detachOpaque`, `attachOpaque` | `Attachments` |
+  | `adoptData` | `Data` |
+  | sweep (`destroyBlocks`, `gc.cc`) | one move, `Destroyed` per block, with the id it had |
+  | `relinkRef` | `Refs`, `from` and `to` |
+  | `rename` | `Renamed` |
+  | filler `addAttachment`, `readAttachment` | `Attachments` |
+  | filler `refsChanged` (a duplicate's remap) | now `noteRefsChanged(span)`: named rescans |
+  | end of a file-reading `Scope` | an extra unnamed entry |
+
+- **Where building corrected the design:**
+  - **At 4096 entries the ring was 512 KB, not about 200 KB:** an entry is 128 bytes on 64-bit native builds (three
+    24-byte `BlockId`s: the block's and two targets). And it is allocated whole when the Library is made: grown
+    lazily, it failed two memory tests (`test_lib_block_io`'s worst allocation per read under 64 KB, and
+    `test_scene_custom`'s bytes per block), because the log's growth was charged to whatever ran then.
+  - **So the owner cut it to 1024 entries, 128 KB** (2026-12-14). That is above the patch threshold at 6400 objects
+    (n/8 = 800); an overflow only means one full lookup.
+  - **A run of deltas reaches back past a cursor.** Scene `add` and `remove` of one object, read, then
+    `addMany` of 20: the earlier two were the run's first, so the 16th delta folds 15 entries, two of them
+    already read, into a rescan with a new seq. Correct (a reader sees the rescan again), but the rescan's
+    `firstEpoch` can be older than the reader's cursor.
+  - **Coalescing compares `RefDelta::kind` and treats kindless rescans as their own kind:** a
+    `noteRefsChanged(owner)` rescan absorbs only another such rescan of the same owner, never a delta. So a
+    select-all (Weak) stays Weak, and an OptStrong scene slot doesn't fold into a members rescan.
+  - **`changesSince` moves the cursor when it returns false** as well, since the caller then goes over
+    everything; the plan didn't say.
+  - **The log isn't declared `mutable`:** `renormalizeIds` already writes through a `const_cast` `self`. Only the
+    debug `visiting_` flag is mutable.
+  - **Debug checks:** `moveEpoch` asserts that the previous move has an entry (so a direct `epoch_++` aborts at
+    the next report), the log asserts entries come in epoch order, and `find()` and any report assert they
+    aren't called from a `changesSince` visitor. All existing tests pass under them in clang debug.
+- **Mutation checks**, each applied alone in RelWithDebInfo:
+  - No entry in `setState` (a bare `epoch_++`): `test_operations` (the delete's `State` entry, and the
+    coverage check); in debug builds `moveEpoch`'s assert too.
+  - `noteRefsChanged()` named (an entry with a null handle, not unnamed): `test_operations` and `test_cursor`
+    (`r.unnamed()`).
+  - Cursor not advanced: `test_operations` (the second read sees the first's entries again), and every test.
+  - Deferred delta by reference: `test_deferred_sweep` and `test_deferred_load` (`to` is the target
+    reported, not the cell's later null).
+  - An absorbed delta keeps its old seq: `test_scene_members` (link 20, read, link 1, read: the last read is
+    empty, and its epoch move has no entry).
+  - Only `to` logged for `writeRef`: `test_operations` (`from` of the second and last `writeRef`).
+- **Cost:** none measurable. `node tools/bench.mjs scene_commands -- --only evaluated`, medians of 4 runs
+  with 0.5-2 cores busy otherwise, ms per step at 400 / 1600 / 6400 (S0's 6400 in brackets): delete 0.123 /
+  0.323 / 1.425 (1.391), of which the command 0.025 / 0.021 / 0.038 (0.034); undo 0.074 / 0.307 / 1.475
+  (1.305); reparent 0.131 / 0.434 / 1.893 (1.850); set data 0.113 / 0.431 / 1.946 (2.051); click 0.074 /
+  0.239 / 0.893 (0.860); add 0.097 / 0.320 / 1.435 (1.448); one notified 0.0025 / 0.0069 / 0.0267 (0.028);
+  shared data 0.0060 / 0.0086 / 0.0291 (0.031); delete with shared data 0.129 / 0.582 / 2.241 (2.306). From
+  -5% to +13% against S0's run, in both directions; a run just before had undo at 1.227. Counters are
+  unchanged.
+- **Gates:** pre-commit 271; native-msvc-debug 270; wasm-st-debug 266 (S0: 270, 269, 265; one new test). The
+  full clang debug suite (273) also passed, under the debug checks above.
+- **For later stages:**
+  - A consumer reads `changeLog().newest()` as its starting cursor, and must check `lib.get(h)` and the id:
+    deferred entries name owners the sweep destroyed first (`test_deferred_sweep`).
+  - A file-reading scope's unnamed entry comes after named ones for the same load (records `Made` before the
+    scope, `State`, `Data` and `Attachments` inside it); only the unnamed one matters to a consumer.
+  - `noteRefsChanged(span)` with an empty span still moves the epoch, so it is unnamed; no caller in the repo
+    passes one.

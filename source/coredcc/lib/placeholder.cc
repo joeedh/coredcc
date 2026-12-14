@@ -102,7 +102,9 @@ Status Library::relinkRef(BlockHandle h, int index, BlockId target, TypeId attac
   row.target = target.isNull() ? target : clients_.canonical(target);
   row.cache = BlockHandle();
   relations_.change(h, {before, row.kind}, {row.target, row.kind});
-  epoch_++;
+  changed(h,
+          detail::ChangeKinds::Refs,
+          detail::RefDelta::cell(row.kind, canonicalOrNull(before), row.target));
   return Status();
 }
 
@@ -115,7 +117,7 @@ Status Library::rename(BlockHandle h, std::string_view name)
   }
   b->name_ = std::string(name).c_str();
   b->renames_++;
-  epoch_++;
+  changed(h, detail::ChangeKinds::Renamed);
   return Status();
 }
 

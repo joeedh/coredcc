@@ -87,13 +87,39 @@ Status Library::busyIfSweeping(const char *what) const
                            .c_str());
 }
 
-void Library::runOrDefer(litestl::util::function<void()> fn)
+/* ---- the change log ---- */
+
+void Library::moveEpoch()
 {
-  if (sweeping_ || loading_) {
-    deferred_.append(std::move(fn));
+  /* Each move names at least one block or is unnamed, so the log keeps up. */
+  CDCC_ASSERT(log_.lastEpoch() == epoch_, "the epoch moved without a change-log entry");
+  epoch_++;
+}
+
+void Library::name(BlockHandle h,
+                   const BlockId &id,
+                   detail::ChangeKinds kinds,
+                   const detail::RefDelta &delta)
+{
+  if (h.isNull() || id.isNull()) {
+    log_.addUnnamed(epoch_);
   } else {
-    fn();
+    log_.add(epoch_, h, id, kinds, delta);
   }
+}
+
+void Library::changed(BlockHandle h,
+                      detail::ChangeKinds kinds,
+                      const detail::RefDelta &delta)
+{
+  moveEpoch();
+  name(h, idOf(h), kinds, delta);
+}
+
+void Library::changedUnnamed()
+{
+  moveEpoch();
+  log_.addUnnamed(epoch_);
 }
 
 /* ---- creating ---- */
@@ -111,7 +137,7 @@ Library::addRecord(TypeId type, BlockId id, std::string_view name, void *clientD
   byId_.add(keyOf(id), h);
   relations_.markDirty(h);
   kinds_.update(h, *b);
-  epoch_++;
+  changed(h, detail::ChangeKinds::Made);
   if (BlockLatch *latch = rt_.blockLatch()) {
     latch->blockMade(*this, id);
   }
@@ -228,12 +254,13 @@ void Library::renormalizeIds() const
     self->byId_.add(keyOf(c), h);
   }
   if (stale.size() > 0) {
-    self->epoch_++;
+    self->changedUnnamed(); /* bulk, and from a const reader */
   }
 }
 
 BlockHandle Library::find(BlockId id) const
 {
+  CDCC_ASSERT(!log_.visiting(), "a change-log visitor called Library::find");
   renormalizeIds();
   const BlockHandle *h = byId_.lookup_ptr(keyOf(clients_.canonical(id)));
   return h ? *h : BlockHandle();
@@ -293,7 +320,7 @@ void Library::setState(BlockHandle h, BlockState state)
   const bool wasPlaceholder = b.dataState() == BlockState::Placeholder;
   b.state_ = state;
   b.stateChanges_++;
-  epoch_++;
+  changed(h, detail::ChangeKinds::State);
   if (state == BlockState::Doomed) {
     relations_.remove(h); /* Doomed records aren't enumerated */
     kinds_.remove(h);
@@ -409,7 +436,9 @@ Status Library::writeRef(BlockHandle owner, RefCell &cell, BlockId target)
   const detail::RelationsIndex::Cell out{cell.target, cell.kind};
   CDCC_TRY(setRefCell(cell, target, "writeRef"));
   relations_.change(owner, out, {cell.target, cell.kind});
-  epoch_++;
+  changed(owner,
+          detail::ChangeKinds::Refs,
+          detail::RefDelta::cell(cell.kind, canonicalOrNull(out.target), cell.target));
   return Status();
 }
 
@@ -417,7 +446,7 @@ Status Library::writeRef(RefCell &cell, BlockId target)
 {
   CDCC_TRY(setRefCell(cell, target, "writeRef"));
   relations_.setFull(); /* whose cell it is isn't known */
-  epoch_++;
+  changedUnnamed();
   return Status();
 }
 
@@ -426,36 +455,76 @@ Status Library::initRef(RefCell &cell, BlockId target)
   return setRefCell(cell, target, "initRef");
 }
 
+void Library::noteRef(BlockHandle owner, const RefCell &cell, bool added, bool members)
+{
+  const detail::RelationsIndex::Cell c{cell.target, cell.kind}, none;
+  relations_.change(owner, added ? none : c, added ? c : none);
+  /* Deferred, it must say what was reported then: by value. */
+  const BlockId target = canonicalOrNull(cell.target);
+  detail::RefDelta delta = detail::RefDelta::cell(
+      cell.kind, added ? BlockId() : target, added ? target : BlockId());
+  delta.members = members;
+  runOrDefer([this, owner, id = idOf(owner), delta]() {
+    moveEpoch();
+    name(owner, id, detail::ChangeKinds::Refs, delta);
+  });
+}
+
 void Library::noteRefAdded(BlockHandle owner, const RefCell &cell)
 {
-  relations_.change(owner, {}, {cell.target, cell.kind});
-  runOrDefer([this]() { epoch_++; });
+  noteRef(owner, cell, true, false);
 }
 
 void Library::noteRefRemoved(BlockHandle owner, const RefCell &cell)
 {
-  relations_.change(owner, {cell.target, cell.kind}, {});
-  runOrDefer([this]() { epoch_++; });
+  noteRef(owner, cell, false, false);
+}
+
+void Library::noteRefAdded(BlockHandle owner, const RefCell &cell, detail::MemberCell)
+{
+  noteRef(owner, cell, true, true);
+}
+
+void Library::noteRefRemoved(BlockHandle owner, const RefCell &cell, detail::MemberCell)
+{
+  noteRef(owner, cell, false, true);
 }
 
 void Library::noteRefsChanged(BlockHandle owner)
 {
   relations_.markDirty(owner);
-  runOrDefer([this]() { epoch_++; });
+  runOrDefer([this, owner, id = idOf(owner)]() {
+    moveEpoch();
+    name(owner, id, detail::ChangeKinds::Refs, detail::RefDelta::rescanAll());
+  });
 }
 
 void Library::noteRefsChanged(std::span<const BlockHandle> owners)
 {
+  struct Named {
+    BlockHandle h;
+    BlockId id;
+  };
+  Vector<Named> named;
   for (BlockHandle h : owners) {
     relations_.markDirty(h);
+    named.append(Named{h, idOf(h)});
   }
-  runOrDefer([this]() { epoch_++; });
+  runOrDefer([this, named = std::move(named)]() {
+    moveEpoch();
+    for (const Named &n : named) {
+      name(n.h, n.id, detail::ChangeKinds::Refs, detail::RefDelta::rescanAll());
+    }
+    if (named.size() == 0) {
+      log_.addUnnamed(epoch_); /* names nothing, but moved */
+    }
+  });
 }
 
 void Library::noteRefsChanged()
 {
   relations_.setFull();
-  runOrDefer([this]() { epoch_++; });
+  runOrDefer([this]() { changedUnnamed(); });
 }
 
 /* ---- slots ---- */
@@ -489,7 +558,13 @@ Library::setSlot(BlockHandle owner, TypeId ns, int64_t key, BlockId target, RefK
   slot->cell.target = target.isNull() ? target : clients_.canonical(target);
   slot->cell.cache = find(slot->cell.target);
   relations_.change(owner, before, {slot->cell.target, kind});
-  epoch_++;
+  /* A slot that changes kind is two deltas of different kinds: a rescan. */
+  changed(owner,
+          detail::ChangeKinds::Refs,
+          !before.target.isNull() && before.kind != kind
+              ? detail::RefDelta::rescanAll()
+              : detail::RefDelta::cell(
+                    kind, canonicalOrNull(before.target), slot->cell.target));
   return Status();
 }
 
@@ -519,7 +594,9 @@ Status Library::removeSlot(BlockHandle owner, TypeId ns, int64_t key)
       const RefCell gone = b->slots_[i].cell;
       b->slots_.remove_at(i);
       relations_.change(owner, {gone.target, gone.kind}, {});
-      epoch_++;
+      changed(owner,
+              detail::ChangeKinds::Refs,
+              detail::RefDelta::cell(gone.kind, canonicalOrNull(gone.target), BlockId()));
       return Status();
     }
   }
@@ -646,13 +723,13 @@ Status Library::setOverride(BlockHandle h, InterfaceId iface, IfaceRef ref)
   for (Datablock::Override &o : b->overrides_) {
     if (o.iface == iface) {
       o.ref = ref;
-      epoch_++; /* what query() answers changed */
+      changed(h, detail::ChangeKinds::Overrides); /* what query() answers changed */
       return Status();
     }
   }
   b->overrides_.append(Datablock::Override{iface, ref});
-  epoch_++;
   b->flags_ = b->flags_ | BlockFlags::HasOverrides;
+  changed(h, detail::ChangeKinds::Overrides);
   if (b->state_ != BlockState::Doomed) {
     kinds_.update(h, *b);
   }
@@ -669,7 +746,7 @@ void Library::clearOverride(BlockHandle h, InterfaceId iface)
     for (int i = 0; i < int(b->overrides_.size()); i++) {
       if (b->overrides_[i].iface == iface) {
         b->overrides_.remove_at(i);
-        epoch_++;
+        changed(h, detail::ChangeKinds::Overrides);
         break;
       }
     }
@@ -707,7 +784,7 @@ Status Library::attach(BlockHandle h, TypeId type, void *data)
   }
   b->attachments_.append(Datablock::Attachment{type, data});
   relations_.markDirty(h);
-  epoch_++;
+  changed(h, detail::ChangeKinds::Attachments);
   return Status();
 }
 
@@ -723,7 +800,7 @@ Result<void *> Library::detach(BlockHandle h, TypeId type)
       void *data = b->attachments_[i].data;
       b->attachments_.remove_at(i);
       relations_.markDirty(h);
-      epoch_++;
+      changed(h, detail::ChangeKinds::Attachments);
       return data;
     }
   }
@@ -755,7 +832,7 @@ Result<OpaqueAttachment> Library::detachOpaque(BlockHandle h, TypeId type)
         b->opaque_.reset();
       }
       relations_.markDirty(h);
-      epoch_++;
+      changed(h, detail::ChangeKinds::Attachments);
       return out;
     }
   }
@@ -779,7 +856,7 @@ Status Library::attachOpaque(BlockHandle h, OpaqueAttachment attachment)
   }
   b->addOpaque(std::move(attachment));
   relations_.markDirty(h);
-  epoch_++;
+  changed(h, detail::ChangeKinds::Attachments);
   return Status();
 }
 
@@ -807,7 +884,7 @@ void Library::adoptData(BlockHandle h, void *data, bool keep)
   }
   b->clientData_ = data;
   relations_.markDirty(h);
-  epoch_++;
+  changed(h, detail::ChangeKinds::Data);
   if (keep) {
     return;
   }

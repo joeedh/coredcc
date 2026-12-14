@@ -65,14 +65,18 @@ LibraryFiller::~LibraryFiller()
 
 /* ---- the scope ---- */
 
-LibraryFiller::Scope::Scope(const Library &lib)
-    : lib_(const_cast<Library &>(lib)), before_(lib.loading_)
+LibraryFiller::Scope::Scope(const Library &lib, Reading reading)
+    : lib_(const_cast<Library &>(lib)), before_(lib.loading_),
+      file_(reading == Reading::File), epoch_(lib.epoch_)
 {
   lib_.loading_ = true;
 }
 
 LibraryFiller::Scope::~Scope()
 {
+  if (file_ && lib_.epoch_ != epoch_) {
+    lib_.log_.addUnnamed(lib_.epoch_); /* a load or an append: too much to name */
+  }
   lib_.loading_ = before_;
   if (!before_) {
     lib_.fieldMatches_.reset(); /* kept for one load, one append (block_fields.cc) */
@@ -139,16 +143,12 @@ void LibraryFiller::addAttachment(BlockHandle h, TypeId type, void *data)
 {
   lib_.rec(h)->attachments_.append(Datablock::Attachment{type, data});
   lib_.relations_.markDirty(h);
-  lib_.epoch_++;
+  lib_.changed(h, ChangeKinds::Attachments);
 }
 
 void LibraryFiller::refsChanged(std::span<const BlockHandle> blocks)
 {
-  for (BlockHandle h : blocks) {
-    lib_.relations_.markDirty(h);
-  }
-  Library *lib = &lib_;
-  lib_.runOrDefer([lib]() { lib->epoch_++; });
+  lib_.noteRefsChanged(blocks); /* names each, by value if deferred */
 }
 
 Status LibraryFiller::ready(const Library &lib, const char *what)
@@ -309,7 +309,8 @@ bool LibraryFiller::fill(BlockHandle h)
   return false;
 }
 
-Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
+Status
+LibraryFiller::readAttachment(BlockHandle h, Datablock &b, const OpaqueAttachment &from)
 {
   const TypeId type = typeNamed(from.typeName.c_str());
   const AttachmentTypeRegistry::Entry *e = lib_.attachmentTypes_.find(type);
@@ -337,7 +338,7 @@ Status LibraryFiller::readAttachment(Datablock &b, const OpaqueAttachment &from)
     s = readComplete(PayloadAccess::bytes(in), data);
     if (s.ok()) {
       b.attachments_.append(Datablock::Attachment{type, data});
-      lib_.epoch_++;
+      lib_.changed(h, ChangeKinds::Attachments);
       return s;
     }
     if (data) {
@@ -361,7 +362,7 @@ int LibraryFiller::fillAttachments(BlockHandle h)
   int filled = 0;
   Vector<OpaqueAttachment, 1> kept;
   for (OpaqueAttachment &o : *b.opaque_) {
-    Status s = readAttachment(b, o);
+    Status s = readAttachment(h, b, o);
     if (s.ok()) {
       filled++;
       continue;

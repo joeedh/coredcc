@@ -124,6 +124,7 @@ coredcc_test(test_lib_io_review_save SOURCES lib/test_io_review_save.cc DEPS cor
 coredcc_test(test_lib_adopt SOURCES lib/test_adopt.cc DEPS coredcc_lib)
 coredcc_test(test_lib_library_hostile SOURCES lib/test_library_hostile.cc DEPS coredcc_lib)
 coredcc_test(test_lib_relations_index SOURCES lib/test_relations_index.cc DEPS coredcc_lib)
+coredcc_test(test_lib_change_log SOURCES lib/test_change_log.cc DEPS coredcc_scene)
 coredcc_test(test_lib_payload_schema SOURCES lib/test_payload_schema.cc DEPS coredcc_lib)
 coredcc_test(test_lib_fields SOURCES lib/test_fields.cc DEPS coredcc_lib)
 coredcc_test(test_lib_fields_unread SOURCES lib/test_fields_unread.cc DEPS coredcc_lib)

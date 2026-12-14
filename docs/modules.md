@@ -55,6 +55,10 @@ A module uses those above it, and no others.
 - `relations.h`: the relations index, who references each block (`Library::usersOf`, `usesOf`, `mayReference`,
   `auditRelations`). `block_kinds.h`: the records by type and those with overrides (`Library::forEachOfType`,
   `forEachOverridden`).
+- `change_log.h` (internal): which block each move of the Library's epoch was about (`Library::changeLog`,
+  `changesSince`), so a reader can patch what changed instead of redoing everything
+  ([the evaluator plan](plans/2026-12-13-evaluator-structural-changes.md) §5.2). Every epoch move goes through
+  `Library::changed` or `changedUnnamed`.
 - `provider.h`: `BlockProvider`, which a block type implements: its data, references and serialization.
 - `attachment.h`: data that other modules hang on blocks.
 - `type_names.h`: `TypeAliases`, so that a renamed block, attachment, slot, transform, node or socket type

@@ -9,6 +9,7 @@ coredcc_library(coredcc_lib
     block_kinds.cc
     block_list.cc
     block_io.cc
+    change_log.cc
     duplicate.cc
     field_alias.cc
     field_map/meta.cc

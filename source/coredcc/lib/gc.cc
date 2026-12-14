@@ -318,9 +318,11 @@ void Library::destroyBlocks(const Vector<BlockHandle> &garbage)
       cell.cache = BlockHandle();
     }).ignore();
   }
-  /* Phase 2: destroy. */
+  /* Phase 2: destroy. The change log names each by the id it had. */
+  Vector<BlockId> ids;
   for (BlockHandle h : garbage) {
     Datablock *b = rec(h);
+    ids.append(b->id_);
     if (BlockProvider p = types_.provider(b->type_);
         p && b->dataState() != BlockState::Placeholder)
     {
@@ -341,7 +343,10 @@ void Library::destroyBlocks(const Vector<BlockHandle> &garbage)
     pool_.destroy(h);
   }
   sweeping_ = false;
-  epoch_++;
+  moveEpoch();
+  for (int i = 0; i < int(garbage.size()); i++) {
+    name(garbage[i], ids[i], detail::ChangeKinds::Destroyed);
+  }
   runDeferred();
 }
 

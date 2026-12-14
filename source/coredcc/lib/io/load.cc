@@ -215,7 +215,7 @@ void fillFile(Library &lib,
                      options.source); /* cleared again when it is filled */
   }
   {
-    LibraryFiller::Scope scope(lib);
+    LibraryFiller::Scope scope(lib, LibraryFiller::Scope::Reading::File);
     const int records = int(report.records);
     for (int i = 0; i < records; i++) {
       filler.fill(report.blocks[i]);
@@ -315,7 +315,7 @@ Result<LoadReport> resolvePlaceholders(Library &lib)
     }
   });
   {
-    LibraryFiller::Scope scope(lib);
+    LibraryFiller::Scope scope(lib, LibraryFiller::Scope::Reading::File);
     Vector<bool> changed;
     for (BlockHandle h : candidates) {
       const bool wasPlaceholder = lib.get(h)->state() == BlockState::Placeholder;

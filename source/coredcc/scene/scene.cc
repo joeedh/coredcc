@@ -135,8 +135,8 @@ Status Scene::add(Library &lib, BlockHandle scene, BlockHandle h, int index)
   CDCC_TRY(lib.initRef(cell, b->id()));
   const int n = int(cells_.size());
   cells_.append(cell);
-  lib.noteRefAdded(ownerOf(lib, scene),
-                   cell); /* moves the epoch, which objects() reads */
+  /* Moves the epoch, which objects() reads; a member cell's report (MemberCell). */
+  lib.noteRefAdded(ownerOf(lib, scene), cell, detail::MemberCell());
   if (index < 0 || index >= n) {
     index_.add(cell.target, n);
     indexCount_ = n + 1;
@@ -201,7 +201,7 @@ Scene::removeMany(Library &lib, BlockHandle scene, std::span<const BlockId> ids)
   int kept = at[0], next = 0;
   for (int i = at[0]; i < int(cells_.size()); i++) {
     if (next < int(at.size()) && at[next] == i) {
-      lib.noteRefRemoved(owner, cells_[i]);
+      lib.noteRefRemoved(owner, cells_[i], detail::MemberCell());
       next++;
       continue;
     }
@@ -302,7 +302,7 @@ Status Scene::putBack(Library &lib, BlockHandle scene, std::span<const Place> pl
   indexValid_ = false;
   const BlockHandle owner = ownerOf(lib, scene);
   for (const Item &item : items) {
-    lib.noteRefAdded(owner, item.cell);
+    lib.noteRefAdded(owner, item.cell, detail::MemberCell());
   }
   return first;
 }
@@ -332,7 +332,7 @@ Scene::addMany(Library &lib, BlockHandle scene, std::span<const BlockHandle> blo
     index_.add(cell.target, int(cells_.size()));
     cells_.append(cell);
     indexCount_ = int(cells_.size());
-    lib.noteRefAdded(owner, cell);
+    lib.noteRefAdded(owner, cell, detail::MemberCell());
   }
   return Status();
 }
@@ -349,7 +349,7 @@ int Scene::prune(Library &lib, BlockHandle scene)
         cells_[i].isNull() || !lib.find(cells_[i].target) ||
         (indexDoubles_ && *index_.lookup_ptr(clients.canonical(cells_[i].target)) != i);
     if (dropped) {
-      lib.noteRefRemoved(owner, cells_[i]);
+      lib.noteRefRemoved(owner, cells_[i], detail::MemberCell());
     } else {
       cells_[kept++] = cells_[i];
     }

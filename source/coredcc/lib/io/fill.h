@@ -34,9 +34,13 @@ public:
   /** While one lives, the library is busy and void mutations are deferred. */
   class Scope {
   public:
+    /** `File`: it reads a file (a load, an append, placeholders filled from one), so
+     * its end is an unnamed entry of the change log if the epoch moved. A duplicate's
+     * changes are named instead. */
+    enum class Reading { Other, File };
     /** Const, for a save: what the providers may do to the library is deferred, and a
      * Library is never a const object. They nest. */
-    explicit Scope(const Library &lib);
+    explicit Scope(const Library &lib, Reading reading = Reading::Other);
     ~Scope();
     Scope(const Scope &) = delete;
     Scope &operator=(const Scope &) = delete;
@@ -44,6 +48,8 @@ public:
   private:
     Library &lib_;
     bool before_;
+    bool file_;
+    uint64_t epoch_;
   };
 
   /* ---- before the Scope ---- */
@@ -101,7 +107,7 @@ public:
 
 private:
   Status why(const Datablock &b) const;
-  Status readAttachment(Datablock &b, const OpaqueAttachment &from);
+  Status readAttachment(BlockHandle h, Datablock &b, const OpaqueAttachment &from);
 
   Library &lib_;
   LoadReport &report_;
