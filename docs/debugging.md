@@ -1153,3 +1153,23 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **Fix:** none needed: `current()` may say false when nothing a compiler reads changed, and the hash settles
   it. A test that wants `current()` true makes its other defs first.
 - **How to spot it next time:** compare the Library's epoch before and after the step in question.
+
+### `testapp_napi`: `reset()` finds one foreign handle left over, in some builds only
+- **Symptom:** TA1's `beforeEach` or "reset() gives a fresh document" fails with `{foreignCountBetween: 1}`
+  where 0 was expected, right after "A1: a command that runs itself fails at the nesting cap". Seen by hand in
+  a release build (2026-12-12, master d17f76e) and in forgedcc's CI at coredcc 75edc97 (run 49199565065: all
+  four runs of one commit, none of the commits before and after it). The gates run the test only in debug.
+- **Cause:** in litestl's N-API runtime, `foreignHandle` calls into JS twice (a WeakMap's `get` and `set`).
+  Natively the nesting test ends in "Maximum call stack size exceeded". When the stack ran out inside
+  `foreignHandle`, called by a script command's factory, the handle was already in the table, and the caller
+  got only the exception: one count nobody releases. Where the stack runs out depends on the sizes of the
+  frames between script levels, so a build either hits the few kilobytes where this happens or doesn't.
+- **Fix:** litestl PR #51 (`20b5e1d`): a `foreignHandle` call that fails leaves no handle. Its conformance
+  test asks for a handle from each of the 2,000 deepest frames of an overflowing recursion: 19 handles
+  leaked before the fix, none after.
+- **Not shown:** the test app failing before the fix and passing after it. At 7dd2ba8 the release build
+  passes with either litestl. A coredcc test that sweeps the depth would risk a real stack overflow in a
+  debug build (the nesting test has little stack to spare).
+- **How to spot it next time:** a handle count that is off by one after a test that ends in a stack
+  overflow, in one build configuration or one commit only. Look for a call into JS between making something
+  and telling the caller about it.
