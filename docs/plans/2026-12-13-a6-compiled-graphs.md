@@ -6,8 +6,8 @@ The owner answered the five open questions on 2026-12-13, each as recommended, a
 at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2 is done** (`cb31dfd`,
 2026-12-13, after one review; "Results"). **G3 is done** (`76232d8`, 2026-12-13, after one review, which made the
 luminance a weighted mean; "Results"). **G4 is done** (`d287e7e`, 2026-12-13, after one review, which added
-the group budget; "Results"). **G5 is built** on branch `a6-g5` (2026-12-13, reviewed once, which put
-strings in the key; not yet merged; "Results").
+the group budget; "Results"). **G5 is done** (`8fc24a4`, 2026-12-13, after one review, which put
+strings in the key; "Results"). G6, the upgrade hook, is put off, so the plan is built as far as it goes.
 Track A, step 6 of [the host integration strategy](2026-12-01-dcc-host-integration-strategy.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.

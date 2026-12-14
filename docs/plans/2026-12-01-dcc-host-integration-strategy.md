@@ -826,12 +826,13 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      were. Every file with an object needs file format 2.
    - **Left open:** `coredcc.Scene`, `coredcc.GraphDef` and `coredcc.DriverList` keep their payloads. The
      rest is in `docs/implementation-tasklist.md`, "Tracked, without a plan yet".
-6. What shading networks need of `graph/` (§8). **In progress:** its plan is
-   `2026-12-13-a6-compiled-graphs.md`, in five stages. The first four are done (2026-12-13): kinds of graph
+6. What shading networks need of `graph/` (§8). **Done but for the upgrade hook, which the owner put
+   off:** its plan is `2026-12-13-a6-compiled-graphs.md`, in five stages, all built (2026-12-13): kinds of graph
    and node types that are compiled and never evaluated; kinds for commands and scripts; the `color` socket
    type with one conversion table for every graph, where a color's luminance is a weighted mean whose
    weights are a setting; `flattenGraph`, the view of a network with its groups expanded that a compiler
-   reads, so forgedcc's C4 can start. The structure key and hash are left. Every graph is
+   reads, so forgedcc's C4 can start; a view's structure key and hash, equal for two networks that compile
+   to one program, its list of values, and whether it is still current. Every graph is
    saved at payload version 2 from the first on, which a build from before can't read.
 7. Aspects of a datapath write: a property def says which aspects a write to it posts to the ChangeBus.
    Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and
