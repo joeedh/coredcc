@@ -156,19 +156,19 @@ public:
 
   /** What evaluateScene did, counted since the scene was made. Always on, and cheap:
    * tests compare them before and after a step, to count work rather than time it. Calls
-   * made by an audit, once there is one, aren't counted. */
+   * made by the audit (SceneSettings::auditLookups) aren't counted. */
   struct Counters {
     /** evaluateScene calls that reached the evaluator. */
     int evaluations = 0;
     /** Runs that found the Library's epoch, its interface tables or its clients moved
-     * since the last one, and checked whether their lookups still hold. */
+     * since the last one, and patched their lookups or checked whether they still hold. */
     int revalidations = 0;
     /** Full lookups: each asks `memberFor` of every Live member and its parents, and lays
      * the places out again. After a revalidation that finds them stale, and after a pass
      * that finds a `read` answer other than the lookup's (Stale). */
     int rebuilds = 0;
-    /** Lookups patched for the blocks that changed, in place of a full one. Always 0 so
-     * far: nothing patches yet (the evaluator plan's S2). */
+    /** Revalidations that patched the lookups of the blocks the Library's change log
+     * named, in place of a full lookup (SceneSettings::patchLookups). */
     int patches = 0;
     /** Objects looked up: their type, interface modes, and `read`'s parent and data. */
     int64_t memberForCalls = 0;
@@ -251,6 +251,25 @@ private:
   /** As indexOf, but for the epoch. */
   int lookup(const Library &lib, const BlockId &id) const;
 
+  /* Member cells by canonical id, for the evaluator (its plan's §5.3): kept from this
+   * scene's own reports of them (RefDelta::members) in the Library's change log. */
+
+  /** Brings memberCount_ up to the change log. It is made again from the cells, which
+   * moves membersRebuilt_, when the log doesn't say each change: entries were dropped or
+   * one is unnamed, a members rescan, a report of an OptStrong cell of `self` that isn't
+   * a member's, a rescan of any kind, or a new client generation. Not while the Library
+   * is busy: deferred reports would be counted twice. `self` is this scene's block. */
+  void syncMemberCounts(const Library &lib, BlockHandle self) const;
+  void rebuildMemberCounts(const Library &lib) const;
+  /** Cells of a canonical id, as of the last sync. */
+  int memberCells(const BlockId &id) const
+  {
+    const int *n = memberCount_.lookup_ptr(id);
+    return n ? *n : 0;
+  }
+  /** Internal, naming an id, if memberCount_ isn't what the cells say. */
+  Status auditMemberCounts(const Library &lib) const;
+
   litestl::util::Vector<RefCell> cells_;
   litestl::util::Vector<RefCell> selection_;
   WeakRef<Object> active_;
@@ -276,6 +295,12 @@ private:
   mutable litestl::util::Vector<BlockHandle> selected_;
   mutable uint64_t selectedEpoch_ = 0;
   mutable uint64_t selectedGeneration_ = 0;
+
+  mutable litestl::util::Map<BlockId, int> memberCount_;
+  mutable bool countsValid_ = false;
+  mutable uint64_t countCursor_ = 0;
+  mutable uint64_t countGeneration_ = 0;
+  mutable uint64_t membersRebuilt_ = 0;
 
   std::unique_ptr<detail::SceneEvaluator> evaluator_;
 };
@@ -310,8 +335,9 @@ Scene *activeScene(const Context &ctx);
  * when an object's `read` answers otherwise each time it is asked.
  * - After it, watchers of `evaluated` hear of it if any result differs.
  * - The bounds of a block whose type implements Invalidation are asked for again after a
- * change of its positions or its topology (invalidateData), or when the Library's epoch
- * moved, and not otherwise.
+ * change of its positions or its topology (invalidateData), another notification of it, a
+ * move of the Library's epoch that names it or names nothing, and not otherwise; for a
+ * type with BlockTypeInfo::askOnEpoch, after any move of the epoch.
  */
 Status evaluateScene(Context &ctx, BlockHandle scene, EvaluateResult *result = nullptr);
 /** The Context's scene. */

@@ -229,7 +229,9 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   keeps them, as for any type with Invalidation, until one of these asks again:
   - `notifyChanged` on the object, or `invalidateData`;
   - a coredcc change of the object, such as a command that moves it: its notice covers every aspect;
-  - a notice of everything, or a move of the Library's epoch (a block made or deleted).
+  - a notice of everything, or a move of the Library's epoch (a block made or deleted). Script object types
+    keep this (`BlockTypeInfo::askOnEpoch`); for coredcc's and a C++ host's types, only a move that names the
+    block asks again (embedding.md, "The narrowed rule").
 
   Without `localBounds` the object can't be picked.
 - **Parent, flags and locks are coredcc's,** kept by the block's record. Each change (a command such as

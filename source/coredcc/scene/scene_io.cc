@@ -165,6 +165,7 @@ Status Scene::assign(BlockReader &in)
   indexValid_ = false;
   indexEpoch_ = liveEpoch_ = selectedEpoch_ = ~uint64_t(0);
   prunedAt_ = ~uint64_t(0);
+  countsValid_ = false;
   evaluator_->invalidate();
   return Status();
 }

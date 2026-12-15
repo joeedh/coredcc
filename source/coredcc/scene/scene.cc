@@ -1,6 +1,7 @@
 #include "coredcc/scene/scene.h"
 
 #include "coredcc/api/format.h"
+#include "coredcc/api/ref_text.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/lib/provider.h"
 #include "coredcc/scene/custom_properties.h"
@@ -366,6 +367,101 @@ void Scene::pruneRemoved(Library &lib, BlockHandle scene)
   if (prunedAt_ != lib.removedCount()) {
     prune(lib, scene);
   }
+}
+
+/* ---- member counts ---- */
+
+void Scene::syncMemberCounts(const Library &lib, BlockHandle self) const
+{
+  CDCC_ASSERT(!lib.busy(), "Scene::syncMemberCounts with reports deferred");
+  const uint64_t generation = lib.runtime().ext<ClientRegistry>().generation();
+  bool rebuild = !countsValid_ || countGeneration_ != generation;
+  Vector<detail::RefDelta> deltas;
+  const bool named = lib.changeLog().changesSince(countCursor_, [&](const detail::ChangeEntry &e) {
+    if (rebuild || e.h != self || !detail::has(e.kinds, detail::ChangeKinds::Refs)) {
+      return;
+    }
+    const detail::RefDelta &d = e.delta;
+    if (d.members && !d.rescan) {
+      deltas.append(d);
+    } else if (d.members || d.anyKind || d.kind == RefKind::OptStrong) {
+      rebuild = true; /* no targets, or a cell that may be a member's but isn't said to be */
+    }
+  });
+  if (rebuild || !named) {
+    rebuildMemberCounts(lib);
+    return;
+  }
+  for (const detail::RefDelta &d : deltas) {
+    if (!d.to.isNull()) {
+      int *n = nullptr;
+      if (memberCount_.add_uninitialized(d.to, &n)) {
+        *n = 0;
+      }
+      (*n)++;
+    }
+    if (!d.from.isNull()) {
+      int *n = memberCount_.lookup_ptr(d.from);
+      if (!n) {
+        rebuildMemberCounts(lib); /* a cell that wasn't counted: written unreported */
+        return;
+      }
+      if (--*n == 0) {
+        memberCount_.remove(d.from);
+      }
+    }
+  }
+}
+
+void Scene::rebuildMemberCounts(const Library &lib) const
+{
+  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
+  memberCount_.clear();
+  for (const RefCell &c : cells_) {
+    if (c.isNull()) {
+      continue;
+    }
+    int *n = nullptr;
+    if (memberCount_.add_uninitialized(clients.canonical(c.target), &n)) {
+      *n = 0;
+    }
+    (*n)++;
+  }
+  countsValid_ = true;
+  countCursor_ = lib.changeLog().newest();
+  countGeneration_ = clients.generation();
+  membersRebuilt_++;
+}
+
+Status Scene::auditMemberCounts(const Library &lib) const
+{
+  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
+  litestl::util::Map<BlockId, int> fresh;
+  for (const RefCell &c : cells_) {
+    if (!c.isNull()) {
+      int *n = nullptr;
+      if (fresh.add_uninitialized(clients.canonical(c.target), &n)) {
+        *n = 0;
+      }
+      (*n)++;
+    }
+  }
+  for (const auto &pair : fresh) {
+    if (memberCells(pair.key) != pair.value) {
+      return Status::error(StatusCode::Internal,
+                           ("auditLookups: the scene counts " +
+                            std::to_string(memberCells(pair.key)) + " member cells of " +
+                            formatBlockId(lib.runtime(), pair.key) + ", its cells " +
+                            std::to_string(pair.value))
+                               .c_str());
+    }
+  }
+  if (fresh.size() != memberCount_.size()) {
+    return Status::error(StatusCode::Internal,
+                         "auditLookups: the scene counts member cells of an id that no "
+                         "cell names");
+  }
+  return Status();
 }
 
 const Vector<BlockHandle> &Scene::selected(const Library &lib) const

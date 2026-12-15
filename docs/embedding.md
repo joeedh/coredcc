@@ -439,11 +439,30 @@ if (!flat.current(def)) {
   - `invalidateData` after the host changed its geometry (also for the data block of an object: notify
     the block that has the Spatial). Its kinds are the change's aspects, so a kernel that asked for the
     positions doesn't run for a selection: name all that changed;
-  - a move of the Library's epoch: creating, deleting and restoring blocks, `onHostDestroyed` and
-    `onHostRestored`, reports of references (`writeRef`, `noteRefAdded`, `noteRefRemoved`,
-    `noteRefsChanged`; see "References between blocks"), overrides. A block's data pointer may change only
-    between the two host calls.
-  If a graph's result is old, `GraphInstance::setIncremental(false)` says whether a notification is missing.
+  - a move of the Library's epoch that names the block: creating, deleting and restoring it,
+    `onHostDestroyed` and `onHostRestored`, a report of its references (`writeRef(owner, …)`,
+    `noteRefAdded`, `noteRefRemoved`, `noteRefsChanged(owner)`; see "References between blocks"), an
+    override, an attachment, `adoptData`. A block's data pointer may change only with one of these, or
+    with a notification of the block.
+- **The narrowed rule** (the [evaluator plan](plans/2026-12-13-evaluator-structural-changes.md), OQ1): an epoch
+  move means that the blocks it names changed, not that anything did. `evaluateScene` reads which blocks those
+  were from the Library's change log and looks up only them again (`Scene::Counters::patches`). Only a report
+  that names no block means anything changed: two-argument `writeRef`, `noteRefsChanged()`, a report with a null
+  owner, loading a file. So a block whose answers depend on another block (its bounds on a shared buffer, its
+  parent on a lookup in a table of the host's) must be notified, or named, when that other block changes.
+  - A type that can't say so sets `BlockTypeInfo::askOnEpoch`: its kept bounds are then asked for again at
+    every move of the epoch, as before. Script object types (`defineObjectType`) have it.
+  - Lookups that change the places themselves (a member added or removed, a deleted object, a parent that
+    isn't a member coming or going) still look every object up again, and so does a rescan of the scene's
+    member cells (16 or more linked at once, `setValue` of a pointer of the scene).
+  - `SceneSettings::patchLookups = false` looks every object up after each epoch move, as before: a reference
+    for differential tests.
+  - `SceneSettings::auditLookups = true` checks each patched evaluation against a fresh lookup, and fails it
+    with Internal, naming the block and what differs: a host can run its tests with it on to find answers that
+    change without a notification or a report naming them. It doubles the foreign `read` calls; its own calls
+    aren't counted. coredcc's native test documents turn it on in debug builds. Reading a failure:
+    [debugging.md](debugging.md#evaluatescenes-lookup-audit-fails).
+- If a graph's result is old, `GraphInstance::setIncremental(false)` says whether a notification is missing.
   If a scene's is, `SceneSettings::incremental = false` does the same: evaluateScene then evaluates every
   object each time. The scene's time is compared in each evaluation, so writing `Scene::frame` needs no
   notification.
@@ -452,8 +471,9 @@ if (!flat.current(def)) {
   its data must be there by then. If it can't be written just then (an evaluation is going on, an error is
   pending), the next `evaluateScene` does it.
 - **Bounds are kept** for a data block (or an object) whose type implements Invalidation. Its bounds are asked for
-  again after `invalidateData` with Topology or Positions, another notification of the block, or a move of the
-  Library's epoch. Without Invalidation they are asked for in each evaluation.
+  again after `invalidateData` with Topology or Positions, another notification of the block, a move of the
+  Library's epoch that names the block, or one that names nothing; for a type with `askOnEpoch`, after any move of
+  the epoch. Without Invalidation they are asked for in each evaluation.
 - **Flags and locks** are written with the optional slots `setFlags` and `setLocks` of Transformable. The commands
   for them leave out objects that don't have the slot.
 - **Paths to a host's object** (`scene.objects[0].transform.location`) go through `coredcc.SceneObject`: they read a

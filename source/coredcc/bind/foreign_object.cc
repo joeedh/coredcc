@@ -345,6 +345,7 @@ Status registerWith(Runtime &rt,
   info.client = *cid;
   info.dataStruct = StructId::of(name);
   info.storage = BlockStorage::Unspecified; /* the host saves them */
+  info.askOnEpoch = true; /* script-hosts.md promises bounds are asked again then */
   return blocks.add(info, std::move(owned).value()).status();
 }
 

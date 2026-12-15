@@ -104,6 +104,11 @@ struct BlockTypeInfo {
   /** Optional: how `setValueUndo` undoes writes to members under blocks of this type, at
    * any depth of nested structs. A member's own handler or NoUndo flag wins over it. */
   SetUndoFn setUndo;
+  /** `evaluateScene` asks again for the kept bounds of blocks of this type (Spatial with
+   * Invalidation) at every move of the Library's epoch, as it did for all types before
+   * the narrowed rule: for a type whose bounds may change with other blocks, without a
+   * notification or a report naming it. Script object types have it. */
+  bool askOnEpoch = false;
 };
 
 /**

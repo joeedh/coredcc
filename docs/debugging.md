@@ -191,11 +191,13 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   bounds of geometry it had.
 - **Cause:** results are from the last `evaluateScene`. Hosts call it once a frame, before
   drawing; nothing calls it by itself. It evaluates again only the objects whose blocks were
-  notified, what is below them, and the bounds it can't keep; a move of the epoch or of the
-  time, or `notifyAll`, evaluates everything.
+  notified or named by a move of the epoch, what is below them, and the bounds it can't keep; a
+  move of the time, `notifyAll`, or an epoch move that names nothing evaluates everything.
 - **If it stays old after evaluateScene:** something changed an object without a notification
   (embedding.md, "Objects and geometry of a host"). Set `SceneSettings::incremental = false`: if
-  that fixes it, find the write and notify the block after it.
+  that fixes it, find the write and notify the block after it. If it only goes away with
+  `SceneSettings::patchLookups = false`, an answer changed with an epoch move that didn't name
+  the block: turn `auditLookups` on (next entry).
 - **If the bounds stay old after it:** the evaluator keeps those of a type that implements Invalidation, and the
   data block may keep them too. Whoever changes a block's data
   directly must call `invalidateData(ctx, block, kinds)`, which calls the block's `Invalidation`
@@ -207,6 +209,37 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **The same goes for picking:** `pickScene` answers for what was drawn. Objects that were added or
   moved since are where they were. An object without bounds (no Spatial, or an empty
   `localBounds`) can't be picked at all.
+
+### evaluateScene's lookup audit fails
+- **Symptom:** with `SceneSettings::auditLookups` on (coredcc's native test documents in debug
+  builds), `evaluateScene` fails with Internal: `auditLookups: block 'h' at place 3: the parent
+  differs from a fresh lookup`, or one of: whether it has a place, member, `read`'s ids, the data
+  block, the types, a null flag, an interface mode, the cycle flag, the kept box (or its users),
+  the kept Spatial, `placeOf_`, `dataUsers_`/`parentUsers_`; or `the scene counts N member cells
+  of <id>, its cells M`. The results of that evaluation were made and kept; only the check failed.
+- **Cause:** the evaluation patched its lookups for the blocks the change log named (the
+  [evaluator plan](plans/2026-12-13-evaluator-structural-changes.md) §5.4), and a fresh lookup of
+  every object finds something else for the block named. Either the block's answers changed with
+  nothing that named it (a notification counts only for what `read` gives in a pass, not for the
+  parent, data, modes or kept bounds a lookup keeps), or the patch has a bug.
+  - `the parent`, `` `read`'s ids ``, `the data block`: `read` gives another parent or data than when the
+    block was last looked up. A host type whose `read` follows another block, or the host's own
+    table, without a report naming the object (`noteRefsChanged(owner)`, `writeRef(owner, …)`).
+  - `an interface mode`, `a null flag`, `the kept Spatial`: the block's data pointer, its overrides or what
+    its provider's `queryInterface` answers changed with no report naming it (`adoptData`, `setState`,
+    `setOverride` all name it).
+  - `the kept box`: bounds kept for a block whose answers depend on another's: name or notify it, or
+    give its type `BlockTypeInfo::askOnEpoch`.
+  - `member cells`: a scene cell was written without its report (`Scene`'s own methods report
+    each one; anything else must report with the scene's block, or with none).
+  - With none of those, it is the patch's bug: `evaluator_patch.cc`.
+- **How to read it:** the block's name and place are in the message; the place indexes
+  `Scene::evaluatedObjects()`. The step before the failing `evaluateScene` is what changed it. Set
+  `patchLookups = false` to see the right result; if the results are the same with and without it
+  and only the audit complains, the difference is in what the lookup keeps (a mode, a kept box).
+- **Not an audit failure:** a host whose `read` answers otherwise each time gets Internal here
+  instead of FailedPrecondition; turn the audit off for such tests (`test_scene_cache.cc`,
+  `testUnstable`).
 
 ### An object doesn't follow its driver graph
 - **Is there a `SceneDrivers` for the Library,** and does the document's list of drivers name the graph

@@ -251,9 +251,10 @@ void testEvaluated()
   d.setParent(b, d.object("still"));
   d.evaluate();
   test_assert(heard == 1); /* one more object */
+  const int patches = d.sc().counters().patches; /* the lookup of `b` is patched */
   d.setParent(b, a);
   d.evaluate();
-  test_assert(heard == 2 && d.sc().counters().rebuilds > 2);
+  test_assert(heard == 2 && d.sc().counters().patches == patches + 1);
   bus.flush();
 
   /* Another scene, and none. */

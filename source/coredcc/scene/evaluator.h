@@ -32,6 +32,8 @@ struct SceneBlockType {
   bool invalidation = false;
   /** coredcc.Object: the data is an Object. */
   bool object = false;
+  /** BlockTypeInfo::askOnEpoch: its kept bounds are asked again at each epoch move. */
+  bool askOnEpoch = false;
 };
 
 /** What is looked up once for an object, and its place in the hierarchy. */
@@ -71,6 +73,24 @@ struct KeptBox {
   bool valid = false;
 };
 
+/** Places by a block id they name: doubly linked lists, so that a place moves from one
+ * list to another in O(1). */
+struct PlaceLists {
+  litestl::util::Map<BlockId, int> heads;
+  litestl::util::Vector<int> next, prev;
+
+  void reset(int n);
+  /** `id` must be null (no list), or the one the place isn't in yet. */
+  void add(const BlockId &id, int place);
+  /** From the list of `id`, which it is in; nothing for a null id. */
+  void remove(const BlockId &id, int place);
+  int first(const BlockId &id) const
+  {
+    const int *h = heads.lookup_ptr(id);
+    return h ? *h : -1;
+  }
+};
+
 /** An object that is evaluated together with others of its type and level. */
 struct BatchItem {
   bool done = false;
@@ -104,8 +124,10 @@ public:
 
   /** Evaluates, and makes the results the last ones if they differ, with their BVH. Opens
    * the EvaluationScope; the no-collect is the caller's. The first foreign exception goes
-   * to `foreign`. */
+   * to `foreign`. `sceneBlock` is the scene's block, whose reports of its member cells
+   * the Scene counts. */
   Status run(const Scene &scene,
+             BlockHandle sceneBlock,
              const Library &lib,
              const OverrideProvider::Driven &driven,
              bool &changed,
@@ -128,6 +150,9 @@ public:
 
 private:
   enum class Pass { Same, Changed, Stale };
+  /** What patch() did: nothing (the full path may still find the lookups valid), patched
+   * them, or changed them and then found it can't (the full path must look up). */
+  enum class Patch { Full, Patched, Rebuild };
   /** Writes the back store, if anything differs from the front one. `incremental`: only
    * what is dirty, below what moved, or has bounds that aren't kept. */
   Pass
@@ -143,6 +168,12 @@ private:
   Box3d boundsOf(Runtime &rt, const SceneMember &m, Spatial &sp, Status &foreign);
   void keepBoxes(const Library &lib);
   void forgetBoxes();
+  /** Member i's kept box, as keepBoxes finds it, with the box's count of users. */
+  void deriveBox(const Library &lib, int i);
+  /** Member i no longer uses its box; a box that nobody uses goes. */
+  void releaseBox(int i);
+  /** The data block's part of a lookup: its handle, type, null flag and Spatial mode. */
+  void lookUpData(const Library &lib, SceneMember &m, BlockHandle hint);
   /** Evaluates those of a level whose types have evaluateMany, in order_[from, to), into
    * batch_. */
   void evaluateLevel(const Library &lib,
@@ -153,8 +184,20 @@ private:
                      const litestl::util::Vector<ObjectEval> &results,
                      Status &foreign);
   bool stillValid(const Scene &scene, const Library &lib) const;
-  /** Sets SceneMember::driven, if the set or the lookups moved. True if it did. */
+  /** Sets SceneMember::driven, if the set or the layout moved. True if it did. */
   bool markDriven(const Library &lib, const OverrideProvider::Driven &driven);
+
+  /* ---- patching the lookups of what a change named (evaluator_patch.cc) ---- */
+
+  /** Reads the Library's change log since the last run, and patches the lookups of the
+   * blocks it names, if the places stay the same ones. */
+  Patch patch(const Scene &scene, BlockHandle sceneBlock, const Library &lib);
+  /** Whether a member reaches place `p`, a parent that isn't one, through parents. */
+  bool reachedByMember(const Library &lib, int p) const;
+  /** SceneSettings::auditLookups: compares the lookups with a fresh lookup. Internal if
+   * they differ, naming the block and what differs. Its calls aren't counted. */
+  Status audit(const Scene &scene, const Library &lib);
+  Status auditPlaces(const Scene &scene, const Library &lib);
 
   /* ---- part B: what changed since the last pass (evaluator_dirty.cc) ---- */
 
@@ -162,6 +205,14 @@ private:
   void markDirty(const BlockId &id);
   /** After lookUp: the places by block id, nothing dirty, and a full pass next. */
   void indexPlaces(const Library &lib);
+  /** Place i is evaluated in the next pass. */
+  void markPlace(int i)
+  {
+    if (dirty_[i] != 1) {
+      dirty_[i] = 1;
+      dirtyList_.append(i);
+    }
+  }
   /** Whether the bounds of member i are asked for in every pass. */
   bool boundsEachPass(const SceneMember &m) const
   {
@@ -182,6 +233,10 @@ private:
   memberFor(const Library &lib, BlockHandle h, bool inScene, const SceneMember *before);
   int typeFor(const Library &lib, TypeId type);
   void sortByParent();
+  /** Parents before children, and which are on a cycle. */
+  static void orderByParent(const litestl::util::Vector<SceneMember> &members,
+                            litestl::util::Vector<int> &order,
+                            litestl::util::Vector<uint8_t> &cyclic);
   void sortByDepth();
 
   litestl::util::Vector<SceneBlockType, 4> types_;
@@ -196,11 +251,20 @@ private:
   /** Blocks whose bounds are kept, by id: a change of one makes its box invalid. */
   litestl::util::Map<BlockId, int> boxOf_;
   litestl::util::Vector<KeptBox> boxes_;
+  /** Each box's block, and how many places use it; boxes that none use, to reuse. */
+  litestl::util::Vector<BlockId> boxBlock_;
+  litestl::util::Vector<int> boxUsers_;
+  litestl::util::Vector<int> freeBoxes_;
+  /** Boxes of askOnEpoch types, forgotten at each move of the epoch; a flag per box. */
+  litestl::util::Vector<int> askBoxes_;
+  litestl::util::Vector<uint8_t> boxAsks_;
   ScopedConnection changeListener_;
-  /** Moves when members or parents may be others; and what it was for the last results.
-   */
-  uint64_t lookups_ = 0;
-  uint64_t frontLookups_ = 0;
+  /** Moves when a full lookup lays the places out again. */
+  uint64_t layout_ = 0;
+  /** Moves when parents may be others: a full lookup, or a patch that changed one. And
+   * what it was for the last results, which children() keys its lists on. */
+  uint64_t structure_ = 0;
+  uint64_t frontStructure_ = 0;
   /** children(): the handles, and where those of each place begin; the roots are the
    * last. */
   mutable litestl::util::Vector<BlockHandle> children_;
@@ -219,7 +283,12 @@ private:
   /* What markDriven last saw. */
   bool drivenAll_ = true;
   uint64_t drivenVersion_ = 0;
-  uint64_t drivenLookups_ = ~uint64_t(0);
+  uint64_t drivenLayout_ = ~uint64_t(0);
+  /** Where the last run began to read the Library's change log. */
+  uint64_t cursor_ = 0;
+  /** Scene::membersRebuilt_ as the last run saw it: a rebuild since means the counts
+   * may say otherwise than the reports did, so nothing is patched. */
+  uint64_t countsSeen_ = ~uint64_t(0);
   ChannelBlock scratch_;
   ChannelOverrides overrides_;
   /** The places that differ, of the pass that runs. */
@@ -245,9 +314,10 @@ private:
   /** Each member's Spatial, when it is a table's: it is kept until the lookups move. */
   litestl::util::Vector<Spatial> spatial_;
   litestl::util::Vector<uint8_t> spatialKept_;
-  /** The members that use a data block: the first, then each one's next, or -1. */
-  litestl::util::Map<BlockId, int> dataUsers_;
-  litestl::util::Vector<int> nextUser_;
+  /** The places by the data and the parent that `read` gave: canonical ids, whether they
+   * resolve or not, so a block that comes back reaches the places that name it. */
+  PlaceLists dataUsers_;
+  PlaceLists parentUsers_;
 };
 
 } // namespace coredcc::detail

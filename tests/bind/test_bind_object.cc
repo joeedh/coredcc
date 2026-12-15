@@ -245,7 +245,8 @@ static void test_objects()
 }
 
 /* The shim keeps no bounds: the scene evaluator does, until a notice of the block, a
- * notice of everything, or a new epoch, none of which the shim would see. */
+ * notice of everything, or a new epoch, none of which the shim would see. Foreign types
+ * are askOnEpoch, so any move of the epoch asks again, not only one naming the block. */
 static void test_bounds()
 {
   fakehost::Host host;

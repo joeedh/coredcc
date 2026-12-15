@@ -3,6 +3,7 @@
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/iface/registry.h"
 #include "coredcc/lib/pin.h"
+#include "coredcc/scene/evaluator_util.h"
 #include "coredcc/scene/pending_writes.h"
 
 #include <algorithm>
@@ -18,25 +19,9 @@ using litestl::util::Vector;
 
 namespace detail {
 
+using namespace eval;
+
 namespace {
-
-const InterfaceId kTransformableId = InterfaceId::of(Transformable::ifaceName);
-const InterfaceId kSpatialId = InterfaceId::of(Spatial::ifaceName);
-const InterfaceId kInvalidationId = InterfaceId::of(Invalidation::ifaceName);
-
-/* The record, or null unless it is Live. */
-const Datablock *live(const Library &lib, BlockHandle h)
-{
-  const Datablock *b = lib.get(h);
-  return b && b->state() == BlockState::Live ? b : nullptr;
-}
-
-/* `hint`, if it still names that, saves looking for it. */
-BlockHandle liveBlock(const Library &lib, const BlockId &id, BlockHandle hint)
-{
-  const Datablock *b = live(lib, hint);
-  return b && b->id() == id ? hint : detail::liveBlock(lib, id);
-}
 
 /* Any address, also one that is free by now. */
 void prefetch(uintptr_t at)
@@ -50,63 +35,6 @@ void prefetch(uintptr_t at)
 #else
   __builtin_prefetch(reinterpret_cast<const void *>(at));
 #endif
-}
-
-/* Library::data, with the provider known. */
-void *dataOf(const Library &lib, BlockHandle h, const SceneBlockType &t)
-{
-  const Datablock *b = live(lib, h);
-  return b && t.provider ? t.provider.data(*b) : nullptr;
-}
-
-/* What Library::queryRaw would do. */
-CapMode modeFor(const Library &lib,
-                BlockHandle h,
-                InterfaceId iface,
-                const IfaceTable *table,
-                bool hasQuery,
-                bool isNull)
-{
-  const Datablock *b = lib.get(h);
-  if (b && b->hasFlag(BlockFlags::HasOverrides)) {
-    bool overridden = false;
-    lib.forEachOverride(
-        h, [&](InterfaceId id, const IfaceRef &) { overridden |= id == iface; });
-    if (overridden) {
-      return CapMode::Dynamic;
-    }
-  }
-  if (table && !isNull) {
-    return CapMode::Table;
-  }
-  return hasQuery ? CapMode::Dynamic : CapMode::None;
-}
-
-/* The interface, for a block whose data is `data` now. */
-template <class I>
-I get(
-    const Library &lib, CapMode mode, const IfaceTable *table, BlockHandle h, void *data)
-{
-  I out;
-  if (mode == CapMode::Table) {
-    static_cast<IfaceRef &>(out) = IfaceRef(table, data);
-  } else if (mode == CapMode::Dynamic) {
-    out = lib.query<I>(h);
-  }
-  return out;
-}
-
-/* A sticky error, as the first one of the evaluation. */
-bool takeError(Runtime &rt, Status &foreign)
-{
-  if (!rt.hasStickyError()) {
-    return false;
-  }
-  Status s = rt.takeStickyError();
-  if (foreign.ok()) {
-    foreign = std::move(s);
-  }
-  return true;
 }
 
 /* A few objects' worth of work: enough for the memory to arrive. */
@@ -142,6 +70,8 @@ int SceneEvaluator::typeFor(const Library &lib, TypeId type)
   t.spatial = lib.runtime().ifaces().find(type, kSpatialId);
   t.invalidation = lib.runtime().ifaces().find(type, kInvalidationId) != nullptr;
   t.object = type == TypeId::of(kObjectType);
+  const BlockTypeRegistry::Entry *entry = lib.runtime().ext<BlockTypeRegistry>().find(type);
+  t.askOnEpoch = entry && entry->info.askOnEpoch;
   types_.append(t);
   return int(types_.size()) - 1;
 }
@@ -174,16 +104,25 @@ SceneMember SceneEvaluator::memberFor(const Library &lib,
       m.transformType = info.transformType;
     }
   }
-  m.data = liveBlock(lib, m.dataId, before ? before->data : BlockHandle());
+  lookUpData(lib, m, before ? before->data : BlockHandle());
+  return m;
+}
+
+void SceneEvaluator::lookUpData(const Library &lib, SceneMember &m, BlockHandle hint)
+{
+  Status ignored;
+  m.data = liveBlock(lib, m.dataId, hint);
+  m.dataType = -1;
+  m.dataIsNull = false;
+  m.dataSpatial = CapMode::None;
   if (m.data) {
     m.dataType = typeFor(lib, lib.get(m.data)->type());
     const SceneBlockType dt = types_[m.dataType];
     m.dataIsNull = dataOf(lib, m.data, dt) == nullptr;
     m.dataSpatial =
         modeFor(lib, m.data, kSpatialId, dt.spatial, dt.hasQuery, m.dataIsNull);
-    takeError(rt, ignored);
+    takeError(lib.runtime(), ignored);
   }
-  return m;
 }
 
 void SceneEvaluator::lookUp(const Scene &scene, const Library &lib)
@@ -230,7 +169,8 @@ void SceneEvaluator::lookUp(const Scene &scene, const Library &lib)
   hints_.resize(members_.size());
   keepBoxes(lib);
   indexPlaces(lib);
-  lookups_++;
+  layout_++;
+  structure_++;
 }
 
 /* A block has bounds that are kept if its type implements Invalidation and nothing stands
@@ -239,23 +179,60 @@ void SceneEvaluator::keepBoxes(const Library &lib)
 {
   boxOf_.clear();
   boxes_.clear();
-  for (SceneMember &m : members_) {
-    const bool own = m.dataSpatial == CapMode::None;
-    const BlockHandle h = own ? m.handle : m.data;
-    const int type = own ? m.type : m.dataType;
-    if ((own ? m.spatial : m.dataSpatial) != CapMode::Table || !types_[type].invalidation)
-    {
-      continue;
-    }
-    const BlockId id = lib.get(h)->id();
-    if (const int *known = boxOf_.lookup_ptr(id)) {
-      m.box = *known;
-      continue;
-    }
-    m.box = int(boxes_.size());
-    boxOf_.add(id, m.box);
-    boxes_.append(KeptBox());
+  boxBlock_.clear();
+  boxUsers_.clear();
+  freeBoxes_.clear();
+  askBoxes_.clear();
+  boxAsks_.clear();
+  for (int i = 0; i < int(members_.size()); i++) {
+    deriveBox(lib, i);
   }
+}
+
+void SceneEvaluator::deriveBox(const Library &lib, int i)
+{
+  SceneMember &m = members_[i];
+  m.box = -1;
+  const bool own = m.dataSpatial == CapMode::None;
+  const BlockHandle h = own ? m.handle : m.data;
+  const int type = own ? m.type : m.dataType;
+  if ((own ? m.spatial : m.dataSpatial) != CapMode::Table || !types_[type].invalidation) {
+    return;
+  }
+  const BlockId id = lib.get(h)->id();
+  if (const int *known = boxOf_.lookup_ptr(id)) {
+    m.box = *known;
+    boxUsers_[m.box]++;
+    return;
+  }
+  if (freeBoxes_.size() > 0) {
+    m.box = freeBoxes_.pop_back();
+    boxes_[m.box] = KeptBox();
+    boxBlock_[m.box] = id;
+    boxUsers_[m.box] = 1;
+  } else {
+    m.box = int(boxes_.size());
+    boxes_.append(KeptBox());
+    boxBlock_.append(id);
+    boxUsers_.append(1);
+    boxAsks_.append(0);
+  }
+  boxOf_.add(id, m.box);
+  if (types_[type].askOnEpoch && !boxAsks_[m.box]) {
+    boxAsks_[m.box] = 1;
+    askBoxes_.append(m.box);
+  }
+}
+
+void SceneEvaluator::releaseBox(int i)
+{
+  SceneMember &m = members_[i];
+  if (m.box >= 0 && --boxUsers_[m.box] == 0) {
+    boxOf_.remove(boxBlock_[m.box]);
+    boxes_[m.box].valid = false;
+    freeBoxes_.append(m.box);
+  }
+  m.box = -1;
 }
 
 void SceneEvaluator::forgetBoxes()
@@ -324,7 +301,7 @@ std::span<const BlockHandle> SceneEvaluator::children(BlockHandle h) const
   if (!s.index) {
     return {};
   }
-  if (childrenOf_ != frontLookups_) {
+  if (childrenOf_ != frontStructure_) {
     firstChild_.clear();
     firstChild_.resize(n + 2);
     for (int &at : firstChild_) {
@@ -342,7 +319,7 @@ std::span<const BlockHandle> SceneEvaluator::children(BlockHandle h) const
     for (int i = 0; i < n; i++) {
       children_[next[place(s.objects[i])]++] = s.index->handles()[i];
     }
-    childrenOf_ = frontLookups_;
+    childrenOf_ = frontStructure_;
   }
   const int at = h ? s.index->find(h) : n;
   if (at < 0) {
@@ -355,17 +332,24 @@ std::span<const BlockHandle> SceneEvaluator::children(BlockHandle h) const
 void SceneEvaluator::sortByParent()
 {
   byDepth_ = false;
-  const int n = int(members_.size());
+  orderByParent(members_, order_, cyclic_);
+}
+
+void SceneEvaluator::orderByParent(const Vector<SceneMember> &members,
+                                   Vector<int> &order,
+                                   Vector<uint8_t> &cyclic)
+{
+  const int n = int(members.size());
   enum : uint8_t { Unseen, OnPath, Sorted };
   Vector<uint8_t> seen;
   seen.resize(n);
-  cyclic_.resize(n);
+  cyclic.resize(n);
   for (int i = 0; i < n; i++) {
     seen[i] = Unseen;
-    cyclic_[i] = 0;
+    cyclic[i] = 0;
   }
-  order_.clear();
-  order_.ensure_capacity(n);
+  order.clear();
+  order.ensure_capacity(n);
   Vector<int> path;
   for (int i = 0; i < n; i++) {
     path.clear();
@@ -373,11 +357,11 @@ void SceneEvaluator::sortByParent()
     while (at >= 0 && seen[at] == Unseen) {
       seen[at] = OnPath;
       path.append(at);
-      at = members_[at].parent;
+      at = members[at].parent;
     }
     if (at >= 0 && seen[at] == OnPath) {
       for (int k = int(path.size()) - 1; k >= 0; k--) {
-        cyclic_[path[k]] = 1;
+        cyclic[path[k]] = 1;
         if (path[k] == at) {
           break;
         }
@@ -385,7 +369,7 @@ void SceneEvaluator::sortByParent()
     }
     for (int k = int(path.size()) - 1; k >= 0; k--) {
       seen[path[k]] = Sorted;
-      order_.append(path[k]);
+      order.append(path[k]);
     }
   }
 }
@@ -439,21 +423,22 @@ bool SceneEvaluator::markDriven(const Library &lib,
     drivenAll_ = true;
     return !was;
   }
-  if (!drivenAll_ && driven.version == drivenVersion_ && lookups_ == drivenLookups_) {
+  if (!drivenAll_ && driven.version == drivenVersion_ && layout_ == drivenLayout_) {
     return false;
   }
   for (SceneMember &m : members_) {
     m.driven = false;
   }
+  /* By id, through placeOf_: a patch keeps each place's flag, and needs no index. */
+  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
   for (const BlockId &id : driven.ids) {
-    const int i = index_ ? index_->find(lib.find(id)) : -1;
-    if (i >= 0) {
-      members_[i].driven = true;
+    if (const int *at = id.isNull() ? nullptr : placeOf_.lookup_ptr(clients.canonical(id))) {
+      members_[*at].driven = true;
     }
   }
   drivenAll_ = false;
   drivenVersion_ = driven.version;
-  drivenLookups_ = lookups_;
+  drivenLayout_ = layout_;
   return true;
 }
 
@@ -715,6 +700,7 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
 }
 
 Status SceneEvaluator::run(const Scene &scene,
+                           BlockHandle sceneBlock,
                            const Library &lib,
                            const OverrideProvider::Driven &driven,
                            bool &changed,
@@ -742,21 +728,41 @@ Status SceneEvaluator::run(const Scene &scene,
         });
     forgetBoxes();
   }
+  const SceneSettings &settings = lib.runtime().ext<SceneSettings>();
+  /* What this run reads of the change log; what foreign code adds while it runs is the
+   * next run's. */
+  const uint64_t newest = lib.changeLog().newest();
+  scene.syncMemberCounts(lib, sceneBlock);
+  bool patched = false;
   if (!valid_ || key != key_) {
-    forgetBoxes();
-    full_ = true;
     counters.revalidations++;
-    if (key.tables != key_.tables) {
-      types_.clear();
-      valid_ = false;
+    Patch p = Patch::Full;
+    if (valid_ && settings.patchLookups && key.tables == key_.tables &&
+        key.clients == key_.clients)
+    {
+      p = patch(scene, sceneBlock, lib);
     }
-    if (!valid_ || !stillValid(scene, lib)) {
-      lookUp(scene, lib);
+    patched = p == Patch::Patched;
+    if (patched) {
+      for (int b : askBoxes_) {
+        boxes_[b].valid = false; /* their types ask for it */
+      }
+    } else {
+      forgetBoxes();
+      full_ = true;
+      if (key.tables != key_.tables) {
+        types_.clear();
+        valid_ = false;
+      }
+      if (!valid_ || p == Patch::Rebuild || !stillValid(scene, lib)) {
+        lookUp(scene, lib);
+      }
     }
     valid_ = true;
     key_ = key;
   }
-  const SceneSettings &settings = lib.runtime().ext<SceneSettings>();
+  cursor_ = newest;
+  countsSeen_ = scene.membersRebuilt_;
   const double time = scene.time();
   for (int attempt = 0; attempt < 2; attempt++) {
     const bool drivenMoved = markDriven(lib, driven);
@@ -783,15 +789,20 @@ Status SceneEvaluator::run(const Scene &scene,
         backAll_ = others;
         std::swap(changes.places, differing_);
         front_ = 1 - front_;
-        frontLookups_ = lookups_;
+        frontStructure_ = structure_;
       }
+      Status s;
       if (changed && incremental && !others && bvh.valid()) {
-        return bvh.update(stores_[front_],
-                          settings.bvh,
-                          {changes.places.data(), size_t(changes.places.size())});
+        s = bvh.update(stores_[front_],
+                       settings.bvh,
+                       {changes.places.data(), size_t(changes.places.size())});
+      } else if (changed || !bvh.valid()) {
+        s = bvh.update(stores_[front_], settings.bvh);
       }
-      return changed || !bvh.valid() ? bvh.update(stores_[front_], settings.bvh)
-                                     : Status();
+      if (s.ok() && patched && settings.auditLookups) {
+        s = audit(scene, lib);
+      }
+      return s;
     }
     /* The back store has what the pass wrote. */
     for (int32_t p : differing_) {
@@ -808,6 +819,7 @@ Status SceneEvaluator::run(const Scene &scene,
     movedList_.clear();
     if (attempt == 0) {
       lookUp(scene, lib);
+      patched = false;
     }
   }
   return Status::error(StatusCode::FailedPrecondition,
@@ -854,7 +866,7 @@ Status evaluateScene(Context &ctx, BlockHandle h, EvaluateResult *result)
     }
     lib->beginNoCollect();
     scene->evaluator_->counters.evaluations++;
-    status = scene->evaluator_->run(*scene, *lib, driven, changed, foreign);
+    status = scene->evaluator_->run(*scene, h, *lib, driven, changed, foreign);
     lib->endNoCollect();
   }
   if (changed) {

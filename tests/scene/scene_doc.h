@@ -239,6 +239,11 @@ struct Doc {
              .status());
     must(api.validate());
 
+#ifndef NDEBUG
+    /* Each patched evaluation is checked against a fresh lookup (the evaluator plan's
+     * §5.11); the alternating-host tests turn it off. */
+    rt.ext<SceneSettings>().auditLookups = true;
+#endif
     lib = std::make_unique<Library>(&rt);
     lib->setQuarantine(true);
     ctx = std::make_unique<Context>(&rt, lib.get(), api.runtimeOwner("root"));

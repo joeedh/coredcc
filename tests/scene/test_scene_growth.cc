@@ -376,11 +376,15 @@ Counted oneNotified(int n)
   });
 }
 
-/* Today's counts. A delete, a reparent and a click move the epoch, so the next evaluation
- * evaluates every object, and the first two look every one up. The evaluator plan's S2
- * and S3 tighten them. */
+/* The counts. A delete moves a member out of its place, so the next evaluation looks every
+ * object up and evaluates them all (the evaluator plan's S3 changes that). A reparent and a
+ * click are patched (S2): only what they name is looked up again, and evaluated with what
+ * is below it, the same at both sizes. The audit is on in debug builds (scene_doc.h), and
+ * its calls aren't counted. */
 void testEvaluatedSteps()
 {
+  Counted reparents[2], clicks[2];
+  int at = 0;
   for (const int n : {400, 6400}) {
     const Counted del = oneEvaluatedDelete(n);
     print("one evaluated delete", n, del);
@@ -392,20 +396,23 @@ void testEvaluatedSteps()
     test_assert(s.boxesScanned == 0 && s.placesCopied == 0 && s.objectsRebuilds >= 1);
     test_assert(del.bvh.builds == 1 && del.bvh.refits == 0);
 
-    /* `read` answers another parent: the pass ends Stale at the object and looks up
-     * again. The same objects in the same places keep the index, so the BVH refits all.
-     */
-    const Counted parent = oneEvaluatedReparent(n);
+    /* The object is looked up again and evaluated, in a walk of every place. The command
+     * keeps its world transform, so nothing below it moves; the places stay, so the BVH
+     * is refitted at the one. */
+    const Counted parent = reparents[at] = oneEvaluatedReparent(n);
     print("one evaluated reparent", n, parent);
-    test_assert(parent.scene.rebuilds == 1 && parent.scene.memberForCalls == n);
-    test_assert(parent.scene.objectsEvaluated > n && parent.scene.placesVisited > n);
-    test_assert(parent.bvh.builds == 0 && parent.bvh.fullRefits == 1);
+    test_assert(parent.scene.rebuilds == 0 && parent.scene.patches == 1);
+    test_assert(parent.scene.memberForCalls == 1 && parent.scene.objectsEvaluated == 1);
+    test_assert(parent.scene.placesVisited == n && parent.scene.objectsRebuilds == 0);
+    test_assert(parent.bvh.builds == 0 && parent.bvh.partialRefits == 1 &&
+                parent.bvh.fullRefits == 0);
 
-    /* No lookup, but a full pass: the epoch moved. Nothing differs, so no BVH work. */
-    const Counted click = oneSelectionClick(n);
+    /* The selection names only the scene, which has no place: nothing is evaluated. */
+    const Counted click = clicks[at] = oneSelectionClick(n);
     print("one selection click", n, click);
-    test_assert(click.scene.rebuilds == 0 && click.scene.memberForCalls == 0);
-    test_assert(click.scene.objectsEvaluated == n && click.scene.placesVisited == n);
+    test_assert(click.scene.rebuilds == 0 && click.scene.patches == 1);
+    test_assert(click.scene.memberForCalls == 0 && click.scene.objectsEvaluated == 0);
+    test_assert(click.scene.placesVisited == n);
     test_assert(click.bvh.builds == 0 && click.bvh.refits == 0);
 
     /* The object and the two below it, but a walk of every place. The step before was
@@ -418,7 +425,12 @@ void testEvaluatedSteps()
     test_assert(notified.scene.placesCopied == 3 && notified.scene.objectsRebuilds == 0);
     test_assert(notified.bvh.partialRefits == 1 && notified.bvh.fullRefits == 0 &&
                 notified.bvh.builds == 0);
+    at++;
   }
+  /* What doesn't grow with the scene. */
+  test_assert(reparents[0].scene.memberForCalls == reparents[1].scene.memberForCalls);
+  test_assert(reparents[0].scene.objectsEvaluated == reparents[1].scene.objectsEvaluated);
+  test_assert(clicks[0].scene.objectsEvaluated == clicks[1].scene.objectsEvaluated);
 }
 
 } // namespace

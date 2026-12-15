@@ -223,7 +223,8 @@ test('picking by local bounds, which the evaluator keeps until told', () => {
   assert.equal(cdcc.pick(ctx, view, nx, ny)[0]?.object.text, o.text)
   assert.equal(calls.bounds, before + 1)
 
-  /* A new epoch (another object made) asks every box again, and the newest is used. */
+  /* A new epoch (another object made) asks every box of a script type again (askOnEpoch),
+   * and the newest is used. */
   objects.get(1)!.half = 4
   const [ex, ey] = pixel(9.5, 0)
   assert.deepEqual(cdcc.pick(ctx, view, ex, ey), [])

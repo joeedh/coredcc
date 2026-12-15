@@ -14,8 +14,10 @@ coredcc_library(coredcc_scene
     duplicate_commands.cc
     evaluated.cc
     evaluator.cc
+    evaluator_audit.cc
     evaluator_batch.cc
     evaluator_dirty.cc
+    evaluator_patch.cc
     fbx.cc
     geometry_buffers.cc
     geometry_tangents.cc

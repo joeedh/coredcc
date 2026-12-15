@@ -125,6 +125,8 @@ void testHierarchy()
 void testResult()
 {
   Doc d;
+  /* A `read` that answers otherwise each time: the audit would say Internal. */
+  d.rt.ext<SceneSettings>().auditLookups = false;
   const BlockHandle a = d.hostObject("a", 1);
   EvaluateResult r;
   must(evaluateScene(*d.ctx, &r));
@@ -297,9 +299,14 @@ void testKeptBounds()
   bus.notifyAll();
   d.evaluate();
   test_assert(asked == 5 && reaches(d, a, 8.0));
+  /* A move of the epoch asks again only for what it names (test.Shape isn't askOnEpoch):
+   * a block made elsewhere doesn't, a report of the shape's references does. */
   d.loose("epoch");
   d.evaluate();
-  test_assert(asked == 6);
+  test_assert(asked == 5);
+  d.lib->noteRefsChanged(s);
+  d.evaluate();
+  test_assert(asked == 6 && reaches(d, a, 8.0));
 
   /* An exception: asked again, also when nothing is said. */
   d.shapeRaw(s).onBounds = [&]() {

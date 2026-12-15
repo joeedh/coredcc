@@ -717,3 +717,160 @@ needed-parent vacating; S4 and S5 are optional for correctness.
     scope, `State`, `Data` and `Attachments` inside it); only the unnamed one matters to a consumer.
   - `noteRefsChanged(span)` with an empty span still moves the epoch, so it is unnamed; no caller in the repo
     passes one.
+
+### S2 (2026-12-14): lookups patched for the blocks a change names
+
+- **Built:**
+  - `scene/evaluator_patch.cc`: `SceneEvaluator::patch`, which reads the change log from the evaluator's cursor
+    and returns `Patched`, `Full` or `Rebuild`. Each step either completes or goes full before anything is
+    changed, except the last check, which runs after the apply:
+    1. Read the entries up to the limit, max(64, n/8). If the log answers false, an entry is over the limit, or
+       the scene rebuilt its member counts since the last run, go full.
+    2. Collect the candidates: the blocks the entries name, other than renames, and the targets of the scene's
+       member deltas. A member target is checked for membership only. It goes full if it has a place, or if it
+       is Live and a member cell names it.
+    3. Classify each named block. One with a place that is gone, or whose id changed, goes full. One with no
+       place that is a member or the parent of a place goes full. One with a place is refreshed.
+    4. Look the refreshed places up again with `memberFor`, after checking the handle and id once more. Then
+       compute the new data part (`lookUpData`) of each place whose data names a refreshed id, and the new
+       parent of each place whose parent does. A parent that resolves to a block with no place goes full.
+    5. Check every handle again, since foreign code in a `read` may have deleted any of them.
+    6. Apply:
+       - relist the users;
+       - keep `driven` and `parentDepth`;
+       - re-derive the kept boxes (`releaseBox`, then `deriveBox`);
+       - forget the named blocks' own boxes;
+       - mark the places dirty.
+    7. If a place left a non-member parent that no member reaches any more, return `Rebuild`. Otherwise, after
+       a parent change, run `sortByParent` and mark every place whose cycle flag changed.
+  - `scene/evaluator_audit.cc`: `audit` runs after a patched pass when `SceneSettings::auditLookups` is on. It
+    saves the counters and restores them, so its calls aren't counted.
+    - The Scene's member counts are compared with its cells.
+    - A fresh lookup from `scene.cells()` is compared place by place, by handle: the place, member, parent, ids,
+      data, types, null flags, interface modes, the cycle flag, the kept box with its users, and the kept
+      Spatial.
+    - The users lists are checked for consistency.
+    - A difference is Internal: "auditLookups: block 'o0' at place 0: the data block differs from a fresh
+      lookup".
+  - `scene/evaluator_util.h`: the helpers that `evaluator.cc` kept in an anonymous namespace, so the patch and
+    the audit can share them; plus `keyOf`, the canonical id.
+  - `Scene` (§5.3):
+    - `memberCount_` is kept from the scene's own member deltas. The visitor only copies; the counting happens
+      afterwards.
+    - It is rebuilt from the cells after any of: a rescan, an OptStrong delta, a kindless delta, a generation
+      move, an invalid log, an underflow, or `assign`. A rebuild moves `membersRebuilt_`, and the evaluator
+      goes full when it sees that.
+  - Users lists (`PlaceLists`, doubly linked so a refresh can move one place) are keyed by the canonical id that
+    `read` gave, whether it resolved or not. `markDirty` uses `placeOf_`, and so does `markDriven`.
+  - `lookups_` is split into `layout_` and `structure_`:
+    - `layout_` moves only with a full lookup, and `markDriven` compares it.
+    - `structure_` also moves with a patched parent change, and `children()` compares it.
+  - Kept boxes carry a user count and their block (`boxBlock_`, `boxUsers_`, `freeBoxes_`), so that refreshing
+    one place re-derives its box without forgetting the others.
+  - `BlockTypeInfo::askOnEpoch`: foreign object types set it in `registerWith`. Their kept boxes are forgotten
+    at every epoch move that is patched; the full path forgets every box, as before.
+  - `SceneSettings::patchLookups` (default true) and `auditLookups` (default false). The tests' `Doc` turns the
+    audit on in debug builds.
+  - Tests:
+    - `test_scene_incremental.cc`:
+      - `testPatchedChanges` runs §7's list, plus a data swap by a host, a Spatial attachment, a named shape
+        whose bounds changed, `core.block.delete` and its undo, and a raw `markDeleted` and
+        `restoreFromHistory`. It runs them on a `Pair`: one document with the audit on, and one with
+        `patchLookups` off. Results, `children`, roots and BVH sets are compared by handle, and each step
+        asserts Patch, Full or Either.
+      - `testDriven`, `testForeignDestroy`, `testClickKeepsBoxes`, and `testAuditFindsUnnamed`, which shows
+        the audit failing on a parent that changed with no report.
+      - The fuzz's `Twin` now sets `patchLookups` and `auditLookups` from `incremental`.
+    - `test_scene_growth.cc`: the reparent and the click are tightened (counts below).
+    - `test_scene_cache.cc`: `testKeeps` now expects a patch where it expected a lookup.
+    - `test_scene_bulk.cc:300-302`: an unrelated epoch move asks no bounds; a report naming the shape asks
+      again.
+    - `test_scene_paths.cc`: the reparent back is patched, not a full lookup.
+    - `test_bind_object.cc` and `object.test.ts`: only the comments changed, because foreign types are
+      `askOnEpoch`.
+- **Counters per step** (the growth test's, at 400 / 6400; exact):
+
+  | Step | Full lookups | Patches | `memberFor` | Evaluated | Visited | `objects()` | Copied | BVH |
+  |---|---|---|---|---|---|---|---|---|
+  | Delete, evaluated | 1 / 1 | 0 | 398 / 6398 | 398 / 6398 | 398 / 6398 | 1 / 1 | 0 / 0 | build |
+  | Reparent, evaluated | 0 / 0 | 1 | 1 / 1 | 1 / 1 | 400 / 6400 | 0 / 0 | 1 / 1 | partial refit |
+  | Selection click | 0 / 0 | 1 | 0 / 0 | 0 / 0 | 400 / 6400 | 0 / 0 | 0 / 0 | none |
+  | One object notified | 0 / 0 | 0 | 0 / 0 | 3 / 3 | 400 / 6400 | 0 / 0 | 3 / 3 | partial refit |
+
+  In the bench, reparent and set data now do the same: no full lookup, 1 `memberFor` call, 1 evaluation. Set
+  data still builds the BVH (C10), as S0 found. Delete, undo and add are unchanged (S3).
+- **Bench** (ms per step at 400 / 1600 / 6400; medians of 4 runs; clang RelWithDebInfo; 13-19% of 16 logical
+  cores busy with other work; S0's and S1's figures at 6400 in brackets):
+  - **Selection click:** 0.0113 / 0.0118 / 0.0324 (0.860, 0.893).
+  - **Reparent one:** 0.0153 / 0.0200 / 0.0568 (1.850, 1.893).
+  - **Set one object's data:** 0.0102 / 0.0241 / 0.0998 (2.051, 1.946). Most of the 6400 figure is the BVH
+    build.
+  - **One notified (the incremental walk):** 0.0023 / 0.0069 / 0.0268 (0.028, 0.0267). The click is now within
+    1.2× of it, under §11's target of 0.05 ms.
+  - **Unchanged (full path):**
+    - delete 0.094 / 0.335 / 1.49 (1.39, 1.43), of which the command 0.036 at 6400;
+    - undo 0.094 / 0.340 / 1.48 (1.31, 1.48);
+    - add 0.128 / 0.388 / 1.56 (1.45, 1.44);
+    - shared data 0.0054 / 0.0075 / 0.0292;
+    - delete with shared data 0.148 / 0.481 / 2.34 (2.31, 2.24).
+  - **The first run was slower** under more load: delete 1.92 and undo 2.51 at 6400. Its click (0.034) and
+    reparent (0.066) matched the others.
+- **Where building corrected the design:**
+  - **A parent change can close or open a cycle,** which changes the cycle flag of places that weren't
+    refreshed. The fuzz caught it (seed 1, step 4: a place still evaluated as on a cycle). After
+    `sortByParent`, the patch now marks every place whose flag changed. The scan is O(n), like
+    `sortByParent`; S5 makes both local.
+  - **A reparent evaluates one object, not three.** The command keeps the world transform, so nothing below the
+    object moves. S0's 794 evaluations were two full passes.
+  - **Member deltas are handled more cautiously than §5.4 says.** Any member delta naming a block that has a
+    place goes full, since the scene's order may change. One naming a Live block that no member cell names
+    goes full too. So a remove, an add and a re-add all take the full path, as §7 says they should until S3.
+  - **`Rebuild`, a third result:** state already changed, then found that a non-member parent would lose its
+    place. The full path then calls `lookUp` without asking `stillValid`. §5.4 had only patched or full. S3
+    vacates such a parent instead.
+  - **Foreign code can delete blocks during the patch.** A `read` can delete and destroy any block, including
+    one refreshed earlier, not only the one being read. So every data part is computed, and every handle
+    checked again, before anything is applied (`testForeignDestroy`). §5.4 re-checked only the candidate.
+  - **The full path doesn't always look up again.** `stillValid` passes after an unnamed report that changed
+    no lookup, so the users lists are rebuilt only by `lookUp`. The resolved-key mutation needed a step that
+    really re-indexes (a member removed while A is deleted) before it failed.
+  - **Data users aren't relisted** when only their data part is recomputed, since their `dataId` is the same.
+    The canonical-id key is what makes this correct.
+  - **The audit looks up from `scene.cells()`, not `objects()`,** because `objects()` would count a rebuild
+    against the step being measured.
+    - It doesn't compare `parentDepth`: a patch keeps the old depth, and S5 owns depths.
+    - It doubles foreign `read` calls. A host whose `read` answers differently each time gets Internal instead
+      of FailedPrecondition, so `testUnstable` (`test_scene_cache.cc`) and the bulk `testResult` turn it off.
+  - **`revalidations` now counts patched runs too.** A patched step doesn't rebuild `objects()`, because the
+    evaluator no longer asks for it there. In S0, the click rebuilt it once.
+  - **`askOnEpoch` has no script-side opt-out.** Every foreign type has it, so a script type keeps today's
+    behaviour (OQ15). A setting on `defineObjectType` can come later.
+- **Mutation checks**, each applied alone and built in clang debug, where the audit is on (`Doc`):
+
+  | Mutation | Caught by |
+  |---|---|
+  | Users lists keyed by the resolved block | `test_scene_incremental` (audit: "and restored: the data block differs") |
+  | The targets of the scene's deltas refreshed, Weak included | `test_scene_incremental` (the click evaluates objects) and `test_scene_growth` (`click.scene.memberForCalls == 0`) |
+  | Every OptStrong delta counted as a member | `test_scene_incremental`, audit only ("a scene's OptStrong slot: the scene counts member cells of an id that no cell names") |
+  | A rescan patched (the members rescan not rebuilt) | `test_scene_incremental`, audit only (`addMany` of 19: "counts 0 member cells of …, its cells 1") |
+  | Data users not refreshed | `test_scene_incremental`, audit (the shared shape's Spatial override: "an interface mode differs") |
+  | The old box kept on a data change | `test_scene_incremental` (the fuzz, seed 0 step 23), `test_scene_cache` and `test_scene_bulk` (audit: "the kept box differs") |
+  | `markDriven` resets everything (compares `structure_`) | `test_scene_incremental`, `testDriven` (one evaluation more) |
+  | The changed block's box kept | `test_scene_bulk` (`asked == 6`) |
+  | The candidate not checked again | `test_scene_incremental`, `testForeignDestroy` (a read through a null pointer) |
+  | Cycle flags not marked (added) | `test_scene_incremental` (the fuzz, seed 1 step 4) |
+
+  - **"The changed block's box kept" escapes `test_scene_incremental`.** Its named shape is used only by
+    places that the patch refreshes as data users. Their boxes are released and re-derived, so the old box is
+    freed in any case. The bulk test names a shape whose box the patch keeps.
+- **Gates:**
+  - pre-commit: 271;
+  - native-msvc-debug: 270;
+  - wasm-st-debug: 266 (it builds the benchmarks);
+  - the full clang debug suite (273), with the audit on, also passed.
+  - The counts equal S1's, since no test targets were added.
+- **For later stages:**
+  - S3 replaces `Rebuild` and the "a member delta names a place" rule with vacating and appending.
+  - The audit should then also compare vacant places.
+  - The cycle-flag scan and `sortByParent` are the O(n) left in a patch (S5).
+  - Hosts can run their tests with `auditLookups` on now (§7).

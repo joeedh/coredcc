@@ -204,10 +204,12 @@ void testKeeps()
   d.evaluate();
   test_assert(d.sc().counters().rebuilds == 2 && d.sc().evaluatedObjects()[2] == b);
 
-  /* A parent link to another object of the same scene. */
+  /* A parent link to another object of the same scene: the lookup of `a` is patched. */
+  const int patches = d.sc().counters().patches;
   d.setParent(a, c);
   d.evaluate();
-  test_assert(d.isAt(a, 4) && d.sc().counters().rebuilds == 3);
+  test_assert(d.isAt(a, 4) && d.sc().counters().rebuilds == 2 &&
+              d.sc().counters().patches == patches + 1);
 
   /* Unlinked objects keep their last result until the next evaluation. */
   must(d.sc().remove(*d.lib, d.scene, d.idOf(b)).status());
@@ -280,6 +282,7 @@ void testKeeps()
 void testUnstable()
 {
   Doc d;
+  d.rt.ext<SceneSettings>().auditLookups = false; /* it would say Internal */
   const BlockHandle a = d.object("a", 1.0), b = d.object("b", 2.0),
                     h = d.hostObject("h", 5.0);
   d.evaluate();

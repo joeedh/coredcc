@@ -25,6 +25,17 @@ struct SceneSettings {
    * notified, what is below them, and the bounds that it can't keep. False evaluates
    * everything each time, to find a change that wasn't notified. */
   bool incremental = true;
+  /** After a move of the Library's epoch, evaluateScene patches its lookups of the
+   * objects for the blocks that the change log names, instead of looking every object up
+   * again. False looks them all up after each move: the reference for differential
+   * tests. */
+  bool patchLookups = true;
+  /** After each evaluation that patched its lookups, evaluateScene looks every object up
+   * again on the side and compares; it fails with Internal, naming the block and what
+   * differs, when a block's answers changed with nothing that names it. It doubles the
+   * foreign `read` calls, which aren't counted (Scene::Counters). For tests; coredcc's
+   * native test documents turn it on in debug builds. */
+  bool auditLookups = false;
 
   explicit SceneSettings(Runtime *)
   {
