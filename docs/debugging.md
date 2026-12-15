@@ -385,6 +385,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   every phase grows by the same factor, it is the cache; if one grows faster, that one is the algorithm.
   `testOneDelete` in the same file counts what the relations index does for one delete at 400 and 6400 blocks; if
   it fails, a delete has started to depend on the library's size again.
+- **Again at 400/6400 (2026-12-15):** another repo's CI (clang release) failed it with "0.5897 ms for 400, 39.93 ms
+  for 6400", a ratio of 68.
+  - Larger sizes don't help. Each run built one history and dropped it at once, while it was still in the cache.
+    That small run is about twice as fast per record as dropping a cold history, at every size from 200 to 3200.
+    So the ratio stayed at 20 to 46 locally whatever n was.
+  - Dropping is linear. The time per record levels off at large sizes: 2.7 us at 400, 4.5 us at 12800, and 3.9 us
+    at 51200. Most of it is freeing the records; destroying the blocks is about a tenth.
+  - Fix: each run now builds 16n objects in histories of its size and drops them all. The small histories are then
+    as cold as the large one, and the ratio is 17 to 22 at every n.
+  - n is 800 in release. At 400, an injected quadratic costing one pointer read per pair of records gave a ratio
+    of 48 to 59 and passed; at 800 it gave 123 to 128. Debug builds keep 400 for time: the case takes 8 s at 800
+    in clang debug.
+  - Lesson: when a growth case's small run reuses data it has just built, check how much of its speed is the cache.
+    Time it again with the small run made cold.
 
 ### A relations audit fails: "the relations index is stale"
 - **Symptom:** `Library::auditRelations()` (or `collect()` while `auditsRelations()`, or `CommandDoc` after a

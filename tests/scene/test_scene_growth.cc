@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <memory>
+#include <vector>
 
 test_init;
 
@@ -146,14 +148,30 @@ void testMembers()
     d.chainsOfFour();
     return secondsOf([&]() { d.deleteEach(); });
   }));
-  test_assert(many("a budget that drops as many deletions", 400, [](Many &d) {
-    d.chainsOfFour();
-    d.deleteEach();
-    const int blocks = d.lib->size();
-    const double t = secondsOf([&]() { d.history->setMemoryBudget(1); });
-    test_assert(d.lib->size() == blocks - int(d.all.size()) + 1 &&
-                d.history->size() == 1);
-    return t;
+  /* A history dropped just after it was built is still in the cache, and drops about
+   * twice as fast per record as a cold one, at every size from 200 to 3200. That put the
+   * ratio at 20 to 46 here and past 64 on CI. So each run builds 16n objects in histories
+   * of its size and drops them all: the small histories are as cold as the large one. */
+#ifdef NDEBUG
+  /* At 400, a quadratic of one pointer read per pair stayed under the limit. */
+  constexpr int kDropped = 800;
+#else
+  constexpr int kDropped = 400;
+#endif
+  test_assert(grows("a budget that drops as many deletions", kDropped, [](int size) {
+    std::vector<std::unique_ptr<Many>> docs;
+    for (int i = 0; i < 16 * kDropped / size; i++) {
+      Many &d = *docs.emplace_back(std::make_unique<Many>(size));
+      d.chainsOfFour();
+      d.deleteEach();
+    }
+    double t = 0;
+    for (const std::unique_ptr<Many> &d : docs) {
+      const int blocks = d->lib->size();
+      t += secondsOf([&]() { d->history->setMemoryBudget(1); });
+      test_assert(d->lib->size() == blocks - size + 1 && d->history->size() == 1);
+    }
+    return t / double(docs.size());
   }));
 }
 
