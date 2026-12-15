@@ -260,6 +260,10 @@ enum class EvalStatus : int32_t {
   Cycle = 4,
   /** It isn't Transformable. It is at the origin. */
   NoTransform = 5,
+  /** A place that holds no object: the one that was there left the scene, and no other
+     took the place yet. Its handle in Scene::evaluatedObjects is null; it is no member,
+     has no parent, no data and no bounds. */
+  Vacant = 6,
 };
 
 /** A model's answer, with what stands in for a bad one. `error` gets the first exception.

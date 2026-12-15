@@ -140,18 +140,25 @@ public:
   /* ---- evaluation ---- */
 
   /** What the last evaluateScene found for an object of this scene, or a parent of one.
-   * False, with `out` unchanged, if it wasn't there. */
+   * False, with `out` unchanged, if it wasn't there: also for an object that was deleted,
+   * or left the scene, before that evaluation. */
   bool evaluated(BlockHandle h, ObjectEval &out) const;
-  /** Objects evaluated last time, in order: the members that were Live, then parents that
-   * aren't members. Valid until the next evaluation. */
+  /** Objects evaluated last time, by place: the members that were Live, and parents of
+   * them that aren't members, in no particular order (not the scene's, and members aren't
+   * first). An object keeps its place while it stays. A null handle is a vacant place:
+   * the object there left (deleted, taken away by its host, or no longer needed) and none
+   * has taken the place yet; its result is EvalStatus::Vacant. A full lookup lays the
+   * places out again, without vacant ones (Changes::all). Valid until the next
+   * evaluation. */
   const litestl::util::Vector<BlockHandle> &evaluatedObjects() const;
   /** Those that still have a record. Valid until something changes. */
   const litestl::util::Vector<BlockHandle> &recordedObjects(const Library &lib) const;
-  /** The results themselves, in that order. Valid until the next evaluation. */
+  /** The results themselves, by place, vacant places included. Valid until the next
+   * evaluation. */
   std::span<const ObjectEval> results() const;
-  /** The children of an object in the last evaluation, in that order; for a null handle
-   * those that have no parent there, or are on a cycle. Valid until the next evaluation.
-   */
+  /** The children of an object in the last evaluation, in the order of their places; for
+   * a null handle those that have no parent there, or are on a cycle. Never a vacant
+   * place. Valid until the next evaluation. */
   std::span<const BlockHandle> children(BlockHandle h) const;
 
   /** What evaluateScene did, counted since the scene was made. Always on, and cheap:
@@ -186,7 +193,8 @@ public:
      * the evaluator). */
     int64_t objectsRebuilds = 0;
     /** Results copied into the back store to bring it up to the front one, before an
-     * incremental pass: all of them after a pass that changed which objects are where. */
+     * incremental pass: those the last pass changed, or all of them after one that laid
+     * the places out again. */
     int64_t placesCopied = 0;
   };
   const Counters &counters() const;
@@ -196,9 +204,12 @@ public:
     /** Moves by one with each evaluation that changes a result. Who has seen the version
      * before this one needs only the places. */
     uint64_t version = 0;
-    /** The objects are others, or in another order, than before: all may be different. */
+    /** The places were laid out again (a full lookup): any may hold another object. */
     bool all = false;
-    /** Places in evaluatedObjects, parents before children; empty with `all`. */
+    /** Places in evaluatedObjects, parents before children; empty with `all`. A place is
+     * listed when its result changed, and also when it holds another object than before
+     * or none (it was vacated, or taken), with an equal result or not. Places past the
+     * end of the version before are new, and are all listed. */
     litestl::util::Vector<int32_t> places;
   };
   const Changes &lastChanges() const;

@@ -109,6 +109,9 @@ void SceneEvaluator::evaluateLevel(const Library &lib,
     const int i = order_[k];
     const SceneMember &m = members_[i];
     batch_[i].done = false;
+    if (!m.handle) {
+      continue; /* vacant */
+    }
     const TransformType *type = types.find(m.transformType);
     if (!type || !type->model().hasEvaluateMany()) {
       continue;

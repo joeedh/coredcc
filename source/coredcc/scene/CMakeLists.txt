@@ -18,6 +18,7 @@ coredcc_library(coredcc_scene
     evaluator_batch.cc
     evaluator_dirty.cc
     evaluator_patch.cc
+    evaluator_places.cc
     fbx.cc
     geometry_buffers.cc
     geometry_tangents.cc

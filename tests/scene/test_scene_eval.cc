@@ -3,6 +3,7 @@
 #include "scene_doc.h"
 
 #include <algorithm>
+#include <vector>
 
 test_init;
 
@@ -684,27 +685,23 @@ void testRandom()
       }
     }
     const Vector<BlockHandle> wasThere = d.sc().evaluatedObjects();
-    Vector<ObjectEval> was;
-    for (BlockHandle h : wasThere) {
-      was.append(d.result(h));
-    }
+    const std::vector<ObjectEval> was(d.sc().results().begin(), d.sc().results().end());
     const uint64_t version = d.sc().lastChanges().version;
     d.evaluate();
 
-    /* What changed, by comparing all of it. */
+    /* What changed, by comparing all of it. A place may hold another object than before,
+     * or none (a vacant place): it is listed. `all` follows a full lookup. */
     const Scene::Changes &last = d.sc().lastChanges();
     const Vector<BlockHandle> isThere = d.sc().evaluatedObjects();
-    bool others = step == 0 || isThere.size() != wasThere.size();
-    for (int i = 0; !others && i < int(isThere.size()); i++) {
-      others = isThere[i] != wasThere[i];
-    }
-    if (others) {
-      test_assert(last.version == version + 1 && last.all && last.places.size() == 0);
+    if (last.version != version && last.all) {
+      test_assert(last.version == version + 1 && last.places.size() == 0);
       every++;
     } else {
+      test_assert(step > 0 && isThere.size() >= wasThere.size());
       Vector<int32_t> differ;
       for (int i = 0; i < int(isThere.size()); i++) {
-        if (!d.result(isThere[i]).same(was[i])) {
+        if (i >= int(wasThere.size()) || isThere[i] != wasThere[i] ||
+            !d.sc().results()[size_t(i)].same(was[size_t(i)])) {
           differ.append(i);
         }
       }
@@ -713,13 +710,13 @@ void testRandom()
         Vector<int32_t> places = last.places;
         std::sort(places.data(), places.data() + places.size());
         test_assert(
-            !last.all && places.size() == differ.size() &&
+            places.size() == differ.size() &&
             std::equal(places.data(), places.data() + places.size(), differ.data()));
         /* Parents before children. */
         for (int i = 0; i < int(last.places.size()); i++) {
           const BlockHandle h = isThere[last.places[i]];
-          if (d.result(h).status != EvalStatus::Cycle) {
-            const BlockHandle p = oracle.parentOf(h);
+          const BlockHandle p = h ? oracle.parentOf(h) : BlockHandle();
+          if (p && d.result(h).status != EvalStatus::Cycle) {
             for (int k = i + 1; k < int(last.places.size()); k++) {
               test_assert(isThere[last.places[k]] != p);
             }
@@ -730,27 +727,29 @@ void testRandom()
       none += differ.size() == 0;
     }
 
-    /* The members, in order, then every ancestor, once. */
+    /* The members, then every ancestor, once each, in any order of places. */
     Vector<BlockHandle> want;
     for (const RefCell &c : d.sc().cells()) {
       const BlockHandle h = d.lib->find(c.target);
-      if (oracle.live(h)) {
+      if (oracle.live(h) && !want.contains(h)) {
         want.append(h);
       }
     }
     const int members = int(want.size());
-    const Vector<BlockHandle> got = d.sc().evaluatedObjects();
-    bool same = got.size() >= want.size();
-    for (int i = 0; same && i < members; i++) {
-      same = got[i] == want[i];
-    }
     for (int i = 0; i < int(want.size()); i++) {
       const BlockHandle p = oracle.parentOf(want[i]);
       if (p && !want.contains(p)) {
         want.append(p);
       }
     }
-    same = same && got.size() == want.size();
+    Vector<BlockHandle> got;
+    for (BlockHandle h : isThere) {
+      if (h) {
+        test_assert(!got.contains(h));
+        got.append(h);
+      }
+    }
+    bool same = got.size() == want.size();
     for (int i = 0; same && i < int(want.size()); i++) {
       same = got.contains(want[i]);
     }
@@ -784,7 +783,7 @@ void testRandom()
           n.revalidations,
           n.rebuilds);
   fprintf(stderr, "changes: %d times all, %d some, %d none\n", every, some, none);
-  test_assert(every > 50 && some > 20 && none > 20);
+  test_assert(every > 5 && some > 20 && none > 20); /* places are stable: `all` is rare */
   test_assert(cycles > 50 && outsiders > 50 && invalid > 50 &&
               n.revalidations > n.rebuilds);
 }

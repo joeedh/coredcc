@@ -162,7 +162,8 @@ ApiStruct resultStruct()
           .item("MODEL_FAILED", int64_t(EvalStatus::ModelFailed))
           .item("MISSING_MODEL", int64_t(EvalStatus::MissingModel))
           .item("CYCLE", int64_t(EvalStatus::Cycle))
-          .item("NO_TRANSFORM", int64_t(EvalStatus::NoTransform)),
+          .item("NO_TRANSFORM", int64_t(EvalStatus::NoTransform))
+          .item("VACANT", int64_t(EvalStatus::Vacant)),
       [](const ObjectEval &e) { return PropValue::ofEnum(int64_t(e.status)); });
   return st;
 }

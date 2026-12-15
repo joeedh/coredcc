@@ -75,10 +75,11 @@ Status SceneEvaluator::auditPlaces(const Scene &scene, const Library &lib)
       fresh[i].parent = at;
     }
   }
-  if (fresh.size() != members_.size()) {
+  CDCC_TRY(auditVacant());
+  if (int(fresh.size()) != int(members_.size()) - vacant_) {
     return Status::error(StatusCode::Internal,
-                         ("auditLookups: " + std::to_string(members_.size()) +
-                          " places, and a fresh lookup finds " +
+                         ("auditLookups: " + std::to_string(int(members_.size()) - vacant_) +
+                          " places hold objects, and a fresh lookup finds " +
                           std::to_string(fresh.size()))
                              .c_str());
   }
@@ -173,6 +174,43 @@ Status SceneEvaluator::auditPlaces(const Scene &scene, const Library &lib)
   };
   CDCC_TRY(auditLists(dataUsers_, true));
   return auditLists(parentUsers_, false);
+}
+
+/* The places that hold no object, and the index the front store has, place by place. */
+Status SceneEvaluator::auditVacant() const
+{
+  const auto fail = [](int place, const char *what) {
+    return Status::error(StatusCode::Internal,
+                         ("auditLookups: place " + std::to_string(place) + ": " + what)
+                             .c_str());
+  };
+  const EvaluatedStore &results = front();
+  const int n = int(members_.size());
+  if (int(results.objects.size()) != n || int(index_->handles().size()) != n) {
+    return fail(-1, "the results or the index have another number of places");
+  }
+  int vacant = 0;
+  for (int i = 0; i < n; i++) {
+    const SceneMember &m = members_[i];
+    if (index_->handles()[i] != m.handle || (m.handle && index_->find(m.handle) != i)) {
+      return fail(i, "the index names another block");
+    }
+    if (m.handle) {
+      CDCC_TRY(m.parent < 0 || members_[m.parent].handle ? Status()
+                                                         : fail(i, "a vacant parent"));
+      continue;
+    }
+    vacant++;
+    const bool listed = dataUsers_.next[i] >= 0 || dataUsers_.prev[i] >= 0 ||
+                        parentUsers_.next[i] >= 0 || parentUsers_.prev[i] >= 0;
+    if (m.member || m.parent >= 0 || m.data || m.box >= 0 || listed || spatialKept_[i]) {
+      return fail(i, "a vacant place keeps what its object had");
+    }
+    if (!results.objects[i].same(ObjectEval::vacant())) {
+      return fail(i, "a vacant place's result isn't Vacant");
+    }
+  }
+  return vacant == vacant_ ? Status() : fail(-1, "vacant_ isn't the number of vacant places");
 }
 
 } // namespace coredcc::detail

@@ -110,7 +110,8 @@ A module uses those above it, and no others.
   bounds.
 - `evaluator.h` (internal): `SceneEvaluator`, what `evaluateScene` runs. `evaluator.cc` looks objects up and
   evaluates them; `evaluator_dirty.cc` keeps what was notified; `evaluator_patch.cc` patches the lookups for the
-  blocks the Library's change log names; `evaluator_audit.cc` checks a patch against a fresh lookup
+  blocks the Library's change log names; `evaluator_places.cc` vacates, takes and appends places for it (results
+  are by place, and a place keeps its object; a vacant place has a null handle); `evaluator_audit.cc` checks a patch against a fresh lookup
   (`SceneSettings::auditLookups`); `evaluator_batch.cc` evaluates with `evaluateMany`; `evaluator_util.h` has
   their shared helpers ([the evaluator plan](plans/2026-12-13-evaluator-structural-changes.md)).
 - `transform.h`: `TransformModel`, for transform types. `models.h` has the built-in ones.

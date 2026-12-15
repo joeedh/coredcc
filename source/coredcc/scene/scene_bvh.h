@@ -55,14 +55,15 @@ public:
   {
     return boxes_;
   }
-  /** The object of a primitive of `boxes()`: its place in Scene::evaluatedObjects. */
+  /** The object of a primitive of `boxes()`: its place in Scene::evaluatedObjects. A null
+   * handle for a vacant place, whose box is empty. */
   BlockHandle object(int primitive) const
   {
     return index_->handles()[primitive];
   }
 
   /* Objects, by their bounds in the world: those that a region may contain a part of, in
-   * the scene's order; that a ray hits, in the order it enters them; and whose bounds are
+   * the order of their places (not the scene's: compare them as a set); that a ray hits, in the order it enters them; and whose bounds are
    * within a distance of a point, nearest first. InvalidArgument, and none, for a region,
    * a ray, a point or a radius that isn't valid. */
   Status objectsInRegion(std::span<const BvhPlane> planes,
@@ -74,8 +75,9 @@ public:
 
   /** How often it was built, and how often refitted. */
   struct Counters {
-    /** Builds: the first, after the objects or their places changed, after a refit made
-     * the tree too loose, or for a primitive that had no bounds when it was built. */
+    /** Builds: the first, after the places were laid out again or one was appended, after
+     * a refit made the tree too loose, or for a primitive that had no bounds when it was
+     * built. A place vacated or taken again is refitted. */
     int builds = 0;
     /** All refits: `partialRefits + fullRefits`. */
     int refits = 0;

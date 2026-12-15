@@ -208,8 +208,16 @@ bool sameByHandle(Pair &p, const char *what)
     fprintf(stderr, "%s: %s differs (block %u)\n", what, why, h.index);
     return false;
   };
-  if (oa.size() != ob.size()) {
-    return fail("the number of places", BlockHandle());
+  /* `a` keeps vacant places, which hold no object; `b` lays its places out each time. */
+  const auto objects = [](const Vector<BlockHandle> &v) {
+    int n = 0;
+    for (BlockHandle h : v) {
+      n += h ? 1 : 0;
+    }
+    return n;
+  };
+  if (objects(oa) != objects(ob) || objects(ob) != int(ob.size())) {
+    return fail("the number of objects", BlockHandle());
   }
   for (BlockHandle h : ob) {
     ObjectEval x, y;
@@ -367,10 +375,10 @@ void testPatchedChanges()
   step(p, "a rename", Expect::Patch, [&](CommandDoc &d) {
     must(d.lib->rename(o[7], "renamed"));
   });
-  step(p, "the host takes its object away", Expect::Full, [&](CommandDoc &d) {
+  step(p, "the host takes its object away", Expect::Patch, [&](CommandDoc &d) {
     must(d.lib->onHostDestroyed(d.idOf(H)));
   });
-  step(p, "and brings it back", Expect::Full, [&](CommandDoc &d) {
+  step(p, "and brings it back", Expect::Patch, [&](CommandDoc &d) {
     must(d.lib->onHostRestored(d.idOf(H)));
   });
   /* The data swapped and notified, and a block made elsewhere in the same step. */
@@ -399,7 +407,7 @@ void testPatchedChanges()
   });
 
   /* Parents that aren't members. */
-  step(p, "parents that aren't members", Expect::Full, [&](CommandDoc &d) {
+  step(p, "parents that aren't members", Expect::Patch, [&](CommandDoc &d) {
     d.setParent(o[14], P);
     d.setParent(o[16], Q);
   });
@@ -413,15 +421,15 @@ void testPatchedChanges()
   step(p, "and back", Expect::Patch, [&](CommandDoc &d) {
     d.setParent(o[18], BlockHandle());
   });
-  step(p, "away from one that nobody else has", Expect::Full, [&](CommandDoc &d) {
+  step(p, "away from one that nobody else has", Expect::Patch, [&](CommandDoc &d) {
     d.setParent(o[16], Q);
   });
-  step(p, "a cycle of parents that aren't members", Expect::Full, [&](CommandDoc &d) {
+  step(p, "a cycle of parents that aren't members", Expect::Patch, [&](CommandDoc &d) {
     d.setParent(P, Q);
     d.setParent(Q, P);
     d.setParent(o[20], P);
   });
-  step(p, "left by its member", Expect::Full, [&](CommandDoc &d) {
+  step(p, "left by its member", Expect::Patch, [&](CommandDoc &d) {
     d.setParent(o[20], BlockHandle());
     d.setParent(o[14], BlockHandle());
     d.setParent(o[16], BlockHandle());
@@ -479,6 +487,8 @@ void testPatchedChanges()
   step(p, "linked at once", Expect::Full, [&](CommandDoc &d) {
     must(d.sc().addMany(*d.lib, d.scene, {twenty.data(), twenty.size() - 1}));
   });
+  /* The change log's run of member deltas goes on, and becomes a rescan: the scene counts
+   * its members again, which names no targets. */
   step(p, "and one more", Expect::Full, [&](CommandDoc &d) {
     must(d.sc().add(*d.lib, d.scene, twenty.back()));
   });
@@ -501,7 +511,7 @@ void testPatchedChanges()
   });
   test_assert(p.a.result(o[0]).data == BlockHandle());
   /* A full lookup lists the users of A under A's id, which doesn't resolve now. */
-  step(p, "a member removed", Expect::Full, [&](CommandDoc &d) {
+  step(p, "a member removed", Expect::Patch, [&](CommandDoc &d) {
     must(d.sc().remove(*d.lib, d.scene, d.idOf(twenty.back())).status());
   });
   step(p, "and restored", Expect::Patch, [&](CommandDoc &d) {

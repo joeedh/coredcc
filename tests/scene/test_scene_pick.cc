@@ -338,9 +338,13 @@ void testOrder()
   for (int i = 0; i < int(hits.size()) && i < 5; i++) {
     test_assert(hits[i].object == order[i] && hits[i].covers() == (i < 3));
   }
-  /* The scene's order decides between twins. */
+  /* The order of places decides between twins. An object that leaves and comes back
+   * takes its place again; a full lookup lays the places out in the scene's order. */
   must(d.sc().remove(*d.lib, d.scene, d.idOf(hitFront)).status());
   must(d.sc().add(*d.lib, d.scene, hitFront));
+  d.evaluate();
+  test_assert(d.picks(view, p.x, p.y, within(10.0))[0].object == hitFront);
+  d.lib->noteRefsChanged(); /* unnamed: a full lookup */
   d.evaluate();
   test_assert(d.picks(view, p.x, p.y, within(10.0))[0].object == twin);
   /* Logical pixels. */

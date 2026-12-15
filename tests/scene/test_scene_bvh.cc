@@ -172,6 +172,9 @@ void testBvh()
     int there = 0;
     /* A region without planes is everything. */
     must(b.boxes().region({}, [&](int i) {
+      if (!b.object(i)) {
+        return true; /* a vacant place, which has no bounds */
+      }
       ok = ok &&
            d.result(b.object(i))
                .bounds.contains(solve::translationOf(d.result(b.object(i)).state.world));
@@ -185,7 +188,7 @@ void testBvh()
     }
     int bounded = 0;
     for (BlockHandle h : d.sc().evaluatedObjects()) {
-      bounded += !d.result(h).bounds.empty();
+      bounded += h && !d.result(h).bounds.empty();
     }
     return ok && there == bounded;
   };
@@ -205,61 +208,61 @@ void testBvh()
   d.setParent(all[7], all[8]);
   d.evaluate();
   test_assert(is(1, 2) && fits());
-  /* The same objects in another order. */
+  /* The same objects in another order of the scene: places don't follow it. */
   must(d.sc().remove(*d.lib, d.scene, d.idOf(all[6])).status());
   must(d.sc().add(*d.lib, d.scene, all[6]));
   d.evaluate();
-  test_assert(is(2, 2) && fits());
+  test_assert(is(1, 2) && fits());
   must(d.sc().remove(*d.lib, d.scene, d.idOf(all[6])).status());
   must(d.sc().add(*d.lib, d.scene, all[6], 6));
   d.evaluate();
-  test_assert(is(3, 2));
-  /* Another list. */
+  test_assert(is(1, 2));
+  /* One leaves its place vacant, and takes it again: refits. */
   must(d.sc().remove(*d.lib, d.scene, d.idOf(all[9])).status());
   d.evaluate();
-  test_assert(is(4, 2) && d.sc().bvh().boxes().bvh().size() == 299);
+  test_assert(is(1, 3) && d.sc().bvh().boxes().bvh().size() == 300);
   must(d.sc().add(*d.lib, d.scene, all[9]));
   d.evaluate();
-  test_assert(is(5, 2) && fits());
+  test_assert(is(1, 4) && fits());
   /* One without bounds, still without, and with them again. */
   d.setData(all[2], BlockHandle());
   d.evaluate();
-  test_assert(is(5, 3) && d.sc().bvh().boxes().bvh().skipped() == 0 && fits());
+  test_assert(is(1, 5) && d.sc().bvh().boxes().bvh().skipped() == 0 && fits());
   d.obj(all[4]).channels.set(trs::kLocation + 2, 1.0);
   d.evaluate();
-  test_assert(is(5, 4) && fits());
+  test_assert(is(1, 6) && fits());
   d.setData(all[2], shape);
   d.evaluate();
-  test_assert(is(5, 5) && fits());
+  test_assert(is(1, 7) && fits());
   /* Two that swap being without. */
   d.setData(all[2], BlockHandle());
   d.evaluate();
   d.setData(all[2], shape);
   d.setData(all[3], BlockHandle());
   d.evaluate();
-  test_assert(is(5, 7) && fits());
+  test_assert(is(1, 9) && fits());
   d.setData(all[3], shape);
   d.evaluate();
-  test_assert(is(5, 8) && fits());
-  /* One that the tree never had. */
+  test_assert(is(1, 10) && fits());
+  /* One that the tree never had: appended, a build. */
   const BlockHandle late = d.object("late");
   d.evaluate();
-  test_assert(is(6, 8) && d.sc().bvh().boxes().bvh().skipped() == 1 && fits());
+  test_assert(is(2, 10) && d.sc().bvh().boxes().bvh().skipped() == 1 && fits());
   d.setData(late, shape);
   d.evaluate();
-  test_assert(is(7, 8) && d.sc().bvh().boxes().bvh().skipped() == 0 && fits());
+  test_assert(is(3, 10) && d.sc().bvh().boxes().bvh().skipped() == 0 && fits());
   must(d.sc().remove(*d.lib, d.scene, d.idOf(late)).status());
   d.evaluate();
-  test_assert(is(8, 8));
+  test_assert(is(3, 11));
   /* One that flies away, and is followed. */
   for (int k = 1; k < 20; k++) {
     d.obj(all[4]).channels.set(trs::kLocation + 2, k * 500.0);
     d.evaluate();
   }
-  test_assert(is(8, 27) && fits());
+  test_assert(is(3, 30) && fits());
   d.obj(all[4]).channels.set(trs::kLocation + 2, 1.0);
   d.evaluate();
-  test_assert(is(8, 28) && fits());
+  test_assert(is(3, 31) && fits());
 
   /* Scattered: the old tree would be slow. */
   Rand r(41);
@@ -267,7 +270,7 @@ void testBvh()
     put(d.obj(h).channels, trs::kLocation, r.vec(200.0));
   }
   d.evaluate();
-  test_assert(is(9, 28) && fits());
+  test_assert(is(4, 31) && fits());
   /* All a bit, twice: refits are compared with the last build. */
   for (int k = 0; k < 2; k++) {
     for (BlockHandle h : all) {
@@ -275,7 +278,7 @@ void testBvh()
     }
     d.evaluate();
   }
-  test_assert(is(9, 30) && fits());
+  test_assert(is(4, 33) && fits());
   put(d.obj(all[0]).channels, trs::kLocation, double3());
   d.evaluate();
   test_assert(d.picks(view, p.x, p.y, within(0.0)).size() >= 1);

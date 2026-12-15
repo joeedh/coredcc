@@ -198,17 +198,17 @@ void testKeeps()
   d.evaluate();
   const Scene::Counters n = d.sc().counters();
   test_assert(n.evaluations == 3 && n.revalidations == 3 && n.rebuilds == 1);
-  /* Same parents, other order. */
+  /* Same parents, another order of the scene: the places stay (stable places). */
   must(d.sc().remove(*d.lib, d.scene, d.idOf(b)).status());
   must(d.sc().add(*d.lib, d.scene, b));
   d.evaluate();
-  test_assert(d.sc().counters().rebuilds == 2 && d.sc().evaluatedObjects()[2] == b);
+  test_assert(d.sc().counters().rebuilds == 1 && d.sc().evaluatedObjects()[1] == b);
 
   /* A parent link to another object of the same scene: the lookup of `a` is patched. */
   const int patches = d.sc().counters().patches;
   d.setParent(a, c);
   d.evaluate();
-  test_assert(d.isAt(a, 4) && d.sc().counters().rebuilds == 2 &&
+  test_assert(d.isAt(a, 4) && d.sc().counters().rebuilds == 1 &&
               d.sc().counters().patches == patches + 1);
 
   /* Unlinked objects keep their last result until the next evaluation. */
@@ -227,7 +227,11 @@ void testKeeps()
   /* Emptied. */
   must(d.sc().remove(*d.lib, d.scene, d.idOf(a)).status());
   d.evaluate();
-  test_assert(d.sc().evaluatedObjects().size() == 0 &&
+  /* Their places are vacant: no handles, no roots. */
+  for (BlockHandle h : d.sc().evaluatedObjects()) {
+    test_assert(!h);
+  }
+  test_assert(d.sc().children(BlockHandle()).size() == 0 &&
               d.sc().prune(*d.lib, d.scene) == 1);
 
   /* The same list, place and transform, but another object. */

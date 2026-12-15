@@ -73,7 +73,9 @@ Status SceneBvh::objectsInRegion(std::span<const BvhPlane> planes,
   }));
   std::sort(places.data(), places.data() + places.size());
   for (int place : places) {
-    out.append(object(place));
+    if (const BlockHandle h = object(place)) {
+      out.append(h); /* a vacant place has no bounds, so this is only a guard */
+    }
   }
   return Status();
 }
@@ -92,7 +94,9 @@ void inOrder(const SceneBvh &bvh, Vector<Found> &found, Vector<BlockHandle> &out
         return a.key != b.key ? a.key < b.key : a.place < b.place;
       });
   for (const Found &f : found) {
-    out.append(bvh.object(f.place));
+    if (const BlockHandle h = bvh.object(f.place)) {
+      out.append(h);
+    }
   }
 }
 

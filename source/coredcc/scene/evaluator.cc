@@ -284,8 +284,9 @@ const Vector<BlockHandle> &SceneEvaluator::recorded(const Library &lib) const
     recorded_.clear();
     const EvaluatedStore &s = front();
     for (int i = 0; s.index && i < int(s.index->handles().size()); i++) {
-      if (lib.get(s.index->handles()[i])) {
-        recorded_.append(s.index->handles()[i]);
+      const BlockHandle h = s.index->handles()[i];
+      if (h && lib.get(h)) {
+        recorded_.append(h);
       }
     }
     recordedEpoch_ = lib.epoch();
@@ -307,17 +308,25 @@ std::span<const BlockHandle> SceneEvaluator::children(BlockHandle h) const
     for (int &at : firstChild_) {
       at = 0;
     }
+    /* Vacant places are nobody's children, and no roots. */
+    const Vector<BlockHandle> &handles = s.index->handles();
     const auto place = [n](const ObjectEval &e) { return e.parent < 0 ? n : e.parent; };
-    for (const ObjectEval &e : s.objects) {
-      firstChild_[place(e) + 1]++;
+    int placed = 0;
+    for (int i = 0; i < n; i++) {
+      if (handles[i]) {
+        firstChild_[place(s.objects[i]) + 1]++;
+        placed++;
+      }
     }
     for (int i = 0; i <= n; i++) {
       firstChild_[i + 1] += firstChild_[i];
     }
-    children_.resize(n);
+    children_.resize(placed);
     Vector<int> next = firstChild_;
     for (int i = 0; i < n; i++) {
-      children_[next[place(s.objects[i])]++] = s.index->handles()[i];
+      if (handles[i]) {
+        children_[next[place(s.objects[i])]++] = handles[i];
+      }
     }
     childrenOf_ = frontStructure_;
   }
@@ -429,10 +438,16 @@ bool SceneEvaluator::markDriven(const Library &lib,
   for (SceneMember &m : members_) {
     m.driven = false;
   }
-  /* By id, through placeOf_: a patch keeps each place's flag, and needs no index. */
+  /* By id, through placeOf_: a patch keeps each place's flag, and gives a new place its
+   * own from drivenIds_. */
   const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
+  drivenIds_.clear();
   for (const BlockId &id : driven.ids) {
-    if (const int *at = id.isNull() ? nullptr : placeOf_.lookup_ptr(clients.canonical(id))) {
+    if (id.isNull()) {
+      continue;
+    }
+    drivenIds_.add(clients.canonical(id), 0);
+    if (const int *at = placeOf_.lookup_ptr(clients.canonical(id))) {
       members_[*at].driven = true;
     }
   }
@@ -480,17 +495,21 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
   const EvaluatedStore &old = stores_[front_];
   EvaluatedStore &out = stores_[1 - front_];
   const int n = int(members_.size());
+  const int oldN = int(old.objects.size());
   const bool others = old.index != index_;
-  bool differs = others;
+  /* A front store with fewer places (a patch appended some) is never read past its end. */
+  const auto was = [&](int i) -> const ObjectEval & {
+    CDCC_ASSERT(i < oldN, "evaluateAll: a place past the front store's end");
+    return old.objects[i];
+  };
+  bool differs = others || n != oldN;
   if (differs) {
     out.objects.resize(n);
   }
   differing_.clear();
 
   OverrideProvider *provider = overrideProvider(lib);
-  const TransformState root;
   const TransformType *lastType = nullptr;
-  ObjectInfo info;
   ObjectEval e;
   const bool batching = types.hasEvaluateMany();
   if (batching && !byDepth_) {
@@ -503,6 +522,7 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
   incremental = incremental && !others && !batching;
   if (incremental) {
     syncBack();
+    out.objects.resize(n); /* appended places: the pass writes each */
     differs = true; /* the back store is the front one now, and is written in place */
     boxStale_.resize(boxes_.size());
     counters.boxesScanned += int64_t(boxes_.size());
@@ -534,11 +554,11 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
     if (!takeError(rt, foreign) && sp) {
       local = boundsOf(rt, m, sp, foreign);
     }
-    const ObjectEval &was = old.objects[i];
-    if (memcmp(&local, &was.localBounds, sizeof(Box3d)) == 0) {
+    const ObjectEval &before = was(i);
+    if (memcmp(&local, &before.localBounds, sizeof(Box3d)) == 0) {
       return true;
     }
-    ObjectEval moved = was;
+    ObjectEval moved = before;
     moved.localBounds = local;
     moved.bounds = transformBox(local, static_cast<const double *>(moved.dataWorld()));
     if (!moved.bounds.allFinite()) {
@@ -560,124 +580,31 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
       evaluateLevel(
           lib, k, levelEnd, provider, time, differs ? out.objects : old.objects, foreign);
     }
-    if (incremental && !dirty_[i] && old.objects[i].status != EvalStatus::ModelFailed &&
-        (m.parent < 0 || cyclic_[i] || !moved_[m.parent]))
+    /* A place whose handle changes at the swap differs, even with an equal result. */
+    const bool placed = reindex_[i] != 0;
+    if (!m.handle) {
+      if (incremental && !placed) {
+        continue; /* vacant, as it was */
+      }
+      e = ObjectEval::vacant();
+    } else if (incremental && !placed && !dirty_[i] &&
+               was(i).status != EvalStatus::ModelFailed &&
+               (m.parent < 0 || cyclic_[i] || !moved_[m.parent]))
     {
       if (boundsEachPass(m) && !boundsOnly(i)) {
         return Pass::Stale;
       }
       continue;
-    }
-    counters.objectsEvaluated++;
-    if (k + kPrefetchAhead < n) {
-      const PrefetchHint &ahead = hints_[order_[k + kPrefetchAhead]];
-      for (int a = 0; a < 5; a++) {
-        for (int line = 0; line < kPrefetchLines[a] && ahead.at[a]; line++) {
-          prefetch(ahead.at[a] + uintptr_t(line * 64));
-        }
-      }
-    }
-    PrefetchHint &hint = hints_[i];
-    hint.at[0] = reinterpret_cast<uintptr_t>(lib.get(m.handle));
-    const SceneBlockType &t = types_[m.type];
-    void *data = dataOf(lib, m.handle, t);
-    hint.at[1] = reinterpret_cast<uintptr_t>(data);
-    hint.at[4] = 0;
-    if (t.object && data) {
-      const uintptr_t at =
-          reinterpret_cast<uintptr_t>(static_cast<const Object *>(data)->channels.data());
-      const bool inside = at - hint.at[1] < sizeof(Object);
-      hint.at[4] = inside ? 0 : at;
-    }
-    if ((data == nullptr) != m.isNull) {
+    } else if (!evaluatePlace(lib, k, i, provider, time, differs, foreign, lastType, e)) {
       return Pass::Stale;
     }
-    const TransformState &parent = m.parent < 0 || cyclic_[i] ? root
-                                   : differs ? out.objects[m.parent].state
-                                             : old.objects[m.parent].state;
-    e.member = m.member;
-    e.parent = cyclic_[i] ? -1 : m.parent;
-    e.data = m.data;
-    info = ObjectInfo();
-    const bool batched = batching && batch_[i].done;
-    const auto tr =
-        batched
-            ? Transformable()
-            : get<Transformable>(lib, m.transformable, t.transformable, m.handle, data);
-    bool failed = takeError(rt, foreign);
-    if (batched) {
-      info = batch_[i].info;
-    } else if (tr && !failed) {
-      tr.read(info, scratch_);
-      failed = takeError(rt, foreign);
-      members_[i].transformType = info.transformType;
-    }
-    e.flags = info.flags;
-    if (failed) {
-      e.status = EvalStatus::ModelFailed;
-      e.state = parent;
-    } else if (info.parent != m.parentId || info.data != m.dataId) {
-      return Pass::Stale;
-    } else if (batched) {
-      e.state = batch_[i].state;
-      e.status = batch_[i].status == EvalStatus::Ok && cyclic_[i] ? EvalStatus::Cycle
-                                                                  : batch_[i].status;
-    } else if (!tr) {
-      e.status = EvalStatus::NoTransform;
-      e.state = root;
-    } else {
-      if (!lastType || lastType->id() != info.transformType) {
-        lastType = types.find(info.transformType);
-      }
-      e.status = evaluateOne(lib,
-                             m.handle,
-                             providerFor(i, provider),
-                             lastType,
-                             time,
-                             parent,
-                             e.state,
-                             foreign);
-      if (e.status == EvalStatus::Ok && cyclic_[i]) {
-        e.status = EvalStatus::Cycle;
-      }
-    }
 
-    /* Bounds: the data block's, or its own. */
-    e.localBounds = Box3d();
-    Spatial sp;
-    bool table = false;
-    if (m.data) {
-      const SceneBlockType &dt = types_[m.dataType];
-      void *blockData = dataOf(lib, m.data, dt);
-      hint.at[2] = reinterpret_cast<uintptr_t>(lib.get(m.data));
-      hint.at[3] = reinterpret_cast<uintptr_t>(blockData);
-      if ((blockData == nullptr) != m.dataIsNull) {
-        return Pass::Stale;
-      }
-      sp = get<Spatial>(lib, m.dataSpatial, dt.spatial, m.data, blockData);
-      table = sp && m.dataSpatial == CapMode::Table;
-    }
-    if (!sp) {
-      sp = get<Spatial>(lib, m.spatial, t.spatial, m.handle, data);
-      table = sp && m.spatial == CapMode::Table;
-    }
-    /* A table and its data stay until the epoch moves: incremental passes reuse them. */
-    spatial_[i] = table ? sp : Spatial();
-    spatialKept_[i] = table;
-    if (!takeError(rt, foreign) && sp) {
-      e.localBounds = boundsOf(rt, m, sp, foreign);
-    }
-    e.bounds = transformBox(e.localBounds, static_cast<const double *>(e.dataWorld()));
-    if (!e.bounds.allFinite()) {
-      e.bounds = Box3d();
-    }
-
-    if (incremental && memcmp(&e.state, &old.objects[i].state, sizeof(e.state)) != 0) {
+    if (incremental && (placed || memcmp(&e.state, &was(i).state, sizeof(e.state)) != 0)) {
       moved_[i] = 1; /* its children are evaluated again */
       movedList_.append(i);
     }
     if (!others) {
-      if (!e.same(old.objects[i])) {
+      if (placed || i >= oldN || !e.same(was(i))) {
         differing_.append(i);
       } else if (!differs) {
         continue;
@@ -697,6 +624,132 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
     return differing_.size() > 0 ? Pass::Changed : Pass::Same;
   }
   return differs ? Pass::Changed : Pass::Same;
+}
+
+/* Evaluates place i, the k-th of order_: `read`, the transform and the bounds, into `e`.
+ * `differs`: the parents' states are in the back store. False: `read` or the data answer
+ * otherwise than the lookup found (Stale). */
+bool SceneEvaluator::evaluatePlace(const Library &lib,
+                                   int k,
+                                   int i,
+                                   OverrideProvider *provider,
+                                   double time,
+                                   bool differs,
+                                   Status &foreign,
+                                   const TransformType *&lastType,
+                                   ObjectEval &e)
+{
+  Runtime &rt = lib.runtime();
+  const TransformRegistry &types = rt.ext<TransformRegistry>();
+  const EvaluatedStore &old = stores_[front_];
+  const EvaluatedStore &out = stores_[1 - front_];
+  const int n = int(members_.size());
+  const bool batching = types.hasEvaluateMany();
+  const TransformState root;
+  const SceneMember &m = members_[i];
+  counters.objectsEvaluated++;
+  if (k + kPrefetchAhead < n) {
+    const PrefetchHint &ahead = hints_[order_[k + kPrefetchAhead]];
+    for (int a = 0; a < 5; a++) {
+      for (int line = 0; line < kPrefetchLines[a] && ahead.at[a]; line++) {
+        prefetch(ahead.at[a] + uintptr_t(line * 64));
+      }
+    }
+  }
+  PrefetchHint &hint = hints_[i];
+  hint.at[0] = reinterpret_cast<uintptr_t>(lib.get(m.handle));
+  const SceneBlockType &t = types_[m.type];
+  void *data = dataOf(lib, m.handle, t);
+  hint.at[1] = reinterpret_cast<uintptr_t>(data);
+  hint.at[4] = 0;
+  if (t.object && data) {
+    const uintptr_t at =
+        reinterpret_cast<uintptr_t>(static_cast<const Object *>(data)->channels.data());
+    const bool inside = at - hint.at[1] < sizeof(Object);
+    hint.at[4] = inside ? 0 : at;
+  }
+  if ((data == nullptr) != m.isNull) {
+    return false;
+  }
+  const auto parentState = [&]() -> const TransformState & {
+    if (m.parent < 0 || cyclic_[i]) {
+      return root;
+    }
+    CDCC_ASSERT(differs || m.parent < int(old.objects.size()),
+                "evaluateAll: a parent past the front store's end");
+    return differs ? out.objects[m.parent].state : old.objects[m.parent].state;
+  };
+  const TransformState &parent = parentState();
+  e.member = m.member;
+  e.parent = cyclic_[i] ? -1 : m.parent;
+  e.data = m.data;
+  ObjectInfo info;
+  const bool batched = batching && batch_[i].done;
+  const auto tr =
+      batched ? Transformable()
+              : get<Transformable>(lib, m.transformable, t.transformable, m.handle, data);
+  bool failed = takeError(rt, foreign);
+  if (batched) {
+    info = batch_[i].info;
+  } else if (tr && !failed) {
+    tr.read(info, scratch_);
+    failed = takeError(rt, foreign);
+    members_[i].transformType = info.transformType;
+  }
+  e.flags = info.flags;
+  if (failed) {
+    e.status = EvalStatus::ModelFailed;
+    e.state = parent;
+  } else if (info.parent != m.parentId || info.data != m.dataId) {
+    return false;
+  } else if (batched) {
+    e.state = batch_[i].state;
+    e.status = batch_[i].status == EvalStatus::Ok && cyclic_[i] ? EvalStatus::Cycle
+                                                                : batch_[i].status;
+  } else if (!tr) {
+    e.status = EvalStatus::NoTransform;
+    e.state = root;
+  } else {
+    if (!lastType || lastType->id() != info.transformType) {
+      lastType = types.find(info.transformType);
+    }
+    e.status = evaluateOne(
+        lib, m.handle, providerFor(i, provider), lastType, time, parent, e.state, foreign);
+    if (e.status == EvalStatus::Ok && cyclic_[i]) {
+      e.status = EvalStatus::Cycle;
+    }
+  }
+
+  /* Bounds: the data block's, or its own. */
+  e.localBounds = Box3d();
+  Spatial sp;
+  bool table = false;
+  if (m.data) {
+    const SceneBlockType &dt = types_[m.dataType];
+    void *blockData = dataOf(lib, m.data, dt);
+    hint.at[2] = reinterpret_cast<uintptr_t>(lib.get(m.data));
+    hint.at[3] = reinterpret_cast<uintptr_t>(blockData);
+    if ((blockData == nullptr) != m.dataIsNull) {
+      return false;
+    }
+    sp = get<Spatial>(lib, m.dataSpatial, dt.spatial, m.data, blockData);
+    table = sp && m.dataSpatial == CapMode::Table;
+  }
+  if (!sp) {
+    sp = get<Spatial>(lib, m.spatial, t.spatial, m.handle, data);
+    table = sp && m.spatial == CapMode::Table;
+  }
+  /* A table and its data stay until the epoch moves: incremental passes reuse them. */
+  spatial_[i] = table ? sp : Spatial();
+  spatialKept_[i] = table;
+  if (!takeError(rt, foreign) && sp) {
+    e.localBounds = boundsOf(rt, m, sp, foreign);
+  }
+  e.bounds = transformBox(e.localBounds, static_cast<const double *>(e.dataWorld()));
+  if (!e.bounds.allFinite()) {
+    e.bounds = Box3d();
+  }
+  return true;
 }
 
 Status SceneEvaluator::run(const Scene &scene,
@@ -754,7 +807,9 @@ Status SceneEvaluator::run(const Scene &scene,
         types_.clear();
         valid_ = false;
       }
-      if (!valid_ || p == Patch::Rebuild || !stillValid(scene, lib)) {
+      /* With vacant, appended or retaken places, stillValid can't tell: lookUp lays the
+       * places out again. */
+      if (!valid_ || !dense_ || !stillValid(scene, lib)) {
         lookUp(scene, lib);
       }
     }
@@ -790,7 +845,9 @@ Status SceneEvaluator::run(const Scene &scene,
         std::swap(changes.places, differing_);
         front_ = 1 - front_;
         frontStructure_ = structure_;
+        applyIndex();
       }
+      CDCC_ASSERT(reindexed_.size() == 0, "evaluateScene: places a pass left unchanged");
       Status s;
       if (changed && incremental && !others && bvh.valid()) {
         s = bvh.update(stores_[front_],
@@ -799,7 +856,10 @@ Status SceneEvaluator::run(const Scene &scene,
       } else if (changed || !bvh.valid()) {
         s = bvh.update(stores_[front_], settings.bvh);
       }
-      if (s.ok() && patched && settings.auditLookups) {
+      /* Against the Library as the run read it: foreign code may have changed it since,
+       * which the next run reads. */
+      const bool readAsIs = lib.changeLog().newest() == newest;
+      if (s.ok() && patched && settings.auditLookups && readAsIs) {
         s = audit(scene, lib);
       }
       return s;

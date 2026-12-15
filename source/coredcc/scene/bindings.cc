@@ -34,6 +34,7 @@ const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::EvalStatu
     e->addItem("MissingModel", int(EvalStatus::MissingModel));
     e->addItem("Cycle", int(EvalStatus::Cycle));
     e->addItem("NoTransform", int(EvalStatus::NoTransform));
+    e->addItem("Vacant", int(EvalStatus::Vacant));
   }
   return e;
 }

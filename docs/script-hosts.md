@@ -256,6 +256,8 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   and `blockHostRestored`, Library::onHostDestroyed and onHostRestored). coredcc pushes no undo for either. The
   block stays, Detached: scenes skip it, and what undo, redo or a drag would write to it is written when it is
   back (embedding.md, "Objects and geometry of a host"). They work for any block a host owns. Not from a slot.
+  Its place in `sceneResults` stays, vacant (`EvalStatus.Vacant`, member 0), and it takes the place again when
+  it is back: count the objects with `members` or `status`, not `placeCount`.
 - **`release`** runs once per key, when coredcc destroys the block for good:
   - when the document closes;
   - when the record of the command that deleted it leaves the history: `clearHistory`, or eviction, which a new

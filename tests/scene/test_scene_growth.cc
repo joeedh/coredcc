@@ -323,33 +323,81 @@ void print(const char *what, int n, const Counted &c)
 /* `n` objects in chains of four, evaluated, under a history budget of one byte, as the
  * bench's evaluated delete. `step(d, 0)` runs once to settle, then `step(d, 1)` is
  * counted, each followed by an evaluation. */
-Counted oneEvaluated(int n, const std::function<void(Many &, int)> &step)
+Counted oneEvaluated(int n,
+                     const std::function<void(Many &, int)> &step,
+                     Counted *notified = nullptr,
+                     int64_t budget = 1);
+
+/* An object with a parent and a child, as the bench deletes: the k-th from the end. */
+BlockHandle withChild(Many &d, int k);
+
+/* With `notified`, the step is followed by a notified one, which is counted there. */
+Counted oneEvaluated(int n,
+                     const std::function<void(Many &, int)> &step,
+                     Counted *notified,
+                     int64_t budget)
 {
   Many d(n);
   d.chainsOfFour();
   d.evaluate();
-  d.history->setMemoryBudget(1);
+  d.history->setMemoryBudget(budget);
   must(d.lib->auditRelations()); /* settles what the setup reported */
   step(d, 0);
   d.evaluate();
   const Counted before = countersOf(d);
   step(d, 1);
   d.evaluate();
-  return since(before, countersOf(d));
+  const Counted after = countersOf(d);
+  if (notified) {
+    d.obj(withChild(d, 2)).channels.set(trs::kLocation, 9.0); /* each is at 1 */
+    d.evaluate();
+    *notified = since(after, countersOf(d));
+  }
+  return since(before, after);
 }
 
-/* An object with a parent and a child, as the bench deletes: the k-th from the end. */
 BlockHandle withChild(Many &d, int k)
 {
   return d.all[d.all.size() - 3 - 4 * size_t(k)];
 }
 
-Counted oneEvaluatedDelete(int n)
+Counted oneEvaluatedDelete(int n, Counted &notified)
 {
-  return oneEvaluated(n, [](Many &d, int k) {
-    d.select({withChild(d, k)});
-    d.ok(kDeleteObjectCommand);
-  });
+  return oneEvaluated(
+      n,
+      [](Many &d, int k) {
+        d.select({withChild(d, k)});
+        d.ok(kDeleteObjectCommand);
+      },
+      &notified);
+}
+
+/* A delete undone, with the history kept: the object takes its place again. Step 0
+ * deletes and undoes one object, step 1 undoes the delete of another. */
+Counted oneEvaluatedUndo(int n)
+{
+  return oneEvaluated(
+      n,
+      [](Many &d, int k) {
+        if (k == 1) {
+          d.undo();
+          return;
+        }
+        d.select({withChild(d, 0)});
+        d.ok(kDeleteObjectCommand);
+        d.evaluate();
+        d.undo();
+        d.evaluate();
+        d.select({withChild(d, 1)});
+        d.ok(kDeleteObjectCommand);
+      },
+      nullptr,
+      int64_t(1) << 40);
+}
+
+Counted oneEvaluatedAdd(int n)
+{
+  return oneEvaluated(n, [](Many &d, int) { d.ok(kNewObjectCommand); });
 }
 
 /* The second of a chain of four goes under the first object of the scene. */
@@ -376,25 +424,41 @@ Counted oneNotified(int n)
   });
 }
 
-/* The counts. A delete moves a member out of its place, so the next evaluation looks every
- * object up and evaluates them all (the evaluator plan's S3 changes that). A reparent and a
- * click are patched (S2): only what they name is looked up again, and evaluated with what
- * is below it, the same at both sizes. The audit is on in debug builds (scene_doc.h), and
- * its calls aren't counted. */
+/* The counts. A delete leaves its place vacant, an undo takes it again and an add takes a
+ * vacant place or appends one (the evaluator plan's S3): none looks every object up, and
+ * what they look up and evaluate is the same at both sizes. A reparent and a click are
+ * patched (S2) too. The audit is on in debug builds (scene_doc.h), and its calls aren't
+ * counted. */
 void testEvaluatedSteps()
 {
-  Counted reparents[2], clicks[2];
+  Counted dels[2], afterDels[2], undos[2], adds[2], reparents[2], clicks[2];
   int at = 0;
   for (const int n : {400, 6400}) {
-    const Counted del = oneEvaluatedDelete(n);
+    /* The child is looked up again, under the deleted object's parent; the command keeps
+     * its world transform. The places stay, so the BVH is refitted, not built. */
+    const Counted del = dels[at] = oneEvaluatedDelete(n, afterDels[at]);
     print("one evaluated delete", n, del);
     const Scene::Counters &s = del.scene;
-    const int live = n - 2; /* two deleted, and no parent outside the scene */
-    test_assert(s.evaluations == 1 && s.revalidations == 1 && s.rebuilds == 1);
-    test_assert(s.patches == 0 && s.memberForCalls == live);
-    test_assert(s.objectsEvaluated == live && s.placesVisited == live);
-    test_assert(s.boxesScanned == 0 && s.placesCopied == 0 && s.objectsRebuilds >= 1);
-    test_assert(del.bvh.builds == 1 && del.bvh.refits == 0);
+    test_assert(s.evaluations == 1 && s.rebuilds == 0 && s.patches == 1);
+    test_assert(s.memberForCalls <= 2 && s.objectsEvaluated <= 2);
+    test_assert(s.boxesScanned == 0 && s.objectsRebuilds == 0);
+    test_assert(del.bvh.builds == 0 && del.bvh.fullRefits == 0);
+    /* The next pass copies back the places the delete changed, not the scene. */
+    print("then one notified", n, afterDels[at]);
+    test_assert(afterDels[at].scene.revalidations == 0 &&
+                afterDels[at].scene.placesCopied <= 4);
+
+    const Counted undo = undos[at] = oneEvaluatedUndo(n);
+    print("one evaluated undo of a delete", n, undo);
+    test_assert(undo.scene.rebuilds == 0 && undo.scene.patches == 1);
+    test_assert(undo.bvh.builds == 0 && undo.bvh.fullRefits == 0);
+
+    /* An add appends a place: the BVH is built (OQ6), the lookups are patched. */
+    const Counted add = adds[at] = oneEvaluatedAdd(n);
+    print("one evaluated add", n, add);
+    test_assert(add.scene.rebuilds == 0 && add.scene.patches == 1);
+    test_assert(add.scene.memberForCalls == 1 && add.scene.objectsEvaluated == 1);
+    test_assert(add.bvh.builds == 1);
 
     /* The object is looked up again and evaluated, in a walk of every place. The command
      * keeps its world transform, so nothing below it moves; the places stay, so the BVH
@@ -428,6 +492,12 @@ void testEvaluatedSteps()
     at++;
   }
   /* What doesn't grow with the scene. */
+  const auto same = [](const Counted *c) {
+    return c[0].scene.memberForCalls == c[1].scene.memberForCalls &&
+           c[0].scene.objectsEvaluated == c[1].scene.objectsEvaluated &&
+           c[0].scene.placesCopied == c[1].scene.placesCopied;
+  };
+  test_assert(same(dels) && same(afterDels) && same(undos) && same(adds));
   test_assert(reparents[0].scene.memberForCalls == reparents[1].scene.memberForCalls);
   test_assert(reparents[0].scene.objectsEvaluated == reparents[1].scene.objectsEvaluated);
   test_assert(clicks[0].scene.objectsEvaluated == clicks[1].scene.objectsEvaluated);

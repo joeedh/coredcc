@@ -52,6 +52,10 @@ void testHierarchy()
       Vector<BlockHandle> roots;
       for (int i = 0; i < int(places.size()); i++) {
         const ObjectEval &e = results[size_t(i)];
+        if (!places[i]) { /* a vacant place */
+          test_assert(e.same(ObjectEval::vacant()));
+          continue;
+        }
         const BlockHandle h = places[i], p = d.lib->resolveRef(d.obj(h).parent.cell());
         const bool cycle = onCycle(h);
         cycles += cycle ? 1 : 0;
@@ -64,7 +68,7 @@ void testHierarchy()
         }
         Vector<BlockHandle> want;
         for (BlockHandle c : places) {
-          if (!onCycle(c) && d.lib->resolveRef(d.obj(c).parent.cell()) == h) {
+          if (c && !onCycle(c) && d.lib->resolveRef(d.obj(c).parent.cell()) == h) {
             want.append(c);
           }
         }

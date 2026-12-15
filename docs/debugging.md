@@ -240,6 +240,47 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Not an audit failure:** a host whose `read` answers otherwise each time gets Internal here
   instead of FailedPrecondition; turn the audit off for such tests (`test_scene_cache.cc`,
   `testUnstable`).
+- **Vacant places (S3):** `auditLookups: place 7: …` is about the places themselves, not a block:
+  - `the index names another block`: the shared `HandleIndex` and the evaluator's places disagree. The index
+    is patched only at the swap (`applyIndex`); a change to it anywhere else, or a place vacated or taken
+    without `reindex(i)`, shows here.
+  - `a vacant place keeps what its object had`: `vacatePlace` left a member flag, a parent, data, a kept box,
+    a users-list link or a kept Spatial behind.
+  - `a vacant place's result isn't Vacant`: the pass didn't write `ObjectEval::vacant()` for a place vacated
+    in this patch (the forced Changed pass, `reindex_`).
+  - `a vacant parent`: a child still points at a place that was vacated: its parent's children weren't found
+    through `parentUsers_`.
+  - `vacant_ isn't the number of vacant places`: the count that compaction reads is off.
+- **The audit is skipped when the Library changed during the run:** foreign code in a `read` may create or
+  delete blocks, and the next run reads those changes. A patch that sees the change log move while it runs goes
+  full instead.
+
+### A reader of the scene's results asserts or crashes on a null handle
+- **Symptom:** a walk over `Scene::evaluatedObjects()`, `results()` or the BVH's primitives passes a null
+  `BlockHandle` on (`Doc::result` fails "found", a `lib.get` returns null, a pick returns nothing), or a test
+  that expected `evaluatedObjects().size() == 0` after removing everything finds places left.
+- **Cause:** places are stable since the evaluator plan's S3. An object that leaves the scene leaves its place
+  vacant: a null handle, `EvalStatus::Vacant`, an empty box. The places are laid out again only by a full
+  lookup (`Changes::all`), for example after more than max(64, places / 4) vacancies.
+- **Fix:** skip null handles; count objects with `ObjectEval::member` or a non-null handle, not the number of
+  places. `children()` and the BVH's queries already skip vacant places.
+
+### A test that checks the order of places, children or BVH results fails after S3
+- **Symptom:** a test expected the members first, in the scene's order (`evaluatedObjects()[2] == b` after
+  removing and re-adding `b`, the scene's order deciding between twin picks, `objectsInRegion` in the scene's
+  order), and now finds another order.
+- **Cause:** a place keeps its object while it stays, and a new object takes a vacant place or is appended. An
+  unlink and re-link of the same object takes its old place back, so moving a member in the scene's list
+  doesn't move its place.
+- **Fix:** compare sets, or sort. A test that needs the scene's order can force a full lookup with an unnamed
+  report (`lib.noteRefsChanged()`), which lays the places out in the scene's order again.
+
+### A host's `read` sees the next results while a pass runs, but only in debug tests
+- **Symptom:** a `read` callback that looks at `Scene::evaluated` during `evaluateScene` (to check that it sees
+  the last results, whole) finds the new objects in some calls.
+- **Cause:** with `auditLookups` on (coredcc's test documents in debug builds), the audit runs a fresh lookup
+  after the swap, while the evaluation is still on, and calls `read` again. Those calls see the new results.
+- **Fix:** record the first call of the pass only, or turn the audit off for that test.
 
 ### An object doesn't follow its driver graph
 - **Is there a `SceneDrivers` for the Library,** and does the document's list of drivers name the graph

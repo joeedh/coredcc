@@ -88,6 +88,18 @@ void SceneEvaluator::indexPlaces(const Library &lib)
   spatial_.resize(n);
   spatialKept_.clear();
   spatialKept_.resize(n);
+  /* Stable places: none vacant, and nothing waits for the swap. */
+  dense_ = true;
+  vacant_ = 0;
+  freePlaces_.clear();
+  onFree_.clear();
+  onFree_.resize(n);
+  leftPlace_.clear();
+  leftBy_.clear();
+  leftBy_.resize(n);
+  reindexed_.clear();
+  reindex_.clear();
+  reindex_.resize(n);
   full_ = true;
 }
 
@@ -95,10 +107,13 @@ void SceneEvaluator::syncBack()
 {
   const EvaluatedStore &front = stores_[front_];
   EvaluatedStore &back = stores_[1 - front_];
-  if (backAll_ || back.objects.size() != front.objects.size()) {
+  if (backAll_) {
     back.objects = front.objects;
     counters.placesCopied += int64_t(front.objects.size());
   } else {
+    /* Places appended since are among those that differ: the pass that appended them
+     * listed them. */
+    back.objects.resize(front.objects.size());
     counters.placesCopied += int64_t(backDiff_.size());
     for (int32_t p : backDiff_) {
       back.objects[p] = front.objects[p];

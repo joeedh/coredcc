@@ -378,15 +378,20 @@ export function blockIdText(ctx: Context, blocks: readonly Ref[]): string {
 export function evaluateScene(ctx: Context) {
   check(cd.evaluateScene(ctx))
 }
-/** The last evaluation's results, one row for each place: an object that was evaluated. */
+/** The last evaluation's results, one row for each place. A place holds an object that was evaluated, or none:
+ * a vacant place, which an object left (deleted, taken away by its host, or no longer needed) and no other has
+ * taken yet. An object keeps its place while it stays; the places are in no particular order (not the scene's),
+ * and members aren't first. */
 export interface SceneResults {
-  /** How many places there are, also when only some were asked for. */
+  /** How many places there are, also when only some were asked for. Vacant places count: count `members`, or
+   * the `status` that isn't Vacant, for the objects. */
   placeCount: number
   /** 16 numbers for each. */
   matrices: number[]
   /** 6 numbers for each: the minimum, then the maximum. An empty box has a minimum above its maximum. */
   bounds: number[]
-  /** One for each place: 0 is Ok. */
+  /** One for each place: 0 is Ok, and Vacant is a place that holds no object (no member, no parent, an empty
+   * box). */
   status: EvalStatus[]
   /** 1 for hidden, 2 for unselectable. */
   flags: number[]
@@ -395,7 +400,9 @@ export interface SceneResults {
   /** 1 for a member of the scene, and 0 for a parent of one that isn't. */
   members: number[]
   /** Moves by one with each evaluation that changed something. Who has seen the one before this needs only
-   * the places in `changed`, unless `allChanged`. */
+   * the places in `changed`, unless `allChanged`. A changed place may hold another object than before, or none;
+   * places past `placeCount` of the last version are new, and are listed. `allChanged` comes only when the places
+   * were laid out again. */
   version: number
   changed: number[]
   allChanged: boolean
@@ -418,13 +425,13 @@ export function sceneResults(ctx: Context, places?: ArrayLike<number>): SceneRes
 }
 const refsOf = (list: RefList) =>
   Array.from({length: list.size()}, (_, i) => list.at(i)).map((text) => (text === '' ? undefined : new Ref(text)))
-/** The objects at these places, or at all. undefined for one that is gone. */
+/** The objects at these places, or at all. undefined for a vacant place, or one whose object is gone. */
 export function sceneObjects(ctx: Context, places?: ArrayLike<number>): (Ref | undefined)[] {
   const at = places === undefined ? [] : Array.from(places)
   return take(cd.sceneObjects(ctx, at, places === undefined), refsOf)
 }
-/** The children of an object in the last evaluation, in the scene's order; for undefined the objects
- * without a parent. */
+/** The children of an object in the last evaluation, in the order of their places (not the scene's); for
+ * undefined the objects without a parent. Vacant places are never listed. */
 export function sceneChildren(ctx: Context, object: Ref | undefined): Ref[] {
   return take(cd.sceneChildren(ctx, object?.text ?? ''), refsOf).filter((r) => r !== undefined)
 }

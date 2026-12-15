@@ -80,6 +80,8 @@ struct PlaceLists {
   litestl::util::Vector<int> next, prev;
 
   void reset(int n);
+  /** Places up to `n`, the new ones in no list. */
+  void grow(int n);
   /** `id` must be null (no list), or the one the place isn't in yet. */
   void add(const BlockId &id, int place);
   /** From the list of `id`, which it is in; nothing for a null id. */
@@ -150,13 +152,23 @@ public:
 
 private:
   enum class Pass { Same, Changed, Stale };
-  /** What patch() did: nothing (the full path may still find the lookups valid), patched
-   * them, or changed them and then found it can't (the full path must look up). */
-  enum class Patch { Full, Patched, Rebuild };
+  /** What patch() did: nothing (the full path may still find the lookups valid), or
+   * patched them. */
+  enum class Patch { Full, Patched };
   /** Writes the back store, if anything differs from the front one. `incremental`: only
    * what is dirty, below what moved, or has bounds that aren't kept. */
   Pass
   evaluateAll(const Scene &scene, const Library &lib, bool incremental, Status &foreign);
+  /** One place of evaluateAll's walk, which isn't vacant. False: Stale. */
+  bool evaluatePlace(const Library &lib,
+                     int k,
+                     int i,
+                     OverrideProvider *provider,
+                     double time,
+                     bool differs,
+                     Status &foreign,
+                     const TransformType *&lastType,
+                     ObjectEval &e);
   EvalStatus evaluateOne(const Library &lib,
                          BlockHandle h,
                          OverrideProvider *provider,
@@ -190,14 +202,44 @@ private:
   /* ---- patching the lookups of what a change named (evaluator_patch.cc) ---- */
 
   /** Reads the Library's change log since the last run, and patches the lookups of the
-   * blocks it names, if the places stay the same ones. */
+   * blocks it names: places are vacated, taken again, taken by others, or appended. */
   Patch patch(const Scene &scene, BlockHandle sceneBlock, const Library &lib);
   /** Whether a member reaches place `p`, a parent that isn't one, through parents. */
   bool reachedByMember(const Library &lib, int p) const;
+
+  /* ---- stable places (evaluator_places.cc) ---- */
+
+  /** Place i, of the block `id`, becomes vacant: out of the lists, its box released, its
+   * children without a parent. Its parent and its children go to `suspects`, places that
+   * may not be needed any more. */
+  void vacatePlace(const Library &lib,
+                   int i,
+                   const BlockId &id,
+                   litestl::util::Vector<int> &suspects);
+  /** Vacates each of `suspects` that isn't a member and that no member reaches, and then
+   * its parent the same way. */
+  void vacateUnneeded(const Library &lib, litestl::util::Vector<int> &suspects);
+  /** A place for the block of canonical id `key`: the one it left, if still vacant, else
+   * another vacant one, else a new one at the end. */
+  int takePlace(const BlockId &key);
+  /** Every array by place has `n` places. */
+  void growPlaces(int n);
+  /** Place i holds another handle (or none) at the next swap. */
+  void reindex(int i)
+  {
+    if (!reindex_[i]) {
+      reindex_[i] = 1;
+      reindexed_.append(i);
+    }
+  }
+  /** At the swap: the index gets the handles of the places that patch() changed, vacated
+   * places first. */
+  void applyIndex();
   /** SceneSettings::auditLookups: compares the lookups with a fresh lookup. Internal if
    * they differ, naming the block and what differs. Its calls aren't counted. */
   Status audit(const Scene &scene, const Library &lib);
   Status auditPlaces(const Scene &scene, const Library &lib);
+  Status auditVacant() const;
 
   /* ---- part B: what changed since the last pass (evaluator_dirty.cc) ---- */
 
@@ -240,10 +282,30 @@ private:
   void sortByDepth();
 
   litestl::util::Vector<SceneBlockType, 4> types_;
+  /** By place. A vacant place has a null handle (the evaluator plan's §5.5). */
   litestl::util::Vector<SceneMember> members_;
   litestl::util::Vector<PrefetchHint> hints_;
-  /** The first ones are the scene's members. */
+  /** How many members lookUp found: the first places, in the scene's order, while
+   * dense_. */
   int inScene_ = 0;
+  /** The places are as lookUp laid them out: no patch vacated, took or appended one, or
+   * made a member of a parent. stillValid needs it. */
+  bool dense_ = true;
+  /** Vacant places. Above max(64, places / 4), the next revalidation looks up and lays
+   * the places out again (compaction). */
+  int vacant_ = 0;
+  /** Vacant places to take, a stack; a flag per place for whether it is on it (one that
+   * was taken again since is skipped). */
+  litestl::util::Vector<int> freePlaces_;
+  litestl::util::Vector<uint8_t> onFree_;
+  /** The place each block left, by canonical id, and the id that left each place: undo
+   * takes the same place again. */
+  litestl::util::Map<BlockId, int> leftPlace_;
+  litestl::util::Vector<BlockId> leftBy_;
+  /** Places whose handle in the index changes at the next swap, and a flag per place. A
+   * pass evaluates them, and lists them as changed even if their result is the same. */
+  litestl::util::Vector<int> reindexed_;
+  litestl::util::Vector<uint8_t> reindex_;
   /** Parents before children. With batches, in the order of their depths. */
   litestl::util::Vector<int> order_;
   bool byDepth_ = false;
@@ -277,10 +339,13 @@ private:
   mutable uint64_t recordedVersion_ = 0;
   /** 1 for the members of a cycle. */
   litestl::util::Vector<uint8_t> cyclic_;
-  std::shared_ptr<const HandleIndex> index_;
+  /** The front store's; patched at the swap (applyIndex). */
+  std::shared_ptr<HandleIndex> index_;
   LookupKey key_;
   bool valid_ = false;
-  /* What markDriven last saw. */
+  /* What markDriven last saw, and the driven ids, canonical: a new place is driven if its
+   * block's id is one. */
+  litestl::util::Map<BlockId, char> drivenIds_;
   bool drivenAll_ = true;
   uint64_t drivenVersion_ = 0;
   uint64_t drivenLayout_ = ~uint64_t(0);

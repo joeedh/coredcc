@@ -452,9 +452,11 @@ if (!flat.current(def)) {
   parent on a lookup in a table of the host's) must be notified, or named, when that other block changes.
   - A type that can't say so sets `BlockTypeInfo::askOnEpoch`: its kept bounds are then asked for again at
     every move of the epoch, as before. Script object types (`defineObjectType`) have it.
-  - Lookups that change the places themselves (a member added or removed, a deleted object, a parent that
-    isn't a member coming or going) still look every object up again, and so does a rescan of the scene's
-    member cells (16 or more linked at once, `setValue` of a pointer of the scene).
+  - Places are stable (the evaluator plan's S3): an object that leaves (deleted, unlinked, taken away by its
+    host, a parent that no member needs any more) leaves its place vacant, and one that comes takes its old
+    place back, a vacant one, or a new one at the end. None of these looks every object up again. A rescan of
+    the scene's member cells (16 or more linked at once, `setValue` of a pointer of the scene) still does, and so
+    do more than max(64, places / 4) vacant places, which lays the places out again (`Changes::all`).
   - `SceneSettings::patchLookups = false` looks every object up after each epoch move, as before: a reference
     for differential tests.
   - `SceneSettings::auditLookups = true` checks each patched evaluation against a fresh lookup, and fails it
@@ -498,6 +500,13 @@ if (!flat.current(def)) {
   - the selection is the mirror's. Listen to `selectedObjects` and `activeObject` of the scene, and set them with
     `setSelection` and `writeRef(scene, activeCell(), id)` when the host's change.
 - **For drawing:** `Scene::results()`, with `lastChanges` for what is different. Scripts have `sceneResults`.
+  - Results are by place, and a place keeps its object while the object stays, so a renderer can keep per-place
+    state. A place listed in `lastChanges().places` may hold another object than before, or none: compare the
+    handle in `evaluatedObjects()`, and drop what was kept for the old one.
+  - A vacant place has a null handle and `EvalStatus::Vacant`: skip it. Places past the last count are new, and
+    are listed. `Changes::all` comes only when the places were laid out again.
+  - The places aren't in the scene's order and members aren't first; nor are `children()` and the BVH's region
+    queries. Compare them as sets, or sort.
 
 ## Graphs that drive objects
 - `registerDriveTypes(rt)`, after the scene's and the graph's types and commands. Then one `SceneDrivers` per

@@ -77,15 +77,17 @@ void testPrepare()
   must(evaluateScene(*d.ctx));
   test_assert(p.asked == 3);
 
-  /* Other lookups with the same set: a new member that the set names is asked. */
+  /* Other places with the same set: an object that comes back, which the set names, is
+   * driven again, from the set as `prepare` gave it last (its version didn't move). */
   p.all = false;
   p.version = 3;
   must(evaluateScene(*d.ctx));
-  const BlockHandle n = d.object("n", 7);
-  p.target = d.idOf(n);
+  must(d.lib->markDeleted(a));
+  must(evaluateScene(*d.ctx));
+  must(d.lib->restoreFromHistory(a));
   p.asked = 0;
-  must(evaluateScene(*d.ctx)); /* the version didn't move, the lookups did */
-  test_assert(p.asked == 1 && d.sc().evaluated(n, e) && xOf(e) == 5.0);
+  must(evaluateScene(*d.ctx));
+  test_assert(p.asked == 1 && d.sc().evaluated(a, e) && xOf(e) == 5.0);
   clearOverrideProvider(*d.lib, p);
 }
 

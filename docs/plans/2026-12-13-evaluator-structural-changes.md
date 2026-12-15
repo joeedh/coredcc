@@ -874,3 +874,205 @@ needed-parent vacating; S4 and S5 are optional for correctness.
   - The audit should then also compare vacant places.
   - The cycle-flag scan and `sortByParent` are the O(n) left in a patch (S5).
   - Hosts can run their tests with `auditLookups` on now (§7).
+
+### S3 (2026-12-14): stable places
+
+- **Built:**
+  - **Vacant places** (§5.5, OQ3): `EvalStatus::Vacant` (6), `ObjectEval::vacant()`, a null handle in the index.
+    The bindings (`Vacant`, `VACANT`) and `sceneResults` carry it.
+  - `scene/evaluator_places.cc`:
+    - `vacatePlace`: unparents the place's children (found through `parentUsers_` under its key), leaves the
+      users lists, its box and `placeOf_`, remembers the place for its block (`leftPlace_`, `leftBy_`), and
+      pushes it on the free stack.
+    - `vacateUnneeded`: a worklist of suspects (old parents, unparented children, places that stopped being
+      members). A suspect that isn't a member and that no member reaches through `parentUsers_` is vacated; a
+      cycle of non-members is found unreached and vacated whole.
+    - `takePlace`: the block's last place if still vacant, else a free vacant place, else a new place at the end
+      (`growPlaces` grows every per-place array and both users lists).
+    - `applyIndex`: the index is patched at the swap, all vacates before all puts.
+  - `scene/evaluator_patch.cc`: `patch()` now returns `Full` or `Patched`; `Rebuild` is gone. A block that is
+    gone vacates its place; a member with no place, or a parent a place now needs, is added and looked up; a
+    block whose membership alone changed flips its member flag. Everything is computed and re-checked before
+    anything is applied, as in S2.
+  - `HandleIndex`: `grow`, `vacate` (clears `places_[h.index]` only if it still names the place) and `put`;
+    `find` of a null handle is -1.
+  - `evaluateAll`:
+    - a place whose handle changes at the swap (`reindex_`) is always evaluated and always differs, so the
+      pass ends Changed and the swap applies the index;
+    - a vacant place gets `ObjectEval::vacant()` when it was just vacated, and is skipped otherwise;
+    - `was(i)` asserts in bounds (debug); an appended place is never read from the front.
+  - `syncBack` resizes the back store to the front's size and copies only `backDiff_`. The full copy is only
+    after a pass that laid the places out again (`backAll_`).
+  - Walks skip vacant places: `children()`, `recorded()`, `evaluateLevel`, the BVH's region and ray queries.
+  - The full path calls `lookUp` whenever the layout isn't dense (a place was vacated, taken or appended, or a
+    member flag flipped), since `stillValid` assumes the dense layout. That is also compaction.
+  - `markDriven` keeps the driven ids (`drivenIds_`), so a place taken later is driven if its block is.
+  - The audit (`auditVacant`) checks the index place by place, every vacant place (no member flag, parent,
+    data, box, users-list link or kept Spatial; a Vacant result), that no place has a vacant parent, and the
+    vacancy count.
+- **Tests:**
+  - `tests/scene/test_scene_places.cc` (new): §7's differential edits on a `Pair` (one document patched with the
+    audit, one with `patchLookups` off), compared by handle. Each step asserts that every place whose handle or
+    result differs is in `changes.places` (or `all`), that every vacant place's result is Vacant, that the roots
+    have no null handle, that the BVH has no box at a vacant place, and that `objectsNear` equals a brute force
+    as a set. The edits:
+    - object delete, undo, redo; `core.block.delete` of a parent with children and of a shared mesh, each
+      undone; `keepChildrenWorld=false`, undone; two deleted at once; a time change with vacant places;
+    - unlink, unlink of a leaf, re-link; a raw `markDeleted`; a new object taking the vacant place (asserted);
+      an append; a time change after the append, and in the same step; host destroy and restore of an object
+      with children;
+    - reparent onto a loose object, whose parent is loose too; reparent away; a loose parent deleted and
+      undone; a cycle of loose objects left by its member; the cycle's block linked and unlinked; a member
+      parent unlinked, kept until its child goes;
+    - a placeholder parent and data filled by `createWithId`, `unadopt` and `readopt`;
+    - A evicted and B made with A's handle index in one patch, with a bitwise equal result (asserts
+      `B.index == A.index` and B at A's place);
+    - a foreign `read` during the pass: the deleted object is still found with its old result, the new ones
+      aren't;
+    - two vacancies, then a raw `restoreFromHistory` of the first: it takes its own place back;
+    - a driven object deleted, its place taken by another, and restored elsewhere: still driven;
+    - compaction: 80 objects, 65 deletes patched, the 66th goes full with `changes.all` and 14 places.
+    - `testPartialRefit`: 300 objects with bounds, one deleted: a partial refit, and the tree has no box at
+      the vacant place.
+  - `test_scene_incremental.cc`: the S2 steps that went full because they changed the places now patch (host
+    destroy and restore, non-member parents coming and going, a non-member cycle left by its member, a member
+    removed). `sameByHandle` counts objects, not places.
+  - §4.3's dense-layout tests:
+    - `test_scene_cache.cc` `testKeeps`: an unlink and re-link keeps the place; after everything is unlinked the
+      places are vacant and `children(null)` is empty;
+    - `test_scene_eval.cc` `testRandom`: a place listed with another handle or none; the objects compared as a
+      set; `all` is rare now (`every > 5`);
+    - `test_scene_bulk.cc` `testHierarchy`: vacant places skipped;
+    - `test_scene_bvh.cc`: reordering refits instead of building; a vacated place refits;
+    - `test_scene_pick.cc`: the place order decides between twins, and a full lookup (an unnamed report) lays
+      the places out in the scene's order again;
+    - `test_scene_prepare.cc`: a deleted and restored member that the provider's set names is driven again (the
+      old step relied on a new member's lookup);
+    - `tests/wasm/object.test.ts`: host destroy counts member places, and reads `EvalStatus.Vacant` (OQ3).
+- **The owner's decisions, followed:** OQ4, `objectsInRegion` stays in place order and tests compare sets. OQ5,
+  the thresholds as listed (entries, candidates and looks at most max(64, n/8); compaction above max(64, n/4)
+  vacancies). OQ6, an append builds the BVH. OQ8, `Scene::objects` isn't patched. OQ12, `children()` and
+  `recorded()` keep their lazy O(n) rebuilds. OQ2, OQ3 and OQ13 were settled before.
+- **Counters per step** (the growth test's, at 400 / 6400; exact, audit on):
+
+  | Step | Full lookups | Patches | `memberFor` | Evaluated | Visited | `objects()` | Copied | BVH |
+  |---|---|---|---|---|---|---|---|---|
+  | Delete, evaluated | 0 / 0 | 1 | 1 / 1 | 1 / 1 | 400 / 6400 | 0 / 0 | 2 / 2 | partial refit |
+  | then one notified | 0 / 0 | 0 | 0 / 0 | 3 / 3 | 400 / 6400 | 0 / 0 | 2 / 2 | partial refit |
+  | Undo of a delete | 0 / 0 | 1 | 2 / 2 | 2 / 2 | 400 / 6400 | 0 / 0 | 2 / 2 | partial refit |
+  | Add one | 0 / 0 | 1 | 1 / 1 | 1 / 1 | 402 / 6402 | 0 / 0 | 1 / 1 | build |
+  | Reparent, evaluated | 0 / 0 | 1 | 1 / 1 | 1 / 1 | 400 / 6400 | 0 / 0 | 1 / 1 | partial refit |
+  | Selection click | 0 / 0 | 1 | 0 / 0 | 0 / 0 | 400 / 6400 | 0 / 0 | 0 / 0 | none |
+  | One object notified | 0 / 0 | 0 | 0 / 0 | 3 / 3 | 400 / 6400 | 0 / 0 | 3 / 3 | partial refit |
+
+  - The delete looks up the deleted object's child, which the command moved under the deleted object's
+    parent; the deleted place is vacated, not evaluated. S2's delete was 398 / 6398 of each, a full lookup and
+    a BVH build.
+  - The undo looks up the restored object and its child again.
+  - The step after the delete copies back the two places the delete changed: S0's note that the next
+    incremental step after a delete copied every place no longer holds.
+  - The test asserts no full lookup, no BVH build (but the add's), and equal `memberFor` calls, evaluations
+    and copies at both sizes for the delete, the step after it, the undo and the add.
+- **Bench** (ms per step at 400 / 1600 / 6400; medians of 4 runs, the base build `effa5d2` and S3 in turns;
+  clang RelWithDebInfo; the machine had other work on it):
+
+  | Step | Before (`effa5d2`) | S3 |
+  |---|---|---|
+  | Delete, budget of one | 0.0868 / 0.3125 / 1.4405 | 0.0246 / 0.0294 / 0.0837 |
+  | of which the command | 0.0174 / 0.0199 / 0.0375 | 0.0198 / 0.0160 / 0.0260 |
+  | Undo of a delete | 0.0983 / 0.3140 / 1.3971 | 0.0049 / 0.0112 / 0.0415 |
+  | Reparent one | 0.0134 / 0.0195 / 0.0575 | 0.0173 / 0.0205 / 0.0624 |
+  | Set one object's data | 0.0105 / 0.0251 / 0.1064 | 0.0098 / 0.0251 / 0.1074 |
+  | Selection click | 0.0100 / 0.0115 / 0.0318 | 0.0092 / 0.0126 / 0.0370 |
+  | Add one | 0.1066 / 0.3388 / 1.4999 | 0.0244 / 0.0402 / 0.1600 |
+  | One notified (the incremental walk) | 0.0022 / 0.0067 / 0.0253 | 0.0021 / 0.0069 / 0.0284 |
+  | One notified, shared data | 0.0044 / 0.0076 / 0.0290 | 0.0044 / 0.0086 / 0.0301 |
+  | Delete, shared data | 0.1265 / 0.4779 / 2.2752 | 0.0273 / 0.0360 / 0.0739 |
+
+  - **§11's target is met.** The evaluator's share of an evaluated delete at 6400 is 0.084 - 0.026 = 0.058 ms
+    (at most 0.1 ms; S0 measured 1.36), and about 2× the same run's incremental walk (at most 4×).
+  - The delete's counters in the bench: no full lookup, 1 `memberFor` call, 1 evaluation, a partial refit, no
+    `objects()` rebuild, at 400 and 6400 alike. Undo: 2 and 2, and it copies 2 places back. Add: 1 and 1, and a
+    BVH build, which is most of its 0.16 ms at 6400 (OQ6).
+  - What is left grows with n: the walk of every place, the O(n) `sortByParent` and cycle-flag scan after a
+    patch that moved places, and the BVH build of an add. S5 and S4 own those.
+  - Reparent, set data, the click and the notified steps didn't change beyond the noise of a busy machine.
+
+- **Where building departed from the design:**
+  - **No `EvaluatedStore::layout` field.** The shared index's pointer already is the layout version: `lookUp`
+    makes a new index, a patch changes the one it has at the swap. `others`, `changes.all`, `backAll_` and the
+    BVH's refit-or-build keep comparing pointers.
+  - **`Rebuild` is gone,** and so is S2's rule that a member delta naming a place goes full. A membership change
+    of a block that keeps its place flips its member flag (`flips`), and may vacate it if no member needs it.
+  - **`vacatePlace` also unparents the place's children** and suspects them. The patch already re-resolves the
+    children of a gone block (`reparented`), and a vacated non-member has no member below it, so this is a
+    safety net: its mutation escapes (below).
+  - **A limit on looks:** the parents a patch adds (a new member's chain) count against max(64, n/8) too; past
+    it the patch goes full.
+  - **The full path always looks up when the layout isn't dense** (any vacate, take, append or flip since the
+    last lookup), instead of asking `stillValid`. That is what lays the places out in the scene's order again
+    after compaction, and keeps `stillValid`'s dense assumptions (`inScene_`) out of reach.
+  - **A patch goes full if the change log moved while it ran.** A `read` can create or restore a block, whose
+    place the patch would otherwise miss; S2's re-check only caught deletions. The audit is skipped for a run
+    during which the log moved, since the Library it would compare with isn't the one the run read.
+  - **`syncBack` resizes and copies `backDiff_`;** the old full copy on a size change is gone. Appended places
+    are always in `backDiff_` (they are listed), so they are copied.
+  - **`drivenIds_`:** `markDriven` keeps the driven set by canonical id, so a place taken later gets its flag.
+    §5.5 didn't say how a new place learns it is driven.
+  - **The prepare test changed its premise:** "a new member that the set names is asked" relied on a new member
+    being found by a full lookup with the provider's set version unchanged. It now deletes and restores a
+    member; the restored place is driven through `drivenIds_`.
+  - **One S2 step still goes full:** "and one more" after `addMany` of 19. The change log's run of member deltas
+    continues across evaluations and coalesces into a rescan, so the scene rebuilds its member counts.
+- **Mutation checks**, each applied alone and built in clang debug, where the audit is on (`Doc`):
+
+  | Mutation | Caught by |
+  |---|---|
+  | With two or more vacancies, undo doesn't retake its old place (`takePlace` ignores `leftPlace_`) | `test_scene_places` (`placeOf(o[2]) == at2`; `testOwnPlace` asserts it with two vacancies) |
+  | No `parentUsers_` in `reachedByMember` | all scene tests with deletes or unlinks (audit: "23 places hold objects, and a fresh lookup finds 24") |
+  | No `parentUsers_` in `vacatePlace` (children not unparented) | escapes; see below |
+  | The index patched before the pass (`applyIndex` at the end of `patch`) | every scene test (audit: "a vacant place's result isn't Vacant"; the bounds assert `i < oldN`) |
+  | `vacate` clears B's slot (no "still names this place" check) | escapes; see below |
+  | Vacant result not written | every scene test (audit; the assert "places a pass left unchanged") |
+  | Same pass allowed with a pending index change (`placed` not differing) | `test_scene_places`, `test_scene_bvh` (the assert "places a pass left unchanged") |
+  | `old.objects[i]` read for an append (`was(i)` before `placed`) | every scene test (the bounds assert `i < oldN`) |
+  | Back store not resized | `test_scene_places`, `test_scene_incremental`, `test_scene_eval`, `test_scene_bulk` |
+  | A vacant place not skipped when dirty | `test_scene_places`, `test_scene_incremental`, `test_scene_growth`, `test_scene_bvh` |
+  | No BVH vacate (a partial refit leaves the vacated box) | `test_scene_places`, `testPartialRefit` (added) |
+  | Cycle not vacated (a cycle counts as reached) | `test_scene_places`, `test_scene_incremental` (audit: "14 places hold objects, and a fresh lookup finds 12") |
+  | Vacancies not counted | every scene test (audit: "vacant_ isn't the number of vacant places") |
+
+  - **`vacatePlace` without its children loop escapes.** A gone block's children are found by the patch's
+    `reparented` step (their parent id no longer resolves to the place) and get parent -1 there. A non-member
+    vacated as unneeded has no member below it, and its parent chain is suspected upwards, so its non-member
+    children were vacated already or are on its cycle. The loop stays as a safety net; the audit's "a vacant
+    parent" would catch a child it missed.
+  - **"`vacate` clears B's slot" escapes.** `applyIndex` applies every vacate before any put, so within one swap a
+    vacate never finds a put of the same handle index; and the free stack gives a new block the place vacated
+    last, which in the reuse case is A's own. The check guards against a reordering of `applyIndex`.
+  - **The first form of "`old.objects[i]` read for an append" escaped:** dropping `!placed` from the incremental
+    skip changes nothing, since an appended place is also dirty. Reading `was(i)` before `placed` in the
+    differing test is what reads past the end, and the bounds assert catches it everywhere.
+  - **"No BVH vacate" escaped the first run:** the test scenes were so small that every change refit the whole
+    tree. `testPartialRefit` (300 objects with bounds, one delete) catches it.
+- **Gates:**
+  - pre-commit: 272;
+  - native-msvc-debug: 271;
+  - wasm-st-debug: 267 (it builds the benchmarks);
+  - the full clang debug suite (274), with the audit on, also passed.
+  - Each count is S2's plus one, for `test_scene_places`.
+- **For later stages:**
+  - S5 removes what still grows with n in a patched step: the walk of every place, `sortByParent` and the
+    cycle-flag scan. S4 would remove an add's BVH build.
+  - The compaction threshold (max(64, n/4)) was not tuned: a delete at 6400 now costs about 0.08 ms, and a
+    compaction is a full lookup (about 1.4 ms), once per 1600 deletes.
+  - **forgedcc's readers** (read, not changed):
+    - `render/extract/extract.cc` and `lights.cc` skip `!e.member`, so they skip vacant places; `lights.cc`
+      reads the name of `evaluatedObjects()[i]` only after that check.
+    - `renderkit/src/blocks.cc` and `extract/camera.cc` compare each handle with a live object's: a null handle
+      never matches.
+    - `tests/render/test_extract.cc:154` and `:226` take `evaluatedObjects()[0]` as a given object, and
+      `:400-415` runs a command for every place's handle, which is null at a vacant place. They hold while
+      those tests delete nothing before them; they should find objects by name and skip null handles.
+    - Any per-place cache a renderer keeps must compare the handle at a listed place, since a place may hold
+      another object (OQ13).
