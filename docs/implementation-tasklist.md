@@ -40,7 +40,7 @@ States: `todo`, `planning`, `planned` (written and pressure-tested, waiting on t
 | 16 | [Block snapshot undo](plans/2026-12-02-block-snapshot-undo.md) | S1–S4 | — | Done: S1 (`16e1958`, 2026-12-03), S2 to S4 (`34e9cfe` to `daf8c16`, 2026-12-16). The plan's §12 has S2 to S4 as built | — |
 | 17 | [Relations index](plans/2026-12-08-relations-index.md) | S0–S5 | — | draft 2 after one pressure test; OQ1 and OQ11 settled (2026-12-08). S0 done (`1b086bd`, 2026-12-08; the plan's §10 has the numbers). S1 done (`3e7890f`, 2026-12-09; §10). S2a done (`8f311aa`, 2026-12-09; §10). S2b done (`523e2a9`, 2026-12-10; §10; breaks Scene membership calls for hosts). S3 done (`943255b`, 2026-12-11; §10). The sticky-error fix done (`e740ba8`, 2026-12-11; §10). S4 done (`26b36ef`, 2026-12-13; §10). S5 done (`95f836b`, 2026-12-13; §10). Complete: one delete costs the same at 400 and 6400 objects; follow-ups in §10 (C13) | — |
 | 18 | [Evaluator: structural changes without a full lookup](plans/2026-12-13-evaluator-structural-changes.md) | S0–S6 (S4 optional) | 17 | v3 after two pressure tests; OQ1-OQ3, OQ13-OQ15 settled (2026-12-13). S0 done (`a71e164`, 2026-12-13; counters and bench cases; the plan's §11 has the numbers and the time targets). S1 done (`ed86dbb`, 2026-12-14; the change log, 1024 entries by the owner's choice; §11). S2 done (`f89289b`, 2026-12-14; lookups patched for named changes: a click 0.86 to 0.032 ms and a reparent 1.85 to 0.057 ms at 6400; a debug audit against full lookups; §11). S3 done (`fdd16c8`, 2026-12-15; stable places: deletes, undo and adds patch, an evaluated delete 1.44 to 0.084 ms at 6400; §11). S4 skipped by the owner (2026-12-15). S5 done (`eb443be`, 2026-12-16; child lists, depths and a dirty-driven walk: a patched delete, undo, reparent or click no longer grows with the scene; §11). S6 done (`42e8fae`, 2026-12-16; timed growth cases for an evaluated delete and reparent, docs, the bench beside S0). **The plan is finished** | — |
-| 19 | [Attachments on the datapath, and unit families for light](plans/2026-12-16-attachments-on-the-datapath.md) | A1–A3, U1, U2 | — | plan (2026-12-16), written by an Opus agent, pressure-tested once and revised (its "Pressure test": two breaks, in the undo of a write grouped with an attach or detach and in a unit's name). The owner answered its six open questions as recommended (2026-12-16). A1 to A3, U1 and U2 built (2026-12-16, branch `attachments-datapath`) | — |
+| 19 | [Attachments on the datapath, and unit families for light](plans/2026-12-16-attachments-on-the-datapath.md) | A1–A3, U1, U2 | — | plan (2026-12-16), written by an Opus agent, pressure-tested once and revised (its "Pressure test": two breaks, in the undo of a write grouped with an attach or detach and in a unit's name). The owner answered its six open questions as recommended (2026-12-16). A1 to A3, U1 and U2 are built and on master (2026-12-16; the plan's results sections) | — |
 
 ## Schedule of plans 13 to 16
 Scheduled 2026-12-02 by the session that owns Track A, at the owner's request through the session that wrote
@@ -244,7 +244,7 @@ then.
 
 - **`attachments` on the datapath of `coredcc.Object`, `coredcc.Scene` and `coredcc.ObjectData`**
   (`addAttachments`). forgedcc's C3 plan asked on 2026-12-03 (its §9); it doesn't block C3.
-  **Planned:** row 19, [its plan](plans/2026-12-16-attachments-on-the-datapath.md).
+  **Done** (2026-12-16): row 19, [its plan](plans/2026-12-16-attachments-on-the-datapath.md), stages A1 to A3.
   - Without it `objects["Cube"].attachments["render.MaterialSlot"].material` isn't a path, so a material is
     assigned only through forgedcc's command, and an editor can't show the slot.
   - On `coredcc.ObjectData` every data type gets it, UberTopo's complex included.
@@ -252,7 +252,8 @@ then.
     owner, so both addresses behave alike; that plan's B1 has to test it.
 - **Unit families for light:** illuminance (lux), luminous intensity (candela), luminance (nits) and exposure
   (EV), so that a property sheet shows and converts them as it does lengths. From the same plan; `props/units.h`
-  is where they would go. **Planned:** row 19, the same plan.
+  is where they would go. **Done** (2026-12-16): row 19, the same plan's stages U1 and U2. EV is a
+  label that converts to nothing.
 
 - **`core.object.lookAt`.** forgedcc's kit has `render.lookAt`, one `core.object.applyDelta` sub-command
   from the object's evaluated frame. Every host's cameras and lights want it, so it may belong in coredcc

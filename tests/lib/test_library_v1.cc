@@ -4,8 +4,8 @@
  *
  * The test loads it, checks every block, saves it again and checks that the result is
  * the fixture but for its version number (2), its checksum and one scene setting that
- * builds since U1 write (withIlluminanceUnit), and that loading it gives the same blocks. The fixture is compiled in (tests/CMakeLists.txt), so the WASM presets read
- * it too.
+ * builds since U1 write (withIlluminanceUnit), and that loading it gives the same blocks.
+ * The fixture is compiled in (tests/CMakeLists.txt), so the WASM presets read it too.
  *
  * The generator that made it (makeFixture) still runs, as a test: what it makes now is
  * version 2, with the same blocks. See tests/fixtures/README.md. */
