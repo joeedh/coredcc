@@ -1,7 +1,8 @@
 # Tests on a shared library
 
-Status: pressure-tested (2026-12-16), which changed step 1 a good deal; see "Pressure test". Step 1 is being
-tried in a worktree. Nothing here is on master but this plan.
+Status: steps 1 and 2 were tried in the worktree `../coredcc-shared-test-lib` (branch `shared-test-lib`,
+2026-12-16); see "Results". Step 1 works. Step 2 reached 7.9%, and its evidence did not hold up in review.
+Nothing is on master but this plan; the owner decides what merges.
 
 ## Why
 - Build folders are too big. forgedcc's `build/native-clang` reached 25 GB, 11.3 GB of it Debug PDBs
@@ -178,4 +179,98 @@ It built throwaway projects outside the repository: export-all on a small projec
   timing; WASM; a host's configure; sanitizer builds.
 
 ## Results
-- None yet.
+Built by a Sonnet agent in `../coredcc-shared-test-lib`, branch `shared-test-lib` (five commits on `594f044`),
+with litestl changes on the local branch `coredcc/shared-test-lib` of that worktree's `extern/litestl` (two
+commits on `20b5e1d`, patch in `build/litestl-shared.patch`). Nothing is pushed or merged. The planner read the
+whole diff and the logs; what the planner checked itself is marked.
+
+### Step 1: works
+- **Shape:** `COREDCC_TEST_SHARED`, on by default only for coredcc's own native Windows build. `coredcc_library`
+  compiles `<name>_objects` once; the static library and `coredcc_shared.dll` both take them. litestl's sources
+  are compiled a second time for the DLL. Tests link the DLL alone, and configure fails when a shared test also
+  links a static coredcc or litestl library.
+- **Static tests:** `test_scene_custom_hostile` and `test_bind_napi_scan`. `coredcc_bind_napi` stays out of the
+  DLL.
+- **Gates, all passed, none failed:**
+  - On `6d254ad` (step 1): pre-commit (273 tests), `native-clang-debug` (275), `native-msvc-debug` and
+    `native-msvc-release` (272 each), `wasm-st-debug` (268), `wasm-mt-debug` (266).
+  - With the option off: pre-commit (273) and `native-clang-debug` (275).
+  - On the final tree (after step 2): pre-commit (251) and `native-clang-debug` (253) only.
+  - Not run: the napi and testapp tests outside those presets, and the whole `ci` gate in one go.
+
+**Exports** (limit 65,535; the plan's "close" is 45,000). The clang figures are the planner's own count of
+`exports.def`.
+
+| Build | Exports | Of the limit |
+|---|---|---|
+| clang RelWithDebInfo | 12,002 | 18% |
+| clang Debug | 39,514 | 60% |
+| MSVC Debug | 41,553 | 63% |
+| MSVC RelWithDebInfo | 43,281 | 66% |
+
+- A list of only what the tests import has 1,675 symbols in every build (the builder's figure, not checked).
+  That is the cheap way out if the count nears the limit: no test has to change.
+
+**Sizes** (GB, the 255 tests' executables plus PDBs, clang, static and shared both built in the worktree):
+
+| Build | Static | Shared | Change |
+|---|---|---|---|
+| RelWithDebInfo | 7.11 | 1.63 | -77% |
+| Debug | 7.49 | 1.76 | -76% |
+
+- MSVC shared: Debug 2.11, RelWithDebInfo 2.28. MSVC static was not built.
+- Median test, RelWithDebInfo: PDB 28.2 MB to 6.3 MB, executable 3.6 MB to 0.76 MB.
+- The DLL is 10 MB with a 62 MB PDB (RelWithDebInfo). Objects and static libraries are unchanged (about 1.4 GB).
+- Per-test table: `build/per-test-sizes.csv` in the worktree.
+
+**Time:**
+- After an edit to `base/status.cc`: 256 executables relink either way; 9.7 s shared, 16.3 s static.
+- Clean build: 418 s shared against 174 s static (RelWithDebInfo), but the shared run came first and filled the
+  cache, so this is not a comparison. litestl being compiled twice is a real cost of unknown size.
+- ctest times were too noisy to compare.
+
+**Source changes it needed:**
+- litestl: `util::typeKey<T>()` (one address per type name, kept in `util.cc`), used by `typeKeyOf<T>()`; the
+  task pool and its two thread-local flags behind functions in `task.cc`; `path.h` functions made `inline`. A
+  second commit does the same for `attr` (`class_tag`, `static_tag`, `next_version`), for UberTopo; coredcc has
+  no test of it.
+- coredcc: `extTag<T>()` is `typeKey<T>()`; interface descriptors live in one cell per type per process
+  (`detail::descriptorCell`), and the registry compares descriptors by type key; the `Runtime::ext` recursion
+  check compares names by content.
+- These changes are in the static build too, and hosts need the litestl that has them.
+
+**Inventory of statics that are one per module** (data symbols defined in both the DLL's objects and the
+tests'):
+- Fixed: the ones above.
+- Left, equal in every module: `typeKey<T>()`'s cached pointers, the descriptor-cell caches, constant tables.
+- Not fixed: `litestl/math/matrix_bindings.h:18` caches an `Enum *` per module (matters only if something
+  compares it by pointer).
+- New weakness: two different types with one name in unnamed namespaces now share a key. The planner checked
+  the nine extension types in `source/`: their names differ.
+
+**Not checked before a merge:**
+- The benchmarks. `typeKeyOf<T>()` and `Runtime::ext<T>()` went from a constant address to a guarded static.
+- A fair clean-build time.
+- UberTopo's tests on the `attr` commit.
+- Hosts against the litestl changes (`task::detail::pool` and `TypeKeyHolder` are gone).
+
+### Step 2: 7.9%, and the evidence did not hold up
+- **Done:** 22 tests removed in their own commit (`02bd318`), 289 MB of 3,645 MB. A test went when every library
+  line it reaches is reached by a kept test (clang coverage, one run per test). 38 tests were never candidates.
+- **Short of 20%:** 30 more tests would reach it and leave 132 of 66,602 library lines reached by no test. The
+  builder stopped, as the plan says.
+- **Review (planner):** line coverage is not enough to call these tests redundant.
+  - Of six removed tests read, four assert what coverage can't see: `test_graph_growth` (time grows no faster
+    than a bound), `test_scene_scale` (results against matrices made in the test), `test_graph_flat_key_bytes`
+    (keys that must differ), `test_command_evaluating` (every call is Busy during evaluation).
+  - 16 of the 22 are named in plans or documents as the test of a fix or a stage. `test_relations_sticky` is
+    the test of a bug in `docs/debugging.md`; `test_graph_scene` is named in `docs/embedding.md` and
+    `docs/modules.md`.
+- **So:** `02bd318` should not merge as it is. Table: `build/step2-candidates.md` in the worktree.
+
+### Recommendation (to the owner, 2026-12-16)
+- **Step 3: no.** Step 1 works without it, and the count is at most 66% of the limit. Keep the tests-only export
+  list as the fallback, and fail the build when the count passes a bar well under the limit.
+- **Step 2:** do not finish it by line coverage. Either choose tests by what they assert (a reviewer reads each
+  candidate beside the tests that cover the same lines), or reach the size by putting a module's small tests in
+  one executable, which removes no assertion.
