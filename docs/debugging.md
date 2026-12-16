@@ -1185,3 +1185,20 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
 - **Tests of the tools:** `node --test tools/cache.test.mjs`.
+
+### Build: a test that links the shared library fails, or passes on its own copy of a static
+- **Symptom:** a native test stops with "two extension types share a kExtName", an assertion "two C++ interfaces
+  with one name", `lld-link: undefined symbol` on a variable, or a duplicate symbol while linking
+  `coredcc_shared.dll`; or a test passes and yet exercises a copy of a static that only it has.
+- **Cause:** with `COREDCC_TEST_SHARED` the library is a DLL, and on Windows a function-local static, an inline
+  variable or a thread-local reached from a header has one copy in the DLL and one in each executable. A
+  variable of the DLL can't be imported by a test either.
+- **Fix:** make it one per process (docs/building.md, "Tests on a shared library"). The task pool, the type key
+  and the descriptor cell are examples.
+- **How to spot it next time:** `llvm-nm -g --defined-only` over the test's objects and the DLL's objects
+  (`build/<preset>/CMakeFiles/coredcc_shared.dir/<config>/exports.def.objs` lists them); a data symbol in both is
+  one per module. Leave out string literals, RTTI, vftables and float constants. What is left should be constant
+  tables and caches whose values are equal in every module.
+- **Also:** after changing which objects the DLL takes, if the link fails on a symbol of a library that is no
+  longer in it, delete `exports.def` and `exports.def.objs` under `CMakeFiles/coredcc_shared.dir/<config>/` and
+  configure again. The export list is made from the object list at configure time.

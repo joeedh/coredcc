@@ -41,6 +41,24 @@ Only Windows is built and tested so far.
 - WASM tests run in node.
 - `wasm-mt` needs COOP and COEP headers in a browser. `wasm-st` doesn't.
 
+## Tests on a shared library
+Design and measurements: [plans/2026-12-16-tests-on-a-shared-library.md](plans/2026-12-16-tests-on-a-shared-library.md).
+- **Option `COREDCC_TEST_SHARED`:** on by default in coredcc's own native Windows build (CMake 3.27 or later), off
+  for a host and under Emscripten. With it off the tests link the static libraries, as a host does.
+- **What it does:** `coredcc_library` compiles its sources once, into the object library `<name>_objects`; the
+  static library `<name>` and the DLL `coredcc_shared` both take those objects. litestl's sources are compiled
+  again into the DLL with litestl's own flags. The DLL exports every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`).
+- **The tests** (`coredcc_test`) link the DLL, which `tests/<config>/` holds beside them, and take only the
+  include directories and definitions of their `DEPS`. Configure fails if one of them also links a static coredcc
+  or litestl library. `STATIC` keeps a test on the static libraries (`test_scene_custom_hostile` replaces
+  `operator new`; `test_bind_napi_scan`). Benchmarks, tools, the N-API addons and `tests/host` stay static.
+- **A static in a header** (a function-local static, an inline variable, a thread-local) is one per DLL or
+  executable on Windows. Make it one per process: litestl's `util::typeKey<T>()` for a key by type,
+  `coredcc::detail::descriptorCell` for an interface's descriptor, a function defined in a `.cc` for the rest.
+  To find them: list the data symbols (`llvm-nm -g --defined-only`, leaving out string literals, RTTI,
+  vftables, float constants) of the test objects and of the DLL's objects, and look at what is in both.
+- **Crash offsets** in a test's report are into `coredcc_shared.dll` when the address is in the library.
+
 ## N-API addons
 The native presets also build coredcc as Node addons (`COREDCC_NAPI`, on by default in coredcc's own build).
 Design: [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md).
