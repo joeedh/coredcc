@@ -958,10 +958,10 @@ vocabulary. That is the honest size of "agents build models".
    its C3 plan (forgedcc `docs/plans/2026-12-03-c3-neutral-blocks.md`) and told this session. This was open
    decision 1.
 10. **The procedural graph evaluator lives in UberTopo** (§4, §7 step 5). The owner decided this on 2026-12-16,
-    after forgedcc's boundary report (forgedcc `docs/research/2026-12-16-repository-boundaries.md`, branch
-    `boundary-review`), and confirmed it to this session. coredcc's evaluator stays what it is, for the small
-    graphs that drive a scene. Still only recommended by that report: that people edit procedural graphs as
-    coredcc `GraphDef`s of a compiled kind.
+    after forgedcc's boundary report (forgedcc `docs/research/2026-12-16-repository-boundaries.md`), and
+    confirmed it to this session. coredcc's evaluator stays what it is, for the small graphs that drive a
+    scene. Still only recommended by that report: that people edit procedural graphs as coredcc `GraphDef`s
+    of a compiled kind.
 
 ### Open
 Each has a recommendation, and the strategy above assumes it. The numbers stay as they were, so that
