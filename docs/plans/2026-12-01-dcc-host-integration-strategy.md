@@ -161,7 +161,7 @@ From its documentation and issue tracker, not tested here.
 | Render tessellation of a complex | UberTopo | to build (§7) |
 | Procedural authoring | UberTopo, on coredcc's graph | research only |
 | Renderer on webgpu.h, PBR, the page's player | forgedcc | to build (§8) |
-| Shading networks: node types, compiler | forgedcc | to build (§8) |
+| Shading networks: node types, compiler | forgedcc | built without images (C4, 2026-12-14); images and UVs are C4b, to build |
 | Project file: the library, large data, host sections | forgedcc | to build |
 | Import and export (glTF and others) | forgedcc | to build |
 | Window, panels, editors | forgedcc, in TS on path.ux | to build (§12) |
@@ -879,7 +879,9 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 3. The neutral material, light and camera blocks, as a portable kit. Their UI names and descriptions follow
    §12, "Visual design". **Done** (2026-12-04, forgedcc `1537b7d`; its plan
    `docs/plans/2026-12-03-c3-neutral-blocks.md`, "Outcome").
-4. Shading networks.
+4. Shading networks. **Done but for images** (2026-12-14, forgedcc's plan
+   `docs/plans/2026-12-13-c4-shading-networks.md`, "Results", N1 to N7). Image textures, UV sets and the image
+   block are C4b, not planned yet.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
 1. The model hook, drag signals and unit text (§12).
@@ -890,7 +892,9 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    material. No window, no path.ux, no shading network.
 2. **Durable files.** A5 lands, and files carry schemas. Files saved in milestone 1 are test data, not
    documents to keep.
-3. **Shading networks.** A6 and C4, edited from scripts.
+3. **Shading networks.** A6 and C4, edited from scripts. **Reached** (2026-12-14): a script under Node builds a
+   network, assigns it to a material and renders it; a value edit compiles nothing. A6's upgrade hook and
+   C4b's images are left.
 4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
    picture), the first editors, coredcc's tools and gizmos. It starts with the application's design plan
    (§12, "Visual design").
