@@ -1,6 +1,7 @@
 #include "coredcc/bind/foreign_command.h"
 
 #include "coredcc/bind/detail.h"
+#include "coredcc/bind/snapshot_command.h"
 
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/base/iface/registry.h"
@@ -294,6 +295,12 @@ Status commandDefFlags(CommandDef &def, uint32_t flags)
   return Status();
 }
 
+Status commandDefSnapshotUndo(CommandDef &def, bool on)
+{
+  def.snapshotUndo(on);
+  return Status();
+}
+
 Result<PropertyDef> detail::scriptProp(const char *what,
                                        const string &name,
                                        const PropValue &defaultValue,
@@ -433,8 +440,9 @@ registerWith(Runtime &rt, const CommandDef &def, lf::Handle factory, const strin
   };
   CommandRegistry &reg = rt.ext<CommandRegistry>();
   CDCC_TRY(reg.checkDef(def));
-  CDCC_TRY(
-      CommandRegistry::checkSlots(def, has("redo"), has("foldKey"), has("foldFrom")));
+  const bool snapshot = def.snapshotUndo();
+  CDCC_TRY(CommandRegistry::checkSlots(
+      def, snapshot || has("redo"), has("foldKey"), has("foldFrom")));
   const std::string cmd = def.name().c_str();
   /* A script taking core.property.set would break setValue for the whole Runtime. */
   if (!detail::reservedNamespace(cmd, {"core"}).empty()) {
@@ -448,6 +456,9 @@ registerWith(Runtime &rt, const CommandDef &def, lf::Handle factory, const strin
                      "': scripts can't fold commands (foldKey, foldFrom) yet");
   }
   CDCC_TRY(foreignImplementable(coredcc::detail::ifaceDesc<Command>()));
+  if (snapshot) {
+    CDCC_TRY(detail::registerSnapshotCommands(rt));
+  }
 
   std::vector<const char *> present;
   for (const std::string &n : names) {
@@ -464,7 +475,19 @@ registerWith(Runtime &rt, const CommandDef &def, lf::Handle factory, const strin
   /* A copy: the script's builder stays usable, and registering it twice is a clear
    * AlreadyExists. */
   CommandDef copy = def;
-  copy.impl(impl, [type, factory](Runtime &r) { return makeInstance(r, type, factory); });
+  if (snapshot) {
+    const bool writes = has("writeInteractive");
+    copy.impl(detail::snapshotCommandImpl(writes),
+              [type, factory, writes](Runtime &r) -> Result<Owned<Command>> {
+                Result<Owned<Command>> made = makeInstance(r, type, factory);
+                return made.ok()
+                           ? detail::wrapInSnapshot(r, std::move(made).value(), writes)
+                           : std::move(made);
+              });
+  } else {
+    copy.impl(impl,
+              [type, factory](Runtime &r) { return makeInstance(r, type, factory); });
+  }
   copy.script();
   Result<const CommandDef *> added = reg.add(std::move(copy));
   return added.ok() ? Status() : added.status();

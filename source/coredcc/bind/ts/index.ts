@@ -190,6 +190,16 @@ export function cancelGesture(ctx: Context, gesture: number) {
 export function write(ctx: Context, path: string, value: Writable) {
   withValue(ctx, value, (v) => check(cd.writeValue(ctx, path, v)))
 }
+/**
+ * In the `exec` of a command with `snapshotUndo`: names the block that `path` is in, before the
+ * command changes it with `write` or a host's own calls. coredcc then puts the block back on undo
+ * and redo. Call it for every block first, before the first `set` or `invoke`. A member that
+ * points to another block names the block it belongs to: for the other, give a path inside it.
+ * Throws for a path that is in no block.
+ */
+export function willChange(ctx: Context, path: string) {
+  check(cd.willChange(ctx, path))
+}
 /** Runs `mesh.extrude(distance=2)`, returning its outputs. */
 export function invoke(ctx: Context, invocation: string): Record<string, Value> {
   return take(cd.invoke(ctx, invocation), (bag) => bagToJs(ctx, bag))
@@ -299,6 +309,17 @@ export interface ScriptCommand {
   discard?(): void
 }
 
+/**
+ * A command defined with `snapshotUndo: true`: coredcc undoes and redoes the changes to the blocks
+ * that `exec` names with `willChange`. `exec` that throws has them put back too.
+ * - `undo` and `redo` are for what else the command changes, such as JS state. They run once the
+ *   blocks are restored; a throw puts the blocks back as they were, and the undo (or redo) fails.
+ * - What `exec` did with `set` and `invoke` is undone by those commands, and needs no `willChange`.
+ * - Interactive: name the blocks in `exec`, then `write` (or `writeInteractive`) during the drag.
+ *   Commit and cancel need no code.
+ */
+export type SnapshotCommand = Omit<ScriptCommand, 'undo'> & Partial<Pick<ScriptCommand, 'undo'>>
+
 export interface CommandSpec {
   /** Dotted, e.g. "mesh.extrude". The `core.` namespace is reserved. */
   id: string
@@ -307,6 +328,9 @@ export interface CommandSpec {
   icon?: string
   /** CommandFlags bits. */
   flags?: CommandFlags | number
+  /** coredcc restores the blocks that `exec` names with `willChange`, so the class needs no `undo`
+   * or `redo` for them (SnapshotCommand). */
+  snapshotUndo?: boolean
   /** Inputs by name: a default, whose kind is the input's (a whole number declares an Int: use
    * `float(1)` for a Float; values.md says what an array or an object is), or a spec of inputs.ts
    * (`pointer`, `required`, `optional`, `listOf`, `structOf`, `bytes`). */
@@ -328,7 +352,7 @@ const optionalSlots: Record<string, string> = {
 /** What C++ calls: the user's command with defaults for the slots it left out. */
 class Adapter {
   constructor(
-    private cmd: ScriptCommand,
+    private cmd: SnapshotCommand,
     private id: string,
     slots: ReadonlySet<string>
   ) {
@@ -371,7 +395,7 @@ class Adapter {
     })
   }
   undo(ctx: Context) {
-    inSlot(() => sync('undo', this.cmd.undo(ctx)))
+    inSlot(() => sync('undo', this.cmd.undo?.(ctx)))
   }
   redo(ctx: Context): Status | undefined {
     return inSlot(() => {
@@ -429,7 +453,9 @@ class Adapter {
 }
 
 /** Registers `Cls` as command `spec.id`. Each run makes a new instance. */
-export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => ScriptCommand) {
+export function defineCommand(ctx: Context, spec: CommandSpec & {snapshotUndo: true}, Cls: new () => SnapshotCommand): void
+export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => ScriptCommand): void
+export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => SnapshotCommand) {
   checkCtx(ctx)
   if (typeof Cls !== 'function' || typeof Cls.prototype !== 'object') {
     throw new TypeError(`defineCommand: ${spec.id}: expected a class, not ${typeof Cls}`)
@@ -446,6 +472,7 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sc
     if (spec.description !== undefined) check(cd.commandDefDescription(def, spec.description))
     if (spec.icon !== undefined) check(cd.commandDefIcon(def, spec.icon))
     check(cd.commandDefFlags(def, flags))
+    if (spec.snapshotUndo) check(cd.commandDefSnapshotUndo(def, true))
     for (const [name, v] of Object.entries(spec.inputs ?? {})) addSpec(ctx, def, name, v, false)
     for (const [name, v] of Object.entries(spec.outputs ?? {})) addSpec(ctx, def, name, v, true)
     /* The adapter supplies every required slot; an optional one only when the class has

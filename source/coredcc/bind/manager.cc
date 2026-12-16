@@ -178,6 +178,7 @@ void addFacades(litestl::binding::BindingManager *mgr)
               MARGS("ctx", "path", "value", "gesture"));
   BIND_FACADE(
       mgr, "coredcc::writeValue", script::writeValue, MARGS("ctx", "path", "value"));
+  BIND_FACADE(mgr, "coredcc::willChange", script::willChange, MARGS("ctx", "path"));
   BIND_FACADE(mgr, "coredcc::invoke", script::invoke, MARGS("ctx", "invocation"));
   BIND_FACADE(mgr, "coredcc::undo", script::undo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::redo", script::redo, MARGS("ctx"));
@@ -201,6 +202,10 @@ void addFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::commandDefIcon", script::commandDefIcon, MARGS("def", "s"));
   BIND_FACADE(
       mgr, "coredcc::commandDefFlags", script::commandDefFlags, MARGS("def", "flags"));
+  BIND_FACADE(mgr,
+              "coredcc::commandDefSnapshotUndo",
+              script::commandDefSnapshotUndo,
+              MARGS("def", "on"));
   BIND_FACADE(mgr,
               "coredcc::commandDefInput",
               script::commandDefInput,

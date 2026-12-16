@@ -138,6 +138,9 @@ Status commandDefUiName(CommandDef &def, const string &s);
 Status commandDefDescription(CommandDef &def, const string &s);
 Status commandDefIcon(CommandDef &def, const string &s);
 Status commandDefFlags(CommandDef &def, uint32_t flags);
+/** CommandDef::snapshotUndo: coredcc keeps the bytes of the blocks that the command's exec
+ * names with willChange (facades.h), and undo and redo put them back. */
+Status commandDefSnapshotUndo(CommandDef &def, bool on);
 /** An input whose kind and default come from `defaultValue`: Bool, Int, Float, String
  * or Vec2-4. Other types are InvalidArgument, and so is a name that isn't an
  * identifier. A name the def's inputs already have is AlreadyExists. */
@@ -157,6 +160,9 @@ commandDefOutput(CommandDef &def, const string &name, const PropValue &defaultVa
  * - Folding (`foldKey`, `foldFrom`) isn't supported from scripts yet, and is refused.
  * - The `core.` namespace is reserved for coredcc's own commands.
  * - A refused registration leaves no table and no def behind.
+ * - With CommandDef::snapshotUndo, each instance runs inside a native command that keeps a
+ *   BlockSnapshot. The script's `undo` and `redo` then run after the blocks are restored,
+ *   for state outside them, and `redo` may be missing also for an Interactive command.
  */
 Status registerForeignCommand(Context &ctx,
                               const CommandDef &def,

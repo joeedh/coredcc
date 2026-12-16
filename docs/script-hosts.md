@@ -295,6 +295,33 @@ naming both commands.
 - An Interactive script command can take the writes of `cdcc.writeInteractive` with a `writeInteractive(ctx, path,
   value)` method, so its undo covers them; `cdcc.write` is allowed there.
 
+## Script commands that undo by snapshot
+With `snapshotUndo: true`, coredcc keeps the bytes of the blocks a command changes, and puts them back on undo and
+redo. The class then needs no `undo` or `redo` (type `SnapshotCommand`):
+
+```ts
+cdcc.defineCommand(ctx, {id: 'my.jitter', snapshotUndo: true, inputs: {amount: 1}}, class {
+  exec(ctx: Context) {
+    cdcc.willChange(ctx, 'scene.objects["a"]') // every block, before any change
+    cdcc.write(ctx, 'scene.objects["a"].location', [1, 2, 3])
+  }
+})
+```
+
+- **Name every block with `willChange(ctx, path)`** before the first change and before the first `set` or `invoke`.
+  A block that isn't named stays changed after an undo. A test finds those with `SnapshotAudit`
+  (`docs/embedding.md`), which judges these commands also when they name nothing.
+- **`path` names the block it is in:** `scene.objects["a"]` and `scene.objects["a"].location` are object a's. A member
+  that points to another block is in the block that has the member. A path in no block (tool settings) throws.
+- **`write` needs `willChange`; `set` and `invoke` don't.** They are sub-commands, which undo themselves.
+- **`undo` and `redo` are for other state,** such as JS state. They run once the blocks are restored. If one throws,
+  the blocks go back as they were and the undo (or redo) fails.
+- **An `exec` that throws** has its blocks put back.
+- **Interactive:** name the blocks in `exec`. The drag then changes them with `write` or `cdcc.writeInteractive`, and
+  commit and cancel need no code.
+- **In a command without `redo`,** it can run only with `CommandFlags.RerunSafe`, since it has a redo of its own.
+- The blocks' types need an `assign` slot; coredcc's all have one.
+
 ## Script commands that make blocks
 A script can't undo a block it makes directly, through a host binding that calls `Library::create`: nothing
 records it for redo. So a script command whose run makes one fails, whatever its slots: "'X' makes blocks

@@ -6,6 +6,7 @@
 #include "coredcc/base/text.h"
 #include "coredcc/bind/detail.h"
 #include "coredcc/bind/foreign_command.h"
+#include "coredcc/bind/snapshot_command.h"
 #include "coredcc/bind/foreign_object.h"
 #include "coredcc/bind/meta.h"
 #include "coredcc/command/executor.h"
@@ -513,6 +514,31 @@ Status writeValue(Context &ctx, const string &path, const PropValue &value)
                              .c_str());
   }
   return coredcc::setValue(ctx, *rp, value);
+}
+Status willChange(Context &ctx, const string &path)
+{
+  CDCC_TRY(slotGate(ctx, "willChange", {"exec"}));
+  BlockSnapshot *snap = detail::runningSnapshot(ctx);
+  if (!snap) {
+    return error(StatusCode::FailedPrecondition,
+                 "willChange: only from the exec of a command defined with snapshotUndo");
+  }
+  Result<ResolvedPath> rp = resolve(ctx, view(path));
+  if (!rp.ok()) {
+    return rp.status();
+  }
+  const OwnerKey &owner = rp->canonical.owner;
+  if (owner.kind != OwnerKey::Kind::Block || !ctx.library()) {
+    const std::string p(view(path));
+    const bool pointer = rp->kind == ResolvedPath::Kind::Member &&
+                         rp->member->def().kind() == PropKind::Pointer;
+    return error(StatusCode::InvalidArgument,
+                 "willChange: '" + p + "' isn't in a block" +
+                     (pointer ? ". For the block it points to, name a member of that: '" +
+                                    p + ".<member>'"
+                              : ": undo it in the command's own undo"));
+  }
+  return snap->willChange(ctx, ctx.library()->find(owner.block));
 }
 BagResult invoke(Context &ctx, const string &invocation)
 {

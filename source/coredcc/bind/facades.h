@@ -17,6 +17,7 @@
  * limited by slot, and are Busy elsewhere:
  * - `setValue` and `invoke` only in `exec`, where they run as sub-commands;
  * - `writeValue` only in `exec`, `undo` and `redo`;
+ * - `willChange` only in the `exec` of a command with `snapshotUndo`;
  * - `undo` and `redo` never;
  * - reads anywhere but in a graph kernel (graph_facades.h), where all that takes a
  * Context is Busy.
@@ -173,6 +174,16 @@ Status setValueGesture(Context &ctx,
 /** The raw write, not recorded: for a command's exec and undo, on state they capture
  * themselves. Don't set one member through both setValue and writeValue in a command. */
 Status writeValue(Context &ctx, const string &path, const PropValue &value);
+/**
+ * Names the block that `path` is in, before the running command changes it: its bytes are
+ * kept, and undo and redo put them back (BlockSnapshot::willChange). For a path to a struct
+ * that is a block, that block; for a member, the block it belongs to, also when the member
+ * points to another block.
+ * - Only in the `exec` of a script command with CommandDef::snapshotUndo, before its first
+ *   sub-command. FailedPrecondition elsewhere, also in a command that it runs.
+ * - InvalidArgument for a path that is in no block.
+ */
+Status willChange(Context &ctx, const string &path);
 /** Runs an invocation, `mesh.extrude(distance=2)`, returning its outputs. From a script
  * command's exec it runs as a sub-command. */
 BagResult invoke(Context &ctx, const string &invocation);

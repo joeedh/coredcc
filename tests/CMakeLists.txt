@@ -256,6 +256,7 @@ coredcc_test(test_bind_facades SOURCES bind/test_bind_facades.cc DEPS coredcc_bi
 coredcc_test(test_bind_kept_pointers SOURCES bind/test_bind_kept_pointers.cc DEPS coredcc_bind)
 coredcc_test(test_bind_foreign SOURCES bind/test_bind_foreign.cc DEPS coredcc_bind)
 coredcc_test(test_bind_made_blocks SOURCES bind/test_bind_made_blocks.cc DEPS coredcc_bind)
+coredcc_test(test_bind_snapshot_command SOURCES bind/test_bind_snapshot_command.cc DEPS coredcc_bind)
 coredcc_test(test_bind_review SOURCES bind/test_bind_review.cc DEPS coredcc_bind)
 # Natively only: it reads its golden file, and builds the test app's host in, as its N-API
 # addon does.

@@ -182,6 +182,10 @@ public:
   {
     return cmd_.get();
   }
+  const Command &command() const
+  {
+    return cmd_.get();
+  }
   const PropertyBag &inputs() const
   {
     return inputs_;

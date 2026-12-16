@@ -166,6 +166,8 @@ A module uses those above it, and no others.
 - `foreign_object.h`: object types whose objects are a script host's (`registerForeignObjectType`,
   `newForeignObject`); `ts/object.ts` is its TS half, `defineObjectType`. See
   [script-hosts.md](script-hosts.md), "Objects of a script host".
+- `foreign_command.h`: commands written in a script. `snapshot_command.h`: the native command around one that undoes
+  by snapshot. See [script-hosts.md](script-hosts.md), "Script commands that undo by snapshot".
 - `geometry_facades.h`: what a script object type's render geometry writes with; `ts/geometry.ts` is its TS
   half. See [render-geometry.md](render-geometry.md), "From a script".
 - `document.h`: `ScriptDocument`, a document for a host with only scripts (`openDocument` in TS). See
