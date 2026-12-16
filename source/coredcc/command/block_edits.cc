@@ -234,6 +234,7 @@ Status detail::registerBlockEdits(Runtime &rt)
   CDCC_TRY(detail::addCommandOnce<RenameBlock>(rt, std::move(rename)));
   CommandDef unlink(kUnlinkBlockRefCommand);
   unlink.uiName("Unlink Reference")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::pointerProp("block", StructId()))
       .input(PropertyDef::intProp("index"))
       .input(PropertyDef::stringProp("attachment").defaultValue(PropValue::ofString("")));

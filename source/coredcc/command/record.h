@@ -133,6 +133,7 @@ struct SceneLock {
     Block,
   };
   Kind kind = Kind::Off;
+  /** The Context's library, whatever the kind: block ids can be the same in another. */
   LibraryRef lib;
   BlockId id;
   BlockState state = BlockState::Live;

@@ -1,9 +1,8 @@
 /* core.element.applyDelta and dragDelta on a points block: weights, the object's
  * matrix, symmetry partners and their conflicts, points on mirror planes, undo and redo,
  * a topoStamp that changed, invalidateData; and the transform tool's ELEMENTS target. */
+#include "points_block.h"
 #include "tool_fixture.h"
-
-#include "coredcc/tool/elements.h"
 
 #include <cmath>
 #include <vector>
@@ -14,133 +13,10 @@ using namespace tool_test;
 
 namespace {
 
-/* Points with a selection, weights and mirror partners found from where they start. */
-struct Points {
-  std::vector<double3> pos;
-  std::vector<uint8_t> selected;
-  std::vector<double> weight;
-  std::vector<int32_t> mirror[3];
-  double stamp = 1.0;
-  uint32_t symAxes = 0;
-  uint32_t invalidated = 0;
-  int writes = 0;
-
-  void build()
-  {
-    selected.assign(pos.size(), 0);
-    weight.assign(pos.size(), 1.0);
-    for (int axis = 0; axis < 3; axis++) {
-      mirror[axis].assign(pos.size(), -1);
-      for (size_t i = 0; i < pos.size(); i++) {
-        double3 m = pos[i];
-        m[axis] = -m[axis];
-        for (size_t j = 0; j < pos.size(); j++) {
-          if ((pos[j] - m).length() < 1e-12) {
-            mirror[axis][i] = int32_t(j);
-          }
-        }
-      }
-    }
-  }
-  Box3d localBounds() const
-  {
-    Box3d b;
-    for (const double3 &p : pos) {
-      b.include(p[0], p[1], p[2]);
-    }
-    return b;
-  }
-  uint32_t domains() const
-  {
-    return 1;
-  }
-  void closestElements(const NearQuery &, NearSink &) const
-  {
-  }
-  void invalidate(uint32_t kinds)
-  {
-    invalidated |= kinds;
-  }
-  double topoStamp() const
-  {
-    return stamp;
-  }
-  int32_t elementCount(ElementDomain) const
-  {
-    return int32_t(pos.size());
-  }
-  Vector<double> positions(const Vector<int32_t> &handles, ElementDomain) const
-  {
-    Vector<double> out;
-    for (int32_t h : handles) {
-      for (int k = 0; k < 3; k++) {
-        out.append(pos[size_t(h)][k]);
-      }
-    }
-    return out;
-  }
-  Status gather(ElementDomain domain, ElementSet &out) const
-  {
-    if (domain != ElementDomain::Point) {
-      return Status();
-    }
-    for (size_t i = 0; i < pos.size(); i++) {
-      if (selected[i]) {
-        out.add(int32_t(i), pos[i][0], pos[i][1], pos[i][2], weight[i]);
-      }
-    }
-    return Status();
-  }
-  Status setPositions(const Vector<int32_t> &handles, const Vector<double> &p)
-  {
-    writes++;
-    for (int i = 0; i < int(handles.size()); i++) {
-      pos[size_t(handles[i])] = double3(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
-    }
-    return Status();
-  }
-  uint32_t axes() const
-  {
-    return symAxes;
-  }
-  Vector<int32_t> partners(const Vector<int32_t> &handles, int32_t axis) const
-  {
-    Vector<int32_t> out;
-    for (int32_t h : handles) {
-      out.append(mirror[axis][size_t(h)]);
-    }
-    return out;
-  }
-  static lbt::Struct<Points> *defineBindings()
-  {
-    auto *st = new lbt::Struct<Points>("test::Points", sizeof(Points));
-    BIND_STRUCT_METHOD(st, localBounds, MARGS());
-    BIND_STRUCT_METHOD(st, domains, MARGS());
-    BIND_STRUCT_METHOD(st, closestElements, MARGS("query", "sink"));
-    BIND_STRUCT_METHOD(st, invalidate, MARGS("kinds"));
-    BIND_STRUCT_METHOD(st, topoStamp, MARGS());
-    BIND_STRUCT_METHOD(st, elementCount, MARGS("domain"));
-    BIND_STRUCT_METHOD(st, positions, MARGS("handles", "domain"));
-    BIND_STRUCT_METHOD(st, gather, MARGS("domain", "out"));
-    BIND_STRUCT_METHOD(st, setPositions, MARGS("handles", "positions"));
-    BIND_STRUCT_METHOD(st, axes, MARGS());
-    BIND_STRUCT_METHOD(st, partners, MARGS("handles", "axis"));
-    return st;
-  }
-};
-
 struct ElementsDoc : ToolDoc {
   ElementsDoc()
   {
-    addSlotType("test.Points");
-    must(registerImpl<Spatial, Points>(rt, "test.Points"));
-    must(registerImpl<Invalidation, Points>(rt, "test.Points"));
-    must(registerImpl<ElementAccess, Points>(rt, "test.Points"));
-    must(registerImpl<TransformableElements, Points>(rt, "test.Points"));
-    must(registerImpl<Symmetry, Points>(rt, "test.Points"));
-    ApiStruct st("test.Points");
-    st.parent(StructId::of(kObjectDataStruct));
-    must(rt.ext<ApiRegistry>().add(std::move(st)).status());
+    addPointsType(*this);
   }
   /* An object at `at` whose data is a Points block with `pts`. */
   BlockHandle pointsObject(const char *name, std::vector<double3> pts, double x = 0)
@@ -376,6 +252,57 @@ void testReviewFixes()
   }
 }
 
+/* A host that fails to write one of two blocks, after it wrote: nothing stays moved, in
+ * the run, in a redo and in a drag's update. */
+void testFailedWrite()
+{
+  ElementsDoc d;
+  const BlockHandle a = d.pointsObject("a", {double3(1, 0, 0)});
+  const BlockHandle b = d.pointsObject("b", {double3(2, 0, 0)});
+  for (int i = 0; i < 2; i++) {
+    d.pointsOf(i).selected = {1};
+  }
+  bool failing = true;
+  d.pointsOf(1).onWrite = [&failing]() {
+    return failing ? Status::error(StatusCode::Internal, "the mesh is locked") : Status();
+  };
+  const auto at = [&d](double x, double y) {
+    return d.pointsOf(0).pos[0][0] == x && d.pointsOf(1).pos[0][0] == y;
+  };
+  const Inputs in = {{"vector", PropValue::ofVec3(1, 0, 0)},
+                     {"objects", d.refsTo({a, b})}};
+  Result<PropertyBag> r = d.run(kApplyElementDeltaCommand, in);
+  test_assert(!r.ok() && strstr(r.status().message(), "the mesh is locked"));
+  test_assert(at(1, 2) && d.history->size() == 0 && !d.rt.hasStickyError());
+
+  failing = false;
+  d.apply(in);
+  test_assert(at(2, 3));
+  d.undo();
+  failing = true;
+  test_assert(!d.ex->redo(*d.ctx).ok() && at(1, 2) && !d.rt.hasStickyError());
+  failing = false;
+  d.redo();
+  test_assert(at(2, 3));
+  d.undo();
+
+  /* A drag keeps where the last update put them. */
+  const CommandDef *def = d.rt.ext<CommandRegistry>().find(kDragElementDeltaCommand);
+  PropertyBag bag = def->newInputs();
+  must(bag.set("objects", d.refsTo({a, b})));
+  must(d.ex->beginInteractive(*d.ctx, *def, std::move(bag)));
+  ElementsDelta &drag = *d.ex->interactiveCommand()->as<ElementsDelta>();
+  TransformDelta delta;
+  delta.vector = double3(3, 0, 0);
+  test_assert(drag.update(*d.ctx, delta).ok() && at(4, 5));
+  failing = true;
+  delta.vector = double3(6, 0, 0);
+  test_assert(!drag.update(*d.ctx, delta).ok() && at(4, 5));
+  test_assert(!drag.update(*d.ctx, TransformDelta()).ok() && at(4, 5));
+  failing = false;
+  test_assert(d.ex->cancel(*d.ctx).ok() && at(1, 2));
+}
+
 } // namespace
 
 int main()
@@ -386,5 +313,6 @@ int main()
   testSkipsAndDetail();
   testToolDrag();
   testReviewFixes();
+  testFailedWrite();
   return test_end();
 }

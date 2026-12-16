@@ -180,7 +180,7 @@ static void test_scene_switch()
   test_assert(g_scenes.size() == 3 && g_scenes[2] == s.sceneA);
   test_assert(bare.scene() == s.sceneB);
 
-  /* A record that ran with no scene re-runs with none. */
+  /* A record that ran with no scene re-runs with none, in its own document only. */
   Drift t;
   g_bodies[0] = [](Context &ctx) {
     g_scenes.push_back(ctx.scene());
@@ -189,6 +189,12 @@ static void test_scene_switch()
   test_assert(t.run(t.body, 0).ok());
   test_assert(t.ex.undo(t.ctx).ok());
   t.ctx.setScene(t.sceneB);
+  Library other(&t.w.rt);
+  Context elsewhere(&t.w.rt, &other, t.w.rt.ext<ApiRegistry>().runtimeOwner("scene"));
+  const Status refused = t.ex.redo(elsewhere);
+  test_assert(refused.code() == StatusCode::FailedPrecondition &&
+              hasMsg(refused, "in another document") && g_scenes.size() == 1 &&
+              t.history.canRedo());
   test_assert(t.ex.redo(t.ctx).ok());
   test_assert(g_scenes.back() == BlockHandle() && t.ctx.scene() == t.sceneB);
 }

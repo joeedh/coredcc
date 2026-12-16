@@ -1,7 +1,8 @@
 # Re-run commands: blocks stay under redo slots, and a locked context (2026-12-02)
 
 - **Status:** v7, revised after review 5 (2026-12-10, of v6 against master `b63fb92`, before building C2).
-  C1 is built (`3ba5424`), and C2 and C3 (§10): the plan is done. v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
+  C1 is built (`3ba5424`), and C2 and C3 (§10): the plan is done. The nine RerunSafe candidates that C3 left are
+  decided (§11). v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
   stream per record. Three reviews broke each version of that (§9), and the owner chose to drop it (option b,
   2026-12-02). What is left: block-making stays under `redo` slots at every level, and a re-run's reads of
   the context are locked or checked. Open questions in §8.
@@ -519,3 +520,81 @@ The author checked the findings against the code, accepted all of them, and fold
       `core.graph.interface.move` and `core.graph.interface.setType`;
     - `core.element.applyDelta`.
   - **Results:** `test_scene_rerun` passes unchanged.
+
+## 11. The nine candidates (2026-12-15)
+
+C3 left nine built-ins that look like they meet §4.5's contract, with no test under a re-run parent (§10). The
+owner asked for them to be decided. The plan: flag each one RerunSafe, unless a claim below breaks for it.
+
+- **Why it matters.** A command without a `redo` slot, such as most script commands, can't run any of the nine
+  today: `runSub` refuses.
+- **What a re-run does with them.** The history undoes the parent, whose sub-commands undo themselves. The redo
+  discards those records and runs the parent's exec again, which makes new records from the same inputs.
+
+### Claims
+Each is about a run that was undone, discarded, then made again.
+
+1. **They make no ids and no blocks.**
+   - The graph commands remove, move or retype what exists. Undo puts nodes, links and sockets back under their
+     old ids (`GraphOp::apply`).
+   - `core.driver.remove` removes cells, and undo inserts them at their old places.
+2. **Undo restores all that exec reads,** so the second exec finds what the first found. Where undo leaves
+   another order (attachments, a node's list of links), the order doesn't change what the second exec does.
+3. **Discarding an undone run destroys nothing:**
+   - `core.block.detach` has given its data back by then, so `held` is empty;
+   - the others only release pins, on blocks that the restored document references again.
+4. **They read only their inputs, the document and the checked context.** Registries (socket types, attachment
+   types) count as fixed.
+   - `core.element.applyDelta` also reads what the host's TransformableElements and Symmetry answer. `gather`
+     gives weights, which a host may compute from a falloff radius that isn't in the block. `gather` has no
+     Context parameter, so the rule for hosts has to be written down: read state that undo restores, or the
+     context through a datapath, which the drift check sees.
+5. **A purge between the steps changes nothing.** While the parent is done, the new records pin what the old
+   ones pinned.
+
+### Tests
+- Each of the nine gets its case in `tests/scene/test_scene_rerun.cc`: run under a re-run parent, undone and
+  redone twice, and compared with the document before and after.
+- For every RerunSafe command, not only the nine, the test also checks that:
+  - a redo in an unchanged context gives no warning;
+  - a `collect` after each step destroys nothing.
+- One parent runs several of them in one exec, on one graph and one block.
+- A `gather` that reads a radius through a datapath warns when the radius changed.
+
+### Pressure test (2026-12-15; fresh-context agent; read the code, no experiments)
+- **Eight survived:** all but `core.element.applyDelta`. The agent gave a stronger reason than claim 2: for these
+  eight, `exec` and the `redo` slot make the same call with the same arguments.
+- **`core.element.applyDelta` broke in two ways,** both fixed before it was flagged:
+  - **A failed write left points moved.** It wrote block by block and stopped at the first error. A re-run
+    gathers the positions again, so each retry moved the first block once more. Now a failed run, redo or drag
+    update puts back every block it wrote.
+  - **Claim 4's rule for hosts was too narrow.** It said "read the block", but a host may change the element
+    selection in the block without undo. The rule now says "state that undo restores"; it is in
+    TransformableElements' doc comment.
+- **Problems of the re-run itself,** which commands flagged earlier share:
+
+| | Problem | Outcome |
+|---|---|---|
+| G1 | A script's sub-command has the inputs it isn't given filled with last-used values, which can change between the undo and the redo. The drift check warns. | Documented in `docs/script-hosts.md`: give the inputs, or pass `lastUsed: false`. |
+| G2 | A re-run discards the old sub-records, and their pins, before its exec makes new ones. If that exec runs `core.block.purge` first, the purge can destroy a block that only those pins held, such as the target of a weak reference. Undoing again then brings back a reference to nothing. | **Open.** Discarding after the exec may fix it, but a discarded delete may destroy what the new one needs, so it needs its own look. |
+| G3 | A command that ran without a scene wasn't checked against the library it ran in, so a redo through another document's Context could edit that document if the ids matched. | Fixed: `SceneLock` keeps the library for every kind, and `checkScene` compares it first. |
+
+- **Known, and left as they are:**
+  - **The scene's time.** The delta commands read the world matrix at `scene->time()`, and the drift check doesn't
+    see that. A frame changed without undo gives another result with no warning. `core.object.applyDelta` does the
+    same.
+  - **No pin on the data block.** `ElementsDelta` keeps a handle to each data block without pinning it, with or
+    without a re-run.
+  - **The order of attachments.** Undoing a detach puts the attachment last on its block.
+
+### Results (2026-12-15)
+- **All nine are RerunSafe.** 17 built-ins with a `redo` slot aren't: those that make blocks or ids, take the
+  caller's data or edits, or are interactive.
+- **Tests:**
+  - `tests/scene/test_scene_rerun.cc` has the cases planned above. Its comparison now also covers graphs, driver
+    lists, ref tables, unread attachments and point positions.
+  - It runs all nine in one exec, in both orders, and a redo that fails once in the host's write.
+  - `tests/tool/test_tool_elements.cc` has the failed write in a run, a redo and a drag.
+  - `tests/command/test_command_rerun_context.cc` has the redo through another document without a scene.
+- **15 deliberate faults, all caught,** against a clean run that passed: pins, restored places and defaults, the
+  put-back of a failed write, the library check, and the note of a member read.

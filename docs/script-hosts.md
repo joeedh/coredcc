@@ -275,8 +275,9 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
 A script command without a `redo` method is redone by running its `exec` again, after its sub-commands are
 discarded. So its `exec` may run only commands without `redo` and those flagged `CommandFlags.RerunSafe`
 (architecture §6, "Redo"); any other is refused, naming both commands.
-- `cdcc.set` runs `core.property.set`, which is RerunSafe, as are the scene and object commands that only change
-  existing blocks (`tests/scene/test_scene_rerun.cc` lists every built-in's decision).
+- `cdcc.set` runs `core.property.set`, which is RerunSafe. So are the built-ins that only change or remove what
+  exists: scene, object and element edits, graph removals, `core.block.detach`, `core.driver.remove`
+  (`tests/scene/test_scene_rerun.cc` lists every built-in's decision).
 - Commands that make blocks or ids (`core.object.new`, `core.block.duplicate`, graph edits that add nodes) need a
   parent with `redo`. A no-op `redo` is enough when the sub-commands hold all of the work.
 - **A script may flag its own command RerunSafe** (`flags: CommandFlags.RerunSafe`). It then promises what
@@ -327,6 +328,9 @@ Several kinds of read count:
 - the host root's own members;
 - `fromContext` captures;
 - the sub-commands it runs.
+
+An input that the exec doesn't give a sub-command is filled with its last-used value, which may have changed by the
+redo. Give every input that matters, or pass `lastUsed: false`.
 
 The JS state it keeps doesn't count. A command that must act on what its first run acted on takes that as a
 `fromContext` input, or has a `redo` slot.

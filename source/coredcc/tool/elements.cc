@@ -304,8 +304,8 @@ Status ElementsDelta::update(Context &ctx, const TransformDelta &delta)
   }
   if (delta.identity()) {
     /* All where they began, partners too, unsnapped: a click changes nothing. */
+    CDCC_TRY(writeAll(ctx, &Block::after, [](const Block &b, int) { return &b.before; }));
     for (Block &b : blocks_) {
-      CDCC_TRY(write(ctx, b, b.before));
       b.after = b.before;
     }
     return Status();
@@ -349,9 +349,33 @@ Status ElementsDelta::update(Context &ctx, const TransformDelta &delta)
     all.append(std::move(pos));
   }
   /* Checked for every block before any is written. */
+  CDCC_TRY(
+      writeAll(ctx, &Block::after, [&all](const Block &, int i) { return &all[i]; }));
   for (int i = 0; i < int(blocks_.size()); i++) {
-    CDCC_TRY(write(ctx, blocks_[i], all[i]));
     blocks_[i].after = std::move(all[i]);
+  }
+  return Status();
+}
+
+template <class To>
+Status ElementsDelta::writeAll(Context &ctx, Vector<double> Block::*now, To to)
+{
+  Runtime &rt = ctx.runtime();
+  for (int i = 0; i < int(blocks_.size()); i++) {
+    Status s = write(ctx, blocks_[i], *to(blocks_[i], i));
+    if (s.ok()) {
+      continue;
+    }
+    /* The first error is the one to return, and an error left would fail the writes. */
+    Status pending = rt.hasStickyError() ? rt.takeStickyError() : Status();
+    for (int j = i; j >= 0; j--) {
+      write(ctx, blocks_[j], blocks_[j].*now).ignore();
+      rt.takeStickyError().ignore();
+    }
+    if (!pending.ok()) {
+      rt.setStickyError(std::move(pending));
+    }
+    return s;
   }
   return Status();
 }
@@ -427,10 +451,7 @@ void ElementsDelta::undo(Context &ctx)
 
 Status ElementsDelta::redo(Context &ctx)
 {
-  for (Block &b : blocks_) {
-    CDCC_TRY(write(ctx, b, b.after));
-  }
-  return Status();
+  return writeAll(ctx, &Block::before, [](const Block &b, int) { return &b.after; });
 }
 
 uint64_t ElementsDelta::byteSize() const
@@ -504,8 +525,9 @@ CommandDef elementsDef(const char *name, const char *uiName)
 Status registerElementCommands(Runtime &rt)
 {
   CoreKitScope kitScope(rt);
-  CDCC_TRY(detail::addCommandOnce<ElementsDelta>(
-      rt, elementsDef(kApplyElementDeltaCommand, "Transform Elements")));
+  CommandDef apply = elementsDef(kApplyElementDeltaCommand, "Transform Elements");
+  apply.flags(CommandFlags::RerunSafe); /* see TransformableElements::gather */
+  CDCC_TRY(detail::addCommandOnce<ElementsDelta>(rt, std::move(apply)));
   CommandDef drag = elementsDef(kDragElementDeltaCommand, "Transform Elements (Drag)");
   drag.flags(CommandFlags::Interactive | CommandFlags::Private);
   return detail::addCommandOnce<ElementsDelta>(rt, std::move(drag));

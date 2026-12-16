@@ -301,6 +301,7 @@ Status registerCommands(Runtime &rt)
   CDCC_TRY(detail::addCommandOnce<AddGraph>(rt, std::move(add)));
   CommandDef remove(kRemoveDriverCommand);
   remove.uiName("Remove Driver Graph")
+      .flags(CommandFlags::RerunSafe)
       .input(PropertyDef::pointerProp("graph", StructId()));
   return detail::addCommandOnce<RemoveGraph>(rt, std::move(remove));
 }

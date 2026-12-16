@@ -356,8 +356,9 @@ Status detail::registerAttachmentCommands(Runtime &rt)
   };
   CDCC_TRY(
       addCommandOnce<EditCommand<true>>(rt, def(kAttachBlockCommand, "Attach Data")));
-  CDCC_TRY(
-      addCommandOnce<EditCommand<false>>(rt, def(kDetachBlockCommand, "Detach Data")));
+  CommandDef detach = def(kDetachBlockCommand, "Detach Data");
+  detach.flags(CommandFlags::RerunSafe); /* its undo gives the data back */
+  CDCC_TRY(addCommandOnce<EditCommand<false>>(rt, std::move(detach)));
   CommandDef data(kAttachBlockDataCommand);
   data.uiName("Attach Data").flags(CommandFlags::Private);
   return addCommandOnce<AttachData>(rt, std::move(data));

@@ -156,13 +156,16 @@ const char *stateName(BlockState s)
 
 Status CommandRecord::checkScene(Context &ctx) const
 {
+  Library *lib = scene_.lib.get();
+  if (lib != ctx.library()) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         "it ran in another document than the context's");
+  }
   if (scene_.kind != detail::SceneLock::Kind::Block) {
     return Status();
   }
-  Library *lib = scene_.lib.get();
-  if (!lib || lib != ctx.library()) {
-    return Status::error(StatusCode::FailedPrecondition,
-                         "the scene it ran in is in another document than the context's");
+  if (!lib) {
+    return Status::error(StatusCode::HistoryLost, "the document it ran in is gone");
   }
   const BlockHandle h = lib->find(scene_.id);
   const Datablock *b = h ? lib->get(h) : nullptr;

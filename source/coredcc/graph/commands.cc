@@ -253,7 +253,7 @@ Status registerGraphCommands(Runtime &rt)
   CDCC_TRY(addOnce<GraphCommand<addNode>>(rt, add));
 
   CommandDef remove = graphCommand(kRemoveGraphNodeCommand, "Remove Node");
-  remove.input(PropertyDef::intProp("node"));
+  remove.flags(CommandFlags::RerunSafe).input(PropertyDef::intProp("node"));
   CDCC_TRY(addOnce<GraphCommand<removeNode>>(rt, remove));
 
   CommandDef linkDef = graphCommand(kAddGraphLinkCommand, "Link");
@@ -265,7 +265,7 @@ Status registerGraphCommands(Runtime &rt)
   CDCC_TRY(addOnce<GraphCommand<link>>(rt, linkDef));
 
   CommandDef unlinkDef = graphCommand(kRemoveGraphLinkCommand, "Unlink");
-  unlinkDef.input(PropertyDef::intProp("link"));
+  unlinkDef.flags(CommandFlags::RerunSafe).input(PropertyDef::intProp("link"));
   CDCC_TRY(addOnce<GraphCommand<unlink>>(rt, unlinkDef));
 
   CommandDef ifaceAdd = graphCommand(kAddGraphInterfaceCommand, "Add Interface Socket");
@@ -280,17 +280,21 @@ Status registerGraphCommands(Runtime &rt)
 
   CommandDef ifaceRemove =
       graphCommand(kRemoveGraphInterfaceCommand, "Remove Interface Socket");
-  ifaceRemove.input(PropertyDef::intProp("socket"));
+  ifaceRemove.flags(CommandFlags::RerunSafe).input(PropertyDef::intProp("socket"));
   CDCC_TRY(addOnce<GraphCommand<removeInterface>>(rt, ifaceRemove));
 
   CommandDef ifaceMove =
       graphCommand(kMoveGraphInterfaceCommand, "Move Interface Socket");
-  ifaceMove.input(PropertyDef::intProp("socket")).input(PropertyDef::intProp("index"));
+  ifaceMove.flags(CommandFlags::RerunSafe)
+      .input(PropertyDef::intProp("socket"))
+      .input(PropertyDef::intProp("index"));
   CDCC_TRY(addOnce<GraphCommand<moveInterface>>(rt, ifaceMove));
 
   CommandDef ifaceType =
       graphCommand(kSetGraphInterfaceTypeCommand, "Set Interface Socket Type");
-  ifaceType.input(PropertyDef::intProp("socket")).input(PropertyDef::stringProp("type"));
+  ifaceType.flags(CommandFlags::RerunSafe)
+      .input(PropertyDef::intProp("socket"))
+      .input(PropertyDef::stringProp("type"));
   return addOnce<GraphCommand<setInterfaceType>>(rt, ifaceType);
 }
 

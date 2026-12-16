@@ -43,6 +43,11 @@ public:
  * positions of the points that symmetry writes.
  *
  * - `gather`: the points that a transform of `domain`'s selection moves, with weights.
+ *   A re-run of core.element.applyDelta (it is RerunSafe) asks again. So read only state
+ *   that undo restores, or the context through a datapath, which the drift check sees.
+ *   Anything else can change what a redo moves without a warning: a selection that is
+ *   changed without undo, or a falloff radius in a host variable. The same goes for
+ *   Symmetry.
  * - `setPositions`: three numbers per handle, in the block's own space. It may write the
  *   block's properties; the commands call `invalidateData(Positions)` after it.
  */
@@ -150,6 +155,10 @@ public:
 
 private:
   Status write(Context &ctx, Block &b, const litestl::util::Vector<double> &positions);
+  /** Writes `*to(block, index)` to every block. If one fails, puts `now` back in those
+   * written, and returns the error. */
+  template <class To>
+  Status writeAll(Context &ctx, litestl::util::Vector<double> Block::*now, To to);
 
   litestl::util::Vector<Block> blocks_;
   int32_t skipped_ = 0;

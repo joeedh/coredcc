@@ -820,8 +820,9 @@ A command without a `redo` slot is redone by running its `exec` again
   - The re-run sets that scene, and puts the outer one back after, unless the exec chose another with
     `setScene`.
   - Both switches bump the ChangeBus's epoch.
-  - The redo is refused when the scene can't be put back:
-    - the Context is another document's, or has no Library (FailedPrecondition);
+  - The redo is refused when it can't run where the first run did:
+    - the Context is another document's, or has no Library (FailedPrecondition). This is checked for a command
+      that ran without a scene too;
     - the scene is in another state than when the command first ran, such as deleted now and live then
       (FailedPrecondition);
     - the scene is gone from its library, which is HistoryLost: the redo side is dropped.

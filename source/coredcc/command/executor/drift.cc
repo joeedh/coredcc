@@ -11,18 +11,20 @@ namespace coredcc::detail {
 SceneLock lockScene(const Context &ctx)
 {
   SceneLock lock;
+  Library *lib = ctx.library();
+  if (lib) {
+    lock.lib = lib->ref();
+  }
   const BlockHandle h = ctx.scene();
   if (!h) {
     lock.kind = SceneLock::Kind::None;
     return lock;
   }
-  Library *lib = ctx.library();
   const Datablock *b = lib ? lib->get(h) : nullptr;
   if (!b || b->state() == BlockState::Doomed) {
     return lock; /* Off: a handle that resolves to no block can't be put back */
   }
   lock.kind = SceneLock::Kind::Block;
-  lock.lib = lib->ref();
   lock.id = b->id();
   lock.state = b->state();
   return lock;
