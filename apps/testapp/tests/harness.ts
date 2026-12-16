@@ -6,6 +6,7 @@
  * Tests import values only from `.mjs` modules here; page modules are `import type` only
  * (Node's type stripping can't load them).
  */
+import {spawnSync} from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import {CdpClient} from '../cdp.mjs'
@@ -33,6 +34,22 @@ export interface App {
   exited: Promise<{code: number | null; signal: string | null}>
   /** Quit, wait for exit, keep artifacts if `failed` or crashed, delete the profile. */
   close(opts?: {failed?: boolean}): Promise<void>
+}
+
+/** How long NW.js has to exit after `quit` before close() kills it. A clean exit of a Debug
+ * build takes well under a second; this is long enough that what it catches is a hang. */
+const QUIT_MS = 15_000
+
+/** The processes of the NW.js that runs on `profileDir`, as text: which of them a hang at exit
+ * left alive (browser, renderer, GPU) is the first thing to know about it. Windows only. */
+function processesOf(profileDir: string): string {
+  if (process.platform !== 'win32') return 'not collected on this platform'
+  const name = path.basename(profileDir)
+  const script =
+    `Get-CimInstance Win32_Process -Filter "Name='nw.exe'" | Where-Object { $_.CommandLine -like '*${name}*' } | ` +
+    `ForEach-Object { '{0} parent {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }`
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', script], {encoding: 'utf8', timeout: 20_000})
+  return r.status === 0 ? r.stdout : `not collected: ${r.error ?? r.stderr}`
 }
 
 let gcDone = false
@@ -70,12 +87,20 @@ export async function startApp(opts: AppOptions): Promise<App> {
     closing = true
     if (!client.closed) await client.call('quit', [], {timeoutMs: 3000})
     client.close()
-    const timer = setTimeout(() => inst.child.kill(), 5000)
+    /* NW.js sometimes hangs at exit (docs/debugging.md, "exit code `null` after a clean quit").
+     * A killed child exits with code null, which says nothing, so say what was left alive. */
+    let hung = ''
+    const timer = setTimeout(() => {
+      hung = processesOf(inst.profileDir) || 'no nw.exe process was found'
+      inst.child.kill()
+    }, QUIT_MS)
     await inst.exited
     clearTimeout(timer)
-    const keep = failed || crashed
+    const killed = hung !== ''
+    const keep = failed || crashed || killed
     if (keep) {
       fs.mkdirSync(artifactsDir, {recursive: true})
+      if (killed) fs.writeFileSync(path.join(artifactsDir, 'quit-timeout.txt'), hung)
       fs.writeFileSync(
         path.join(artifactsDir, 'cdp-log.json'),
         JSON.stringify(client.logs, null, 2),
@@ -89,6 +114,9 @@ export async function startApp(opts: AppOptions): Promise<App> {
     /* Windows may hold the folder a moment after NW.js exits, as it does the profile. */
     const again = {maxRetries: 30, retryDelay: 20}
     if (!keep) fs.rmSync(artifactsDir, {recursive: true, force: true, ...again})
+    if (killed) {
+      console.warn(`NW.js did not exit within ${QUIT_MS / 1000} s of quit, and was killed; see ${artifactsDir}`)
+    }
   }
 
   return {

@@ -569,12 +569,22 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Symptom:** "a quit with an open document and script commands is not a crash" failed in `native-clang-debug`
   with `null !== 0` at `(await app.exited).code`. The test took about 10 s. Its artifacts had no crash dump, and
   `cdp-log.json` showed nothing but the start-up lines. Run 46356087406 (bd28734): a rerun of the job passed.
-- **Cause:** NW.js answered `quit` but did not exit within the 5 s that `close()` in `apps/testapp/tests/harness.ts`
-  allows, so the harness killed it, and a killed child exits with code `null`. GitHub's runners are slow
-  (see "a test's time limit fails on GitHub's machines").
-- **Fix:** none yet; the rerun passed. If it recurs, give the kill timer in `close()` more room.
-- **How to spot it next time:** the code is `null`, not a number, and the test ran about 5 s longer than usual
-  (the kill timer).
+- **Cause:** NW.js answered `quit` but did not exit within the time that `close()` in
+  `apps/testapp/tests/harness.ts` allows (5 s then), so the harness killed it, and a killed child exits with
+  code `null`. A slow runner was the first guess, and it was wrong.
+- **It is a hang at exit, not a slow exit** (2026-12-16). It recurred in forgedcc's clang Debug build of
+  coredcc `3253206` (7.6 s; a second run passed). With the kill timer at 30 s, one `native-clang-debug` gate
+  run here had five instances still alive 30 s after `quit`: three suites' main instances, one of a pair, and
+  the one whose renderer had crashed. The next gate run and a run of the test alone had none.
+  - The old 5 s kill hid it: only this test and "a renderer crash is detected" look at the exit.
+  - It was seen before the tests moved to a shared library, so that is not the cause.
+  - Not known: the cause, and whether another NW.js test run on the machine at the same time brings it on.
+- **Fix:** none yet. `close()` kills after 15 s (`QUIT_MS`), and first writes `quit-timeout.txt` into the test's
+  artifacts, which it keeps: the processes of that NW.js that were still alive, with their command lines. It
+  prints "NW.js did not exit within 15 s of quit". It doesn't fail the test for it.
+- **How to spot it next time:** that line in the test's output, or exit code `null`. Read `quit-timeout.txt`
+  first: whether a renderer (`--type=renderer`, where the addon is loaded) or only the browser process was
+  left says where to look.
 
 ### Windows: PowerShell: `[IO.File]` writes into the wrong checkout
 - **Symptom:** a file written with `[IO.File]::WriteAllText('docs/x.md', ...)` from a worktree changed the main
