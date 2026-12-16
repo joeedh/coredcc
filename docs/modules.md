@@ -25,7 +25,7 @@ A module uses those above it, and no others.
 | `bind/` | `coredcc_bind` | `drive`, `graph`, `layout`, `scene`, `tool` | bindings for scripts | 13 |
 | `testapp/` | `coredcc_testapp` | `bind` | the test app's backend. Not part of the library | — |
 
-`scene/` and `graph/` don't know each other. P5c connects them.
+`scene/` and `graph/` don't know each other. `drive/` connects them.
 
 ## Terms
 - **Runtime:** one instance of coredcc, with all of its registries. Several may be in one process.
