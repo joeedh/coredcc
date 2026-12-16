@@ -669,7 +669,9 @@ what exists: loading, owners, strict mode and kits in scripts. Profiles and a fi
   undoing through coredcc. It wrapped four methods of `DataAPI` and covered four kinds of widget.
 - **Changes path.ux needs,** which no track owned in the first draft and Track D now does:
   - a way to plug in a model;
-  - a signal for the start and end of a slider drag, so one drag is one undo record;
+  - a signal for the start and end of a drag, so one drag is one undo record. Sliders have had it since
+    path.ux `cf153444` (2026-12-02). Still missing: the same for a vector's components (location, rotation,
+    scale), and routing the signals to a plugged-in model (forgedcc's D1 plan, 2026-12-15);
   - unit text parsed by the model.
 - Its node editor already has a seam for a host's commands (`editors/nodeeditor/delegate.ts`), which the
   shading network editor would use.
