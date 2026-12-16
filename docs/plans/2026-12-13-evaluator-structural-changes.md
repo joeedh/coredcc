@@ -1273,3 +1273,55 @@ needed-parent vacating; S4 and S5 are optional for correctness.
     incremental pass after a full lookup copies every place once.
   - Full passes rebuild the walk's lists from scratch, in O(n + boxes). That is O(1) per object of a pass
     that is O(n) anyway.
+
+### S6 (2026-12-16): growth and docs
+
+- **Built:** two timed cases in `test_scene_growth.cc` (`evaluationsGrow`, `testEvaluatedOneAtATime`), at 400
+  and 6400 objects in chains of four (100 and 1600 in debug builds, for time):
+  - every object deleted, one command each, with an evaluation after each;
+  - the second object of each chain moved under the next chain's first, with an evaluation after each.
+  - Only the evaluations are timed, with the audit off, after an untimed pass (S5's notes). The steps are as
+    many as the objects (a quarter for the reparent), so an evaluation that grows with the scene makes the sum
+    quadratic.
+  - The delete also asserts that compactions stay few: at most 16 full lookups while all objects go.
+- **Each run steps through 16n objects,** in documents of its size, in turns. The first version used one small
+  document. Its ratio was 19 to 29 locally, about what "a budget that drops as many deletions" showed before it
+  failed on a CI runner, for the same reason: the small run was in the cache. Now the ratios are 18 and 14.
+- **Mutation checks** (clang RelWithDebInfo, each alone):
+
+  | Mutation | Result |
+  |---|---|
+  | `patchLookups = false` (a full lookup each step) | caught: the count of lookups |
+  | `incremental = false` (a full pass each step) | caught: ratio 242 |
+  | All places sorted in each patch, as before S5 (`sortStale`) | caught: ratio 132 in the reparent case (57 in the delete case) |
+  | Compaction above 8 vacancies | caught: the count of lookups |
+  | One bare scan of all places in each patch | **escapes:** ratios 32 and 21 |
+
+  - The bare scan costs about 4 us per step in the delete case, as much as the rest of the evaluation. `placesVisited` doesn't
+    count it either, since it counts the walk only.
+- **Bench beside S0** (ms per step at 400 / 1600 / 6400; medians of 4 runs each, not interleaved, S0's from its
+  own record; clang RelWithDebInfo):
+
+  | Step | S0 | S6 | At 6400 |
+  |---|---|---|---|
+  | Delete, budget of one | 0.090 / 0.342 / 1.391 | 0.030 / 0.024 / 0.030 | 47x |
+  | of which the command | 0.019 / 0.023 / 0.034 | 0.027 / 0.021 / 0.026 | |
+  | of which the evaluation | 0.071 / 0.319 / 1.357 | 0.0030 / 0.0026 / 0.0037 | 370x |
+  | Undo of a delete | 0.075 / 0.292 / 1.305 | 0.0037 / 0.0030 / 0.0037 | 350x |
+  | Reparent one | 0.113 / 0.410 / 1.850 | 0.017 / 0.013 / 0.015 | 130x |
+  | Set one object's data | 0.104 / 0.426 / 2.051 | 0.011 / 0.020 / 0.089 | 23x |
+  | Selection click | 0.055 / 0.204 / 0.860 | 0.009 / 0.010 / 0.011 | 77x |
+  | Add one | 0.097 / 0.317 / 1.448 | 0.026 / 0.040 / 0.111 | 13x |
+  | One notified | 0.0023 / 0.0073 / 0.028 | 0.0008 / 0.0009 / 0.0020 | 14x |
+  | One notified, shared data | 0.0043 / 0.0076 / 0.031 | 0.0036 / 0.0016 / 0.0032 | 10x |
+  | Delete, shared data | 0.126 / 0.484 / 2.306 | 0.023 / 0.023 / 0.032 | 71x |
+
+  - S0's evaluation is the total minus the command; S6's is timed alone. S0's notified rows include the one
+    copy of every place that S5 moved out of the timed steps.
+- **Docs:** `embedding.md` says what a step costs and what order `lastChanges().places` has; `debugging.md`
+  has an entry for the new cases. `script-hosts.md` and `modules.md` were brought up to date by S2-S5.
+- **What still grows with the scene:** the BVH build of an add or of a first bounds (S4, skipped), full lookups
+  (unnamed reports, rescans such as `setValue` of a scene pointer, OQ14; compaction), long chains, and the lazy
+  `children()` and `recorded()` (OQ12).
+- **Gates:** pre-commit 273, native-msvc-debug 272, wasm-st-debug 268: S5's counts, since no test target was
+  added. The debug size was reduced after them; `test_scene_growth` alone then passed again in all three.

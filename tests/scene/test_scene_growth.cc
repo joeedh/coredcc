@@ -242,6 +242,62 @@ void testEvaluate()
   }));
 }
 
+/* An evaluation after each of size / `per` steps: the seconds of the evaluations alone,
+ * so that the commands' share doesn't hide them. One that looks at every place makes the
+ * sum quadratic. Each run steps through 16n objects in documents of its size, in turns,
+ * so the small ones are as cold in the cache as the large one (as "a budget that drops").
+ */
+bool evaluationsGrow(const char *name,
+                     int per,
+                     const std::function<void(Many &, int)> &step)
+{
+#ifdef NDEBUG
+  constexpr int n = 400;
+#else
+  constexpr int n = 100; /* for time, as kDropped */
+#endif
+  return grows(name, n, [&](int size) {
+    std::vector<std::unique_ptr<Many>> docs;
+    for (int i = 0; i < 16 * n / size; i++) {
+      Many &d = *docs.emplace_back(std::make_unique<Many>(size));
+      d.rt.ext<SceneSettings>().auditLookups = false; /* it looks at every place */
+      d.chainsOfFour();
+      d.history->setMemoryBudget(1); /* as the bench: each command evicts the last */
+      d.evaluate();
+      must(d.lib->auditRelations()); /* settles what the setup reported */
+      d.evaluate(); /* the first pass after a full lookup copies every place, once */
+    }
+    const int lookups = docs[0]->sc().counters().rebuilds;
+    double t = 0;
+    for (int k = 0; k < size / per; k++) {
+      for (const std::unique_ptr<Many> &d : docs) {
+        step(*d, k);
+        t += secondsOf([&]() { d->evaluate(); });
+      }
+    }
+    /* Compactions, each after a quarter of the places went (64 at the least). */
+    test_assert(docs[0]->sc().counters().rebuilds - lookups <= 16);
+    return t / double(docs.size());
+  });
+}
+
+void testEvaluatedOneAtATime()
+{
+  test_assert(evaluationsGrow(
+      "evaluate after each delete of every object", 1, [](Many &d, int k) {
+        d.select({d.all[size_t(k)]});
+        d.ok(kDeleteObjectCommand);
+      }));
+  /* The second of each chain of four goes under the first of the next chain. */
+  test_assert(evaluationsGrow(
+      "evaluate after each reparent, one per chain", 4, [](Many &d, int k) {
+        const size_t root = 4 * size_t(k);
+        d.ok(kSetObjectParentCommand,
+             {{"objects", d.refsTo({d.all[root + 1]})},
+              {"parent", d.ptr(d.all[(root + 4) % d.all.size()])}});
+      }));
+}
+
 /* What one delete costs the relations index, counted rather than timed: an object with a
  * parent and a child, among `n` in chains of four. */
 RelationsStats oneDelete(int n)
@@ -573,5 +629,6 @@ int main()
   testMembers();
   testChains();
   testEvaluate();
+  testEvaluatedOneAtATime();
   return test_end();
 }

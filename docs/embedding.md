@@ -505,6 +505,13 @@ if (!flat.current(def)) {
     handle in `evaluatedObjects()`, and drop what was kept for the old one.
   - A vacant place has a null handle and `EvalStatus::Vacant`: skip it. Places past the last count are new, and
     are listed. `Changes::all` comes only when the places were laid out again.
+  - `lastChanges().places` has parents before children, and no other order. Compare it as a set.
+  - **What a step costs:** after a command, its undo or a notification, `evaluateScene` visits the blocks that
+    changed and what is below them, whatever the size of the scene. These still cost time that grows with it:
+    - a build of the BVH, when an object is added past the last place or first gets bounds (about 0.1 ms at
+      6400 objects);
+    - a full lookup: an unnamed report, a rescan of the scene's member cells, or a compaction (above);
+    - a long chain of parents: a reparent walks up it, and a change in it reaches everything below.
   - The places aren't in the scene's order and members aren't first; nor are `children()` and the BVH's region
     queries. Compare them as sets, or sort.
 

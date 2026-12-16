@@ -369,6 +369,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   small run again with it made cold. `testOneDelete` in the same file fails if a delete starts to depend on
   the library's size.
 
+### CI: `test_scene_growth` fails "evaluate after each ..."
+- **What it says:** the evaluations after n steps took more than 64 times as long at 6400 objects as at 400
+  (normally 14 to 18), so one evaluation grows with the scene.
+- **Look at the counts first:** `testEvaluatedSteps` runs before it and prints them. A count that differs
+  between the sizes names the part. If they are all equal, look for a loop over all places that nothing
+  counts, such as a sort in the patch. Time the evaluation alone:
+  `node tools/bench.mjs scene_commands -- --only evaluated`, "of which evaluateScene".
+- **`rebuilds - lookups <= 16` fails:** steps take the full path, or compaction comes too often. Both belong
+  to `SceneEvaluator::patch`.
+- **What it can't see:** one cheap scan of all places per step (about 4 us in the delete case) passes.
+
 ### Library: A relations audit fails: "the relations index is stale"
 - **Symptom:** `Library::auditRelations()` (or `collect()` while `auditsRelations()`, or `CommandDoc` after a
   command, undo or redo) fails with Internal: "the relations index is stale: a reference of 'X' to 'Y' changed
