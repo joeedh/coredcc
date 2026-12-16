@@ -463,7 +463,7 @@ if (!flat.current(def)) {
     with Internal, naming the block and what differs: a host can run its tests with it on to find answers that
     change without a notification or a report naming them. It doubles the foreign `read` calls; its own calls
     aren't counted. coredcc's native test documents turn it on in debug builds. Reading a failure:
-    [debugging.md](debugging.md#evaluatescenes-lookup-audit-fails).
+    [debugging.md](debugging.md#scene-evaluatescenes-lookup-audit-fails).
 - If a graph's result is old, `GraphInstance::setIncremental(false)` says whether a notification is missing.
   If a scene's is, `SceneSettings::incremental = false` does the same: evaluateScene then evaluates every
   object each time. The scene's time is compared in each evaluation, so writing `Scene::frame` needs no

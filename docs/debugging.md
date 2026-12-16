@@ -5,6 +5,10 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ## Entry format
 
+- **Heading:** `### Area: symptom`, with the error text quoted. Areas: Build, CI, Commands, Custom properties,
+  Drivers, Faberforge, Files, Gate, Graphs, Library, Migrators, Scene, Scripts, Test app, Test run, Tests, Tools,
+  Undo, Unreal, Windows; "Technique:" for a way of measuring or checking.
+  Find one with `grep -n "^### Area" docs/debugging.md` or `grep -n "^###.*text" docs/debugging.md`.
 - **Symptom:** what you saw
 - **Cause:** what was actually wrong
 - **Fix:** what changed (commit hash if useful)
@@ -12,7 +16,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ## Entries
 
-### A graph payload made by hand fails to read: "a count of more items than the data holds"
+### Graphs: A graph payload made by hand fails to read: "a count of more items than the data holds"
 - **Symptom:** a test that writes a `coredcc.GraphDef` payload byte by byte, and tags it with
   `kGraphDefPayload`, fails to read it with that message, or with "a kind that isn't a name", near the start.
 - **Cause:** payload version 2 (2026-12-13, A6 stage G1) puts the def's kind first, as a string; the reader
@@ -22,7 +26,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `BlockReader::version()` is what the graph reader branches on; compare it
   with the layout the bytes have.
 
-### "this object was saved before objects had a schema" on load
+### Files: "this object was saved before objects had a schema" on load
 - **Symptom:** a file opens with one issue per object, "this object was saved before objects had a schema,
   and only a build from before that change can read it: this build keeps it and saves it unchanged, so open
   the file in such a build to work with it". The objects are missing from the viewport and the outliner;
@@ -44,12 +48,12 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   the file is damaged"). A new
   object's payload's record type name starts with `coredcc.Object` (`docs/file-format.md`).
 
-### A planted fault doesn't build under `/WX`
+### Build: A planted fault doesn't build under `/WX`
 - **Symptom:** a fault that replaces a condition with `false` fails to build: an unused variable or
   parameter.
 - **Fix:** keep the use: `(void(x), false)`.
 
-### A context silently reads another document after GC
+### Scripts: A context silently reads another document after GC
 - **Symptom:** in the TS spike, `cdcc.get(ctx, 'count')` returned another host's value,
   and `cdcc.set` wrote into the other document. No error.
 - **Cause:** `spike.context(host)` returns a non-owning view. When nothing held the Host
@@ -61,7 +65,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   `runInNewContext('gc')`), drop the owner, `gc()`, allocate another, then use the view.
   Any bound function returning a pointer into an argument can do this.
 
-### A script command reports success but does nothing
+### Scripts: A script command reports success but does nothing
 - **Symptom:** an `async exec` was recorded in the history as a success, `count` never
   changed, and an unhandled rejection ("bound object was disposed") named no command.
 - **Cause:** the TS `Adapter` called the user's method and returned `undefined`, so
@@ -71,7 +75,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** an unhandled rejection mentioning a disposed ctx means
   some script code outlived its slot: an `await`, a timer, or a ctx kept in a field.
 
-### Generated TS fails to compile on interface names
+### Scripts: Generated TS fails to compile on interface names
 - **Symptom:** `tsc` errors on the generated bindings, at identifiers like
   `coredcc.Command`.
 - **Cause:** litestl derives TS identifiers from binding names, and a `.` in a name isn't
@@ -80,14 +84,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** grep the generated directory for the name; any binding
   name with a `.` is suspect.
 
-### `alloc::New` fails with a deleted copy constructor
+### Build: `alloc::New` fails with a deleted copy constructor
 - **Symptom:** a compile error about `ForeignBindings`' deleted copy constructor, at a
   call to `litestl::alloc::New<T>(name, obj)`.
 - **Cause:** `alloc::New` takes its constructor arguments by value, so passing an object
   copies it.
 - **Fix:** pass a pointer (`this`) and have the constructor take `T *` (`1d0f667`).
 
-### `spike_ts` missing from ctest, or skipped
+### Test run: `spike_ts` missing from ctest, or skipped
 - **Symptom:** wasm-st ctest shows `spike_ts` as Skipped (or, before `2790143`, ran 36
   tests and passed).
 - **Cause:** `tests/wasm/node_modules` isn't installed. `run.mjs` exits 77, which
@@ -96,14 +100,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** check the ctest summary for Skipped, not only the pass
   count.
 
-### A path with `%` breaks a node tool on Windows
+### Windows: A path with `%` breaks a node tool on Windows
 - **Symptom:** esbuild wrote to `pWindows_NTq` when asked for `p%OS%q`.
 - **Cause:** `node_modules/.bin/*.cmd` shims run through `cmd.exe`, which expands `%VAR%`
   even inside quotes.
 - **Fix:** run the package's JS entry point with `process.execPath`, with no shell
   (`2790143`).
 
-### Builds pass on clang-cl but fail on MSVC
+### Build: Builds pass on clang-cl but fail on MSVC
 - **Symptom:** `native-msvc` fails with C4267 (`size_t` to `int`) where `native-clang`
   builds cleanly.
 - **Cause:** litestl's `Vector::operator[]` takes `int`, and MSVC warns on the narrowing
@@ -120,7 +124,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   `tools\devshell.cmd cmake --preset native-msvc`, then
   `cmake --build --preset native-msvc-debug --target <the libraries and tests touched>`.
 
-### The test app has no backend, or TA1's tests all skip
+### Test app: The test app has no backend, or TA1's tests all skip
 - **Symptom:** `info().backend` is `'none'`, and TA1's tests are skipped (outside ctest)
   or fail with "the page has no backend" (under ctest). `info().backendError` and the
   CDP log say why.
@@ -137,7 +141,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
     web-only `coredcc_testapp.mjs`.
 - **How to spot it next time:** `node apps/testapp/cdp.mjs --port <port> call info`.
 
-### A native test dies with exit code 0xC00000FD (-1073741571)
+### Tests: A native test dies with exit code 0xC00000FD (-1073741571)
 - **Symptom:** a test exits with no output, and ctest reports it as a SegFault.
 - **Cause:** a stack overflow (STATUS_STACK_OVERFLOW). Windows gives the main thread
   1 MB, and Debug frames are large: nested commands overflowed at 52 levels, about 20
@@ -147,7 +151,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** run the test's exe directly and check `$LASTEXITCODE`.
   Print a depth counter to stderr to find where it stops.
 
-### The test app says "the wasm-st module aborted"
+### Test app: The test app says "the wasm-st module aborted"
 - **Symptom:** every testbus call fails with "the wasm-st module aborted: ...", and
   `info().backendError` says the same.
 - **Cause:** a trap, an abort (a failed `CDCC_CHECK`) or a poisoned module. The message
@@ -155,7 +159,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** read the message's tail, or the run's `cdp-log.json`
   under `apps/testapp/test-artifacts/`, which a failed run keeps.
 
-### An object's world or bounds are old
+### Scene: An object's world or bounds are old
 - **Symptom:** `Scene::evaluated`, or `evaluated.objects[...]`, shows where an object was, or the
   bounds of geometry it had.
 - **Cause:** results are from the last `evaluateScene`. Hosts call it once a frame, before
@@ -179,7 +183,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   moved since are where they were. An object without bounds (no Spatial, or an empty
   `localBounds`) can't be picked at all.
 
-### evaluateScene's lookup audit fails
+### Scene: evaluateScene's lookup audit fails
 - **Symptom:** with `SceneSettings::auditLookups` on (coredcc's native test documents in debug
   builds), `evaluateScene` fails with Internal: `auditLookups: block 'h' at place 3: the parent
   differs from a fresh lookup`, or one of: whether it has a place, member, `read`'s ids, the data
@@ -224,7 +228,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   delete blocks, and the next run reads those changes. A patch that sees the change log move while it runs goes
   full instead.
 
-### A reader of the scene's results asserts or crashes on a null handle
+### Scene: A reader of the scene's results asserts or crashes on a null handle
 - **Symptom:** a walk over `Scene::evaluatedObjects()`, `results()` or the BVH's primitives passes a null
   `BlockHandle` on (`Doc::result` fails "found", a `lib.get` returns null, a pick returns nothing), or a test
   that expected `evaluatedObjects().size() == 0` after removing everything finds places left.
@@ -234,7 +238,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** skip null handles; count objects with `ObjectEval::member` or a non-null handle, not the number of
   places. `children()` and the BVH's queries already skip vacant places.
 
-### A test that checks the order of places, children or BVH results fails after S3
+### Scene: A test that checks the order of places, children or BVH results fails after S3
 - **Symptom:** a test expected the members first, in the scene's order (`evaluatedObjects()[2] == b` after
   removing and re-adding `b`, the scene's order deciding between twin picks, `objectsInRegion` in the scene's
   order), and now finds another order.
@@ -244,14 +248,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** compare sets, or sort. A test that needs the scene's order can force a full lookup with an unnamed
   report (`lib.noteRefsChanged()`), which lays the places out in the scene's order again.
 
-### A host's `read` sees the next results while a pass runs, but only in debug tests
+### Scene: A host's `read` sees the next results while a pass runs, but only in debug tests
 - **Symptom:** a `read` callback that looks at `Scene::evaluated` during `evaluateScene` (to check that it sees
   the last results, whole) finds the new objects in some calls.
 - **Cause:** with `auditLookups` on (coredcc's test documents in debug builds), the audit runs a fresh lookup
   after the swap, while the evaluation is still on, and calls `read` again. Those calls see the new results.
 - **Fix:** record the first call of the pass only, or turn the audit off for that test.
 
-### An object doesn't follow its driver graph
+### Drivers: An object doesn't follow its driver graph
 - **Is there a `SceneDrivers` for the Library,** and does the document's list of drivers name the graph
   (`DriverList::allGraphs`, or the path `driverGraphs`)? Without both the graph is data and drives nothing.
   A list that is a placeholder (its type wasn't registered when the file was loaded) drives nothing, and
@@ -269,7 +273,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **An inner provider's change isn't seen:** it must notify its objects (`kDrivenAspect` is enough); graphs
   that read them are evaluated again then.
 
-### A TS test's scene doesn't change after a script's model changed
+### Scene: A TS test's scene doesn't change after a script's model changed
 - **Symptom:** after a transform model written in TS starts answering otherwise (it throws now, say),
   `evaluateScene` still gives the old result and doesn't fail.
 - **Cause:** the scene's pass is incremental (P5c, part B). It evaluates only objects that were notified,
@@ -280,7 +284,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `computeState` (TS `worldMatrix`) gives the new answer while the evaluated
   scene keeps the old one.
 
-### `TypeMismatch: the pointer's target is of another struct type` from a Ref
+### Scripts: `TypeMismatch: the pointer's target is of another struct type` from a Ref
 - **Symptom:** `set(ctx, '<graph>.nodes[#n].params.object', ref)` fails in TS with a Ref from
   `core.object.new`, while native tests pass.
 - **Cause:** TS Refs carry the block's own struct (`coredcc.Object`); native tests' pointers often have no
@@ -291,12 +295,12 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a native test that sets a pointer param with a typed `StableRef`
   (`testDerivedPointer` in `test_drive_review`).
 
-### A TS test sees an object where it shouldn't be
+### Scripts: A TS test sees an object where it shouldn't be
 - **Symptom:** an object made with `core.object.new(name="b")` is where the object made before it is.
 - **Cause:** commands remember their last inputs (`LastUsedStore`): `location` came from the call before.
 - **Fix:** give the inputs that matter each time.
 
-### A benchmark's numbers don't fit the code
+### Benchmarks: A benchmark's numbers don't fit the code
 - **Symptom:** `bench_scene` gave 15 ms, and the same commit gave 21 ms elsewhere. Targets seemed met for hours.
 - **Cause:** the program was old. The benchmarks aren't in `all`, so building and gating the rest doesn't
   rebuild them.
@@ -305,7 +309,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** compare the program's time with the commit's. To find where a slowdown came
   from, build several commits from scratch, and run the programs in turns: that rules out the machine.
 
-### Evaluating many objects is slower, and no code in its path changed
+### Benchmarks: Evaluating many objects is slower, and no code in its path changed
 - **Symptom:** `evaluateScene` became slower by half, in two steps.
 - **Cause:** `Object` had grown to 2,152 bytes. Two inline `Vector<BlockEntry>`s that only loading uses had been
   added to each object.
@@ -313,7 +317,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   size (`fd1aa75`).
 - **How to spot it next time:** `sizeof` of what is evaluated in bulk, before looking for slow code.
 
-### wasm-mt-release: "ReferenceError: ENV is not defined"
+### Build: wasm-mt-release: "ReferenceError: ENV is not defined"
 - **Symptom:** `test_base_id` fails under `wasm-mt-release`, every time, before `main`.
 - **Cause:** `tests/support/node_env.js` copies the environment to `ENV`, which emscripten leaves out of a release
   build when the program doesn't read the environment.
@@ -352,7 +356,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   small run again with it made cold. `testOneDelete` in the same file fails if a delete starts to depend on
   the library's size.
 
-### A relations audit fails: "the relations index is stale"
+### Library: A relations audit fails: "the relations index is stale"
 - **Symptom:** `Library::auditRelations()` (or `collect()` while `auditsRelations()`, or `CommandDoc` after a
   command, undo or redo) fails with Internal: "the relations index is stale: a reference of 'X' to 'Y' changed
   without writeRef(owner, ...) or noteRefsChanged(owner)".
@@ -380,7 +384,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   "reverse table misses users") are bugs of the index itself (`lib/relations.cc`), not of a writer. "a provider's
   forEachRef failed" means a provider set a sticky error while being enumerated; take the error to see why.
 
-### The test app's screenshot shows only the background
+### Test app: The test app's screenshot shows only the background
 - **Symptom:** in TA3, `shot()` gave a canvas of the background color, although `frame()` had drawn the
   gizmo without a WebGPU error.
 - **Cause:** the test app runs in a hidden NW.js window. A hidden window doesn't composite frames that were
@@ -390,7 +394,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a screenshot that doesn't change after a draw, in a window that isn't
   shown. Read the pixel from the GPU before suspecting the renderer.
 
-### A rotate gizmo's turn has the wrong sign, or none, in some views
+### Tools: A rotate gizmo's turn has the wrong sign, or none, in some views
 - **Symptom:** a drag-math test failed for views where the eye is close to the gizmo: a turn came out with
   the wrong sign, or as no turn at all.
 - **Cause:** the ring passed behind the eye. Such a ring projects to no closed curve on the screen, so it
@@ -400,7 +404,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** check whether every point of the ring has `ViewPoint::behind == false`
   before blaming the turn's math.
 
-### MSVC refuses a `std::span` of a struct (C2233) only in Unreal
+### Unreal: MSVC refuses a `std::span` of a struct (C2233) only in Unreal
 - **Symptom:** the Unreal spike's module failed with C2233 ("arrays of objects containing zero-size
   arrays are illegal") at a `std::span<const InputEvent>`. Native builds were fine.
 - **Cause:** `InputEvent` had a `litestl::util::Vector<PointerSample, 0>`. litestl keeps the inline storage
@@ -410,7 +414,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** C2233 pointing at a litestl Vector member. `tools/unreal-spike.mjs` builds
   the headers with Unreal's flags (S11).
 
-### Eigen's C4668 in an Unreal module, although coredcc's includes are wrapped
+### Unreal: Eigen's C4668 in an Unreal module, although coredcc's includes are wrapped
 - **Symptom:** C4668 in Eigen (`__LDBL_MANT_DIG__`, `__BYTE_ORDER__`) in translation units that include
   ITF headers, and in the module's generated file. The coredcc includes were all inside the warning push.
 - **Cause:** the module put `extern/litestl/` on the include path, so engine headers that include
@@ -424,7 +428,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** compile the failing file with `/showIncludes` from `Engine\Source` (where
   UBT runs the compiler) and look for an `extern\litestl` path under an engine header.
 
-### A View from an `FSceneView` validates as "not a perspective"
+### Unreal: A View from an `FSceneView` validates as "not a perspective"
 - **Symptom:** `ViewFromSceneView` failed with "the projection isn't a perspective one: ortho is missing"
   for a view that a test built.
 - **Cause:** `FViewMatrices::GetProjectionNoAAMatrix()` is only filled when the renderer adds TAA's jitter
@@ -432,7 +436,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** `ComputeProjectionNoAAMatrix()`, which takes the jitter out of the live projection.
 - **How to spot it next time:** log the matrix. An identity projection is the sign.
 
-### A facade renamed like a library function calls itself, or fails to compile
+### Scripts: A facade renamed like a library function calls itself, or fails to compile
 - **Symptom:** after a facade was renamed to match its C++ function (`libraryResolve` → `resolvePlaceholders`,
   `layoutJson` → `parseLayout`), its body failed with "call to 'resolvePlaceholders' is ambiguous" or "no
   matching function for call to 'parseLayout'".
@@ -446,7 +450,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** before renaming a facade, grep for the new name in `source/coredcc/<module>/`
   as well as in `bind/`. Any hit is a call that has to be qualified.
 
-### An enum bound in place of its accessors is missing in scripts
+### Scripts: An enum bound in place of its accessors is missing in scripts
 - **Symptom:** after `typeValue`/`setType` and `pointerValue`/`setPointer` were removed in favor of typed
   `InputEvent` members, the wasm tests (`spike_ts` and the test app) failed. Native tests passed.
 - **Cause:** binding the enum type (`Binder<EventType>`) does not bind the struct member that has that type.
@@ -455,7 +459,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** when an accessor is removed, grep the struct's `defineBindings` for the member.
   No native bind test read these members, so only the wasm gate caught it.
 
-### The gate fails with "the code changed while the gate ran"
+### Gate: The gate fails with "the code changed while the gate ran"
 - **Symptom:** `node tools/gate.mjs` built and tested everything, then failed at the end.
 - **Cause:** the gate takes a digest of the tree when it starts and when it ends. Any edit in between fails it,
   even an edit in a submodule or in a file the build doesn't use, because the results no longer match the tree.
@@ -464,7 +468,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the message names the digest. Check `git status` against what you changed
   during the run.
 
-### clang-format on a whole file rewrites lines the change didn't touch
+### Tools: clang-format on a whole file rewrites lines the change didn't touch
 - **Symptom:** after `clang-format -i` on the files a rename touched, the diff had dozens of hunks that only
   re-wrapped code or comments.
 - **Cause:** not every file in the tree is formatted to the current `.clang-format`, so formatting a whole
@@ -474,7 +478,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   touched keep their new format.
 - **How to spot it next time:** `git diff -w --stat` against `git diff --stat`. A large gap means reformatting.
 
-### A tree-wide rename changes a name the engine owns
+### Unreal: A tree-wide rename changes a name the engine owns
 - **Symptom:** the Unreal spike failed with "'DrawRecord': is not a member of 'FCanvas'" after `DrawItem` was
   renamed to `DrawRecord`.
 - **Cause:** a word rename over `apps/` also matched Unreal's own `FCanvas::DrawItem`.
@@ -483,7 +487,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** check the exit status of `tools/unreal-spike.mjs`, not only the report.
   Before renaming, grep the spike for `->Name(` and `::Name` on engine types.
 
-### Nested script commands fail with "Maximum call stack size exceeded" on N-API
+### Test app: Nested script commands fail with "Maximum call stack size exceeded" on N-API
 - **Symptom:** TA1's A1 (a script command that invokes itself) passed on wasm-st, but on the native test app it
   failed with `Internal: exec: Maximum call stack size exceeded` instead of OutOfRange "nested deeper than 32".
 - **Cause:** under N-API each level's C++ frames (executor, binding dispatch, foreign call) are on the thread's
@@ -501,7 +505,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   `sizeof(PropertyDef)` and `sizeof(PropertyBag)` (a `template <int> struct S; S<sizeof(X)> s;` compile
   error prints them) when adding members to defs, and run `testapp_napi` in Debug.
 
-### An addon loads in Node but the NW.js page dies at its `require`
+### Test app: An addon loads in Node but the NW.js page dies at its `require`
 - **Symptom:** in NW.js, the page stops at `require('...node')` with no error and no log line, and nw.exe exits 0.
   The same file loads in Node.
 - **Cause:** the addon imports the node-api functions from `node.exe`. NW.js has them in `node.dll`, so the
@@ -511,13 +515,13 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `dumpbin /imports` on the `.node`. `node.exe` should be among the delay-load
   imports, not the ordinary ones.
 
-### LNK1104 on a `.node` file
+### Test app: LNK1104 on a `.node` file
 - **Symptom:** relinking `coredcc.node` or `coredcc_testapp.node` fails with LNK1104, "cannot open file".
 - **Cause:** a running Node or NW.js has the addon loaded, and Windows keeps a loaded DLL locked.
 - **Fix:** end that process (a test app left open by `pnpm run launch`, or a hung test), then build again.
 - **How to spot it next time:** `Get-Process node, nw` before a build that relinks an addon.
 
-### "already in use by another environment" from coredcc's addon
+### Test app: "already in use by another environment" from coredcc's addon
 - **Symptom:** a `require` or `process.dlopen` of the addon throws that message.
 - **Cause:** the addon serves one `napi_env` per process. A `process.dlopen` of a file that is already loaded runs
   its init again with a new env, and so does a worker thread, or a `require` after the require cache was cleared.
@@ -528,7 +532,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   Until the P6a review, that refusal kept the env claimed, so each later `require` gave this message instead of
   the list. Now the list comes back each time. With an older build, look for the first `require`'s error.
 
-### A native crash in the test app leaves no dump and no message
+### Test app: A native crash in the test app leaves no dump and no message
 - **Symptom:** on the native backend, the page vanishes (the CDP socket closes), NW.js exits 0, and there is no
   crash dump and no `CDCC_CHECK` text in nw.exe's output.
 - **Cause:** with the CRT's dialogs off, `abort()` is `_exit(3)`: nothing for crashpad to write. The renderer's
@@ -548,7 +552,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the code is `null`, not a number, and the test ran about 5 s longer than usual
   (the kill timer).
 
-### PowerShell: `[IO.File]` writes into the wrong checkout
+### Windows: PowerShell: `[IO.File]` writes into the wrong checkout
 - **Symptom:** a file written with `[IO.File]::WriteAllText('docs/x.md', ...)` from a worktree changed the main
   checkout's copy instead (P6b, 2026-11-29).
 - **Cause:** .NET resolves a relative path against the process's current directory, which `cd` (Set-Location) in
@@ -557,14 +561,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   `git -C <checkout> checkout -- <files>`.
 - **How to spot it next time:** `git -C <main checkout> status` after any scripted write.
 
-### A ctest regex through `devshell.cmd` runs a program named after part of it
+### Windows: A ctest regex through `devshell.cmd` runs a program named after part of it
 - **Symptom:** `ctest -R "^(a|b)$"` run through `cmd.exe /c tools\devshell.cmd` failed with "'b$' is not
   recognized as an internal or external command".
 - **Cause:** cmd.exe reads the `|` in the regex as a pipe; Node's `spawnSync` doesn't quote it.
 - **Fix:** run `ctest.exe` directly (it needs no Developer environment). It sits beside the `CMAKE_COMMAND` that
   `CMakeCache.txt` names.
 
-### A build started from Git Bash sits at a `cmd` prompt and builds nothing
+### Windows: A build started from Git Bash sits at a `cmd` prompt and builds nothing
 - **Symptom:** `cmd //c "tools\devshell.cmd cmake --build ..."` from Git Bash, with `MSYS_NO_PATHCONV=1`
   exported, ran for ten minutes in the background with no compiler output. It looked like a slow full
   rebuild. The log held cmd's banner and a `C:\...>` prompt.
@@ -574,20 +578,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a build log with "Microsoft Windows [Version" in it and no `[n/m]` lines.
   Read a background build's log once, early, before waiting on it.
 
-### An Unreal automation test fails although every check passed
+### Unreal: An Unreal automation test fails although every check passed
 - **Symptom:** `Coredcc.History.S12` reported `Fail` with no failed `Test*` call; the log showed only the
   history's own `UE_LOG(..., Error, ...)` lines.
 - **Cause:** UE's automation framework counts every Error-verbosity log line during a test as a test error.
 - **Fix:** a test that provokes an expected error declares it: `AddExpectedErrorPlain(TEXT("flaky undo"), ...)`.
 
-### faberforge: `tools/eslint.mts --fix` on a directory rewrites other files
+### Faberforge: `tools/eslint.mts --fix` on a directory rewrites other files
 - **Symptom:** after `node tools/eslint.mts --fix addons/builtin/coredcc/src ...` in faberforge, six unrelated
   files under `scripts/` and `addons/builtin/litemesh/` were modified.
 - **Cause:** the wrapper's project service lints and fixes more than the files named.
 - **Fix:** name files, not directories, or `git checkout --` what it touched outside the change. The coredcc
   addon is outside the root TS program, so eslint checks little of it anyway.
 
-### "the target isn't representable: the translation differs" from a script's transform type
+### Scripts: "the target isn't representable: the translation differs" from a script's transform type
 - **Seen:** faberforge's `core.object.setParent(... keepWorld=true)` refused random objects, although its inverse
   and decompose were right.
 - **Cause:** shear. inverse(parent) * world has shear when either object has nonuniform scale and they are rotated
@@ -596,7 +600,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   wrong rotation or scale shows up there.
 - **Check:** retry with uniform scales; if that is exact, the model is right and the target can't be represented.
 
-### A native test dies of an access violation now and then
+### Tests: A native test dies of an access violation now and then
 - **Symptom:** `test_lib_library_hostile` exits with 0xC0000005 (ctest: "SegFault", Git Bash: 139) after all
   of its output, about once in 20 runs on a busy machine and never on an idle one. Seen in forgedcc's Debug
   CI and in loops while other builds ran. No assert fails first.
@@ -622,7 +626,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
     breakpoint from a failed `test_assert` or an abort.
   - To make a test run out of memory on purpose, run it in a job object with `JOB_OBJECT_LIMIT_PROCESS_MEMORY`.
 
-### coredcc's targets fail on warnings in litestl's headers, in a host's build
+### Build: coredcc's targets fail on warnings in litestl's headers, in a host's build
 - **Symptom:** with `COREDCC_WERROR` on in a host that added litestl itself, `coredcc_command` and what it links
   fail with about 1000 errors in `litestl/util/vector.h`, `string.h` and the binding headers (`-Wsign-compare`,
   `-Wunused-parameter`, `-Wreorder-ctor`).
@@ -634,7 +638,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the `host_litestl_werror` test builds that layout. In a compile command of a
   coredcc file, look for litestl's directory after `-I`.
 
-### "runSub(X): 'Y' has no redo slot ... and 'X' has a redo slot and isn't RerunSafe"
+### Commands: "runSub(X): 'Y' has no redo slot ... and 'X' has a redo slot and isn't RerunSafe"
 - **Symptom:** a script command (or a native one) that ran fine before now fails at the
   first sub-command that makes a block, a node or a journal step. Or its redo fails with
   that message after an undo.
@@ -650,7 +654,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the message names both commands. In tests, a fake script
   command registered with the slots "canRun exec undo byteSize discard" has no redo.
 
-### "'X' needs input 'y'", "'X' left its output 'y' unset", or "y: needs a value (it isn't Optional)"
+### Commands: "'X' needs input 'y'", "'X' left its output 'y' unset", or "y: needs a value (it isn't Optional)"
 - **Symptom:** a run, `canRun`, a redo or an interactive commit that worked before optional-props O3 fails
   with one of these; or a datapath read of a pointer gives "the getter of 'y' returned no target".
 - **Cause:** only an Optional property may be absent (`docs/plans/2026-12-02-optional-props.md` §4.2-§4.3).
@@ -663,7 +667,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the message names the command and the property. A required input is refused
   before the command's `canRun` runs, so a breakpoint there is never hit.
 
-### "fromContext('p') found nothing" or "the context root 'R' has no such path"
+### Commands: "fromContext('p') found nothing" or "the context root 'R' has no such path"
 - **Symptom:** a command with a `fromContext` input (the stroke tool's `core.stroke.apply`, a script's
   `fromContext(...)`) fails to run or begin, though it worked with another document or host.
 - **Cause:** "found nothing" is a required input whose path is empty now: no active object, an empty
@@ -676,7 +680,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** both messages name the command, the input and the path; the second also
   names the root's struct. `lastCommand().captured` lists what a run captured.
 
-### Undo fails with "undo: a group is open"
+### Undo: Undo fails with "undo: a group is open"
 - **Symptom:** every undo and redo fails with "a group is open" (or "a group is open until
   the interactive command ends"), and nothing changes.
 - **Cause:** a `beginGroup` without its `endGroup`. Undo, redo and rerunHead refuse while a
@@ -690,7 +694,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `CommandExecutor::groupDepth()` is not 0 between UI
   actions, and `openGroup()` shows what went into it.
 
-### Undo does nothing and reports no error, and `canUndo` is false after it
+### Undo: Undo does nothing and reports no error, and `canUndo` is false after it
 - **Symptom:** undo returns ok but nothing changes, and nothing older can be undone. Or redo
   returns ok, nothing is redone, and the redo side is gone.
 - **Cause:** the preflight found a lost history: a command's `checkUndo` (or `checkRedo`)
@@ -704,7 +708,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   returned ok. A refusal that can pass ("'X' can't be undone: ...") returns an error
   instead and changes nothing.
 
-### Undo fails with "... failed and was redone; undo can try again" (or "nothing before it can be undone")
+### Undo: Undo fails with "... failed and was redone; undo can try again" (or "nothing before it can be undone")
 - **Symptom:** undo returns an error, but nothing changed: the document is as before the
   undo. With "nothing before it can be undone", `canUndo` is false after it too.
 - **Cause:** a command's `undo` failed while acting (it set the sticky error), after
@@ -720,7 +724,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   failed too") is the bad case: the record and the redo side are dropped, because what is
   applied is unknown. It means a command's `undo` or `redo` isn't atomic or exact.
 
-### A test app test fails with "could not connect to CDP on port N: no page target yet"
+### Test app: A test app test fails with "could not connect to CDP on port N: no page target yet"
 - **Symptom:** in the `testapp` ctest, every test of one file fails, and the first error is
   this one from `CdpClient.connect` (`apps/testapp/cdp.mjs`). Seen once, on CI's
   `wasm-st-debug`, in `ta3.test.ts`.
@@ -738,7 +742,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the error names the connect, not an assertion, and the same
   file passes when re-run.
 
-### lld-link: "IO failure on output stream: no space on device"
+### Build: lld-link: "IO failure on output stream: no space on device"
 - **Symptom:** the gate's build fails while linking, on a test that the change didn't touch. Then git and the
   shell fail too, with "No space left on device".
 - **Also seen as:** `llvm-objcopy` crashing with "PLEASE submit a bug report" and a stack dump while linking a
@@ -751,7 +755,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `(Get-PSDrive C).Free/1GB` in PowerShell. Check it before a gate or a
   `gate.mjs ci --only` run, and wait when it is under 4 GB.
 
-### A test fails because it took version 2 to mean "a newer build"
+### Files: A test fails because it took version 2 to mean "a newer build"
 - **Symptom:** after `kVersion` moved to 2, a test that builds files by hand (`RawFile`) expects Unsupported and
   gets InvalidArgument, or a golden differs in one byte and the checksum.
 - **Cause:** the test wrote `2` where it meant `kVersion + 1`. A code a build doesn't know is "from a newer
@@ -762,7 +766,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** search the tests for a literal version beside `RawFile::version` or
   `minReader`.
 
-### "coredcc assertion failed: ... (a NUL in a name, key or string)" while reading fields
+### Files: "coredcc assertion failed: ... (a NUL in a name, key or string)" while reading fields
 - **Symptom:** a hostile or damaged payload of fields aborts in `base/text.cc` instead of failing its read.
 - **Cause:** litestl allows a NUL in a record's names, strings and enum items; coredcc's strings don't.
   Any text from a record that becomes a `PropValue`, a `KeySegment` or a name has to be checked first.
@@ -773,7 +777,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `test_lib_fields_hostile` flips every bit of a payload. Run it after
   any change to `lib/field_map/read.cc`.
 
-### A field of a payload of fields is read into the wrong def, or a pointer into the wrong block
+### Files: A field of a payload of fields is read into the wrong def, or a pointer into the wrong block
 - **Symptom:** values load into the neighbouring field, or every pointer of a list names its first target.
 - **Cause:** the two places an index is kept: a file schema's field index against the layout's def index
   (`FieldPlan::def`, from `matchFields`, kept per pair of schemas for a load), and a `Ref`'s ordinal into
@@ -782,7 +786,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   writer appends a row each time it writes a `Ref`, in the order it writes them.
 - **How to spot it next time:** `test_fields_unread`'s `test_two_schemas` and `test_thousand_pointers`.
 
-### `fieldDefs` gives a field no def, or `readFields` leaves a field out
+### Files: `fieldDefs` gives a field no def, or `readFields` leaves a field out
 - **Symptom:** `fieldDefs` (`lib/read_fields.h`) answers NotFound or InvalidArgument for a field, or a
   field written with a value is missing from `readFields`'s struct.
 - **Cause, by `why`:**
@@ -799,7 +803,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to check:** `defValueFromBytes` on the field's `meta()` gives the data as a value; print it
   with `toString()` and compare with the table in `props/def_data.h`.
 
-### A file saved by a host has a KITS chunk that an older golden doesn't
+### Files: A file saved by a host has a KITS chunk that an older golden doesn't
 - **Symptom:** a saved file grows by a chunk; a byte-for-byte golden of a host's file fails.
 - **Cause:** a type it writes is owned by a kit other than `core`, so the save names that kit
   (`lib/io/kits.h`). Types registered outside any kit, and `core`'s, add nothing.
@@ -807,7 +811,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** load the new file and look at `Library::fileKits()`: it lists each kit and
   type the chunk names ([schemas.md](schemas.md), "In a file").
 
-### A custom property's undo fails: "definitions aren't those this step was made for"
+### Custom properties: A custom property's undo fails: "definitions aren't those this step was made for"
 - **Symptom:** undo or redo of `core.customProperty.add`, `.remove` or `.rename` leaves a sticky error that
   says the block's definitions aren't those the step was made for, and the block is unchanged.
 - **Cause:** something changed the block's custom properties outside the history after the step ran:
@@ -818,7 +822,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `CustomProperties::def(lib, block, i)` lists what the block has; the step's
   record holds `before` and `after` (`scene/custom/commands.cc`).
 
-### A block's custom properties can't be edited after a load: "can't be read"
+### Custom properties: A block's custom properties can't be edited after a load: "can't be read"
 - **Symptom:** after a load, `CustomProperties::add`, `remove` or `rename`, or the three commands, refuse a
   block with "custom properties ... can't be read", and `custom` is empty, though the file had properties.
 - **Cause:** the attachment stayed opaque. Its payload was of a later version, had no schema, didn't fit
@@ -830,7 +834,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   is null. A property that is missing but whose neighbours read is a field kept unread, not an opaque
   attachment: look in `custom::dataOf(lib, block)->unread` (`scene/custom/internal.h`).
 
-### A redo warns "ran in a changed context"
+### Undo: A redo warns "ran in a changed context"
 - **Symptom:** `lastNotice()` (or `historyNotice` in a script, or stderr) says
   "redo of 'X' ran in a changed context: what it read from the context differs from its first run".
 - **Cause:** X has no `redo` slot, so its redo ran its `exec` again, and the exec read something else than its
@@ -845,7 +849,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   - To see what is read, break on `DriftHash::read` (`command/record.h`) while the exec runs.
   - In a test, `rt.setWarningHandler` collects the warnings.
 
-### A block stays a placeholder: "has no migrator from version N"
+### Migrators: A block stays a placeholder: "has no migrator from version N"
 - **Symptom:** a load, an append or `resolvePlaceholders` leaves a block (or an attachment, as opaque) with
   the issue "fields: the block type 'T' has no migrator from version N, so its payload of version M can't be
   read as version V". It loaded before the type registered migrators.
@@ -858,7 +862,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `rt.ext<PayloadMigrators>().find(kind, type, v)` for each v from the
   payload's version (`placeholderData().version`) up.
 
-### A migrator doesn't see a field the payload has
+### Migrators: A migrator doesn't see a field the payload has
 - **Symptom:** a migrator's `fields.field("x")` is empty, though the file has `x`.
 - **Cause:** a migrator sees only what this build can read as a value, by the name it was stored under. Not
   shown: a field of a later litestl type, a named entry kept whole (a list or struct with an item of an
@@ -871,20 +875,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `writePayload` the block in the old build and list its schema's field names;
   a hand-made reader with `PayloadAccess::setSubject` runs the chain in a test.
 
-### A read fails with "has migrators and its layout has former names"
+### Migrators: A read fails with "has migrators and its layout has former names"
 - **Symptom:** every read of a type fails with FailedPrecondition, and its blocks stay placeholders.
 - **Cause:** the type has migrators and its `FieldLayout` has `formerly()` names. Former names would apply
   after the chain, where no migrator sees them, so `fields()` refuses the two together.
 - **Fix:** drop `formerly()` and rename in the migrator of the version that renamed the field, with
   `fieldedit::renameField`; or, when the first migrator came after the rename, in the lowest one.
 
-### A migrator gives another result after a later version changed the type's defs
+### Migrators: A migrator gives another result after a later version changed the type's defs
 - **Not a bug, since the feature review:** a migrator's input is read from the file alone, by the field
   types and defs the file stores, never by the type's current layout. If a migrator's result changes with
   the layout, check that it doesn't read `Library` state that changed too. `test_input_from_file_alone`
   pins this for dropped, retyped and renumbered fields.
 
-### After a chain, a value is wrong but the same file reads right without migrators
+### Migrators: After a chain, a value is wrong but the same file reads right without migrators
 - **Symptom:** a field the migrators don't touch has another value, type or reference kind after a migrated
   read than after one without migrators.
 - **Cause:** a bug: the rule (A5's "F3 results", "Review") is that a field the chain didn't change reads
@@ -895,7 +899,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   subject (`PayloadAccess::setSubject`) and an identity migrator, and compares the defs and the unread
   entries byte for byte; add the failing payload to it.
 
-### Reading fields asserts "handles are non-negative"
+### Files: Reading fields asserts "handles are non-negative"
 - **Symptom:** a damaged payload of fields trips `KeySegment::ofHandle`'s assertion in a debug build.
 - **Cause:** the pointer reader made the key segment before it checked the handle read from the file. Found
   by F3's damage test, which flips each bit of a payload that has pointers with key segments.
@@ -903,7 +907,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a value read from a file goes through the same check the entries reader
   (`props/value_io.cc`) makes before it reaches an asserting constructor.
 
-### An object's save of a file it didn't change differs from the file
+### Files: An object's save of a file it didn't change differs from the file
 - **Symptom:** loading a file and saving it again, with no edit, changes an object's payload or the `SCHM`
   section (`test_scene_object_invariants`'s `testSameBytes` fails).
 - **Causes seen** (the object schema's second review, 2026-12-12):
@@ -919,7 +923,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   whose def changed, names the cause. Compare `unreadFields()` with what a read through a layout without
   defs keeps (`keptOf` in the test).
 
-### A value another build refused comes back, or a save loses it
+### Files: A value another build refused comes back, or a save loses it
 - **Symptom:** after an edit, a save, an undo or a copy, a field another build wrote is gone, or the next
   build reads an old value instead of the one this build wrote.
 - **History:** the second review wrote a refused value in its channel's place while the channel held the
@@ -932,9 +936,131 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Where it's pinned:** `tests/scene/test_scene_object_master.cc` (master's results, case by case) and
   `test_scene_object_invariants`'s `testConstPaths`.
 
+### Graphs: A graph keeps an old value after the luminance weights change
+- **Symptom:** after `SocketTypeRegistry::setLuminanceWeights`, a `GraphInstance` evaluated before gave the old
+  sum for a `color` into a `float`, even at an interface output with no kernel in between (found in G3 of
+  `docs/plans/2026-12-13-a6-compiled-graphs.md`, by `test_graph_color`'s `testWeights`).
+- **Cause:** the change moved the registry's stamp, so the pass was a full one and the topology was built again,
+  but an input's converted value is reused while its `TraceInput` (origin and chain of socket types) is the
+  same, and a kernel runs again only when a `TraceInput` it read changed. Neither moved: the types were the
+  same, the conversion's meaning wasn't.
+- **Fix:** `SocketTypeRegistry::conversionStamp(from, to)`, the stamp of the weights' last change for the
+  rows that use them (0 for the rest), goes into the chain (`TypeChains::extend`). Only what a color-to-number
+  conversion fed is converted and run again.
+- **How to spot it next time:** any registry setting that changes what an existing conversion gives needs
+  the same: evaluate, change it, evaluate the same instance, and compare with a fresh one.
+
+### Graphs: `test_graph_random`: "changedAt stood still" for a socket that changed between vec3 and color
+- **Symptom:** `seed 14, batch 117: 0>s12: changedAt stood still`, where the oracle's old value was
+  `color(0 0 0)` and its new one `vec3(0 0 0)`.
+- **Cause:** the oracle (`naive_eval.h`) labels each value with its socket type; a GraphValue has only its
+  value type, so a `vec3` and a `color` of the same numbers are one value to the engine, which rightly kept
+  `changedAt`.
+- **Fix:** the oracle compares such values with `sameAs` (`random_world.h`), and relabels a Vec3 for the
+  socket that takes it (`Evaluation::as`).
+- **How to spot it next time:** print both values in the failing check; a difference in the type name only is
+  the oracle's.
+
+### Graphs: A test of "the order doesn't depend on edits" passes with the order broken
+- **Symptom:** in G4 (`flattenGraph`), a mutation that followed each node's inputs in link order instead of
+  the type's left `test_graph_flat`'s order test passing.
+- **Cause:** in the structure built, both inputs of the node whose links were made in another order reached
+  the same node first, through a group; the walk met the nodes in one order either way.
+- **Fix:** give the node's inputs disjoint sources (`m4` feeds the group in `build`), so that the order of the
+  walk shows in the view.
+- **How to spot it next time:** prove an order test by such a mutation before trusting it; the comparison
+  with the evaluator can't see the order at all.
+
+### Tests: A mutation run leaves the mutated source behind, or a BOM in it
+- **Symptom:** after mutating a file for a test and "restoring" it with `git checkout -- file`, the mutation
+  was still there; after a PowerShell `Set-Content -Encoding utf8`, the file had a UTF-8 BOM.
+- **Cause:** `git checkout` restores nothing for a file that isn't committed yet. Windows PowerShell 5.1's
+  `utf8` writes a BOM.
+- **Fix:** keep a copy of the good file outside the tree and copy it back in a `finally`; write with
+  `[IO.File]::WriteAllText` (no BOM).
+- **How to spot it next time:** `git status` and `file <path>` after any mutation run.
+
+### Graphs: A walk over many frames is several times slower in debug than the evaluator's
+- **Symptom:** `flattenGraph` over 262,142 group frames took 2.5 s in clang debug, against the evaluator's
+  0.7 s on the same graph; in release both were about 0.3 s.
+- **Cause:** each frame held six `std::vector`s. A debug MSVC STL vector allocates a proxy even when empty,
+  and a vector was made per vertex of the walk.
+- **Fix:** litestl `Vector`s in the frame, and no vector for a component of one vertex: 1.2 s.
+- **How to spot it next time:** a debug-only slowdown that grows with the count of small objects; time the
+  release build before optimizing anything else.
+
+### Tests: A mutation survives because the test binary is stale
+- **Symptom:** a mutation that should have failed a test "failed" it with the previous mutation's message.
+- **Cause:** the mutated source didn't compile (`/WX`: an unused parameter), so the old binary ran.
+- **Fix:** write mutations that compile (`(void)a;`), and read the build output before the test's.
+- **How to spot it next time:** a mutation run whose build printed an error.
+
+### Graphs: `FlatGraph::current` says true, and a fresh view differs
+- **Symptom:** in G5 of `docs/plans/2026-12-13-a6-compiled-graphs.md`, a link from a group node's output
+  that its def didn't have (a socket removed) left the input unlinked; adding the socket back to that def made
+  the input linked in a fresh view, while the old view's `current()` still said true.
+- **Cause:** the view recorded as sources only the defs it expanded. A group that nothing reads isn't
+  expanded, but the root's topology took that group node's sockets from its def, and found interior keys in
+  it: so whether a link works depends on a def the walk never entered. Its edits move its own
+  `contentVersion` and the ChangeBus's epoch, not the Library's.
+- **Fix:** `flattenGraph` adds to `sources`, once per def, every Live def a frame's group nodes point at, and
+  each def along an interior key's path (`addConsulted` in `flat.cc`).
+- **How to spot it next time:** for anything that caches by versions, list what the cached answer was
+  computed from, including what was looked up and found missing; `test_graph_flat_current` has a case for
+  each.
+
+### Graphs: A view goes out of date when another def is edited
+- **Symptom:** `current()` turned false after an edit of a def the view never read (`setGroup` in another
+  graph).
+- **Cause:** a block reference written anywhere in the Library moves `Library::epoch`, which `current()`
+  compares; so do renames, deletes and new blocks.
+- **Fix:** none needed: `current()` may say false when nothing a compiler reads changed, and the hash settles
+  it. A test that wants `current()` true makes its other defs first.
+- **How to spot it next time:** compare the Library's epoch before and after the step in question.
+
+### Library: The relations index forgets a block's references after a provider failed twice
+- **Symptom:** after a provider's `forEachRef` failed, `usersOf` misses a user whose cells are plainly there, or
+  a later `auditRelations()` says the index is stale for a block that reported every change.
+- **Cause:** `forEachRefWith` reports a failure only when the provider sets a *new* sticky error. While one is
+  still pending (nobody took it), a second failing enumeration looks like success, and a rescan records the
+  cells it got before the failure (often none) as the block's references, and marks it clean. Found in S3 of the
+  relations-index plan: `destroyFromHistory` settles once to find Strong users and again before its sweep, and
+  takes the sticky error only at its end.
+- **Fix:** `Library::forEachRefWith`, through which every enumeration of a provider or attachment passes,
+  takes any pending sticky error before calling the provider and checks whether the provider set one. If it
+  did, the call fails (its Status carries the provider's message) whether or not an error was pending. The
+  earlier error then goes back as the sticky one (the first error wins, as in `Runtime::setStickyError`);
+  with none pending, the provider's stays sticky as before. Tests: `tests/drive/test_relations_sticky.cc`.
+- **How to spot it next time:** a provider failure in the log, then a stale index; `RelationsStats::rescans`
+  moved for the block although its rescan should have failed.
+
+### Library: A crash in `PropValue::operator=` from `Vector::contract`, in release builds only
+- **Symptom:** an access violation in `PropValue::freeHeap`, called from `PropValue::operator=` inside
+  `litestl::util::Vector<T>::contract()`. Release only, and not every run.
+- **Cause:** litestl's `contract()` move-assigns elements into memory it just allocated, which holds no
+  constructed objects. `PropValue::operator=` then frees whatever heap pointer the garbage looks like. Any
+  element type whose assignment reads its old value is affected.
+- **Fix:** don't call `contract()` on a Vector of such types. Size it first with `reserve_exact(n)` and append
+  (`scene/custom/data.cc`, `install`). litestl fixed `contract()` in PR #48 (`e85a8a5`, pinned since
+  2026-12-11), and copy assignment, which destroyed its elements twice when it had to grow.
+- **How to spot it next time:** symbolize the crash frames (`llvm-symbolizer --relative-address`); look for
+  `contract` under `operator=`.
+
+### Test app: A test app test fails with "EPERM, Permission denied" on a folder in `test-artifacts`
+- **Symptom:** in `testapp_napi`, "two instances run side by side, and both profiles are deleted"
+  (`ta0.test.ts`) failed in `close`, at `fs.rmSync` of `apps/testapp/test-artifacts/pair-a-...`. Seen once
+  in ten local runs of `native-clang-debug`, on a machine busy with other builds (2026-12-06). One more of
+  the ten failed, and its output wasn't kept.
+- **Cause:** `close` (`tests/harness.ts`) deleted the test's artifacts folder right after NW.js exited, and
+  Windows still held it. The profile next to it is deleted by `deleteProfile`, which tries again for three
+  seconds; the artifacts folder had one try.
+- **Fix:** the `rmSync` has `maxRetries`, which tries again on EPERM, EBUSY and ENOTEMPTY.
+- **How to spot it next time:** the error is from `rm`, not an assertion, in a test that passed everything
+  before its `close`, and the same test passes when run again.
+
 ## Techniques
 
-### Measuring a function's stack frame
+### Technique: Measuring a function's stack frame
 - **When:** a change touches a function on the nested-command stack (`walkPath`,
   `resolve(StableRef)`, `Walk::enter`, `setPointer`, `valueAt`), whose margin is thin.
 - **How:** compile the file with its Debug command from `build/native-clang/compile_commands.json`, with
@@ -946,14 +1072,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   function marked `CDCC_RESOLVE_NOINLINE` (`api/resolve_parts.h`), called only on the path that needs it.
   `/Od` gives each local its own slot, so even a `Status` temporary in a branch adds to the frame.
 
-### Checking that a regression test can fail
+### Technique: Checking that a regression test can fail
 - Disable the fix by changing its condition (`if (false && ...)`), not by removing the
   call, so the rest of the code path still runs. The test should fail; then restore the
   fix.
 - For TS, copy the file to the scratchpad first and copy it back afterwards, then grep
   for the disabled marker to confirm it's gone.
 
-### A memory peak measured by a sampling thread fails only on CI
+### Tests: A memory peak measured by a sampling thread fails only on CI
 
 - **Symptom:** a test that compares a load's charge with the most the heap held passes locally every time and
   fails on CI, with every measured peak too high by the same number of bytes (CI run 49017661771,
@@ -968,7 +1094,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Check:** run the test at twice the core count at once (`Start-Process` in a loop); the sampler then misses
   whole loads, and the test must still pass.
 
-### A test that bounds the ratio of two timings fails now and then
+### Tests: A test that bounds the ratio of two timings fails now and then
 
 - **Symptom:** a test that checks code is linear by timing it at two sizes fails once in the pre-commit gate
   and passes when run alone (`test_scene_object_invariants`, 2026-12-13: `large < 96 * small`, with a
@@ -982,7 +1108,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Check:** run the test alone several times and read the printed ratio; it varies by more than twice
   (35 to 81 here) even on a quiet machine.
 
-### Scripted edits on Windows: CRLF and clang-format noise
+### Windows: Scripted edits on Windows: CRLF and clang-format noise
 - **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
   line. Pass `newline='\n'` (or write bytes); to repair, `sed -i 's/\r$//' <file>`. `git diff --stat` far
   larger than the edit, or git's "CRLF will be replaced by LF", is the sign.
@@ -992,7 +1118,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   (the line numbers no longer match); apply the kept hunks by their old line numbers instead, and check that
   the file, whitespace removed, equals the formatted one.
 
-### MSVC: LNK1235 "corrupt or invalid COFF symbol table"
+### Build: MSVC LNK1235 "corrupt or invalid COFF symbol table"
 - **Cause:** incremental linking. A build that changes many files (a rebase, a checkout) links
   some executables against stale `.ilk` files. The library named in the error is fine, and the
   next build works. Reproduced with the build cache off by building `4e3be76` then `3e6cc1d`
@@ -1035,86 +1161,3 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
 - **Tests of the tools:** `node --test tools/cache.test.mjs`.
-
-### A graph keeps an old value after the luminance weights change
-- **Symptom:** after `SocketTypeRegistry::setLuminanceWeights`, a `GraphInstance` evaluated before gave the old
-  sum for a `color` into a `float`, even at an interface output with no kernel in between (found in G3 of
-  `docs/plans/2026-12-13-a6-compiled-graphs.md`, by `test_graph_color`'s `testWeights`).
-- **Cause:** the change moved the registry's stamp, so the pass was a full one and the topology was built again,
-  but an input's converted value is reused while its `TraceInput` (origin and chain of socket types) is the
-  same, and a kernel runs again only when a `TraceInput` it read changed. Neither moved: the types were the
-  same, the conversion's meaning wasn't.
-- **Fix:** `SocketTypeRegistry::conversionStamp(from, to)`, the stamp of the weights' last change for the
-  rows that use them (0 for the rest), goes into the chain (`TypeChains::extend`). Only what a color-to-number
-  conversion fed is converted and run again.
-- **How to spot it next time:** any registry setting that changes what an existing conversion gives needs
-  the same: evaluate, change it, evaluate the same instance, and compare with a fresh one.
-
-### `test_graph_random`: "changedAt stood still" for a socket that changed between vec3 and color
-- **Symptom:** `seed 14, batch 117: 0>s12: changedAt stood still`, where the oracle's old value was
-  `color(0 0 0)` and its new one `vec3(0 0 0)`.
-- **Cause:** the oracle (`naive_eval.h`) labels each value with its socket type; a GraphValue has only its
-  value type, so a `vec3` and a `color` of the same numbers are one value to the engine, which rightly kept
-  `changedAt`.
-- **Fix:** the oracle compares such values with `sameAs` (`random_world.h`), and relabels a Vec3 for the
-  socket that takes it (`Evaluation::as`).
-- **How to spot it next time:** print both values in the failing check; a difference in the type name only is
-  the oracle's.
-
-### A test of "the order doesn't depend on edits" passes with the order broken
-- **Symptom:** in G4 (`flattenGraph`), a mutation that followed each node's inputs in link order instead of
-  the type's left `test_graph_flat`'s order test passing.
-- **Cause:** in the structure built, both inputs of the node whose links were made in another order reached
-  the same node first, through a group; the walk met the nodes in one order either way.
-- **Fix:** give the node's inputs disjoint sources (`m4` feeds the group in `build`), so that the order of the
-  walk shows in the view.
-- **How to spot it next time:** prove an order test by such a mutation before trusting it; the comparison
-  with the evaluator can't see the order at all.
-
-### A mutation run leaves the mutated source behind, or a BOM in it
-- **Symptom:** after mutating a file for a test and "restoring" it with `git checkout -- file`, the mutation
-  was still there; after a PowerShell `Set-Content -Encoding utf8`, the file had a UTF-8 BOM.
-- **Cause:** `git checkout` restores nothing for a file that isn't committed yet. Windows PowerShell 5.1's
-  `utf8` writes a BOM.
-- **Fix:** keep a copy of the good file outside the tree and copy it back in a `finally`; write with
-  `[IO.File]::WriteAllText` (no BOM).
-- **How to spot it next time:** `git status` and `file <path>` after any mutation run.
-
-### A walk over many frames is several times slower in debug than the evaluator's
-- **Symptom:** `flattenGraph` over 262,142 group frames took 2.5 s in clang debug, against the evaluator's
-  0.7 s on the same graph; in release both were about 0.3 s.
-- **Cause:** each frame held six `std::vector`s. A debug MSVC STL vector allocates a proxy even when empty,
-  and a vector was made per vertex of the walk.
-- **Fix:** litestl `Vector`s in the frame, and no vector for a component of one vertex: 1.2 s.
-- **How to spot it next time:** a debug-only slowdown that grows with the count of small objects; time the
-  release build before optimizing anything else.
-
-### A mutation survives because the test binary is stale
-- **Symptom:** a mutation that should have failed a test "failed" it with the previous mutation's message.
-- **Cause:** the mutated source didn't compile (`/WX`: an unused parameter), so the old binary ran.
-- **Fix:** write mutations that compile (`(void)a;`), and read the build output before the test's.
-- **How to spot it next time:** a mutation run whose build printed an error.
-
-### `FlatGraph::current` says true, and a fresh view differs
-- **Symptom:** in G5 of `docs/plans/2026-12-13-a6-compiled-graphs.md`, a link from a group node's output
-  that its def didn't have (a socket removed) left the input unlinked; adding the socket back to that def made
-  the input linked in a fresh view, while the old view's `current()` still said true.
-- **Cause:** the view recorded as sources only the defs it expanded. A group that nothing reads isn't
-  expanded, but the root's topology took that group node's sockets from its def, and found interior keys in
-  it: so whether a link works depends on a def the walk never entered. Its edits move its own
-  `contentVersion` and the ChangeBus's epoch, not the Library's.
-- **Fix:** `flattenGraph` adds to `sources`, once per def, every Live def a frame's group nodes point at, and
-  each def along an interior key's path (`addConsulted` in `flat.cc`).
-- **How to spot it next time:** for anything that caches by versions, list what the cached answer was
-  computed from, including what was looked up and found missing; `test_graph_flat_current` has a case for
-  each.
-
-### A view goes out of date when another def is edited
-- **Symptom:** `current()` turned false after an edit of a def the view never read (`setGroup` in another
-  graph).
-- **Cause:** a block reference written anywhere in the Library moves `Library::epoch`, which `current()`
-  compares; so do renames, deletes and new blocks.
-- **Fix:** none needed: `current()` may say false when nothing a compiler reads changed, and the hash settles
-  it. A test that wants `current()` true makes its other defs first.
-- **How to spot it next time:** compare the Library's epoch before and after the step in question.
-
