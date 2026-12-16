@@ -8,6 +8,7 @@
 #include "litestl/util/function.h"
 #include "litestl/util/map.h"
 #include "litestl/util/string.h"
+#include "litestl/util/type_tags.h"
 #include "litestl/util/vector.h"
 
 #include <string_view>
@@ -312,12 +313,10 @@ private:
   {
     litestl::alloc::Delete(static_cast<T *>(p));
   }
-  /* One address per extension type. Writable, so the linker never folds two of them
-   * (as it may fold identical functions). */
+  /* One address per extension type, the same in every DLL and executable of the process. */
   template <class T> static const void *extTag()
   {
-    static char tag;
-    return &tag;
+    return litestl::util::typeKey<T>();
   }
   struct ExtSlot {
     uint64_t key = 0;

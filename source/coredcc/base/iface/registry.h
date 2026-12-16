@@ -166,7 +166,8 @@ spanOf(const litestl::util::Vector<const lbt::_StructBase *> &v)
 /** Registers interface I and every interface related to it. registerImpl does this. */
 template <class I> Status registerInterface(Runtime &rt)
 {
-  if (rt.ifaces().findInterface(InterfaceId::of(I::ifaceName)) == detail::ifaceDesc<I>())
+  if (detail::sameDesc(rt.ifaces().findInterface(InterfaceId::of(I::ifaceName)),
+                       detail::ifaceDesc<I>()))
   {
     return Status();
   }

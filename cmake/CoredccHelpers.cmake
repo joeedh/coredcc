@@ -48,13 +48,14 @@ function(coredcc_target_flags target)
   endif()
 endfunction()
 
-# coredcc_library(name SOURCES... [DEPS targets...] [PRIVATE_DEPS targets...])
+# coredcc_library(name [STATIC_ONLY] SOURCES... [DEPS targets...] [PRIVATE_DEPS targets...])
 # With COREDCC_TEST_SHARED, the sources are compiled once into the object library
 # <name>_objects. The static library <name> (for hosts, tools and benchmarks) and the tests'
-# shared library (coredcc_define_test_dll) both take those objects.
+# shared library (coredcc_define_test_dll) both take those objects. STATIC_ONLY keeps a
+# library out of the shared one (the N-API runtime, which needs node's symbols).
 function(coredcc_library name)
-  cmake_parse_arguments(ARG "" "" "SOURCES;DEPS;PRIVATE_DEPS" ${ARGN})
-  if(NOT COREDCC_TEST_SHARED)
+  cmake_parse_arguments(ARG "STATIC_ONLY" "" "SOURCES;DEPS;PRIVATE_DEPS" ${ARGN})
+  if(NOT COREDCC_TEST_SHARED OR ARG_STATIC_ONLY)
     add_library(${name} STATIC ${ARG_SOURCES})
     target_include_directories(${name} PUBLIC "${PROJECT_SOURCE_DIR}/source")
     target_link_libraries(${name} PUBLIC ${ARG_DEPS} PRIVATE ${ARG_PRIVATE_DEPS})

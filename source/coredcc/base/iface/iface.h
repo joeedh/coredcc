@@ -167,6 +167,19 @@ private:
 
 namespace detail {
 
+/**
+ * The pointer cell where the descriptor of the type with litestl type key `key` is kept: one
+ * per process. A static in an inline function is one per DLL and executable on Windows, which
+ * would give an interface a descriptor in each. Defined in registry.cc.
+ */
+void *&descriptorCell(const void *key);
+
+/** Whether two descriptors are of one C++ type (or are one descriptor). */
+inline bool sameDesc(const lbt::_StructBase *a, const lbt::_StructBase *b)
+{
+  return a == b || (a && b && a->typeKey && a->typeKey == b->typeKey);
+}
+
 /** The cached descriptor of interface I. */
 template <class I> const lbt::_StructBase *ifaceDesc()
 {
@@ -351,13 +364,15 @@ template <class... I> struct IfaceList {};
   static ::litestl::binding::types::Struct<T> *defineBindings()                          \
   {                                                                                      \
     /* Cached before binding: a slot that takes T itself recurses into this. */          \
-    static ::litestl::binding::types::Struct<T> *cdccDesc_ = nullptr;                    \
-    if (!cdccDesc_) {                                                                    \
+    static void *&cdccCell_ =                                                            \
+        ::coredcc::detail::descriptorCell(::litestl::binding::types::typeKeyOf<T>());    \
+    if (!cdccCell_) {                                                                    \
       ::litestl::alloc::PermanentGuard cdccGuard_;                                       \
-      cdccDesc_ = NEW_STRUCT;                                                            \
-      cdccBindSlots(cdccDesc_);                                                          \
+      auto *cdccNew_ = NEW_STRUCT;                                                       \
+      cdccCell_ = cdccNew_;                                                              \
+      cdccBindSlots(cdccNew_);                                                           \
     }                                                                                    \
-    return cdccDesc_;                                                                    \
+    return static_cast<::litestl::binding::types::Struct<T> *>(cdccCell_);               \
   }                                                                                      \
   static void cdccBindSlots([[maybe_unused]] ::litestl::binding::types::Struct<T> *st)
 

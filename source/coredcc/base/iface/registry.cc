@@ -1,7 +1,9 @@
 #include "coredcc/base/iface/registry.h"
 
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 
 namespace coredcc {
 
@@ -21,6 +23,16 @@ void reportCallFailure(const IfaceTable &table, Status status)
   if (table.runtime) {
     table.runtime->setStickyError(std::move(status));
   }
+}
+
+void *&descriptorCell(const void *key)
+{
+  /* Standard containers on purpose, and never freed: the cells outlive every static
+   * destructor, and stay out of the leak tracker's report. Map nodes don't move. */
+  static std::mutex *mutex = new std::mutex;
+  static auto *cells = new std::unordered_map<const void *, void *>;
+  std::lock_guard guard(*mutex);
+  return (*cells)[key];
 }
 } // namespace detail
 
@@ -298,7 +310,7 @@ Status IfaceRegistry::addInterface(const lbt::_StructBase *iface,
     return id.status();
   }
   if (const InterfaceEntry *existing = interfaces_.lookup_ptr(id->value)) {
-    if (existing->desc == iface) {
+    if (detail::sameDesc(existing->desc, iface)) {
       return Status();
     }
     return Status::error(StatusCode::AlreadyExists,
@@ -375,7 +387,7 @@ Status IfaceRegistry::addImpl(const lbt::_StructBase *iface,
 {
   const InterfaceEntry *entry =
       interfaces_.lookup_ptr(InterfaceId::of(iface->name.c_str()).value);
-  if (!entry || entry->desc != iface) {
+  if (!entry || !detail::sameDesc(entry->desc, iface)) {
     return Status::error(
         StatusCode::NotFound,
         (std::string("interface ") + iface->name.c_str() + " is not registered").c_str());
@@ -473,7 +485,7 @@ Status IfaceRegistry::validateAll() const
     if (!problem.empty()) {
       errs += "\n  " + problem;
     }
-    if (findInterface(t->iface) != t->ifaceDesc) {
+    if (!detail::sameDesc(findInterface(t->iface), t->ifaceDesc)) {
       fail(t, "interface not registered under its id");
     }
     if (!rt_.nameOf(t->implType)) {
