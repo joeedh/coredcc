@@ -575,6 +575,19 @@ void testFacades()
   sc::vec3Put(v, -1, 9);
   test_assert(sc::vec3At(v, 0) == 1 && sc::vec3At(v, 1) == 5 && sc::vec3At(v, 2) == 3);
   test_assert(sc::vec3At(v, 3) == 0 && sc::vec3At(v, -1) == 0);
+
+  /* formatValueAs: a value that isn't stored, in the scene's units; nothing is set. */
+  must(d.sc().units.setDisplayUnit(UnitFamily::Length, "cm"));
+  const int steps = d.history->size();
+  const string x = "scene.objects[\"a\"].transform.location[0]";
+  test_assert(isText(sc::formatValueAs(ctx, x, sc::makeInt(2)).value, "200 cm"));
+  test_assert(isText(sc::formatValue(ctx, x).value, "800 cm"));
+  test_assert(isError(sc::formatValueAs(ctx, x, sc::makeString("2").value).status,
+                      StatusCode::TypeMismatch,
+                      "location[0]: expected a number"));
+  test_assert(isError(sc::formatValueAs(ctx, "scene.nothing", sc::makeInt(2)).status,
+                      StatusCode::NotFound));
+  test_assert(d.history->size() == steps);
 }
 
 void testPick()
@@ -660,6 +673,10 @@ void testNul()
       isError(Checked<&sc::blockIdText>::call(ctx, nul).status, bad, "argument 2"));
   test_assert(
       isError(Checked<&sc::formatValue>::call(ctx, nul).status, bad, "argument 2"));
+  test_assert(isError(
+      Checked<&sc::formatValueAs>::call(ctx, nul, sc::makeFloat(1)).status,
+      bad,
+      "argument 2"));
   test_assert(isError(
       Checked<&sc::parseValue>::call(ctx, "scene", nul).status, bad, "argument 3"));
   test_assert(d.lib->size() == scenes);

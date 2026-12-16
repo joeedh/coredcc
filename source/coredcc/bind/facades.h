@@ -148,6 +148,9 @@ StringResult valueKeys(Context &ctx, const string &path, const PropValue &v);
 ValueResult getValue(Context &ctx, const string &path);
 /** The value at `path` as text, in the active scene's units (api/format.h). */
 StringResult formatValue(Context &ctx, const string &path);
+/** As formatValue, for `value` as if it were stored at `path`; nothing is written
+ * (api/format.h's formatValueAs). */
+StringResult formatValueAs(Context &ctx, const string &path, const PropValue &value);
 /** What to set `path` to for text that a user typed. Nothing is written. */
 ValueResult parseValue(Context &ctx, const string &path, const string &text);
 /**

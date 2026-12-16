@@ -158,6 +158,11 @@ export function get(ctx: Context, path: string, opts: {names?: boolean} = {}): N
 export function format(ctx: Context, path: string): string {
   return take(cd.formatValue(ctx, path), (text) => text)
 }
+/** What `format` would give if `value` were set at `path` (clamped as `set` would), for a
+ * value not written yet: a slider's while it is dragged. Nothing is set. */
+export function formatAs(ctx: Context, path: string, value: Writable): string {
+  return withValue(ctx, value, (v) => take(cd.formatValueAs(ctx, path, v), (text) => text))
+}
 /** What to set `path` to for text that a user typed, as "1 m, 20 cm, 0" for a vector. A number
  * without a unit is in the active scene's. Nothing is set. */
 export function parse(ctx: Context, path: string, text: string): Value {

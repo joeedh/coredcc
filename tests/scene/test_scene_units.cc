@@ -1,8 +1,9 @@
 /* Values as text in a scene's units, and the units by datapath. */
-#include "scene_doc.h"
+#include "command_doc.h"
 
 #include "coredcc/api/format.h"
 
+#include <memory>
 #include <numbers>
 
 test_init;
@@ -330,6 +331,186 @@ void testDefs()
   test_assert(formatValue(str, PropValue(), s) == PropValue().toString());
 }
 
+/* Members of the root that the scene lacks: a length with its own display unit and
+ * range, a read-only length, and a list of structs. */
+struct Probe {
+  PropValue reach = PropValue::ofFloat(0.5);
+  PropValue stops;
+};
+
+PropertyDef stopsDef()
+{
+  litestl::util::Vector<PropertyDef> fields;
+  fields.append(PropertyDef::floatProp("position").unit(UnitFamily::Length).range(0, 1));
+  fields.append(PropertyDef::vecProp("color", 3).range(0, 1));
+  return PropertyDef::listProp("stops", PropertyDef::structProp("stop", std::move(fields)));
+}
+
+PropValue stop(double position)
+{
+  litestl::util::Vector<PropValue::Field> f;
+  f.append({litestl::util::string("position"), PropValue::ofFloat(position)});
+  litestl::util::Vector<PropValue> items;
+  items.append(PropValue::ofStruct(std::move(f)));
+  return PropValue::ofList(std::move(items));
+}
+
+void addProbe(ApiStruct &root, const std::shared_ptr<Probe> &p)
+{
+  ValueAccessor reach;
+  reach.get = [p](const PointerRef &, Context &) { return p->reach; };
+  reach.set = [p](const PointerRef &, Context &, const PropValue &v) {
+    p->reach = v;
+    return Status();
+  };
+  root.add(PropertyDef::floatProp("reach").unit(UnitFamily::Length, "mm").range(0, 10),
+           std::move(reach));
+  ValueAccessor fixed; /* no setter: read-only */
+  fixed.get = [](const PointerRef &, Context &) { return PropValue::ofFloat(2.0); };
+  root.add(PropertyDef::floatProp("fixed").unit(UnitFamily::Length), std::move(fixed));
+  ValueAccessor stops;
+  stops.get = [p](const PointerRef &, Context &) { return p->stops; };
+  stops.set = [p](const PointerRef &, Context &, const PropValue &v) {
+    p->stops = v;
+    return Status();
+  };
+  root.add(stopsDef(), std::move(stops));
+}
+
+std::string as(Doc &d, const char *path, const PropValue &v)
+{
+  const Result<std::string> r = formatValueAs(*d.ctx, path, v);
+  return r.ok() ? *r : std::string("! ") + r.status().message();
+}
+
+/* What formatValue gives after setValue of `v` at `path`, or setValue's error; then the
+ * member `whole` is put back. */
+std::string afterSet(Doc &d, const char *path, const char *whole, const PropValue &v)
+{
+  const Result<PropValue> was = getValue(*d.ctx, whole);
+  must(was.status());
+  const Status s = setValue(*d.ctx, path, v);
+  const std::string out = s.ok() ? text(d, path) : std::string("! ") + s.message();
+  must(setValue(*d.ctx, whole, *was));
+  return out;
+}
+
+/* Text for a value that isn't written, in the scene's units. */
+void testFormatAs()
+{
+  auto probe = std::make_shared<Probe>();
+  probe->stops = *coerce(stopsDef(), stop(0.25));
+  CommandDoc d([probe](Runtime &, ApiStruct &root) { addProbe(root, probe); });
+  d.object("a", 1.5, -2.0, 0.25);
+  must(d.sc().units.setDisplayUnit(UnitFamily::Length, "cm"));
+  const char *const at = "scene.objects[\"a\"].transform.location",
+                    *const x = "scene.objects[\"a\"].transform.location[1]",
+                    *const flags = "scene.objects[\"a\"].flags",
+                    *const hidden = "scene.objects[\"a\"].flags[HIDDEN]",
+                    *const unit = "scene.units.lengthUnit";
+
+  const std::string doc = d.describe();
+  const int steps = d.history->size();
+  const uint64_t epoch = d.lib->epoch(), busEpoch = d.rt.ext<ChangeBus>().epoch();
+  const int pending = d.rt.ext<ChangeBus>().pendingCount();
+  int heard = 0;
+  const ScopedConnection listening =
+      d.rt.ext<ChangeBus>().addListener([&heard](const OwnerKey *) { heard++; });
+
+  /* In the scene's units, not the member's display unit (mm); clamped as a write is. */
+  test_assert(text(d, "reach") == "50 cm");
+  test_assert(as(d, "reach", PropValue::ofFloat(0.25)) == "25 cm");
+  test_assert(as(d, "reach", PropValue::ofInt(2)) == "200 cm");
+  test_assert(as(d, "reach", PropValue::ofFloat(50)) == "1000 cm");
+  test_assert(as(d, "reach", PropValue::ofFloat(-1)) == "0 cm");
+  test_assert(as(d, "fixed", PropValue::ofFloat(0.5)) == "50 cm"); /* read-only */
+
+  /* A vector and one component of it. */
+  test_assert(as(d, at, PropValue::ofVec3(0.01, 0.02, 0.03)) == "1 cm, 2 cm, 3 cm");
+  test_assert(as(d, at, PropValue::ofInt(1)) == "100 cm, 100 cm, 100 cm");
+  test_assert(as(d, x, PropValue::ofFloat(0.07)) == "7 cm");
+  test_assert(as(d, x, PropValue::ofInt(3)) == "300 cm");
+  test_assert(as(d, x, PropValue::ofString("1")) == "! location[1]: expected a number");
+
+  /* Inside a list: a field, a vector, a component, the whole list. */
+  test_assert(as(d, "stops[0].position", PropValue::ofFloat(3)) == "100 cm");
+  test_assert(as(d, "stops[0].color", PropValue::ofFloat(2)) == "1, 1, 1");
+  test_assert(as(d, "stops[0].color[2]", PropValue::ofFloat(-1)) == "0");
+  test_assert(as(d, "stops", stop(5)) == "[{position: 100 cm, color: 0, 0, 0}]");
+  test_assert(as(d, "stops[0].color[2]", PropValue::ofString("1")) ==
+              "! stops[0].color[2]: expected a number");
+  test_assert(as(d, "stops[3].position", PropValue::ofFloat(0)).substr(0, 2) == "! " &&
+              as(d, "stops[3].position", PropValue::ofFloat(0)) ==
+                  text(d, "stops[3].position"));
+
+  /* Enum, flags and an enum key, by key, number or Bool. */
+  test_assert(as(d, unit, PropValue::ofString("inch")) == "Inch");
+  test_assert(formatValueAs(*d.ctx, unit, PropValue::ofInt(99)).status().code() ==
+              StatusCode::OutOfRange);
+  test_assert(formatValueAs(*d.ctx, unit, PropValue::ofString("inche"))
+                  .status()
+                  .suggestions()
+                  .size() > 0);
+  test_assert(text(d, flags) == "" && as(d, flags, PropValue::ofString("HIDDEN")) == "HIDDEN");
+  test_assert(as(d, flags, PropValue::ofInt(1)) == "HIDDEN");
+  test_assert(as(d, hidden, PropValue::ofBool(true)) == "true" &&
+              as(d, hidden, PropValue::ofInt(1)) == "true");
+
+  /* A Pointer member: its text for a ref, an error for another kind. */
+  test_assert(as(d, "scene", *getValue(*d.ctx, "scene")) == text(d, "scene"));
+  test_assert(formatValueAs(*d.ctx, "scene", PropValue::ofInt(1)).status().code() ==
+              StatusCode::TypeMismatch);
+
+  /* Paths that don't resolve, or name no value: formatValue's errors. */
+  for (const char *bad : {"scene.none", "scene.objects[0]", "none", "scene.objects"})
+  {
+    const Result<std::string> r = formatValueAs(*d.ctx, bad, PropValue::ofInt(1));
+    test_assert(!r.ok() && r.status().code() == formatValue(*d.ctx, bad).status().code());
+  }
+
+  /* Nothing was written, recorded or notified. Checked before describe(), whose obj()
+   * notifies. */
+  test_assert(heard == 0 && d.rt.ext<ChangeBus>().pendingCount() == pending);
+  test_assert(d.lib->epoch() == epoch && d.rt.ext<ChangeBus>().epoch() == busEpoch);
+  test_assert(d.describe() == doc && d.history->size() == steps);
+  test_assert(probe->reach == PropValue::ofFloat(0.5) &&
+              probe->stops == *coerce(stopsDef(), stop(0.25)));
+  test_assert(text(d, at) == "150 cm, -200 cm, 25 cm" && text(d, unit) == "Centimeter");
+
+  /* The text is what formatValue gives once setValue stored the value, and a value of
+   * the wrong kind is setValue's error. */
+  struct Case {
+    const char *path, *whole;
+    PropValue value;
+  };
+  const Case cases[] = {
+      {"reach", "reach", PropValue::ofFloat(50)},
+      {"reach", "reach", PropValue::ofString("1 m")},
+      {at, at, PropValue::ofInt(-3)},
+      {at, at, PropValue::ofString("x")},
+      {x, at, PropValue::ofInt(3)},
+      {x, at, PropValue::ofString("x")},
+      {"stops[0].position", "stops", PropValue::ofFloat(3)},
+      {"stops[0].color[2]", "stops", PropValue::ofFloat(-1)},
+      {"stops[0].position", "stops", PropValue::ofString("x")},
+      {"stops", "stops", stop(5)},
+      {unit, unit, PropValue::ofString("inch")},
+      {unit, unit, PropValue::ofFloat(0.5)},
+      {flags, flags, PropValue::ofInt(1)},
+      {flags, flags, PropValue::ofBool(true)},
+      {hidden, flags, PropValue::ofBool(true)},
+      {"scene.units.fps", "scene.units.fps", PropValue::ofString("x")},
+  };
+  for (const Case &c : cases) {
+    const std::string want = afterSet(d, c.path, c.whole, c.value);
+    if (as(d, c.path, c.value) != want) {
+      fprintf(stderr, "%s: '%s', not '%s'\n", c.path, as(d, c.path, c.value).c_str(),
+              want.c_str());
+    }
+    test_assert(as(d, c.path, c.value) == want);
+  }
+}
+
 /* parse(format(v)) is v, to half of the last digit shown. */
 void testRoundTrip()
 {
@@ -364,6 +545,7 @@ int main()
   testOtherUnits();
   testPaths();
   testDefs();
+  testFormatAs();
   testRoundTrip();
   return test_end();
 }

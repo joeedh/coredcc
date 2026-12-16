@@ -438,6 +438,14 @@ StringResult formatValue(Context &ctx, const string &path)
   Result<std::string> r = coredcc::formatValue(ctx, view(path));
   return r.ok() ? ok<StringResult>(string(r->c_str())) : failed<StringResult>(r.status());
 }
+StringResult formatValueAs(Context &ctx, const string &path, const PropValue &value)
+{
+  if (Status s = detail::kernelGate(ctx, "formatValueAs"); !s.ok()) {
+    return failed<StringResult>(std::move(s));
+  }
+  Result<std::string> r = coredcc::formatValueAs(ctx, view(path), value);
+  return r.ok() ? ok<StringResult>(string(r->c_str())) : failed<StringResult>(r.status());
+}
 ValueResult parseValue(Context &ctx, const string &path, const string &text)
 {
   if (Status s = detail::kernelGate(ctx, "parseValue"); !s.ok()) {

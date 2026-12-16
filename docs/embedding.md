@@ -550,6 +550,11 @@ if (!flat.current(def)) {
   and hold the frame rate. `Context::units()` gives those of the active scene.
 - `formatValue` and `parseValue` (`api/format.h`; `cdcc.format` and `cdcc.parse`) turn a path's value into
   text and back.
+- `formatValueAs` (`cdcc.formatAs(ctx, path, value)`) is the text `formatValue` would give if `value` were
+  stored at the path, for a value that isn't written yet, such as a slider's while it is dragged. The value
+  is coerced and clamped as `setValue` would, and a value of the wrong kind is `setValue`'s error. Nothing is
+  written, recorded or notified, and a read-only member can be formatted too. `cdcc.formatUnit` differs: it
+  takes any number, but shows it in the property's own display unit, not the scene's.
 - A host's own scene type has units when its struct calls `addUnitSettings`.
 
 ## Picking

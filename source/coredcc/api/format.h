@@ -40,6 +40,26 @@ parseValue(const PropertyDef &def, std::string_view text, const UnitSettings &se
 
 /** The value at a path, in the active scene's units (Context::units). */
 Result<std::string> formatValue(Context &ctx, std::string_view path);
+/**
+ * The text formatValue(ctx, path) would give if `value` were stored at the path: for a
+ * value that isn't written yet, such as a slider's while it is dragged. Nothing is
+ * written, recorded or notified.
+ *
+ * - The path is resolved for reading, so a read-only member can be formatted too.
+ * - `value` is coerced as setValue coerces it (coerce()): an Int for a Float, a key for an
+ *   enum. A number is clamped to the def's hard range, so the text is what would be
+ *   stored; a value of the wrong kind, an enum value without an item, a string that is
+ *   too long and so on are setValue's errors.
+ * - A component (`location[2]`) takes a Float or an Int, clamped to the vector's range,
+ *   and is formatted as formatValue formats a component. An enum key takes a Bool.
+ * - A component, enum key or place inside a list or struct that formatValue can't read
+ *   (an item past the list's end) is its error. Unlike setValue, an enum key may be false
+ *   and the member read-only.
+ * - A Pointer member's value is checked only by coerce() with the Runtime: its target
+ *   isn't resolved.
+ */
+Result<std::string>
+formatValueAs(Context &ctx, std::string_view path, const PropValue &value);
 /** What setValue takes for the path: a Float for a component (its range is
  * for setValue), a Bool for an enum key. */
 Result<PropValue> parseValue(Context &ctx, std::string_view path, std::string_view text);

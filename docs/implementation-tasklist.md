@@ -130,11 +130,6 @@ then.
   `SCCACHE_SERVER_PIPE`.
 
 ## Tracked, without a plan yet
-- **Text for a value that isn't written yet, in the active scene's units** (asked by forgedcc's D1 plan,
-  2026-12-15; not blocking it). `format(ctx, path)` uses the scene's units but only for the current value;
-  `formatUnit(value, meta)` takes any value but uses the property's display unit. A slider that writes only on
-  release needs both. `api/format.h` already has `formatValue(def, value, settings)`; what's missing is the
-  call by path with a value, its facade and the TS function. Waits on the owner's go-ahead.
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own
   field of that name, a read by name gives it to the own field, and an upgrade doesn't see it; master showed it

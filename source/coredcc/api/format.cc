@@ -1,11 +1,13 @@
 #include "coredcc/api/format.h"
 
 #include "coredcc/api/resolve.h"
+#include "coredcc/api/resolve_inside.h"
 #include "coredcc/base/kit.h"
 
 #include <charconv>
 #include <cmath>
 #include <optional>
+#include <span>
 
 namespace coredcc {
 
@@ -292,6 +294,95 @@ Result<std::string> formatValue(Context &ctx, std::string_view path)
     return value.status();
   }
   return formatValue(*def, *value, ctx.units());
+}
+
+namespace {
+
+Status notANumber(const std::string &place)
+{
+  return Status::error(StatusCode::TypeMismatch, (place + ": expected a number").c_str());
+}
+
+/* A component's number as setValue takes it: a Float or an Int. */
+std::optional<double> componentNumber(const PropValue &value)
+{
+  if (const std::optional<double> x = value.tryFloat()) {
+    return x;
+  }
+  if (const std::optional<int64_t> i = value.tryInt()) {
+    return double(*i);
+  }
+  return std::nullopt;
+}
+
+/* `value` as a write to `rp` would store it at the path's own place, `def` being what
+ * getMeta gives for the path. A whole vector filled with the number clamps a component
+ * as the vector's def clamps it on a write. */
+Result<PropValue> asWritten(Context &ctx,
+                            const ResolvedPath &rp,
+                            const PropertyDef &def,
+                            const PropValue &value)
+{
+  if (rp.kind == ResolvedPath::Kind::Component) {
+    const std::optional<double> x = componentNumber(value);
+    if (!x) {
+      return notANumber(std::string(rp.member->name()) + "[" +
+                        std::to_string(rp.component) + "]");
+    }
+    const PropValue::Type type = valueTypeFor(def.kind());
+    double c[16];
+    for (int i = 0; i < valueComponentCount(type); i++) {
+      c[i] = *x;
+    }
+    Result<PropValue> whole = coerce(def, PropValue::ofComponents(type, c));
+    if (!whole.ok()) {
+      return whole.status();
+    }
+    return PropValue::ofFloat(whole->component(rp.component));
+  }
+  if (rp.kind == ResolvedPath::Kind::Inside) {
+    const std::span<const ResolvedPath::Step> steps(rp.inside.data(),
+                                                    size_t(rp.inside.size()));
+    const std::string place = detail::insidePlace(rp.member->name(), steps);
+    /* The def of a component inside is a Float with the vector's range. */
+    if (steps.back().kind == ResolvedPath::Step::Kind::Component) {
+      const std::optional<double> x = componentNumber(value);
+      return x ? coerce(def, PropValue::ofFloat(*x)) : Result<PropValue>(notANumber(place));
+    }
+    Result<PropValue> v =
+        def.holdsPointer() ? coerce(ctx.runtime(), def, value) : coerce(def, value);
+    return v.ok() ? std::move(v)
+                  : Result<PropValue>(
+                        detail::placedError(v.status(), place, def.apiName().c_str()));
+  }
+  return def.holdsPointer() ? coerce(ctx.runtime(), def, value) : coerce(def, value);
+}
+
+} // namespace
+
+Result<std::string>
+formatValueAs(Context &ctx, std::string_view path, const PropValue &value)
+{
+  Result<ResolvedPath> rp = resolve(ctx, path);
+  if (!rp.ok()) {
+    return rp.status();
+  }
+  Result<PropertyDef> def = getMeta(ctx, *rp);
+  if (!def.ok()) {
+    return def.status();
+  }
+  /* A part that isn't there (an item past a list's end, a component of an unset value)
+   * fails as formatValue's read of it does. */
+  if (rp->kind != ResolvedPath::Kind::Member && rp->kind != ResolvedPath::Kind::Length) {
+    if (Result<PropValue> stored = getValue(ctx, *rp); !stored.ok()) {
+      return stored.status();
+    }
+  }
+  Result<PropValue> v = asWritten(ctx, *rp, *def, value);
+  if (!v.ok()) {
+    return v.status();
+  }
+  return formatValue(*def, *v, ctx.units());
 }
 
 Result<PropValue> parseValue(Context &ctx, std::string_view path, std::string_view text)

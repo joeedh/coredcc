@@ -361,6 +361,7 @@ void testGates()
              sc::valueKeys(d.ctx, name, PropValue::ofEnum(0)).status,
              sc::getValue(d.ctx, name).status,
              sc::formatValue(d.ctx, name).status,
+             sc::formatValueAs(d.ctx, name, sc::makeString("x").value).status,
              sc::parseValue(d.ctx, name, "x").status,
              sc::commandInput(d.ctx, "x").status,
              sc::setCommandOutput(d.ctx, "x", sc::makeInt(1)),
@@ -396,7 +397,7 @@ void testGates()
     };
     const int steps = d.history.size();
     test_assert(evaluate(8));
-    test_assert(seen.size() == 31);
+    test_assert(seen.size() == 32);
     for (size_t i = 0; i < seen.size(); i++) {
       if (!hasCode(seen[i], StatusCode::Busy)) {
         printf("facade %d\n", int(i));
@@ -405,7 +406,8 @@ void testGates()
     }
     /* The facades say so themselves where the engine would allow it. */
     test_assert(strstr(seen[0].message(), "kernel") &&
-                strstr(seen[12].message(), "kernel"));
+                strstr(seen[13].message(), "kernel"));
+    test_assert(strstr(seen[5].message(), "formatValueAs: not from a script kernel"));
     test_assert(d.history.size() == steps + 1 &&
                 d.rt.ext<NodeTypeRegistry>().find("js.inside") == nullptr);
     inside = []() {};
