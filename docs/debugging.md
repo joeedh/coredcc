@@ -1202,3 +1202,13 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **Also:** after changing which objects the DLL takes, if the link fails on a symbol of a library that is no
   longer in it, delete `exports.def` and `exports.def.objs` under `CMakeFiles/coredcc_shared.dir/<config>/` and
   configure again. The export list is made from the object list at configure time.
+
+### Performance: a function-local static in a function that inner loops call
+- **Symptom:** a benchmark case that visits every object is 10 to 20% slower after a small inline function
+  gained a `static` local with a run-time initialiser (`scene`'s "every root moved", 2026-12-16).
+- **Cause:** on Windows the thread-safety check of such a static reads a thread-local on every call. litestl's
+  `typeKey<T>()` did, and type keys are compared per object.
+- **Fix:** keep the value in a `static inline std::atomic` member that is null until first asked
+  (`litestl/util/type_tags.h`), or in a variable defined in a `.cc`.
+- **How to spot it next time:** compare benchmarks before and after, with both programs built in one build
+  folder shape. Two build folders alone gave 10 to 13% on a few cases.
