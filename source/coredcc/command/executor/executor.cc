@@ -715,6 +715,15 @@ Status CommandExecutor::rerunHead(Context &ctx,
                              .c_str());
   }
   RecordPtr old = history_->popHead();
+  /* Both runs exist until the old one goes, which could push out steps that fit. */
+  {
+    SlotScope slot(slotDepth_);
+    history_->holdBudget(true);
+  }
+  const auto releaseBudget = [this] {
+    SlotScope slot(slotDepth_);
+    history_->holdBudget(false);
+  };
 
   Result<PropertyBag> out = [&] {
     PrefixScope prefix(ctx, old->prefix());
@@ -726,6 +735,17 @@ Status CommandExecutor::rerunHead(Context &ctx,
   }();
   if (out.ok()) {
     discardRecord(*old);
+    old.reset();
+    releaseBudget();
+    if (rt_.hasStickyError()) {
+      Status up = rt_.takeStickyError();
+      return Status::error(up.code(),
+                           ("rerunHead: '" + id +
+                            "' ran again and was recorded, but discarding old runs "
+                            "failed: " +
+                            up.message())
+                               .c_str());
+    }
     return Status();
   }
   Status r;
@@ -737,13 +757,16 @@ Status CommandExecutor::rerunHead(Context &ctx,
   if (!r.ok()) {
     old->takeWarnings();
     discardRecord(*old);
-    return combine(out.status(), "; restoring the previous run also failed: ", r);
+    old.reset();
+    releaseBudget();
+    return collect(combine(out.status(), "; restoring the previous run also failed: ", r));
   }
   const Status failed = withWarnings(out.status(), *old);
   {
     SlotScope slot(slotDepth_);
     history_->push(std::move(old));
   }
+  releaseBudget();
   return collect(failed);
 }
 

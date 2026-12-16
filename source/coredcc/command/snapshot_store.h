@@ -20,6 +20,8 @@ namespace coredcc {
 
 /** A chunk's address: the keyed hash of its raw bytes. */
 using ChunkKey = Hash128;
+/** The chunks that a run of bytes was split into, in order. */
+using ChunkKeys = litestl::util::Vector<ChunkKey, 1>;
 
 /**
  * Chunks of bytes, each stored once however many hold it, and freed when the last holder
@@ -48,6 +50,22 @@ public:
   /** Stores `raw` with one holder, or adds a holder to the chunk that has those bytes.
    * OutOfRange past detail::libio::kMaxRaw. */
   Result<ChunkKey> put(std::span<const uint8_t> raw);
+  /**
+   * Stores `raw` as chunks split where its content says so (a rolling hash), each with
+   * one holder more, and gives their keys. An edit changes the chunks around it and
+   * leaves the others the same, also when it moves the bytes after it. Equal bytes split
+   * the same way. Chunks take kMinChunk to kMaxChunk bytes, about 10 KB on average; less
+   * than kMinChunk is one chunk. OutOfRange, with nothing stored, past
+   * detail::libio::kMaxRaw.
+   */
+  Status putChunks(std::span<const uint8_t> raw, ChunkKeys &keys);
+  /** The bytes that putChunks split, into `out`. NotFound when a chunk isn't stored. */
+  Status readChunks(const ChunkKeys &keys, litestl::util::Vector<uint8_t> &out) const;
+  /** Lets go of each, and clears the list. */
+  void releaseChunks(ChunkKeys &keys);
+  static constexpr int kMinChunk = 2048;
+  static constexpr int kMaxChunk = 32768;
+
   /** Another holder of a stored chunk. */
   void acquire(const ChunkKey &key);
   /** A holder lets go; the last one frees the chunk. */

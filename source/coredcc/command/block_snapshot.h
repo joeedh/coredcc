@@ -47,7 +47,8 @@ namespace coredcc {
  *
  * Images are stored as chunks in the history's SnapshotStore
  * (UndoHistory::snapshotStore), so the bytes one step's after image shares with the next
- * step's before image are stored once.
+ * step's before image are stored once, and a small edit of a large block stores a few
+ * chunks.
  *
  * A restore:
  * - undo restores before images, the newest listed block first; redo restores after
@@ -125,7 +126,9 @@ public:
    * attachments of a block they share do.
    */
   bool foldFrom(BlockSnapshot &next);
-  /** What the images take, chunks counted at their full size. */
+  /** What the images take. The chunks are left out when the history gave the store
+   * (UndoHistory::snapshotStore), since it counts the store itself; otherwise each counts
+   * at its full size. */
   uint64_t byteSize() const;
   /** Lets go of the images and the blocks. */
   void discard();
@@ -143,7 +146,7 @@ private:
   struct Part {
     TypeId attachment;
     uint32_t version = 0;
-    ChunkKey chunk;
+    ChunkKeys chunks;
     litestl::util::Vector<RefCell> refs;
     /** The payload's schema, shared with it; null for none. */
     std::shared_ptr<const PayloadSchema> schema;
@@ -180,6 +183,8 @@ private:
 
   litestl::util::Vector<Entry> entries_;
   std::shared_ptr<SnapshotStore> store_;
+  /** The history gave the store, and counts what it holds. */
+  bool counted_ = false;
   Runtime *rt_ = nullptr;
   LibraryRef lib_;
   PointerRef root_;

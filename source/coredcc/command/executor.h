@@ -177,7 +177,8 @@ public:
    *   is open, and refused from inside a command's slots. endGroup with no group open is
    *   FailedPrecondition.
    * - An open group isn't counted against the history's memory budget until endGroup
-   *   records it. Groups are for one UI action.
+   *   records it, but for its block snapshots, whose bytes the history's store holds.
+   *   Groups are for one UI action.
    * - Destroying the executor discards an open group, as clearHistory does, so destroy
    *   it (or call clearHistory) before the Library, as the history.
    */

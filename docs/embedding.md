@@ -693,6 +693,10 @@ undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
 - **`SnapshotAudit` finds blocks that a command changes and doesn't list** (`command/snapshot_audit.h`). Turn it on in
   tests: `rt.ext<SnapshotAudit>().setEnabled(true)`. It warns, and counts what it found (`findings()`). It serializes the
   whole Library at each step, so it isn't for release builds.
+- **Memory:** images are split into chunks, and equal chunks are stored once, so a small edit of a large block costs a
+  few chunks. `LinearHistory` counts its store in `memoryUsed()`. A custom `UndoHistory` that overrides `snapshotStore`
+  adds its store's `total()` to its own budget; one that doesn't needs nothing, since each record's `byteSize` then
+  counts its chunks in full.
 - **A block type must have `assign`** (`BlockProvider::assign`): it reads a payload into the block's existing data,
   in place, atomically, and invalidates its caches as a real edit would. Object, Scene, graph and the list of drivers
   have it. A persistent attachment type needs `AttachmentProvider::assign` too.

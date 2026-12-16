@@ -45,6 +45,20 @@ std::string quoted(const Library &lib, BlockHandle h)
   return b ? "'" + std::string(b->name().c_str()) + "'" : std::string("a block");
 }
 
+/* Equal bytes split into the same chunks (SnapshotStore::putChunks). */
+bool sameKeys(const ChunkKeys &a, const ChunkKeys &b)
+{
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (int i = 0; i < int(a.size()); i++) {
+    if (!(a[i] == b[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /* Whether the two lists have the same types, in any order. */
 bool sameTypes(const Vector<TypeId> &a, const Vector<TypeId> &b)
 {
@@ -103,8 +117,8 @@ BlockSnapshot::~BlockSnapshot()
 }
 
 BlockSnapshot::BlockSnapshot(BlockSnapshot &&b) noexcept
-    : entries_(std::move(b.entries_)), store_(std::move(b.store_)), rt_(b.rt_),
-      lib_(std::move(b.lib_)), root_(b.root_), ended_(b.ended_),
+    : entries_(std::move(b.entries_)), store_(std::move(b.store_)), counted_(b.counted_),
+      rt_(b.rt_), lib_(std::move(b.lib_)), root_(b.root_), ended_(b.ended_),
       restoreAtDiscard_(std::exchange(b.restoreAtDiscard_, false)), live_(b.live_)
 {
   b.entries_.clear();
@@ -117,6 +131,7 @@ BlockSnapshot &BlockSnapshot::operator=(BlockSnapshot &&b) noexcept
     entries_ = std::move(b.entries_);
     b.entries_.clear();
     store_ = std::move(b.store_);
+    counted_ = b.counted_;
     rt_ = b.rt_;
     lib_ = std::move(b.lib_);
     root_ = b.root_;
@@ -129,8 +144,8 @@ BlockSnapshot &BlockSnapshot::operator=(BlockSnapshot &&b) noexcept
 
 void BlockSnapshot::release(Image &image)
 {
-  for (const Part &p : image.parts) {
-    store_->release(p.chunk);
+  for (Part &p : image.parts) {
+    store_->releaseChunks(p.chunks);
   }
   image.parts.clear();
   image.pins.clear();
@@ -154,15 +169,12 @@ Status BlockSnapshot::capture(Library &lib, BlockHandle h, Image &out)
     if (!payload.ok()) {
       return payload.status();
     }
-    Result<ChunkKey> key = store_->put(
-        std::span<const uint8_t>(payload->bytes.data(), size_t(payload->bytes.size())));
-    if (!key.ok()) {
-      return key.status();
-    }
     Part part;
+    CDCC_TRY(store_->putChunks(
+        std::span<const uint8_t>(payload->bytes.data(), size_t(payload->bytes.size())),
+        part.chunks));
     part.attachment = attachment;
     part.version = payload->version;
-    part.chunk = *key;
     part.refs = std::move(payload->refs);
     part.schema = std::move(payload->schema);
     image.parts.append(std::move(part));
@@ -201,8 +213,9 @@ bool BlockSnapshot::same(const Image &a, const Image &b) const
   }
   for (int i = 0; i < int(a.parts.size()); i++) {
     const Part &p = a.parts[i], &q = b.parts[i];
-    if (p.attachment != q.attachment || p.version != q.version || !(p.chunk == q.chunk) ||
-        !sameSchema(p.schema, q.schema) || p.refs.size() != q.refs.size())
+    if (p.attachment != q.attachment || p.version != q.version ||
+        !sameKeys(p.chunks, q.chunks) || !sameSchema(p.schema, q.schema) ||
+        p.refs.size() != q.refs.size())
     {
       return false;
     }
@@ -224,7 +237,7 @@ Status BlockSnapshot::load(const Image &image, Parts &out) const
     l.payload.version = p.version;
     l.payload.refs = p.refs;
     l.payload.schema = p.schema;
-    CDCC_TRY(store_->read(p.chunk, l.payload.bytes));
+    CDCC_TRY(store_->readChunks(p.chunks, l.payload.bytes));
     out.append(std::move(l));
   }
   return Status();
@@ -462,6 +475,7 @@ Status BlockSnapshot::willChange(Context &ctx, BlockHandle h)
   if (!store_) {
     UndoHistory *history = ex ? ex->history() : nullptr;
     store_ = history ? history->snapshotStore(*rt_) : nullptr;
+    counted_ = store_ != nullptr;
     if (!store_) {
       store_ = rt_->ext<detail::SharedSnapshotStore>().store();
     }
@@ -693,8 +707,11 @@ uint64_t BlockSnapshot::byteSize() const
   for (const Entry &e : entries_) {
     for (const Image *image : {&e.before, &e.after}) {
       for (const Part &p : image->parts) {
-        n += sizeof(Part) + store_->sizeOf(p.chunk) +
-             uint64_t(p.refs.size()) * sizeof(RefCell);
+        n += sizeof(Part) + uint64_t(p.refs.size()) * sizeof(RefCell) +
+             uint64_t(p.chunks.size()) * sizeof(ChunkKey);
+        for (int c = 0; !counted_ && c < int(p.chunks.size()); c++) {
+          n += store_->sizeOf(p.chunks[c]);
+        }
       }
       n += uint64_t(image->pins.size()) * sizeof(HistoryBlock);
     }

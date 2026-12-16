@@ -4,9 +4,55 @@
 
 #include "litestl/util/alloc.h"
 
+#include <array>
+#include <cstring>
+
 namespace coredcc {
 
 using litestl::util::Vector;
+
+namespace {
+
+/* The gear hash's random words, one per byte value (splitmix64). */
+constexpr std::array<uint64_t, 256> makeGear()
+{
+  std::array<uint64_t, 256> out{};
+  uint64_t x = 0x636f726564636321ull;
+  for (uint64_t &w : out) {
+    x += 0x9E3779B97F4A7C15ull;
+    uint64_t z = x;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    w = z ^ (z >> 31);
+  }
+  return out;
+}
+constexpr std::array<uint64_t, 256> kGear = makeGear();
+/* A boundary is where the hash's top bits are all 0: one byte in 8192. The top bits
+ * depend on the last 64 bytes, so boundaries settle again soon after an edit. */
+constexpr int kBoundaryShift = 64 - 13;
+
+/* The length of the chunk that `raw` starts with. */
+size_t chunkLength(std::span<const uint8_t> raw)
+{
+  const size_t least = size_t(SnapshotStore::kMinChunk);
+  const size_t most = raw.size() < size_t(SnapshotStore::kMaxChunk)
+                          ? raw.size()
+                          : size_t(SnapshotStore::kMaxChunk);
+  if (raw.size() <= least) {
+    return raw.size();
+  }
+  uint64_t h = 0;
+  for (size_t i = least - 64; i < most; i++) {
+    h = (h << 1) + kGear[raw[i]];
+    if (i + 1 >= least && (h >> kBoundaryShift) == 0) {
+      return i + 1;
+    }
+  }
+  return most;
+}
+
+} // namespace
 
 SnapshotStore::~SnapshotStore()
 {
@@ -34,6 +80,51 @@ Result<ChunkKey> SnapshotStore::put(std::span<const uint8_t> raw)
   chunks_.add(key, c);
   total_ += uint64_t(c->bytes.size()) + kChunkOverhead;
   return key;
+}
+
+Status SnapshotStore::putChunks(std::span<const uint8_t> raw, ChunkKeys &keys)
+{
+  keys.clear();
+  if (uint64_t(raw.size()) > detail::libio::kMaxRaw) {
+    return Status::error(StatusCode::OutOfRange, "a snapshot is too large");
+  }
+  do { /* no bytes are one empty chunk */
+    const size_t n = chunkLength(raw);
+    Result<ChunkKey> key = put(raw.first(n));
+    if (!key.ok()) {
+      releaseChunks(keys);
+      return key.status();
+    }
+    keys.append(*key);
+    raw = raw.subspan(n);
+  } while (!raw.empty());
+  return Status();
+}
+
+Status SnapshotStore::readChunks(const ChunkKeys &keys, Vector<uint8_t> &out) const
+{
+  if (keys.size() == 1) {
+    return read(keys[0], out);
+  }
+  out.clear();
+  Vector<uint8_t> one;
+  for (const ChunkKey &key : keys) {
+    CDCC_TRY(read(key, one));
+    const size_t at = size_t(out.size());
+    out.resize(at + size_t(one.size()));
+    if (one.size() > 0) {
+      memcpy(out.data() + at, one.data(), size_t(one.size()));
+    }
+  }
+  return Status();
+}
+
+void SnapshotStore::releaseChunks(ChunkKeys &keys)
+{
+  for (const ChunkKey &key : keys) {
+    release(key);
+  }
+  keys.clear();
 }
 
 void SnapshotStore::acquire(const ChunkKey &key)

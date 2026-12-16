@@ -112,21 +112,22 @@ void LinearHistory::pushBarrier()
 
 void LinearHistory::enforceBudget()
 {
-  if (used_ <= budget_) {
-    return;
+  if (held_ > 0 || cursor_ <= 1 || memoryUsed() <= budget_) {
+    return; /* the newest stays */
   }
   const detail::HistoryDestroysScope together(*entries_.last()->rt_);
-  /* Drop the oldest, never the newest. Counted first, then taken out with one shift
-   * rather than one each, which made a large eviction quadratic. */
+  /* Drop the oldest, one at a time: what one frees in the snapshot store, which shares
+   * bytes, shows only once it is gone. The list is shifted once, at the end; one shift
+   * each made a large eviction quadratic. `floor_` keeps the history's answers right
+   * meanwhile. */
   const int size = int(entries_.size());
-  uint64_t used = used_;
   int n = 0;
-  while (used > budget_ && size - n > 1 && cursor_ - n > 1) {
-    used -= entries_[n++]->cachedSize_;
-  }
-  litestl::util::Vector<CommandRecord *> gone;
-  for (int i = 0; i < n; i++) {
-    gone.append(entries_[i]);
+  while (memoryUsed() > budget_ && cursor_ - n > 1) {
+    CommandRecord *r = entries_[n];
+    entries_[n++] = nullptr;
+    floor_ = floor_ > n ? floor_ : n;
+    serial_++;
+    drop(r);
   }
   for (int i = n; i < size; i++) {
     entries_[i - n] = entries_[i];
@@ -135,11 +136,15 @@ void LinearHistory::enforceBudget()
     entries_.pop_back();
   }
   cursor_ -= n;
-  floor_ = floor_ > n ? floor_ - n : 0;
-  serial_ += uint64_t(n);
-  for (CommandRecord *r : gone) {
-    drop(r);
-  }
+  floor_ -= n;
+}
+
+void LinearHistory::holdBudget(bool hold)
+{
+  HistoryCall call(inCall_);
+  held_ += hold ? 1 : -1;
+  CDCC_CHECK(held_ >= 0, "LinearHistory::holdBudget: released more than it was held");
+  enforceBudget();
 }
 
 void LinearHistory::measure(CommandRecord &rec)
@@ -349,7 +354,7 @@ void LinearHistory::setMemoryBudget(uint64_t bytes)
 
 uint64_t LinearHistory::memoryUsed() const
 {
-  return used_;
+  return used_ + (store_ ? store_->total() : 0);
 }
 
 Status LinearHistory::validate() const

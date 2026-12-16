@@ -18,6 +18,7 @@
 struct Note {
   int64_t value = 0;
   RefCell link{RefKind::OptStrong};
+  std::string text;
 };
 
 inline const TypeId kNoteType = TypeId::of("test.Note");
@@ -26,6 +27,13 @@ inline std::string g_failAssign;
 /* The name of a block whose assign works once, then fails. */
 inline std::string g_failSecond;
 inline int g_secondCalls = 0;
+
+/* Any bytes, so a blob: BytesWriter::str stops at a NUL. */
+inline std::string textOf(BlockReader &in)
+{
+  const std::span<const uint8_t> b = in.bytes().blob();
+  return std::string(reinterpret_cast<const char *>(b.data()), b.size());
+}
 
 struct NoteProvider {
   void *data(const Datablock &b) const
@@ -47,6 +55,8 @@ struct NoteProvider {
     const Note &n = *static_cast<Note *>(b.clientData());
     out.bytes().i64(n.value);
     out.ref(n.link);
+    out.bytes().blob(
+        std::span(reinterpret_cast<const uint8_t *>(n.text.data()), n.text.size()));
     return Status();
   }
   Status deserialize(const Datablock &, BlockReader &in)
@@ -54,6 +64,7 @@ struct NoteProvider {
     Note *n = litestl::alloc::New<Note>("Note");
     n->value = in.bytes().i64();
     in.ref(n->link);
+    n->text = textOf(in);
     in.setData(n);
     return Status();
   }
@@ -62,6 +73,7 @@ struct NoteProvider {
     const int64_t value = in.bytes().i64();
     RefCell link(RefKind::OptStrong);
     in.ref(link);
+    std::string text = textOf(in);
     CDCC_TRY(in.finished());
     if (g_failAssign == b.name().c_str()) {
       return Status::error(StatusCode::Internal, "assign refused");
@@ -72,6 +84,7 @@ struct NoteProvider {
     Note &n = *static_cast<Note *>(b.clientData());
     n.value = value;
     n.link = link;
+    n.text = std::move(text);
     return Status();
   }
   static lbt::Struct<NoteProvider> *defineBindings()

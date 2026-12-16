@@ -195,6 +195,7 @@ coredcc_test(test_command_active SOURCES command/test_command_active.cc DEPS cor
 coredcc_test(test_command_snapshot SOURCES command/test_command_snapshot.cc DEPS coredcc_command)
 coredcc_test(test_command_block_snapshot SOURCES command/test_command_block_snapshot.cc DEPS coredcc_command)
 coredcc_test(test_command_block_snapshot_steps SOURCES command/test_command_block_snapshot_steps.cc DEPS coredcc_command)
+coredcc_test(test_command_snapshot_store SOURCES command/test_command_snapshot_store.cc DEPS coredcc_command)
 coredcc_test(test_command_snapshot_audit SOURCES command/test_command_snapshot_audit.cc DEPS coredcc_command)
 coredcc_test(test_command_schemas SOURCES command/test_command_schemas.cc DEPS coredcc_command)
 coredcc_test(test_command_prefix SOURCES command/test_command_prefix.cc DEPS coredcc_command)

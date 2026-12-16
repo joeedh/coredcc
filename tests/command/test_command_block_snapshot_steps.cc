@@ -37,6 +37,20 @@ static void test_rollback_with_sticky()
   });
   test_assert(hasMsg(r, "then failed") && hasMsg(r, "sticky first"));
   test_assert(s.value(s.a) == 1 && !s.w.rt.hasStickyError());
+
+  /* At once, not only at the discard. */
+  Context ctx = s.w.context();
+  BlockSnapshot snap;
+  test_assert(snap.willChange(ctx, s.a).ok());
+  noteOf(s.w.lib, s.a).value = 60;
+  s.w.rt.setStickyError(Status::error(StatusCode::Internal, "pending"));
+  test_assert(snap.rollback(ctx).ok() && s.value(s.a) == 1);
+  test_assert(hasMsg(s.w.rt.takeStickyError(), "pending"));
+  /* And at the discard. */
+  noteOf(s.w.lib, s.a).value = 70;
+  s.w.rt.setStickyError(Status::error(StatusCode::Internal, "pending"));
+  snap.discard();
+  test_assert(s.value(s.a) == 1 && hasMsg(s.w.rt.takeStickyError(), "pending"));
 }
 
 /* ---- the preflight ---- */

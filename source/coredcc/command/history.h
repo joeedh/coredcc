@@ -69,10 +69,18 @@ public:
   }
   /** Where block snapshots (command/block_snapshot.h) of this history's records keep
    * their bytes, so that equal bytes are stored once. Null by default: they then use one
-   * store for the Runtime. */
+   * store for the Runtime, and each record's byteSize counts its bytes in full. A history
+   * that gives a store counts its SnapshotStore::total() itself, if it has a budget: the
+   * records leave those bytes out. */
   virtual std::shared_ptr<SnapshotStore> snapshotStore(Runtime &)
   {
     return nullptr;
+  }
+  /** While held, the history drops no old records for its budget: CommandExecutor::rerunHead
+   * holds it, since the old run and the new one both exist for a while. Released, the
+   * budget applies. Calls nest. Does nothing by default. */
+  virtual void holdBudget(bool)
+  {
   }
   /** Why the last undo or redo did less than asked (LinearHistory: a lost history, or a
    * failed undo that rolled forward, became a barrier), and the warnings of the commands
@@ -93,6 +101,8 @@ public:
  * - Past the memory budget the oldest commands are discarded; the newest always stays.
  *   A record's byteSize is read when it is pushed or folded into, and after its undo and
  * redo (what it holds changes); the budget is applied at the next push.
+ * - The snapshot store counts as a whole (memoryUsed), whoever holds its chunks: also an
+ *   open undo group and an open interactive command.
  * - Barriers stop undo.
  * - Undo and redo first run the record's preflight (CommandRecord::preflightUndo,
  *   preflightRedo). A refusal returns the error with nothing changed: the cursor, the
@@ -141,9 +151,13 @@ public:
   }
   /** Its own, made on first use with the Runtime's secret key. */
   std::shared_ptr<SnapshotStore> snapshotStore(Runtime &rt) override;
+  void holdBudget(bool hold) override;
 
   void setMemoryBudget(uint64_t bytes);
+  /** What the records hold, and the snapshot store's total. */
   uint64_t memoryUsed() const;
+  /* size, at and validate aren't for a discard slot: while the budget drops records, their
+   * places are null. state(), canUndo(), canRedo() and head() are right there too. */
   int size() const
   {
     return int(entries_.size());
@@ -189,6 +203,7 @@ private:
    * changes the history; 0 for none. */
   uint64_t rolledForward_ = 0;
   std::shared_ptr<SnapshotStore> store_;
+  int held_ = 0;
 };
 
 } // namespace coredcc

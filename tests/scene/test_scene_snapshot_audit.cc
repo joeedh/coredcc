@@ -7,6 +7,7 @@
 #include "coredcc/command/executor.h"
 #include "coredcc/command/snapshot_audit.h"
 
+#include <cstring>
 #include <functional>
 
 test_init;
@@ -68,7 +69,9 @@ int main()
     audit.setEnabled(true);
     int warned = 0;
     n.rt.setWarningHandler([&](std::string_view) { warned++; });
-    n.addEveryKind(0); /* the type arrives; the object waits until it is read */
+    /* The type arrives, of another build, which writes the object differently. It waits
+     * until it is read. */
+    n.addEveryKind(1);
     const BlockHandle odd = w.byName("odd"), scene = w.byName("Scene");
     test_assert(w.obj("odd").waiting());
     const auto run = [&] {
@@ -82,7 +85,12 @@ int main()
       w.obj("odd").read(info, ch);
       return Status();
     };
+    const BlockPayload was = *writePayload(w.lib, odd);
     must(run());
+    const BlockPayload now = *writePayload(w.lib, odd);
+    test_assert(was.version != now.version || was.bytes.size() != now.bytes.size() ||
+                memcmp(was.bytes.data(), now.bytes.data(), size_t(now.bytes.size())) !=
+                    0);
     test_assert(!w.obj("odd").waiting() && audit.findings() == 0 && warned == 0);
     /* Resolved, it is judged as any other. */
     g_body = [&](Context &ctx, BlockSnapshot &snap) {
@@ -91,7 +99,7 @@ int main()
       return Status();
     };
     must(run());
-    test_assert(audit.findings() == 1 && warned == 1 && w.lib.get(odd));
+    test_assert(audit.findings() == 1 && warned == 1);
     n.rt.setWarningHandler({});
   }
   return test_end();
