@@ -98,6 +98,10 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   PDB; then tests are removed until they are 20% smaller. Step 1 is done (2026-12-16); the owner dropped the removal.
   Its data: [per-test sizes](reports/shared-test-lib-per-test-sizes-2026-12-16.csv), and the
   [removal candidates](reports/shared-test-lib-step2-candidates-2026-12-16.md) that were not removed.
+- [Attachments on the datapath, and unit families for light](plans/2026-12-16-attachments-on-the-datapath.md):
+  `attachments` as a member of objects, scenes and data blocks, so that a material slot is a path with undo;
+  and illuminance, luminous intensity and luminance as unit families. Pressure-tested once and revised
+  (2026-12-16); not built, waiting on the owner's answers to its open questions.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
