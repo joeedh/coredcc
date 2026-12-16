@@ -66,6 +66,12 @@ namespace coredcc {
  *   a block after setting it, the block comes back before the set is undone. Checks
  *   whose answer depends on earlier steps keep it in `ctx.preflight()`. A foreign slot
  *   may answer by setting the sticky error. Without the slot, the answer is Ok.
+ * - `putBack` (optional): an undo or a redo of the record failed, and its sub-commands
+ *   are back as they were. With `applied` (a failed undo) the command puts its own state
+ *   as after its exec; without (a failed redo) as before it. Called only for a command
+ *   that has sub-commands, whichever of them or itself failed. Undoing and redoing a
+ *   sub-command puts back what that one saw, so it loses what the command wrote to the
+ *   same state before or after it. A failure makes the record Partial.
  * - `byteSize`: bytes held for undo, for the history's budget.
  * - `discard`: the command leaves the history for good (redo truncation, the budget);
  *   release journal steps and the like. The object is destroyed after.
@@ -109,6 +115,14 @@ struct Command : IfaceRef {
   Status checkRedo(Context &ctx) const
   {
     return CDCC_CALL(checkRedo, ctx);
+  }
+  bool hasPutBack() const
+  {
+    return CDCC_HAS(putBack);
+  }
+  Status putBack(Context &ctx, bool applied)
+  {
+    return CDCC_CALL(putBack, ctx, applied);
   }
   bool hasFinishInteractive() const
   {
@@ -157,6 +171,7 @@ struct Command : IfaceRef {
     BIND_OPTIONAL_METHOD(st, redo, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, checkUndo, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, checkRedo, MARGS("ctx"));
+    BIND_OPTIONAL_METHOD(st, putBack, MARGS("ctx", "applied"));
     BIND_OPTIONAL_METHOD(st, finishInteractive, MARGS("ctx"));
     BIND_OPTIONAL_METHOD(st, writeInteractive, MARGS("ctx", "path", "value"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS());

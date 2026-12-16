@@ -24,6 +24,53 @@ static void test_equal_images_with_sub()
   test_assert(s.ex.redo(s.ctx).ok() && s.value(s.a) == 1);
 }
 
+/* Raw writes before, between and after two sub-commands that snapshot the same block. An
+ * undo or redo that fails at any of the three commands leaves the block as it was. */
+static void test_failure_with_subs()
+{
+  FlexSetup s;
+  const auto is = [&](int64_t value, const char *text) {
+    const Note &n = noteOf(s.w.lib, s.a);
+    return n.value == value && n.text == text;
+  };
+  const auto sub = [&](Context &ctx, const char *text) {
+    g_flexExec = [&s, text](Context &c, Flex &f) {
+      CDCC_TRY(f.snap.willChange(c, s.a));
+      noteOf(s.w.lib, s.a).text += text;
+      return Status();
+    };
+    return runSubOf(ctx, *s.flex);
+  };
+  test_assert(s.edit([&](Context &ctx, Flex &f) {
+                 CDCC_TRY(f.snap.willChange(ctx, s.a));
+                 noteOf(s.w.lib, s.a).value = 5;
+                 CDCC_TRY(sub(ctx, "x"));
+                 noteOf(s.w.lib, s.a).value = 6;
+                 CDCC_TRY(sub(ctx, "y"));
+                 noteOf(s.w.lib, s.a).value = 7;
+                 return Status();
+               }).ok());
+  test_assert(is(7, "xy"));
+  for (int at = 1; at <= 3; at++) {
+    int calls = 0;
+    const std::function<Status()> failAt = [&] {
+      return ++calls == at ? Status::error(StatusCode::Internal, "then refused")
+                           : Status();
+    };
+    g_flexThen = failAt;
+    test_assert(hasMsg(s.ex.undo(s.ctx), "then refused"));
+    test_assert(is(7, "xy") && s.history.canUndo());
+    g_flexThen = nullptr;
+    test_assert(s.ex.undo(s.ctx).ok() && is(1, ""));
+    calls = 0;
+    g_flexThen = failAt;
+    test_assert(hasMsg(s.ex.redo(s.ctx), "then refused"));
+    test_assert(is(1, "") && s.history.canRedo());
+    g_flexThen = nullptr;
+    test_assert(s.ex.redo(s.ctx).ok() && is(7, "xy"));
+  }
+}
+
 /* An exec that fails with a sticky error pending still rolls its blocks back, and the
  * error is the one reported. */
 static void test_rollback_with_sticky()
@@ -439,6 +486,7 @@ static void test_drag_lists_more()
 int main()
 {
   test_equal_images_with_sub();
+  test_failure_with_subs();
   test_rollback_with_sticky();
   test_group_detach();
   test_detached_outside();

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import {afterEach, beforeEach, test} from 'node:test'
 
 import * as cdcc from 'coredcc-script'
-import {CommandFlags, Session, StatusCode, type Context} from 'coredcc-script'
+import {CommandFlags, Session, StatusCode, type Context, type Ref} from 'coredcc-script'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
@@ -15,6 +15,7 @@ import {fails, validate} from './fixture.ts'
 
 let session: Session
 let ctx: Context
+let a: Ref
 
 const loc = (name: string) => `scene.objects["${name}"].transform.location`
 const at = (name: string) => cdcc.get(ctx, loc(name))
@@ -24,7 +25,7 @@ beforeEach(() => {
   session = new Session(host, app.context(host) as Context)
   ctx = session.ctx
   cdcc.setScene(ctx, cdcc.newScene(ctx, 'Scene'))
-  cdcc.invoke(ctx, 'core.object.new(name="a")')
+  a = cdcc.invoke(ctx, 'core.object.new(name="a")').object as Ref
   cdcc.invoke(ctx, 'core.object.new(name="b")')
   cdcc.clearHistory(ctx)
 })
@@ -106,6 +107,78 @@ test('an exec that throws leaves no change', () => {
   assert.throws(() => cdcc.run(ctx, 'ts.broken'), fails(StatusCode.Internal, /half done/))
   assert.deepEqual(at('a'), [0, 0, 0])
   assert.equal(cdcc.canUndo(ctx), false)
+})
+
+test('a throw in undo or redo after sub-commands on the same block', () => {
+  let broken = false
+  const slot = () => {
+    if (broken) throw new Error('not now')
+  }
+  cdcc.defineCommand(
+    ctx,
+    {id: 'ts.mixed', snapshotUndo: true},
+    class {
+      exec(ctx: Context) {
+        cdcc.willChange(ctx, loc('a'))
+        cdcc.write(ctx, loc('a'), [1, 0, 0])
+        cdcc.set(ctx, loc('a'), [2, 0, 0])
+        cdcc.write(ctx, loc('a'), [3, 0, 0])
+      }
+      undo() {
+        slot()
+      }
+      redo() {
+        slot()
+      }
+    }
+  )
+  cdcc.run(ctx, 'ts.mixed')
+  broken = true
+  assert.throws(() => cdcc.undo(ctx), fails(StatusCode.Internal, /not now/))
+  assert.deepEqual(at('a'), [3, 0, 0])
+  broken = false
+  cdcc.undo(ctx)
+  assert.deepEqual(at('a'), [0, 0, 0])
+  broken = true
+  assert.throws(() => cdcc.redo(ctx), fails(StatusCode.Internal, /not now/))
+  assert.deepEqual(at('a'), [0, 0, 0])
+  broken = false
+  cdcc.redo(ctx)
+  assert.deepEqual(at('a'), [3, 0, 0])
+})
+
+test('an exec that throws after a sub-command gave the block an attachment reports only the throw', () => {
+  cdcc.defineCommand(
+    ctx,
+    {id: 'ts.attach', snapshotUndo: true},
+    class {
+      exec(ctx: Context) {
+        cdcc.willChange(ctx, loc('a'))
+        cdcc.write(ctx, loc('a'), [1, 2, 3])
+        cdcc.run(ctx, 'core.customProperty.add', {block: a, name: 'p', kind: 'FLOAT'})
+        throw new Error('half done')
+      }
+    }
+  )
+  assert.throws(
+    () => cdcc.run(ctx, 'ts.attach'),
+    (e: unknown) => e instanceof cdcc.ScriptError && /half done/.test(e.message) && !/putting|attachments/.test(e.message)
+  )
+  assert.deepEqual(at('a'), [0, 0, 0])
+  assert.equal(cdcc.get(ctx, 'scene.objects["a"].custom.length'), 0)
+  validate(ctx)
+})
+
+test('without snapshotUndo, a class without undo fails its undo', () => {
+  class Bare {
+    exec(ctx: Context) {
+      cdcc.write(ctx, loc('a'), [1, 2, 3])
+    }
+  }
+  cdcc.defineCommand(ctx, {id: 'ts.forgot'}, Bare as unknown as new () => cdcc.ScriptCommand)
+  cdcc.run(ctx, 'ts.forgot')
+  assert.throws(() => cdcc.undo(ctx), fails(StatusCode.Internal, /undo/))
+  assert.deepEqual(at('a'), [1, 2, 3])
 })
 
 test('willChange outside such an exec, and for a path in no block', () => {

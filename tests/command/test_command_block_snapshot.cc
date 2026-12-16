@@ -346,6 +346,47 @@ static void test_attachments()
   snap.discard();
 }
 
+/* TagProvider without its assign. */
+struct FixedTagProvider : TagProvider {
+  static lbt::Struct<FixedTagProvider> *defineBindings()
+  {
+    auto *st = new lbt::Struct<FixedTagProvider>("test::FixedTagProvider",
+                                                 sizeof(FixedTagProvider));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("data"));
+    BIND_STRUCT_METHOD(st, serialize, MARGS("block", "data", "out"));
+    BIND_STRUCT_METHOD(st, deserialize, MARGS("block", "in"));
+    return st;
+  }
+};
+
+/* A listed block got an attachment that a redo couldn't restore: `end` refuses. */
+static void test_unsupported_at_end()
+{
+  Snap s;
+  Runtime &rt = s.w.rt;
+  const char *impl = "test.FixedTag#provider";
+  test_assert((registerImpl<AttachmentProvider, FixedTagProvider>(rt, impl).ok()));
+  AttachmentTypeInfo info;
+  info.name = "test.FixedTag";
+  info.dataStruct = StructId::of("test.Tag");
+  test_assert(
+      rt.ext<AttachmentTypeRegistry>()
+          .add(info,
+               std::move(own<AttachmentProvider>(
+                             rt, impl, litestl::alloc::New<FixedTagProvider>("provider")))
+                   .value())
+          .ok());
+  Context ctx = s.w.context();
+  BlockSnapshot snap;
+  test_assert(snap.willChange(ctx, s.a).ok());
+  test_assert(
+      s.w.lib.attach(s.a, TypeId::of("test.FixedTag"), litestl::alloc::New<Tag>("Tag"))
+          .ok());
+  Status r = snap.end(ctx);
+  test_assert(r.code() == StatusCode::Unsupported && hasMsg(r, "has no assign"));
+  snap.discard();
+}
+
 /* A type without assign can't be listed. */
 static void test_unsupported()
 {
@@ -379,5 +420,6 @@ int main()
   test_refs_changed_outside();
   test_attachments();
   test_unsupported();
+  test_unsupported_at_end();
   return test_end();
 }

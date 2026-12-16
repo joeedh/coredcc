@@ -23,7 +23,8 @@ namespace coredcc {
  * - exec calls `willChange(ctx, h)` for each block it is about to change, before its
  * first sub-command, and `end(ctx)` last. When exec fails after a willChange, an `end`
  * that failed included, it calls `rollback` and returns the error.
- * - Forward the command's undo, redo, checkUndo, checkRedo, byteSize and discard to it.
+ * - Forward the command's undo, redo, checkUndo, checkRedo, byteSize and discard to it,
+ * and putBack if the command runs sub-commands.
  * - A command that folds forwards foldFrom to it too. An interactive one calls `end`
  * again in finishInteractive, and may call it during the drag.
  * - The command lists every existing block that it changes itself. Undo code of its own
@@ -89,10 +90,12 @@ public:
    */
   Status willChange(Context &ctx, BlockHandle h);
   /**
-   * Takes each listed block's after image. A block whose two images are the same is left
-   * out of undo and redo (its before image stays, for a later `end`), unless the record
-   * ran sub-commands: undoing those may change the block. Cancelling an interactive
-   * command restores such a block too, since it may have moved since the last `end`.
+   * Takes each listed block's after image. Unsupported when a sub-command gave one a
+   * persistent attachment whose type has no `assign`: a redo couldn't restore it. A block
+   * whose two images are the same is left out of undo and redo (its before image stays,
+   * for a later `end`), unless the record ran sub-commands: undoing those may change the
+   * block. Cancelling an interactive command restores such a block too, since it may have
+   * moved since the last `end`.
    */
   Status end(Context &ctx);
   using ThenFn = litestl::util::function_ref<Status()>;
@@ -102,8 +105,13 @@ public:
   /** Restores the after images. FailedPrecondition before `end`. */
   Status redo(Context &ctx);
   Status redo(Context &ctx, ThenFn then);
+  /** For the command's putBack: restores the after images (`applied`) or the before ones,
+   * best effort. What changed a listed block outside the history since is lost. */
+  Status putBack(Context &ctx, bool applied);
   /** Restores the before images best effort, now and once more at the discard, when the
-   * sub-commands that ran have been undone. A pending sticky error stays pending. */
+   * sub-commands that ran have been undone. With sub-commands, only the second restore's
+   * failure is reported (as a sticky error): the first may fail for what they did. A
+   * pending sticky error stays pending. */
   Status rollback(Context &ctx);
   /**
    * The preflight, for the command's checkUndo and checkRedo. Over the blocks that undo

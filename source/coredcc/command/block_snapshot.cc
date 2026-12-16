@@ -511,6 +511,7 @@ Status BlockSnapshot::end(Context &ctx)
       return failed(StatusCode::FailedPrecondition,
                     "end: a block that willChange listed is gone");
     }
+    CDCC_TRY(checkAssignable(**found, h));
     CDCC_TRY(capture(**found, h, e.after));
     /* With sub-commands it isn't that simple: from 1, a raw write of 2 and then a
      * sub-command that sets 1 again leave equal images, but undoing the sub-command gives
@@ -569,7 +570,14 @@ Status BlockSnapshot::rollback(Context &ctx)
   }
   restoreAtDiscard_ = true;
   const StickyAside aside(ctx.runtime());
-  return restore(ctx, false, true);
+  Status s = restore(ctx, false, true);
+  const CommandRecord *rec = recordOf(ctx);
+  return rec && rec->subCount() > 0 ? Status() : s;
+}
+
+Status BlockSnapshot::putBack(Context &ctx, bool applied)
+{
+  return restore(ctx, applied, true);
 }
 
 Status BlockSnapshot::check(Context &ctx) const

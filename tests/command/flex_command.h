@@ -27,7 +27,8 @@ struct Flex {
   Status exec(Context &ctx)
   {
     key = g_flexKey;
-    Status s = g_flexExec ? g_flexExec(ctx, *this) : Status();
+    const FlexFn body = g_flexExec; /* it may set another, for a sub-command */
+    Status s = body ? body(ctx, *this) : Status();
     if (s.ok()) {
       s = snap.end(ctx);
     }
@@ -69,6 +70,10 @@ struct Flex {
   {
     snap.discard();
   }
+  Status putBack(Context &ctx, bool applied)
+  {
+    return snap.putBack(ctx, applied);
+  }
   uint64_t foldKey() const
   {
     return key;
@@ -86,6 +91,7 @@ struct Flex {
     BIND_STRUCT_METHOD(st, checkUndo, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, checkRedo, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, finishInteractive, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, putBack, MARGS("ctx", "applied"));
     BIND_STRUCT_METHOD(st, foldKey, MARGS());
     BIND_STRUCT_METHOD(st, foldFrom, MARGS("next"));
     return st;
@@ -128,8 +134,8 @@ struct FlexSetup : Snap {
   /* Runs test.flex setting `h` to `v`. */
   Status set(BlockHandle h, int64_t v)
   {
-    return edit([=, this](Context &ctx, Flex &f) {
-      CDCC_TRY(f.snap.willChange(ctx, h));
+    return edit([=, this](Context &c, Flex &f) {
+      CDCC_TRY(f.snap.willChange(c, h));
       noteOf(w.lib, h).value = v;
       return Status();
     });

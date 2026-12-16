@@ -120,16 +120,25 @@ void LinearHistory::enforceBudget()
    * bytes, shows only once it is gone. The list is shifted once, at the end; one shift
    * each made a large eviction quadratic. `floor_` keeps the history's answers right
    * meanwhile. */
-  const int size = int(entries_.size());
   int n = 0;
   while (memoryUsed() > budget_ && cursor_ - n > 1) {
-    CommandRecord *r = entries_[n];
-    entries_[n++] = nullptr;
-    floor_ = floor_ > n ? floor_ : n;
-    serial_++;
-    drop(r);
+    dropAt(n++);
   }
-  for (int i = n; i < size; i++) {
+  shiftOut(n);
+}
+
+void LinearHistory::dropAt(int i)
+{
+  CommandRecord *r = entries_[i];
+  entries_[i] = nullptr;
+  floor_ = floor_ > i + 1 ? floor_ : i + 1;
+  serial_++;
+  drop(r);
+}
+
+void LinearHistory::shiftOut(int n)
+{
+  for (int i = n; i < int(entries_.size()); i++) {
     entries_[i - n] = entries_[i];
   }
   for (int i = 0; i < n; i++) {
@@ -287,17 +296,10 @@ void LinearHistory::loseBelowCursor(const Status &why)
      * don't wait for the budget. */
     const detail::HistoryDestroysScope together(*entries_[0]->rt_);
     for (int i = 0; i < lost; i++) {
-      drop(entries_[i]);
+      dropAt(i);
     }
   }
-  const int keep = int(entries_.size()) - lost;
-  for (int i = 0; i < keep; i++) {
-    entries_[i] = entries_[i + lost];
-  }
-  for (int i = 0; i < lost; i++) {
-    entries_.pop_back();
-  }
-  cursor_ = floor_ = 0;
+  shiftOut(lost);
   headValid_ = headFoldable_ = false;
   serial_++;
 }

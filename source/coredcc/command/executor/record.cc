@@ -313,8 +313,27 @@ UndoReport CommandRecord::undoFrom(Context &ctx, int from, RollForward rf, bool 
       break;
     }
   }
+  if (self && report.outcome == UndoOutcome::RolledForward) {
+    if (Status r = putBackOwn(ctx, true); !r.ok()) {
+      failure =
+          combine(failure, "; rolling forward, putting its own edits back failed: ", r);
+      report = {UndoOutcome::Partial, false};
+    }
+  }
   rt.setStickyError(std::move(failure));
   return report;
+}
+
+Status CommandRecord::putBackOwn(Context &ctx, bool applied)
+{
+  if (subs_.size() == 0 || !cmd_.get().hasPutBack()) {
+    return Status();
+  }
+  BagScope scope(ctx, *this);
+  const bool outerPartial = ctx.leftPartial();
+  Status s = detail::withSticky(ctx, cmd_.get().putBack(ctx, applied));
+  ctx.setLeftPartial(outerPartial);
+  return s;
 }
 
 Status detail::withSticky(Context &ctx, Status s)
@@ -346,7 +365,7 @@ Status CommandRecord::rerun(Context &ctx)
   Status s = withSticky(ctx, ex ? ex->execFrame(ctx, *this) : exec(ctx));
   latch_.made.clear(); /* without an executor nothing checks them */
   if (!s.ok()) {
-    rollBackSubs(ctx); /* in the scene they ran in */
+    rollBackSubs(ctx);     /* in the scene they ran in */
     std::swap(old, subs_); /* the record as it was, undone, for the next redo */
     return s;
   }
@@ -448,6 +467,10 @@ Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
     }
     if (subHow == UndoOutcome::Partial || partial) {
       how = UndoOutcome::Partial;
+    } else if (!ctx.runtime().hasStickyError()) {
+      if (Status back = putBackOwn(ctx, false); !back.ok()) {
+        ctx.runtime().setStickyError(std::move(back)); /* Partial, below */
+      }
     }
   }
   if (Status back = withSticky(ctx, Status()); !back.ok()) {

@@ -66,6 +66,10 @@ struct SnapshotCommand {
     CDCC_TRY(snap.checkRedo(ctx));
     return inner->hasCheckRedo() ? inner->checkRedo(ctx) : Status();
   }
+  Status putBack(Context &ctx, bool applied)
+  {
+    return snap.putBack(ctx, applied);
+  }
   Status finishInteractive(Context &ctx)
   {
     if (inner->hasFinishInteractive()) {
@@ -94,6 +98,7 @@ struct SnapshotCommand {
     BIND_STRUCT_METHOD(st, redo, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, checkUndo, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, checkRedo, MARGS("ctx"));
+    BIND_STRUCT_METHOD(st, putBack, MARGS("ctx", "applied"));
     BIND_STRUCT_METHOD(st, finishInteractive, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS());
     BIND_STRUCT_METHOD(st, discard, MARGS());

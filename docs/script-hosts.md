@@ -303,7 +303,7 @@ redo. The class then needs no `undo` or `redo` (type `SnapshotCommand`):
 cdcc.defineCommand(ctx, {id: 'my.jitter', snapshotUndo: true, inputs: {amount: 1}}, class {
   exec(ctx: Context) {
     cdcc.willChange(ctx, 'scene.objects["a"]') // every block, before any change
-    cdcc.write(ctx, 'scene.objects["a"].location', [1, 2, 3])
+    cdcc.write(ctx, 'scene.objects["a"].transform.location', [1, 2, 3])
   }
 })
 ```
@@ -311,7 +311,7 @@ cdcc.defineCommand(ctx, {id: 'my.jitter', snapshotUndo: true, inputs: {amount: 1
 - **Name every block with `willChange(ctx, path)`** before the first change and before the first `set` or `invoke`.
   A block that isn't named stays changed after an undo. A test finds those with `SnapshotAudit`
   (`docs/embedding.md`), which judges these commands also when they name nothing.
-- **`path` names the block it is in:** `scene.objects["a"]` and `scene.objects["a"].location` are object a's. A member
+- **`path` names the block it is in:** `scene.objects["a"]` and `scene.objects["a"].transform.location` are object a's. A member
   that points to another block is in the block that has the member. A path in no block (tool settings) throws.
 - **`write` needs `willChange`; `set` and `invoke` don't.** They are sub-commands, which undo themselves.
 - **`undo` and `redo` are for other state,** such as JS state. They run once the blocks are restored. If one throws,

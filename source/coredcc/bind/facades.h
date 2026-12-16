@@ -172,7 +172,8 @@ Status setValueGesture(Context &ctx,
                        const PropValue &value,
                        int64_t gesture);
 /** The raw write, not recorded: for a command's exec and undo, on state they capture
- * themselves. Don't set one member through both setValue and writeValue in a command. */
+ * themselves. Don't set one member through both setValue and writeValue in a command,
+ * unless it has CommandDef::snapshotUndo. */
 Status writeValue(Context &ctx, const string &path, const PropValue &value);
 /**
  * Names the block that `path` is in, before the running command changes it: its bytes are
@@ -180,7 +181,8 @@ Status writeValue(Context &ctx, const string &path, const PropValue &value);
  * that is a block, that block; for a member, the block it belongs to, also when the member
  * points to another block.
  * - Only in the `exec` of a script command with CommandDef::snapshotUndo, before its first
- *   sub-command. FailedPrecondition elsewhere, also in a command that it runs.
+ *   sub-command. FailedPrecondition from another command's exec, also one that it runs,
+ *   and outside any slot; Busy in other slots.
  * - InvalidArgument for a path that is in no block.
  */
 Status willChange(Context &ctx, const string &path);

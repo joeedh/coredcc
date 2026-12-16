@@ -19,6 +19,8 @@ struct AuditListing {
   /** It called willChange. */
   bool used = false;
   litestl::util::Vector<BlockId> listed;
+  /** The exec made them itself. */
+  litestl::util::Vector<BlockId> made;
   /** Changed already when they were listed. */
   litestl::util::Vector<BlockId> late;
 };

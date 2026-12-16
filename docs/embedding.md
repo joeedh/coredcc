@@ -682,7 +682,8 @@ undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
 - **Use:** make a `BlockSnapshot` a member of the command.
   - In `exec`, call `willChange(ctx, h)` for every block it will change, before its first sub-command, and
     `end(ctx)` last. If `exec` fails after a `willChange`, call `rollback(ctx)` and return the error.
-  - Forward `undo`, `redo`, `checkUndo`, `checkRedo`, `byteSize` and `discard` to it. The checks say before an undo
+  - Forward `undo`, `redo`, `checkUndo`, `checkRedo`, `byteSize` and `discard` to it, and `putBack` if
+    the command runs sub-commands (it is called when an undo or redo failed). The checks say before an undo
     acts whether a block is gone for good (history lost) or has no data for now (refused).
   - Undo code of the command's own is for state outside blocks: pass it as `undo(ctx, then)` and `redo(ctx, then)`.
     It runs once the blocks are restored, and if it fails they are put back.

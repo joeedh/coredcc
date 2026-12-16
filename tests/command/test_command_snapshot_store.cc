@@ -110,8 +110,8 @@ struct Budgeted : FlexSetup {
   /* Gives `h` other bytes, as a step of `flex`. */
   Status text(BlockHandle h, std::string t)
   {
-    return edit([=, this](Context &ctx, Flex &f) {
-      CDCC_TRY(f.snap.willChange(ctx, h));
+    return edit([=, this](Context &c, Flex &f) {
+      CDCC_TRY(f.snap.willChange(c, h));
       noteOf(w.lib, h).text = t;
       return Status();
     });
@@ -185,6 +185,8 @@ static void test_eviction_and_barrier()
 static LinearHistory *g_asked = nullptr;
 static int g_answers = 0;
 static uint64_t g_lastSerial = 0;
+/* All of them go, the newest too. */
+static bool g_losing = false;
 struct Asker : Flex {
   uint64_t byteSize() const
   {
@@ -195,8 +197,12 @@ struct Asker : Flex {
     Flex::discard();
     if (g_asked) {
       const HistoryState st = g_asked->state();
-      test_assert(g_asked->canUndo() && g_asked->head() && st.undoId > 0);
-      test_assert(st.oldestId > 0 && st.oldestId <= st.undoId);
+      if (g_losing) {
+        test_assert(st.undoId == 0 ? st.oldestId == 0 : st.oldestId <= st.undoId);
+      } else {
+        test_assert(g_asked->canUndo() && g_asked->head() && st.undoId > 0);
+        test_assert(st.oldestId > 0 && st.oldestId <= st.undoId);
+      }
       test_assert(st.serial > g_lastSerial);
       g_lastSerial = st.serial;
       g_answers++;
@@ -223,6 +229,15 @@ static void test_discard_asks()
   g_lastSerial = 0;
   s.history.setMemoryBudget(2500);
   test_assert(g_answers == 4 && s.history.size() == 2 && s.history.validate().ok());
+  /* The same when an undo finds the history lost. */
+  s.history.setMemoryBudget(1000000);
+  test_assert(s.run(asker).ok() && s.set(s.a, 10).ok());
+  test_assert(s.w.lib.markDeleted(s.a).ok() && s.w.lib.destroyFromHistory(s.a).ok());
+  g_losing = true;
+  g_answers = 0;
+  test_assert(s.ex.undo(s.ctx).ok() && g_answers == 3);
+  test_assert(s.history.size() == 0 && s.history.validate().ok());
+  g_losing = false;
   g_asked = nullptr;
 }
 

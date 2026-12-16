@@ -175,6 +175,11 @@ public:
 private:
   void truncateRedo();
   void enforceBudget();
+  /** Drops record `i`, the oldest that is left, and leaves its place null below `floor_`:
+   * a discard slot may ask the history where it is. */
+  void dropAt(int i);
+  /** Takes the first `n` places, all null, out of the list. */
+  void shiftOut(int n);
   /** An undone command may hold more, or less. */
   void measure(CommandRecord &rec);
   void drop(CommandRecord *r);

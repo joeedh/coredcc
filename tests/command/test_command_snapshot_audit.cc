@@ -125,6 +125,22 @@ static void test_drag()
   };
   drag();
   test_assert(s.findings() == 1 && s.said("'test.flexDrag'") && s.said("'B'"));
+  /* A block that the exec made is its own at the commit too. */
+  CreatedBlocks made;
+  BlockHandle own;
+  g_flexExec = [&](Context &ctx, Flex &f) {
+    CDCC_TRY(f.snap.willChange(ctx, s.a));
+    own = s.note("Own", 1);
+    made.add(s.w.lib, own);
+    return Status();
+  };
+  g_flexFinish = [&](Context &, Flex &) {
+    noteOf(s.w.lib, own).value = 2;
+    return Status();
+  };
+  drag();
+  test_assert(s.findings() == 1);
+  made.discard(s.w.lib);
 }
 
 int main()

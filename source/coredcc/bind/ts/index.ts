@@ -354,6 +354,7 @@ class Adapter {
   constructor(
     private cmd: SnapshotCommand,
     private id: string,
+    private snapshot: boolean,
     slots: ReadonlySet<string>
   ) {
     for (const [slot, why] of Object.entries(optionalSlots)) {
@@ -395,7 +396,10 @@ class Adapter {
     })
   }
   undo(ctx: Context) {
-    inSlot(() => sync('undo', this.cmd.undo?.(ctx)))
+    inSlot(() => {
+      /* Without snapshotUndo nothing else undoes the command, so a class without undo fails here. */
+      if (this.cmd.undo || !this.snapshot) sync('undo', this.cmd.undo!(ctx))
+    })
   }
   redo(ctx: Context): Status | undefined {
     return inSlot(() => {
@@ -483,7 +487,8 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sn
     }
     const has: ReadonlySet<string> = new Set(slots)
     const id = spec.id
-    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, has))}
+    const snapshot = !!spec.snapshotUndo
+    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, snapshot, has))}
     /* checkCtx above: a stale ctx refused while packing the arguments would leave the
      * handle's count with nobody to release it. */
     check(cd.registerForeignCommand(ctx, def as CommandDef, backend.foreignHandle(factory), slots.join(' ')))

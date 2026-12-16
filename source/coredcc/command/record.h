@@ -207,16 +207,11 @@ public:
   {
     return sub_;
   }
-  /** Whether its exec made the block itself. While the exec runs, and until the executor
-   * has checked it. */
-  bool madeBlock(const BlockId &id) const
+  /** The blocks its exec made itself. While the exec runs, and until the executor has
+   * checked them. */
+  const litestl::util::Vector<detail::RecordLatch::Made> &madeBlocks() const
   {
-    for (const detail::RecordLatch::Made &m : latch_.made) {
-      if (m.id == id) {
-        return true;
-      }
-    }
-    return false;
+    return latch_.made;
   }
   /** Sub-command `i`, in the order they ran. */
   const CommandRecord &sub(int i) const
@@ -270,6 +265,8 @@ public:
    * outcome is Partial and the error names both. `outcome`, when given, says which.
    */
   Status redo(Context &ctx, UndoOutcome *outcome = nullptr);
+  /** Command::putBack, after a failed undo (`applied`) or redo. Ok without the slot. */
+  Status putBackOwn(Context &ctx, bool applied);
   /** Undoes and drops the sub-commands only (a failed exec). */
   void rollBackSubs(Context &ctx);
   /** Tells the command and its sub-commands they leave the history. */

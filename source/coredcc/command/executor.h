@@ -117,7 +117,9 @@ public:
    * Re-runs the last command with new inputs (the last-command panel): undo it, run it
    * again. If the new run fails, the old run is redone and put back, and the error is
    * returned; if that fails too, the command is dropped and both errors are reported.
-   * Either way a record that stays has the old record's history id.
+   * Either way a record that stays has the old record's history id. If discarding the old
+   * run (or a step that the budget then drops) fails, that error is returned, though the
+   * new run is recorded; the message says so.
    *
    * Refused before anything is undone for Interactive commands (their values come from
    * the drag), for commands made by runInstance (setValueUndo: their state isn't in
