@@ -93,6 +93,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Evaluator: structural changes](plans/2026-12-13-evaluator-structural-changes.md): `evaluateScene` patches its
   lookups for the blocks a change names, from a Library change log, and keeps places stable, so that an evaluated
   delete, reparent or selection click no longer redoes every object. Draft v3, after two pressure tests.
+- [Tests on a shared library](plans/2026-12-16-tests-on-a-shared-library.md): the native tests link one DLL
+  instead of the static libraries, so that the libraries' debug info is written once and not into each test's
+  PDB; then tests are removed until they are 20% smaller. Staged by the owner; step 1 not started.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
