@@ -36,7 +36,8 @@ coredcc_test(test_scene_custom SOURCES scene/test_scene_custom.cc DEPS coredcc_s
 coredcc_test(test_scene_custom_undo SOURCES scene/test_scene_custom_undo.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_io SOURCES scene/test_scene_custom_io.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_newer SOURCES scene/test_scene_custom_newer.cc DEPS coredcc_scene)
-coredcc_test(test_scene_custom_hostile SOURCES scene/test_scene_custom_hostile.cc DEPS coredcc_scene)
+# STATIC: it replaces operator new, which the shared library's allocations would bypass.
+coredcc_test(test_scene_custom_hostile STATIC SOURCES scene/test_scene_custom_hostile.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_pointer_list SOURCES scene/test_scene_custom_pointer_list.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_pointer_io SOURCES scene/test_scene_custom_pointer_io.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_pointer SOURCES scene/test_scene_custom_pointer.cc DEPS coredcc_scene coredcc_layout)
@@ -354,7 +355,7 @@ endif()
 
 # P6a: the N-API addons (tests/napi/).
 if(COREDCC_NAPI)
-  coredcc_test(test_bind_napi_scan SOURCES bind/test_bind_napi_scan.cc DEPS coredcc_bind_napi)
+  coredcc_test(test_bind_napi_scan STATIC SOURCES bind/test_bind_napi_scan.cc DEPS coredcc_bind_napi)
   add_subdirectory(napi)
 endif()
 

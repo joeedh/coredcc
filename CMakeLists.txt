@@ -8,6 +8,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(COREDCC_WERROR "Treat warnings in coredcc's own targets as errors" ${PROJECT_IS_TOP_LEVEL})
 option(COREDCC_BUILD_TESTS "Build coredcc's tests" ${PROJECT_IS_TOP_LEVEL})
 
+# The native tests link one DLL of coredcc and litestl, not the static libraries: that keeps
+# each test's PDB from holding the libraries' debug info again. Hosts keep static linking.
+set(_coredcc_shared_default OFF)
+if(PROJECT_IS_TOP_LEVEL AND WIN32 AND NOT EMSCRIPTEN AND NOT CMAKE_VERSION VERSION_LESS 3.27)
+  set(_coredcc_shared_default ON)
+endif()
+option(COREDCC_TEST_SHARED "Link the native tests to one shared library (Windows, CMake 3.27)"
+  ${_coredcc_shared_default})
+if(COREDCC_TEST_SHARED AND (NOT WIN32 OR EMSCRIPTEN OR CMAKE_VERSION VERSION_LESS 3.27))
+  message(FATAL_ERROR "COREDCC_TEST_SHARED needs native Windows and CMake 3.27")
+endif()
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CoredccHelpers)
 
@@ -100,7 +112,14 @@ add_subdirectory(extern/mikktspace EXCLUDE_FROM_ALL)
 
 add_subdirectory(source/coredcc)
 
+if(COREDCC_TEST_SHARED AND COREDCC_BUILD_TESTS)
+  coredcc_define_test_dll()
+endif()
+
 if(COREDCC_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+  if(COREDCC_TEST_SHARED)
+    coredcc_check_shared_tests()
+  endif()
 endif()

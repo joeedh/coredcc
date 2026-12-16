@@ -48,13 +48,131 @@ function(coredcc_target_flags target)
   endif()
 endfunction()
 
-# coredcc_library(name SOURCES... [DEPS targets...])
+# coredcc_library(name SOURCES... [DEPS targets...] [PRIVATE_DEPS targets...])
+# With COREDCC_TEST_SHARED, the sources are compiled once into the object library
+# <name>_objects. The static library <name> (for hosts, tools and benchmarks) and the tests'
+# shared library (coredcc_define_test_dll) both take those objects.
 function(coredcc_library name)
-  cmake_parse_arguments(ARG "" "" "SOURCES;DEPS" ${ARGN})
-  add_library(${name} STATIC ${ARG_SOURCES})
+  cmake_parse_arguments(ARG "" "" "SOURCES;DEPS;PRIVATE_DEPS" ${ARGN})
+  if(NOT COREDCC_TEST_SHARED)
+    add_library(${name} STATIC ${ARG_SOURCES})
+    target_include_directories(${name} PUBLIC "${PROJECT_SOURCE_DIR}/source")
+    target_link_libraries(${name} PUBLIC ${ARG_DEPS} PRIVATE ${ARG_PRIVATE_DEPS})
+    coredcc_target_flags(${name})
+    return()
+  endif()
+
+  set(objects ${name}_objects)
+  add_library(${objects} OBJECT ${ARG_SOURCES})
+  target_include_directories(${objects} PUBLIC "${PROJECT_SOURCE_DIR}/source")
+  foreach(dep ${ARG_DEPS} ${ARG_PRIVATE_DEPS})
+    target_link_libraries(${objects} PRIVATE $<COMPILE_ONLY:${dep}>)
+  endforeach()
+  coredcc_target_flags(${objects})
+
+  add_library(${name} STATIC $<TARGET_OBJECTS:${objects}>)
+  set_target_properties(${name} PROPERTIES LINKER_LANGUAGE CXX COREDCC_OBJECTS ${objects})
   target_include_directories(${name} PUBLIC "${PROJECT_SOURCE_DIR}/source")
-  target_link_libraries(${name} PUBLIC ${ARG_DEPS})
-  coredcc_target_flags(${name})
+  target_link_libraries(${name} PUBLIC ${ARG_DEPS} PRIVATE ${ARG_PRIVATE_DEPS})
+  set_property(GLOBAL APPEND PROPERTY COREDCC_SHARED_OBJECTS ${objects})
+  set_property(GLOBAL APPEND PROPERTY COREDCC_SHARED_PRIVATE_DEPS ${ARG_PRIVATE_DEPS})
+  set_property(GLOBAL APPEND PROPERTY COREDCC_SHARED_LIBRARIES ${name})
+endfunction()
+
+# The litestl libraries in the tests' shared library, whose sources go into it.
+set(COREDCC_LITESTL_IN_DLL util platform math binding binding_generators io litestl_path)
+
+# The one shared library the tests link (COREDCC_TEST_SHARED): every coredcc library's
+# objects, and litestl's compiled again here with litestl's own flags. Call it once, after
+# litestl and source/coredcc, before the tests. Exports everything (Windows only).
+function(coredcc_define_test_dll)
+  set(litestl_sources)
+  foreach(lt ${COREDCC_LITESTL_IN_DLL})
+    get_target_property(files ${lt} SOURCES)
+    get_target_property(dir ${lt} SOURCE_DIR)
+    foreach(file ${files})
+      if(file MATCHES "\\.cc$")
+        cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY "${dir}" NORMALIZE OUTPUT_VARIABLE abs)
+        list(APPEND litestl_sources "${abs}")
+      endif()
+    endforeach()
+  endforeach()
+  add_library(coredcc_litestl_objects OBJECT ${litestl_sources})
+  foreach(lt ${COREDCC_LITESTL_IN_DLL} lz4)
+    target_link_libraries(coredcc_litestl_objects PRIVATE $<COMPILE_ONLY:${lt}>)
+  endforeach()
+  # What the litestl directory sets on its own targets (litestl/CMakeLists.txt, binding/).
+  target_compile_options(coredcc_litestl_objects PRIVATE
+    $<$<COMPILE_LANG_AND_ID:CXX,Clang>:-fno-delayed-template-parsing>)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(coredcc_litestl_objects PRIVATE
+      -Wno-invalid-offsetof -Wno-deprecated-declarations)
+  endif()
+  # lz4 is C, and the C++ flags above would not suit it.
+  get_target_property(lz4_files lz4 SOURCES)
+  get_target_property(lz4_dir lz4 SOURCE_DIR)
+  set(lz4_sources)
+  foreach(file ${lz4_files})
+    cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY "${lz4_dir}" NORMALIZE OUTPUT_VARIABLE abs)
+    list(APPEND lz4_sources "${abs}")
+  endforeach()
+  add_library(coredcc_lz4_objects OBJECT ${lz4_sources})
+  target_link_libraries(coredcc_lz4_objects PRIVATE $<COMPILE_ONLY:lz4>)
+
+  get_property(objects GLOBAL PROPERTY COREDCC_SHARED_OBJECTS)
+  set(sources)
+  foreach(object ${objects} coredcc_litestl_objects coredcc_lz4_objects)
+    list(APPEND sources $<TARGET_OBJECTS:${object}>)
+  endforeach()
+  add_library(coredcc_shared SHARED EXCLUDE_FROM_ALL ${sources})
+  set_target_properties(coredcc_shared PROPERTIES
+    LINKER_LANGUAGE CXX
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests")
+  get_property(private_deps GLOBAL PROPERTY COREDCC_SHARED_PRIVATE_DEPS)
+  list(REMOVE_DUPLICATES private_deps)
+  if(private_deps)
+    target_link_libraries(coredcc_shared PRIVATE ${private_deps})
+  endif()
+endfunction()
+
+# Configure fails when a shared test links a static coredcc or litestl library: it would
+# have a second copy of the allocator, the registries and the leak tracker.
+function(_coredcc_check_shared_closure test)
+  get_property(statics GLOBAL PROPERTY COREDCC_SHARED_LIBRARIES)
+  list(APPEND statics ${COREDCC_LITESTL_IN_DLL} lz4)
+  set(todo ${test})
+  set(seen)
+  while(todo)
+    list(POP_FRONT todo item)
+    if(item MATCHES "^\\$<LINK_ONLY:(.*)>$")
+      set(item "${CMAKE_MATCH_1}")
+    endif()
+    if(NOT TARGET ${item} OR item IN_LIST seen OR item STREQUAL "coredcc_shared")
+      continue()
+    endif()
+    list(APPEND seen ${item})
+    if(NOT item STREQUAL test AND item IN_LIST statics)
+      message(FATAL_ERROR "${test} is linked to the shared library, and also to the static "
+        "library ${item}. Give it COMPILE_ONLY access through coredcc_test's DEPS, or STATIC.")
+    endif()
+    if(item STREQUAL test)
+      get_target_property(next ${item} LINK_LIBRARIES)
+    else()
+      get_target_property(next ${item} INTERFACE_LINK_LIBRARIES)
+    endif()
+    if(next)
+      list(APPEND todo ${next})
+    endif()
+  endwhile()
+endfunction()
+
+# Call after the last coredcc_test.
+function(coredcc_check_shared_tests)
+  get_property(tests GLOBAL PROPERTY COREDCC_SHARED_TESTS)
+  foreach(test ${tests})
+    _coredcc_check_shared_closure(${test})
+  endforeach()
 endfunction()
 
 # Test support: tests/support (fuzz.h, and a stub for the dtl header litestl's harness
@@ -74,10 +192,29 @@ endfunction()
 # Tests run at the same time (CMakePresets.json). SERIAL is for those whose time limits are
 # relative, or near what they take: no two of them run at once, and each takes two of
 # ctest's four slots, so at most two other tests run beside it.
+#
+# With COREDCC_TEST_SHARED a test links the shared library (coredcc_define_test_dll) alone,
+# and takes only the include directories and definitions of its DEPS that are coredcc's or
+# litestl's. STATIC keeps a test on the static libraries: for one that replaces operator new,
+# or needs a static-only dependency.
 function(coredcc_test name)
-  cmake_parse_arguments(ARG "SERIAL" "" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(ARG "SERIAL;STATIC" "" "SOURCES;DEPS" ${ARGN})
   add_executable(${name} ${ARG_SOURCES})
-  target_link_libraries(${name} PRIVATE ${ARG_DEPS})
+  if(COREDCC_TEST_SHARED AND NOT ARG_STATIC)
+    get_property(ours GLOBAL PROPERTY COREDCC_SHARED_LIBRARIES)
+    list(APPEND ours ${COREDCC_LITESTL_IN_DLL})
+    target_link_libraries(${name} PRIVATE coredcc_shared)
+    foreach(dep ${ARG_DEPS})
+      if(dep IN_LIST ours)
+        target_link_libraries(${name} PRIVATE $<COMPILE_ONLY:${dep}>)
+      else()
+        target_link_libraries(${name} PRIVATE ${dep})
+      endif()
+    endforeach()
+    set_property(GLOBAL APPEND PROPERTY COREDCC_SHARED_TESTS ${name})
+  else()
+    target_link_libraries(${name} PRIVATE ${ARG_DEPS})
+  endif()
   coredcc_target_flags(${name})
   _coredcc_test_support(${name})
   _coredcc_wasm_test_options(${name})

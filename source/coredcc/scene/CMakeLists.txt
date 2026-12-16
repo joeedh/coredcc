@@ -57,6 +57,7 @@ coredcc_library(coredcc_scene
     coredcc_bvh
     coredcc_command
     coredcc_draw
+  # MikkTSpace, for geometry_tangents.cc. Private: no header of coredcc's names it.
+  PRIVATE_DEPS
+    coredcc_mikktspace
 )
-# MikkTSpace, for geometry_tangents.cc. Private: no header of coredcc's names it.
-target_link_libraries(coredcc_scene PRIVATE coredcc_mikktspace)
