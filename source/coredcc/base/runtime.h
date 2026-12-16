@@ -136,7 +136,8 @@ public:
       return *found;
     }
     for (const char *pending : constructing_) {
-      CDCC_CHECK(pending != T::kExtName, "an extension's constructor asked for itself");
+      CDCC_CHECK(std::string_view(pending) != T::kExtName,
+                   "an extension's constructor asked for itself");
     }
     constructing_.append(T::kExtName);
     const int scope = openExtScope(T::kExtName);
