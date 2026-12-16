@@ -1,7 +1,8 @@
 # Attachments on the datapath, and unit families for light
 
 Status: plan, pressure-tested once and revised (2026-12-16; "Pressure test" below says what broke and what
-changed). Not built: the owner's answers to "Open questions" come first. It covers two rows of "Tracked, without a plan yet" in
+changed). The owner took all six recommendations of "Open questions" on 2026-12-16, so every "open
+question" the text names is decided as recommended. Not built yet. It covers two rows of "Tracked, without a plan yet" in
 [the task list](../implementation-tasklist.md): `attachments` on the datapath of `coredcc.Object`, `coredcc.Scene`
 and `coredcc.ObjectData`, and unit families for light. forgedcc asked for both on 2026-12-03 in its C3 plan
 (`C:\dev\forgedcc\docs\plans\2026-12-03-c3-neutral-blocks.md`, §9, lines 524-532). Neither blocks C3. Both are
@@ -597,6 +598,11 @@ and commands).
 23. Added by the pressure test: a unit's name is an item key of an enum, so it must be an identifier (§9.1).
 
 ## Open questions for the owner
+
+**Answered (owner, 2026-12-16): all six as recommended.** One address for active attributes; `attachments` on
+`coredcc.SceneObject`; writes through `attachments` skip the block type's `setUndo` and allow a missing member;
+Exposure is added as a label-only family (stage U2); luminance prints as `cd/m²`; a scene setting for
+illuminance only.
 
 1. **One address for active attributes, or two that are tested alike?** The task list says two that behave
    alike. Recommended: one, by clearing `coredcc.ActiveAttributes`' `dataStruct` (§3), as custom properties

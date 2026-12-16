@@ -101,7 +101,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Attachments on the datapath, and unit families for light](plans/2026-12-16-attachments-on-the-datapath.md):
   `attachments` as a member of objects, scenes and data blocks, so that a material slot is a path with undo;
   and illuminance, luminous intensity and luminance as unit families. Pressure-tested once and revised
-  (2026-12-16); not built, waiting on the owner's answers to its open questions.
+  (2026-12-16); the owner answered its open questions as recommended. Not built yet.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
