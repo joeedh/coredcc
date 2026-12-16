@@ -546,7 +546,7 @@ right.
 
 ## 12. S2 to S4 as built (2026-12-16)
 
-Built as §11 says, with the differences below. Commits are on branch `snapshot-undo`; the task list has the merge.
+Built as §11 says, with the differences below. Commits `34e9cfe` (S2), `111870a` (S3), `97bc0b4` (S4) and `daf8c16` (the review's fixes).
 
 ### 12.1 What differs from §11
 - **`Command::putBack(ctx, applied)`, a new optional slot.** §11 said a failed undo leaves the blocks as they were. That
