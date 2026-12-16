@@ -107,6 +107,19 @@ static void test_light()
   test_assert(!units::parse("3 cd/m3", UnitFamily::Luminance, "nit").ok());
 }
 
+/* Exposure (unit stage U2): one unit, a label with scale 1. */
+static void test_exposure()
+{
+  test_assert(units::unitsOf(UnitFamily::Exposure).size() == 1);
+  test_assert(units::unitsOf(UnitFamily::Exposure)[0].scale == 1.0);
+  test_assert(units::format(15.0, UnitFamily::Exposure, "EV", 2) == "15 EV");
+  test_assert(units::format(-2.5, UnitFamily::Exposure, "", 2) == "-2.5 EV");
+  test_assert(near(parsed("15 EV", UnitFamily::Exposure, "EV"), 15.0));
+  test_assert(near(parsed("15", UnitFamily::Exposure, "EV"), 15.0));
+  test_assert(near(parsed("15 ev", UnitFamily::Exposure, "EV"), 15.0));
+  test_assert(!units::parse("15 lx", UnitFamily::Exposure, "EV").ok());
+}
+
 /* parse(format(x)) is within half a displayed digit, in base units. */
 static void test_round_trip()
 {
@@ -125,7 +138,8 @@ static void test_round_trip()
                                  UnitFamily::Factor,
                                  UnitFamily::Illuminance,
                                  UnitFamily::LuminousIntensity,
-                                 UnitFamily::Luminance};
+                                 UnitFamily::Luminance,
+                                 UnitFamily::Exposure};
   int checked = 0;
   for (UnitFamily f : families) {
     for (const units::Unit &u : units::unitsOf(f)) {
@@ -157,6 +171,7 @@ int main()
   test_format();
   test_parse();
   test_light();
+  test_exposure();
   test_round_trip();
   return test_end();
 }

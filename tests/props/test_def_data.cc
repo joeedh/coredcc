@@ -163,7 +163,8 @@ void test_format_constants()
               strcmp(defdata::unitKey(UnitFamily::Illuminance), "ILLUMINANCE") == 0 &&
               strcmp(defdata::unitKey(UnitFamily::LuminousIntensity), "LUMINOUS_INTENSITY") ==
                   0 &&
-              strcmp(defdata::unitKey(UnitFamily::Luminance), "LUMINANCE") == 0);
+              strcmp(defdata::unitKey(UnitFamily::Luminance), "LUMINANCE") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::Exposure), "EXPOSURE") == 0);
   test_assert(strcmp(defdata::sliderKey(SliderStyle::Default), "DEFAULT") == 0 &&
               strcmp(defdata::sliderKey(SliderStyle::Slider), "SLIDER") == 0 &&
               strcmp(defdata::sliderKey(SliderStyle::Number), "NUMBER") == 0);

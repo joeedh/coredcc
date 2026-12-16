@@ -2,8 +2,8 @@
 
 Status: plan, pressure-tested once and revised (2026-12-16; "Pressure test" below says what broke and what
 changed). The owner took all six recommendations of "Open questions" on 2026-12-16, so every "open
-question" the text names is decided as recommended. Stages A1, A2, A3 and U1 are built (2026-12-16, "A1 results" to "U1
-results" at the end); U2 is not. It covers two rows of "Tracked, without a plan yet" in
+question" the text names is decided as recommended. Every stage is built (2026-12-16, "A1 results" to "U2 results" at the
+end). It covers two rows of "Tracked, without a plan yet" in
 [the task list](../implementation-tasklist.md): `attachments` on the datapath of `coredcc.Object`, `coredcc.Scene`
 and `coredcc.ObjectData`, and unit families for light. forgedcc asked for both on 2026-12-03 in its C3 plan
 (`C:\dev\forgedcc\docs\plans\2026-12-03-c3-neutral-blocks.md`, §9, lines 524-532). Neither blocks C3. Both are
@@ -937,4 +937,36 @@ Built 2026-12-16 on the branch `attachments-datapath`, on master `9c8fbe5`.
   gave `displayUnit`.)
 - `node tools/gate.mjs ci --only wasm-st-debug`: passed, 275 tests (`spike_ts` type-checks
   `enums.types.ts`).
+- `node tools/gate.mjs ci --only native-msvc-debug`: passed, 279 tests.
+
+## U2 results
+
+Built 2026-12-16 on the branch `attachments-datapath`, on U1.
+
+### What was built
+- **`UnitFamily::Exposure`**, after `Luminance`; `kUnitFamilyCount` follows it. One unit: `exposureValue`,
+  symbol `EV`, scale 1, aliases `ev` and `EV100`. Def-data key `EXPOSURE`; script name `Exposure`, in the TS
+  union too. It formats "15 EV" and parses "15 EV" and "15".
+- **The doc comment** on `UnitFamily` (`props/units.h`) says what §9.3 does: EV is a base-2 logarithm, so a
+  unit that is a number times a scale converts it to nothing; another unit would need an affine or
+  logarithmic map and a calibration constant; the family labels the number and stores it as given.
+- No scene setting: the family has one unit. `kDefaultDisplay` gained its 0.
+- `docs/file-format.md` lists the key.
+
+### What differed from the plan
+- The plan names no unit name; it is `exposureValue`, an identifier, as the walk test requires.
+- The aliases `ev` and `EV100` are this stage's; the plan named none.
+
+### What the tests showed
+- `test_props_units` (`test_exposure`: one unit, scale 1, "15 EV" both ways, "-2.5 EV", "15 ev", lux refused),
+  `test_props_def_data` (`EXPOSURE` pinned), `test_props_def` and `test_props_unit_settings` (their family
+  lists). The walk test covers it without change.
+- Script: the `unit` input's number 9 is now Exposure, and 10 is OutOfRange; an EXPOSURE property formats as
+  "15 EV" and parses "12 EV".
+- **Not shown failing:** without the enumerator the new tests don't compile, which is the only way to take
+  the change out.
+
+### Gates
+- `node tools/gate.mjs pre-commit`: passed, 280 tests.
+- `node tools/gate.mjs ci --only wasm-st-debug`: passed, 275 tests.
 - `node tools/gate.mjs ci --only native-msvc-debug`: passed, 279 tests.

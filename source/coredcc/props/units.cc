@@ -31,6 +31,8 @@ const char *unitFamilyName(UnitFamily family)
     return "LuminousIntensity";
   case UnitFamily::Luminance:
     return "Luminance";
+  case UnitFamily::Exposure:
+    return "Exposure";
   }
   return "?";
 }
@@ -64,6 +66,7 @@ const char *const kPercentAliases[] = {"percent", nullptr};
 const char *const kFootcandleAliases[] = {"foot-candle", "foot-candles", nullptr};
 /* "nit" and "nits" are the name and its plural. */
 const char *const kNitAliases[] = {"nt", "cd/m2", nullptr};
+const char *const kEvAliases[] = {"ev", "EV100", nullptr};
 
 const Unit kLength[] = {
     {"meter", "m", 1.0, true, kNoAliases},
@@ -109,6 +112,10 @@ const Unit kLuminousIntensity[] = {
 /* The symbol is cd/m² in UTF-8 (U+00B2 SUPERSCRIPT TWO). */
 const Unit kLuminance[] = {
     {"nit", "cd/m\xC2\xB2", 1.0, true, kNitAliases},
+};
+/* A label: units.h says why it converts to nothing. */
+const Unit kExposure[] = {
+    {"exposureValue", "EV", 1.0, true, kEvAliases},
 };
 
 bool isDigit(char c)
@@ -192,6 +199,8 @@ std::span<const Unit> unitsOf(UnitFamily family)
     return kLuminousIntensity;
   case UnitFamily::Luminance:
     return kLuminance;
+  case UnitFamily::Exposure:
+    return kExposure;
   }
   return {};
 }

@@ -96,7 +96,8 @@ static void test_units_agree()
                          UnitFamily::Factor,
                          UnitFamily::Illuminance,
                          UnitFamily::LuminousIntensity,
-                         UnitFamily::Luminance})
+                         UnitFamily::Luminance,
+                         UnitFamily::Exposure})
     {
       const PropertyDef def = PropertyDef::vecProp("v", 3).subtype(row.subtype).unit(u);
       test_assert(def.validate().ok() == (u == none || row.unit == any || row.unit == u));
@@ -168,7 +169,8 @@ static void test_display()
                            "Factor",
                            "Illuminance",
                            "LuminousIntensity",
-                           "Luminance"})
+                           "Luminance",
+                           "Exposure"})
   {
     test_assert(unitFamilyOfName(name) &&
                 strcmp(unitFamilyName(*unitFamilyOfName(name)), name) == 0);

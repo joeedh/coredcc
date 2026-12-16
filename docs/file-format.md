@@ -356,7 +356,7 @@ a reader ignores a part it doesn't know.
 | `hardMin`, `hardMax`, `softMin`, `softMax` | Float | -inf, +inf, -inf, +inf |
 | `step` | Float | 0 |
 | `precision` | Int | 0 for INT, 3 for FLOAT, VEC2, VEC3, VEC4, QUAT and MAT4 |
-| `unit` | String: NONE, LENGTH, ANGLE, TIME, MASS, FACTOR, ILLUMINANCE, LUMINOUS_INTENSITY, LUMINANCE | NONE |
+| `unit` | String: NONE, LENGTH, ANGLE, TIME, MASS, FACTOR, ILLUMINANCE, LUMINOUS_INTENSITY, LUMINANCE, EXPOSURE | NONE |
 | `displayUnit` | String | empty |
 | `items` | List of Struct of `key` (String), `value` (Int), `uiName`, `description`, `icon` (String) | not an ENUM or FLAGS. An item's `uiName` is left out when it equals its `key` |
 | `maxLength` | Int | 0 (no limit) |

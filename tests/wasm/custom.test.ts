@@ -250,13 +250,16 @@ test('light units: keys, numbers, and cd/m² through a script', () => {
   assert.equal(cdcc.parseUnit(`6 ${nits}`, meta), 6)
   assert.equal(cdcc.formatUnit(5, {unit: 'Luminance', displayUnit: 'nits'}), `5 ${nits}`)
 
-  /* The `unit` input takes the family's number too: 6 to 8 are the light families. */
-  const families: [number, string][] = [[6, 'Illuminance'], [7, 'LuminousIntensity'], [8, 'Luminance']]
+  /* The `unit` input takes the family's number too: 6 to 8 are the light families, 9 is Exposure. */
+  const families: [number, string][] = [[6, 'Illuminance'], [7, 'LuminousIntensity'], [8, 'Luminance'], [9, 'Exposure']]
   for (const [n, family] of families) {
     add(`n${n}`, 'FLOAT', {unit: n})
     assert.equal(cdcc.meta(ctx, at(`n${n}`)).unit, family)
   }
-  assert.throws(() => add('n9', 'FLOAT', {unit: 9}), fails(StatusCode.OutOfRange, /unit: 9 is not one of its values/))
+  assert.throws(() => add('n10', 'FLOAT', {unit: 10}), fails(StatusCode.OutOfRange, /unit: 10 is not one of its values/))
+  add('ev', 'FLOAT', {unit: 'EXPOSURE', default: '15'})
+  assert.equal(cdcc.format(ctx, at('ev')), '15 EV')
+  assert.equal(cdcc.parse(ctx, at('ev'), '12 EV'), 12)
 
   add('sun', 'FLOAT', {unit: 'ILLUMINANCE', default: '107.63910416709722'})
   assert.equal(cdcc.format(ctx, at('sun')), '107.639 lx')

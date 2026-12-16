@@ -848,6 +848,8 @@ const char *unitKey(UnitFamily unit)
     return "LUMINOUS_INTENSITY";
   case UnitFamily::Luminance:
     return "LUMINANCE";
+  case UnitFamily::Exposure:
+    return "EXPOSURE";
   }
   return "?";
 }

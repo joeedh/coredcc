@@ -25,7 +25,8 @@ constexpr UnitFamily kFamilies[] = {UnitFamily::Length,
                                     UnitFamily::Factor,
                                     UnitFamily::Illuminance,
                                     UnitFamily::LuminousIntensity,
-                                    UnitFamily::Luminance};
+                                    UnitFamily::Luminance,
+                                    UnitFamily::Exposure};
 
 bool is(const Result<FrameRate> &r, int num, int den)
 {
@@ -191,7 +192,7 @@ void testDisplay()
 {
   UnitSettings s;
   const char *const defaults[] = {
-      "meter", "degree", "second", "kilogram", "factor", "lux", "candela", "nit"};
+      "meter", "degree", "second", "kilogram", "factor", "lux", "candela", "nit", "exposureValue"};
   static_assert(std::size(defaults) == std::size(kFamilies));
   for (int i = 0; i < int(std::size(kFamilies)); i++) {
     const UnitFamily f = kFamilies[i];
