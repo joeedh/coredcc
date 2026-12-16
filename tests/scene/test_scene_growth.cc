@@ -340,11 +340,13 @@ void print(const char *what, int n, const Counted &c)
 
 /* `n` objects in chains of four, evaluated, under a history budget of one byte, as the
  * bench's evaluated delete. `step(d, 0)` runs once to settle, then `step(d, 1)` is
- * counted, each followed by an evaluation. */
+ * counted, each followed by an evaluation. `shared`: each chain shares a shape, whose
+ * bounds are kept. */
 Counted oneEvaluated(int n,
                      const std::function<void(Many &, int)> &step,
                      Counted *notified = nullptr,
-                     int64_t budget = 1);
+                     int64_t budget = 1,
+                     bool shared = false);
 
 /* An object with a parent and a child, as the bench deletes: the k-th from the end. */
 BlockHandle withChild(Many &d, int k);
@@ -353,10 +355,16 @@ BlockHandle withChild(Many &d, int k);
 Counted oneEvaluated(int n,
                      const std::function<void(Many &, int)> &step,
                      Counted *notified,
-                     int64_t budget)
+                     int64_t budget,
+                     bool shared)
 {
   Many d(n);
   d.chainsOfFour();
+  BlockHandle shape;
+  for (int i = 0; shared && i < n; i++) {
+    shape = i % 4 ? shape : d.shapeBlock("s", 0.5);
+    d.setData(d.all[size_t(i)], shape);
+  }
   d.evaluate();
   d.history->setMemoryBudget(budget);
   must(d.lib->auditRelations()); /* settles what the setup reported */
@@ -379,7 +387,7 @@ BlockHandle withChild(Many &d, int k)
   return d.all[d.all.size() - 3 - 4 * size_t(k)];
 }
 
-Counted oneEvaluatedDelete(int n, Counted &notified)
+Counted oneEvaluatedDelete(int n, Counted &notified, bool shared = false)
 {
   return oneEvaluated(
       n,
@@ -387,7 +395,9 @@ Counted oneEvaluatedDelete(int n, Counted &notified)
         d.select({withChild(d, k)});
         d.ok(kDeleteObjectCommand);
       },
-      &notified);
+      &notified,
+      1,
+      shared);
 }
 
 /* A delete undone, with the history kept: the object takes its place again. Step 0
@@ -434,6 +444,21 @@ Counted oneSelectionClick(int n)
   });
 }
 
+/* A shape that a chain of four shares changes its bounds, and says so: its box is the one
+ * invalidated, and its four users are visited. */
+Counted oneSharedShapeNotified(int n)
+{
+  return oneEvaluated(
+      n,
+      [](Many &d, int k) {
+        const BlockHandle shape = d.lib->find(d.objRaw(withChild(d, k)).data.target());
+        d.shape(shape).box.max[0] = 1.0 + k;
+      },
+      nullptr,
+      1,
+      true);
+}
+
 /* A host changes an object and says so: the incremental pass. */
 Counted oneNotified(int n)
 {
@@ -445,26 +470,43 @@ Counted oneNotified(int n)
 /* The counts. A delete leaves its place vacant, an undo takes it again and an add takes a
  * vacant place or appends one (the evaluator plan's S3): none looks every object up, and
  * what they look up and evaluate is the same at both sizes. A reparent and a click are
- * patched (S2) too. The audit is on in debug builds (scene_doc.h), and its calls aren't
+ * patched (S2) too. The incremental pass visits what changed and what is below it, not
+ * every place (S5). The audit is on in debug builds (scene_doc.h), and its calls aren't
  * counted. */
 void testEvaluatedSteps()
 {
-  Counted dels[2], afterDels[2], undos[2], adds[2], reparents[2], clicks[2];
+  Counted dels[2], afterDels[2], sharedDels[2], afterShared[2], undos[2], adds[2],
+      reparents[2], clicks[2], notifieds[2], shapes[2];
   int at = 0;
   for (const int n : {400, 6400}) {
     /* The child is looked up again, under the deleted object's parent; the command keeps
-     * its world transform. The places stay, so the BVH is refitted, not built. */
+     * its world transform. The places stay, so the BVH is refitted, not built. The pass
+     * visits the vacated place and the child (S5), not every place. */
     const Counted del = dels[at] = oneEvaluatedDelete(n, afterDels[at]);
     print("one evaluated delete", n, del);
     const Scene::Counters &s = del.scene;
     test_assert(s.evaluations == 1 && s.rebuilds == 0 && s.patches == 1);
     test_assert(s.memberForCalls <= 2 && s.objectsEvaluated <= 2);
-    test_assert(s.boxesScanned == 0 && s.objectsRebuilds == 0);
+    test_assert(s.placesVisited <= 3 && s.boxesScanned == 0 && s.objectsRebuilds == 0);
     test_assert(del.bvh.builds == 0 && del.bvh.fullRefits == 0);
     /* The next pass copies back the places the delete changed, not the scene. */
     print("then one notified", n, afterDels[at]);
     test_assert(afterDels[at].scene.revalidations == 0 &&
                 afterDels[at].scene.placesCopied <= 4);
+    test_assert(afterDels[at].scene.placesVisited == 3);
+
+    /* Chains that share a shape: the deleted object's chain uses one box, and the boxes
+     * of the others aren't looked at. */
+    const Counted shared = sharedDels[at] = oneEvaluatedDelete(n, afterShared[at], true);
+    print("one evaluated delete, shared data", n, shared);
+    test_assert(shared.scene.rebuilds == 0 && shared.scene.patches == 1);
+    test_assert(shared.scene.placesVisited <= 8 && shared.scene.boxesScanned <= 2);
+    test_assert(shared.bvh.builds == 0 && shared.bvh.fullRefits == 0);
+    print("then one notified", n, afterShared[at]);
+    const Counted shape = shapes[at] = oneSharedShapeNotified(n);
+    print("one shared shape notified", n, shape);
+    test_assert(shape.scene.revalidations == 0 && shape.scene.boxesScanned == 1);
+    test_assert(shape.scene.placesVisited == 4 && shape.scene.objectsEvaluated == 0);
 
     const Counted undo = undos[at] = oneEvaluatedUndo(n);
     print("one evaluated undo of a delete", n, undo);
@@ -478,14 +520,13 @@ void testEvaluatedSteps()
     test_assert(add.scene.memberForCalls == 1 && add.scene.objectsEvaluated == 1);
     test_assert(add.bvh.builds == 1);
 
-    /* The object is looked up again and evaluated, in a walk of every place. The command
-     * keeps its world transform, so nothing below it moves; the places stay, so the BVH
-     * is refitted at the one. */
+    /* The object is looked up again and evaluated. The command keeps its world transform,
+     * so nothing below it moves; the places stay, so the BVH is refitted at the one. */
     const Counted parent = reparents[at] = oneEvaluatedReparent(n);
     print("one evaluated reparent", n, parent);
     test_assert(parent.scene.rebuilds == 0 && parent.scene.patches == 1);
     test_assert(parent.scene.memberForCalls == 1 && parent.scene.objectsEvaluated == 1);
-    test_assert(parent.scene.placesVisited == n && parent.scene.objectsRebuilds == 0);
+    test_assert(parent.scene.placesVisited <= 2 && parent.scene.objectsRebuilds == 0);
     test_assert(parent.bvh.builds == 0 && parent.bvh.partialRefits == 1 &&
                 parent.bvh.fullRefits == 0);
 
@@ -494,31 +535,33 @@ void testEvaluatedSteps()
     print("one selection click", n, click);
     test_assert(click.scene.rebuilds == 0 && click.scene.patches == 1);
     test_assert(click.scene.memberForCalls == 0 && click.scene.objectsEvaluated == 0);
-    test_assert(click.scene.placesVisited == n);
+    test_assert(click.scene.placesVisited == 0 && click.scene.boxesScanned == 0);
     test_assert(click.bvh.builds == 0 && click.bvh.refits == 0);
 
-    /* The object and the two below it, but a walk of every place. The step before was
-     * incremental too, so only the places it changed are copied back. */
-    const Counted notified = oneNotified(n);
+    /* The object and the two below it. The step before was incremental too, so only the
+     * places it changed are copied back. */
+    const Counted notified = notifieds[at] = oneNotified(n);
     print("one object notified", n, notified);
     test_assert(notified.scene.revalidations == 0 && notified.scene.memberForCalls == 0);
     test_assert(notified.scene.objectsEvaluated == 3 &&
-                notified.scene.placesVisited == n);
+                notified.scene.placesVisited == 3);
     test_assert(notified.scene.placesCopied == 3 && notified.scene.objectsRebuilds == 0);
     test_assert(notified.bvh.partialRefits == 1 && notified.bvh.fullRefits == 0 &&
                 notified.bvh.builds == 0);
     at++;
   }
-  /* What doesn't grow with the scene. */
+  /* What doesn't grow with the scene (S5: neither do the places a pass visits, nor the
+   * boxes it looks at). */
   const auto same = [](const Counted *c) {
     return c[0].scene.memberForCalls == c[1].scene.memberForCalls &&
            c[0].scene.objectsEvaluated == c[1].scene.objectsEvaluated &&
-           c[0].scene.placesCopied == c[1].scene.placesCopied;
+           c[0].scene.placesCopied == c[1].scene.placesCopied &&
+           c[0].scene.placesVisited == c[1].scene.placesVisited &&
+           c[0].scene.boxesScanned == c[1].scene.boxesScanned;
   };
   test_assert(same(dels) && same(afterDels) && same(undos) && same(adds));
-  test_assert(reparents[0].scene.memberForCalls == reparents[1].scene.memberForCalls);
-  test_assert(reparents[0].scene.objectsEvaluated == reparents[1].scene.objectsEvaluated);
-  test_assert(clicks[0].scene.objectsEvaluated == clicks[1].scene.objectsEvaluated);
+  test_assert(same(sharedDels) && same(afterShared) && same(shapes));
+  test_assert(same(reparents) && same(clicks) && same(notifieds));
 }
 
 } // namespace

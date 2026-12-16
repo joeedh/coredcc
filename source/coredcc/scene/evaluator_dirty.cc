@@ -100,6 +100,7 @@ void SceneEvaluator::indexPlaces(const Library &lib)
   reindexed_.clear();
   reindex_.clear();
   reindex_.resize(n);
+  resetWalk(n);
   full_ = true;
 }
 

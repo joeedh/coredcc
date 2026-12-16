@@ -183,10 +183,12 @@ public:
      * incremental pass skipped, or whose bounds alone it asked for. A pass that ends
      * Stale counts what it evaluated before, and the pass after it counts again. */
     int64_t objectsEvaluated = 0;
-    /** Places a pass went through, evaluated or skipped. An incremental pass goes through
-     * all of them. */
+    /** Places a pass went through, evaluated or skipped. A full pass goes through all of
+     * them; an incremental one through those notified, taken or vacated, failed last
+     * time, or asked for bounds, and the children of those whose state moved. */
     int64_t placesVisited = 0;
-    /** Kept boxes an incremental pass looked at to see which were stale: all of them. */
+    /** Kept boxes an incremental pass looked at to see which were stale: those
+     * invalidated since the pass before. */
     int64_t boxesScanned = 0;
     /** How often `objects()` made its list of Live members again: once for each move of
      * the Library's epoch or client generation, by whoever asked first (a command, or

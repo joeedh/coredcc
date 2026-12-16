@@ -61,7 +61,8 @@ struct SceneMember {
   CapMode dataSpatial = CapMode::None;
   /** Into boxes_, if the bounds of the block that has them are kept, or -1. */
   int box = -1;
-  /** How many are above it; 0 on a cycle. */
+  /** How many are above it; 0 on a cycle. A parent that isn't on the child's cycle is
+   * always less deep than the child: the incremental pass goes by depth. */
   int parentDepth = 0;
   /** The transform type it had last. */
   TypeId transformType;
@@ -156,12 +157,17 @@ private:
    * patched them. */
   enum class Patch { Full, Patched };
   /** Writes the back store, if anything differs from the front one. `incremental`: only
-   * what is dirty, below what moved, or has bounds that aren't kept. */
-  Pass
-  evaluateAll(const Scene &scene, const Library &lib, bool incremental, Status &foreign);
-  /** One place of evaluateAll's walk, which isn't vacant. False: Stale. */
+   * what is dirty (`dirty`, the places notified before the pass), below what moved, or
+   * has bounds that aren't kept (evaluateDirty). */
+  Pass evaluateAll(const Scene &scene,
+                   const Library &lib,
+                   bool incremental,
+                   const litestl::util::Vector<int> &dirty,
+                   Status &foreign);
+  /** One place of a pass, which isn't vacant; `ahead`, a place to prefetch, or -1. False:
+   * Stale. */
   bool evaluatePlace(const Library &lib,
-                     int k,
+                     int ahead,
                      int i,
                      OverrideProvider *provider,
                      double time,
@@ -235,6 +241,58 @@ private:
   /** At the swap: the index gets the handles of the places that patch() changed, vacated
    * places first. */
   void applyIndex();
+
+  /* ---- the hierarchy by place (evaluator_tree.cc) ---- */
+
+  /** After lookUp: the child lists and the depths, from order_ and cyclic_. */
+  void linkTree();
+  /** Place i's parent becomes `parent`, the one way a patch changes a parent: i moves
+   * from one child list to another. A cycle it was on breaks, and its places lose their
+   * cycle flags until settleTree. */
+  void setParent(int i, int parent);
+  /** After a patch's setParent calls: finds the cycles they closed by walking up from
+   * each place they touched, sets the depths of what is below those places, and marks
+   * the places whose cycle flag changed. */
+  void settleTree();
+  /** Place i's cycle flag may change in this patch: remembers what it was. */
+  void touch(int i);
+  /** A full pass after a patch that changed parents or places sorts order_ again. */
+  void sortStale();
+
+  /* ---- the incremental pass (evaluator_walk.cc) ---- */
+
+  /** The pass over what changed, places by depth, starting from the places that are
+   * dirty, being taken or vacated, failed last time, asked for bounds each pass, or use
+   * a box invalidated since the last pass. A place whose state moved adds its
+   * children. */
+  Pass evaluateDirty(const Library &lib,
+                     OverrideProvider *provider,
+                     double time,
+                     const litestl::util::Vector<int> &dirty,
+                     Status &foreign);
+  /** Place i is visited in the walk that runs, once, in order of depth. */
+  void queuePlace(int i);
+  /** The bounds alone, of a place that is otherwise as it was. False: Stale. */
+  bool boundsOnly(const Library &lib, int i, Status &foreign);
+  /** Box b isn't valid: the users of it ask again in the next pass. */
+  void invalidateBox(int b);
+  /** Box b is in staleBoxes_, if it isn't already. */
+  void listBox(int b);
+  /** Place i's bounds may now be asked for in every pass: it goes on eachPass_. */
+  void noteEachPass(int i);
+  /** After a pass that changed these places: those that failed go on failed_. */
+  void noteFailed(std::span<const int32_t> places);
+  /** After a full pass, whose results are `results`: the lists of the next walk, from
+   * scratch. */
+  void rebuildWalkLists(const litestl::util::Vector<ObjectEval> &results);
+  /** Every list of the walk empty, for `n` places (a full lookup). */
+  void resetWalk(int n);
+  /** Place i uses box b: into the box's list of users, or out of it. */
+  void linkBoxUser(int i, int b);
+  void unlinkBoxUser(int i, int b);
+  /** The audit's: the child lists against the parents, and the walk's lists. */
+  Status auditTree() const;
+  Status auditWalkLists() const;
   /** SceneSettings::auditLookups: compares the lookups with a fresh lookup. Internal if
    * they differ, naming the block and what differs. Its calls aren't counted. */
   Status audit(const Scene &scene, const Library &lib);
@@ -258,7 +316,12 @@ private:
   /** Whether the bounds of member i are asked for in every pass. */
   bool boundsEachPass(const SceneMember &m) const
   {
-    return m.box >= 0 ? boxStale_[m.box] != 0 : m.data || m.spatial != CapMode::None;
+    return m.box >= 0 ? boxStale_[m.box] != 0 : unkeptBounds(m);
+  }
+  /** Whether it has bounds that no box keeps: they are asked for in every pass. */
+  static bool unkeptBounds(const SceneMember &m)
+  {
+    return m.handle && m.box < 0 && (m.data || m.spatial != CapMode::None);
   }
   /** Brings the back store up to the front one, at the places where they differ. */
   void syncBack();
@@ -306,9 +369,28 @@ private:
    * pass evaluates them, and lists them as changed even if their result is the same. */
   litestl::util::Vector<int> reindexed_;
   litestl::util::Vector<uint8_t> reindex_;
-  /** Parents before children. With batches, in the order of their depths. */
+  /** Parents before children, for full passes. With batches, in the order of their
+   * depths. A patch that changes parents or places leaves it to the next full pass to
+   * sort again (orderStale_). */
   litestl::util::Vector<int> order_;
   bool byDepth_ = false;
+  bool orderStale_ = false;
+  /** Children by place: each place's first child, and the next and previous sibling of
+   * each. Every place with a parent is in its parent's list, on a cycle or not; a vacant
+   * place is in none, and has none. */
+  litestl::util::Vector<int> childHead_;
+  litestl::util::Vector<int> siblingNext_;
+  litestl::util::Vector<int> siblingPrev_;
+  /** The places a patch's setParent calls touched, with the cycle flag each had before,
+   * and a flag per place. */
+  litestl::util::Vector<int> touched_;
+  litestl::util::Vector<uint8_t> touchedCyclic_;
+  litestl::util::Vector<uint8_t> touchedFlag_;
+  /** settleTree's marks: the walk up that last reached a place, and the session whose
+   * walk down set its depth. Counted up, never cleared. */
+  litestl::util::Vector<uint64_t> walkAt_;
+  litestl::util::Vector<uint64_t> doneAt_;
+  uint64_t walkNow_ = 0;
   litestl::util::Vector<BatchItem> batch_;
   /** Blocks whose bounds are kept, by id: a change of one makes its box invalid. */
   litestl::util::Map<BlockId, int> boxOf_;
@@ -320,6 +402,14 @@ private:
   /** Boxes of askOnEpoch types, forgotten at each move of the epoch; a flag per box. */
   litestl::util::Vector<int> askBoxes_;
   litestl::util::Vector<uint8_t> boxAsks_;
+  /** Each box's places: the first, and by place the next and previous user. */
+  litestl::util::Vector<int> boxHead_;
+  litestl::util::Vector<int> boxNext_;
+  litestl::util::Vector<int> boxPrev_;
+  /** Boxes invalidated since the last pass, and a flag per box: every box in use that
+   * isn't valid is on it. The incremental pass asks their users again. */
+  litestl::util::Vector<int> staleBoxes_;
+  litestl::util::Vector<uint8_t> boxListed_;
   ScopedConnection changeListener_;
   /** Moves when a full lookup lays the places out again. */
   uint64_t layout_ = 0;
@@ -376,6 +466,18 @@ private:
   bool backAll_ = true;
   /** Kept boxes that weren't valid when the pass began: all who share one ask again. */
   litestl::util::Vector<uint8_t> boxStale_;
+  /** The incremental pass's places to visit: a heap by depth, then place; a flag per
+   * place, and the places flagged. */
+  litestl::util::Vector<uint64_t> heap_;
+  litestl::util::Vector<uint8_t> queued_;
+  litestl::util::Vector<int> queuedList_;
+  /** Places whose bounds no box keeps (unkeptBounds), and places whose last result is
+   * ModelFailed: the incremental pass visits them each time. A flag per place. Lazy:
+   * a place that no longer is one leaves when the pass comes to it. */
+  litestl::util::Vector<int> eachPass_;
+  litestl::util::Vector<uint8_t> eachPassListed_;
+  litestl::util::Vector<int> failed_;
+  litestl::util::Vector<uint8_t> failedListed_;
   /** Each member's Spatial, when it is a table's: it is kept until the lookups move. */
   litestl::util::Vector<Spatial> spatial_;
   litestl::util::Vector<uint8_t> spatialKept_;

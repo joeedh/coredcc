@@ -237,9 +237,7 @@ SceneEvaluator::patch(const Scene &scene, BlockHandle sceneBlock, const Library 
   }
 
   /* 6. Apply. Nothing calls foreign code from here. */
-  const Vector<uint8_t> wasCyclic = cyclic_;
   Vector<int> suspects; /* places that may not be needed any more */
-  bool structure = false;
   for (int k = 0; k < int(gone.size()); k++) {
     vacatePlace(lib, gone[k], goneIds[k], suspects);
   }
@@ -257,13 +255,10 @@ SceneEvaluator::patch(const Scene &scene, BlockHandle sceneBlock, const Library 
   };
   const auto reparent = [&](int i, int parent) {
     const int was = members_[i].parent;
-    if (was != parent) {
-      structure = true;
-      if (was >= 0) {
-        suspects.append(was);
-      }
+    if (was != parent && was >= 0) {
+      suspects.append(was);
     }
-    members_[i].parent = parent;
+    setParent(i, parent);
   };
   for (Looked &r : looks) {
     const int i = r.place;
@@ -290,8 +285,9 @@ SceneEvaluator::patch(const Scene &scene, BlockHandle sceneBlock, const Library 
     }
     parentUsers_.add(keyOf(clients, r.now.parentId), i);
     dataUsers_.add(keyOf(clients, r.now.dataId), i);
-    m = r.now;
+    m = r.now; /* the links stay: setParent changes them */
     deriveBox(lib, i);
+    noteEachPass(i);
     spatialKept_[i] = 0;
     markPlace(i);
   }
@@ -319,26 +315,23 @@ SceneEvaluator::patch(const Scene &scene, BlockHandle sceneBlock, const Library 
     m.dataIsNull = now.dataIsNull;
     m.dataSpatial = now.dataSpatial;
     deriveBox(lib, u);
+    noteEachPass(u);
     spatialKept_[u] = 0;
     markPlace(u);
   }
   /* The named blocks' own bounds; other kept boxes stay. */
   for (const BlockId &key : keys) {
     if (const int *box = boxOf_.lookup_ptr(key)) {
-      boxes_[*box].valid = false;
+      invalidateBox(*box);
     }
   }
   vacateUnneeded(lib, suspects);
   const bool placed = reindexed_.size() > 0;
   dense_ = dense_ && !placed && flips.size() == 0;
-  if (structure || placed) {
-    /* A new parent may close or open a cycle: its other places are evaluated too. */
-    sortByParent();
-    for (int i = 0; i < n; i++) {
-      if (cyclic_[i] != wasCyclic[i]) {
-        markPlace(i);
-      }
-    }
+  if (touched_.size() > 0 || placed) {
+    /* Cycles closed and opened, depths moved; order_ waits for the next full pass. */
+    settleTree();
+    orderStale_ = true;
     structure_++;
   }
   counters.patches++;

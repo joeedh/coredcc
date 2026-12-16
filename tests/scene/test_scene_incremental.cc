@@ -37,6 +37,22 @@ struct Twin {
   }
 };
 
+/* No listed place comes before its listed parent. */
+bool parentsFirst(const Scene &s, const std::vector<int32_t> &places)
+{
+  std::vector<int> at(s.results().size(), -1);
+  for (int k = 0; k < int(places.size()); k++) {
+    at[size_t(places[size_t(k)])] = k;
+  }
+  for (int k = 0; k < int(places.size()); k++) {
+    const int parent = s.results()[size_t(places[size_t(k)])].parent;
+    if (parent >= 0 && at[size_t(parent)] > k) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool sameResults(Twin &a, Twin &b, int seed, int step)
 {
   const Scene &sa = a.d.sc(), &sb = b.d.sc();
@@ -65,8 +81,15 @@ bool sameResults(Twin &a, Twin &b, int seed, int step)
     fprintf(stderr, "seed %d step %d: changes differ\n", seed, step);
     return false;
   }
-  for (int i = 0; !ca.all && !cb.all && i < int(ca.places.size()); i++) {
-    test_assert(ca.places[i] == cb.places[i]);
+  /* The same places; the incremental pass goes by depth, a full one by order_, and each
+   * lists parents before their children (Scene::Changes). */
+  if (!ca.all && !cb.all) {
+    std::vector<int32_t> pa(ca.places.begin(), ca.places.end());
+    std::vector<int32_t> pb(cb.places.begin(), cb.places.end());
+    test_assert(parentsFirst(sa, pa) && parentsFirst(sb, pb));
+    std::sort(pa.begin(), pa.end());
+    std::sort(pb.begin(), pb.end());
+    test_assert(pa == pb);
   }
   /* The BVH: what is near a few points. Handles differ between the documents, so the
    * places are compared. */
@@ -109,6 +132,14 @@ void edit(Twin &t, Rand &r, int kind, int pick, double value)
   case 6: /* a rotation */
     d.obj(o).channels.set(trs::kRotationEuler + pick % 3, value * 0.1);
     break;
+  case 7: { /* a run of parents, a chain from o down: long chains, cycles through them */
+    const size_t from = size_t(pick) % t.objects.size();
+    const size_t to = std::min(t.objects.size(), from + 2 + size_t(pick) % 11);
+    for (size_t i = from + 1; i < to; i++) {
+      d.setParent(t.objects[i], t.objects[i - 1]);
+    }
+    break;
+  }
   default: /* a scale of 0, then back */
     d.obj(o).channels.set(trs::kScale, pick % 2 ? 0.0 : 1.0);
     break;
@@ -676,7 +707,7 @@ int main()
       std::vector<int> kinds, picks;
       std::vector<double> values;
       for (int k = 0; k < count; k++) {
-        kinds.push_back(int(edits.below(8)));
+        kinds.push_back(int(edits.below(9)));
         picks.push_back(int(edits.below(1000)));
         values.push_back(edits.range(-10, 10));
       }

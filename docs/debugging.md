@@ -221,9 +221,22 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
     a users-list link or a kept Spatial behind.
   - `a vacant place's result isn't Vacant`: the pass didn't write `ObjectEval::vacant()` for a place vacated
     in this patch (the forced Changed pass, `reindex_`).
-  - `a vacant parent`: a child still points at a place that was vacated: its parent's children weren't found
-    through `parentUsers_`.
+  - `a vacant parent`: a child still points at a place that was vacated: `vacatePlace` didn't unparent the
+    place's children (it finds them through the child lists since S5).
   - `vacant_ isn't the number of vacant places`: the count that compaction reads is off.
+- **The hierarchy and the incremental pass's lists (S5):** a patch keeps child lists, depths and cycle flags
+  itself (`evaluator_tree.cc`), and the next incremental pass starts from lists (`evaluator_walk.cc`):
+  - `the depth` (with a block's name), `the cycle flag`: `settleTree` didn't walk below a place whose parent
+    changed, or up far enough to see a cycle close; or `setParent` didn't clear a cycle it broke. A parent
+    changed by anything but `setParent` shows here too. In debug builds a full pass after the patch also
+    asserts "a cycle flag a patch got wrong", and the incremental pass "a place no deeper than its parent".
+  - `place N: the child lists differ from the parents`, `a child list misses a place`, `a vacant place keeps
+    its links`: a parent link changed without `setParent`, or a vacated place wasn't unlinked.
+  - `staleBoxes_ misses the invalid box N`: a kept box was made invalid without `invalidateBox`, so the
+    incremental pass wouldn't ask its users again; `the list of users differs from the count of the box`: a
+    place's box changed outside `deriveBox` and `releaseBox`.
+  - `eachPass_ misses the place N`, `failed_ misses the place N`: a patch changed a place's data or box without
+    `noteEachPass`, or a pass's changed places weren't given to `noteFailed`.
 - **The audit is skipped when the Library changed during the run:** foreign code in a `read` may create or
   delete blocks, and the next run reads those changes. A patch that sees the change log move while it runs goes
   full instead.

@@ -108,12 +108,18 @@ A module uses those above it, and no others.
   ([custom-properties.md](custom-properties.md)). The inside is in `custom/`.
 - `object.h` and `scene.h`: coredcc's own object and scene. `evaluateScene` computes world transforms and
   bounds.
-- `evaluator.h` (internal): `SceneEvaluator`, what `evaluateScene` runs. `evaluator.cc` looks objects up and
-  evaluates them; `evaluator_dirty.cc` keeps what was notified; `evaluator_patch.cc` patches the lookups for the
-  blocks the Library's change log names; `evaluator_places.cc` vacates, takes and appends places for it (results
-  are by place, and a place keeps its object; a vacant place has a null handle); `evaluator_audit.cc` checks a patch against a fresh lookup
-  (`SceneSettings::auditLookups`); `evaluator_batch.cc` evaluates with `evaluateMany`; `evaluator_util.h` has
-  their shared helpers ([the evaluator plan](plans/2026-12-13-evaluator-structural-changes.md)).
+- `evaluator.h` (internal): `SceneEvaluator`, what `evaluateScene` runs
+  ([the evaluator plan](plans/2026-12-13-evaluator-structural-changes.md)).
+  - `evaluator.cc` looks objects up, and evaluates them in a full pass.
+  - `evaluator_walk.cc` is the incremental pass: it visits only the places that changed and those below them, by
+    depth.
+  - `evaluator_dirty.cc` keeps what was notified.
+  - `evaluator_patch.cc` patches the lookups for the blocks the Library's change log names.
+  - `evaluator_places.cc` vacates, takes and appends places for it. Results are by place, a place keeps its
+    object, and a vacant place has a null handle.
+  - `evaluator_tree.cc` keeps each place's children, depth and cycle flag as a patch changes parents.
+  - `evaluator_audit.cc` checks a patch against a fresh lookup (`SceneSettings::auditLookups`).
+  - `evaluator_batch.cc` evaluates with `evaluateMany`; `evaluator_util.h` has the shared helpers.
 - `transform.h`: `TransformModel`, for transform types. `models.h` has the built-in ones.
 - `overrides.h`: `OverrideProvider`, for channels that something else drives.
 - `pick.h`: picking. `commands.h`: `core.object.*` and `core.scene.*`.

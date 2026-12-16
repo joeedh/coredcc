@@ -25,6 +25,17 @@ void SceneEvaluator::growPlaces(int n)
     members_.append(SceneMember());
     hints_.append(PrefetchHint());
     cyclic_.append(0);
+    childHead_.append(-1);
+    siblingNext_.append(-1);
+    siblingPrev_.append(-1);
+    touchedFlag_.append(0);
+    walkAt_.append(0);
+    doneAt_.append(0);
+    boxNext_.append(-1);
+    boxPrev_.append(-1);
+    queued_.append(0);
+    eachPassListed_.append(0);
+    failedListed_.append(0);
     dirty_.append(0);
     moved_.append(0);
     spatial_.append(Spatial());
@@ -41,19 +52,14 @@ bool SceneEvaluator::reachedByMember(const Library &lib, int p) const
 {
   /* Down through the children: a member below `p` reaches it. A cycle of places that
    * aren't members ends with nothing found. */
-  const ClientRegistry &clients = lib.runtime().ext<ClientRegistry>();
+  (void)lib;
   Vector<int> todo;
   Map<int, char> seen;
   todo.append(p);
   seen.add(p, 0);
   while (todo.size() > 0) {
     const int q = todo.pop_back();
-    const Datablock *b = lib.get(members_[q].handle);
-    const BlockId key = b ? keyOf(clients, b->id()) : BlockId();
-    for (int u = parentUsers_.first(key); u >= 0; u = parentUsers_.next[u]) {
-      if (members_[u].parent != q) {
-        continue;
-      }
+    for (int u = childHead_[q]; u >= 0; u = siblingNext_[u]) {
       if (members_[u].member) {
         return true;
       }
@@ -76,15 +82,16 @@ void SceneEvaluator::vacatePlace(const Library &lib,
   if (m.parent >= 0) {
     suspects.append(m.parent);
   }
-  /* Its children, which still name it: they have no parent now, and may not be needed. */
-  const BlockId key = keyOf(clients, id);
-  for (int u = parentUsers_.first(key); u >= 0; u = parentUsers_.next[u]) {
-    if (members_[u].parent == i) {
-      members_[u].parent = -1;
-      markPlace(u);
-      suspects.append(u);
-    }
+  /* Its children, which still name it: they have no parent now, and may not be needed. A
+   * place taken later starts with no links. */
+  while (childHead_[i] >= 0) {
+    const int u = childHead_[i];
+    setParent(u, -1);
+    markPlace(u);
+    suspects.append(u);
   }
+  setParent(i, -1);
+  const BlockId key = keyOf(clients, id);
   parentUsers_.remove(keyOf(clients, m.parentId), i);
   dataUsers_.remove(keyOf(clients, m.dataId), i);
   releaseBox(i);

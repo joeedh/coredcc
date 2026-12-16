@@ -169,6 +169,7 @@ void SceneEvaluator::lookUp(const Scene &scene, const Library &lib)
   hints_.resize(members_.size());
   keepBoxes(lib);
   indexPlaces(lib);
+  linkTree();
   layout_++;
   structure_++;
 }
@@ -184,7 +185,19 @@ void SceneEvaluator::keepBoxes(const Library &lib)
   freeBoxes_.clear();
   askBoxes_.clear();
   boxAsks_.clear();
-  for (int i = 0; i < int(members_.size()); i++) {
+  boxHead_.clear();
+  boxListed_.clear();
+  boxStale_.clear();
+  staleBoxes_.clear();
+  const int n = int(members_.size());
+  boxNext_.clear();
+  boxPrev_.clear();
+  boxNext_.resize(n);
+  boxPrev_.resize(n);
+  for (int i = 0; i < n; i++) {
+    boxNext_[i] = boxPrev_[i] = -1;
+  }
+  for (int i = 0; i < n; i++) {
     deriveBox(lib, i);
   }
 }
@@ -203,6 +216,7 @@ void SceneEvaluator::deriveBox(const Library &lib, int i)
   if (const int *known = boxOf_.lookup_ptr(id)) {
     m.box = *known;
     boxUsers_[m.box]++;
+    linkBoxUser(i, m.box);
     return;
   }
   if (freeBoxes_.size() > 0) {
@@ -216,7 +230,12 @@ void SceneEvaluator::deriveBox(const Library &lib, int i)
     boxBlock_.append(id);
     boxUsers_.append(1);
     boxAsks_.append(0);
+    boxHead_.append(-1);
+    boxListed_.append(0);
+    boxStale_.append(0);
   }
+  linkBoxUser(i, m.box);
+  listBox(m.box); /* not asked yet */
   boxOf_.add(id, m.box);
   if (types_[type].askOnEpoch && !boxAsks_[m.box]) {
     boxAsks_[m.box] = 1;
@@ -227,6 +246,9 @@ void SceneEvaluator::deriveBox(const Library &lib, int i)
 void SceneEvaluator::releaseBox(int i)
 {
   SceneMember &m = members_[i];
+  if (m.box >= 0) {
+    unlinkBoxUser(i, m.box);
+  }
   if (m.box >= 0 && --boxUsers_[m.box] == 0) {
     boxOf_.remove(boxBlock_[m.box]);
     boxes_[m.box].valid = false;
@@ -237,8 +259,8 @@ void SceneEvaluator::releaseBox(int i)
 
 void SceneEvaluator::forgetBoxes()
 {
-  for (KeptBox &b : boxes_) {
-    b.valid = false;
+  for (int b = 0; b < int(boxes_.size()); b++) {
+    invalidateBox(b);
   }
 }
 
@@ -261,7 +283,9 @@ Box3d SceneEvaluator::boundsOf(Runtime &rt,
   }
   if (m.box >= 0) {
     boxes_[m.box].box = box;
-    boxes_[m.box].valid = boxes_[m.box].valid && !failed;
+    if (failed) {
+      invalidateBox(m.box);
+    }
   }
   return box;
 }
@@ -487,6 +511,7 @@ EvalStatus SceneEvaluator::evaluateOne(const Library &lib,
 SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
                                                  const Library &lib,
                                                  bool incremental,
+                                                 const Vector<int> &dirty,
                                                  Status &foreign)
 {
   Runtime &rt = lib.runtime();
@@ -497,6 +522,17 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
   const int n = int(members_.size());
   const int oldN = int(old.objects.size());
   const bool others = old.index != index_;
+  differing_.clear();
+  OverrideProvider *provider = overrideProvider(lib);
+  const bool batching = types.hasEvaluateMany();
+  /* evaluateMany batches are made of whole levels: those passes are full ones. */
+  if (incremental && !others && !batching) {
+    syncBack();
+    out.objects.resize(n); /* appended places: the pass writes each */
+    out.index = index_;
+    return evaluateDirty(lib, provider, time, dirty, foreign);
+  }
+
   /* A front store with fewer places (a patch appended some) is never read past its end. */
   const auto was = [&](int i) -> const ObjectEval & {
     CDCC_ASSERT(i < oldN, "evaluateAll: a place past the front store's end");
@@ -506,68 +542,17 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
   if (differs) {
     out.objects.resize(n);
   }
-  differing_.clear();
-
-  OverrideProvider *provider = overrideProvider(lib);
   const TransformType *lastType = nullptr;
   ObjectEval e;
-  const bool batching = types.hasEvaluateMany();
+  if (orderStale_) {
+    sortStale();
+  }
   if (batching && !byDepth_) {
     sortByDepth();
   }
   if (batching) {
     batch_.resize(n);
   }
-  /* evaluateMany batches are made of whole levels: those passes are full ones. */
-  incremental = incremental && !others && !batching;
-  if (incremental) {
-    syncBack();
-    out.objects.resize(n); /* appended places: the pass writes each */
-    differs = true; /* the back store is the front one now, and is written in place */
-    boxStale_.resize(boxes_.size());
-    counters.boxesScanned += int64_t(boxes_.size());
-    for (int b = 0; b < int(boxes_.size()); b++) {
-      boxStale_[b] = !boxes_[b].valid;
-    }
-  }
-  /* The bounds alone, of an object that is otherwise as it was. False: Stale. */
-  const auto boundsOnly = [&](int i) {
-    const SceneMember &m = members_[i];
-    const SceneBlockType &t = types_[m.type];
-    Spatial sp = spatialKept_[i] ? spatial_[i] : Spatial();
-    void *data = sp ? nullptr : dataOf(lib, m.handle, t);
-    if (!sp && (data == nullptr) != m.isNull) {
-      return false;
-    }
-    if (!sp && m.data) {
-      const SceneBlockType &dt = types_[m.dataType];
-      void *blockData = dataOf(lib, m.data, dt);
-      if ((blockData == nullptr) != m.dataIsNull) {
-        return false;
-      }
-      sp = get<Spatial>(lib, m.dataSpatial, dt.spatial, m.data, blockData);
-    }
-    if (!sp) {
-      sp = get<Spatial>(lib, m.spatial, t.spatial, m.handle, data);
-    }
-    Box3d local;
-    if (!takeError(rt, foreign) && sp) {
-      local = boundsOf(rt, m, sp, foreign);
-    }
-    const ObjectEval &before = was(i);
-    if (memcmp(&local, &before.localBounds, sizeof(Box3d)) == 0) {
-      return true;
-    }
-    ObjectEval moved = before;
-    moved.localBounds = local;
-    moved.bounds = transformBox(local, static_cast<const double *>(moved.dataWorld()));
-    if (!moved.bounds.allFinite()) {
-      moved.bounds = Box3d();
-    }
-    out.objects[i] = moved;
-    differing_.append(i);
-    return true;
-  };
   int levelEnd = 0;
   for (int k = 0; k < n; k++) {
     const int i = order_[k];
@@ -582,26 +567,13 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
     }
     /* A place whose handle changes at the swap differs, even with an equal result. */
     const bool placed = reindex_[i] != 0;
+    const int ahead = k + kPrefetchAhead < n ? order_[k + kPrefetchAhead] : -1;
     if (!m.handle) {
-      if (incremental && !placed) {
-        continue; /* vacant, as it was */
-      }
       e = ObjectEval::vacant();
-    } else if (incremental && !placed && !dirty_[i] &&
-               was(i).status != EvalStatus::ModelFailed &&
-               (m.parent < 0 || cyclic_[i] || !moved_[m.parent]))
+    } else if (!evaluatePlace(
+                   lib, ahead, i, provider, time, differs, foreign, lastType, e))
     {
-      if (boundsEachPass(m) && !boundsOnly(i)) {
-        return Pass::Stale;
-      }
-      continue;
-    } else if (!evaluatePlace(lib, k, i, provider, time, differs, foreign, lastType, e)) {
       return Pass::Stale;
-    }
-
-    if (incremental && (placed || memcmp(&e.state, &was(i).state, sizeof(e.state)) != 0)) {
-      moved_[i] = 1; /* its children are evaluated again */
-      movedList_.append(i);
     }
     if (!others) {
       if (placed || i >= oldN || !e.same(was(i))) {
@@ -620,17 +592,15 @@ SceneEvaluator::Pass SceneEvaluator::evaluateAll(const Scene &scene,
     out.objects[i] = e;
   }
   out.index = index_;
-  if (incremental) {
-    return differing_.size() > 0 ? Pass::Changed : Pass::Same;
-  }
+  rebuildWalkLists(differs ? out.objects : old.objects);
   return differs ? Pass::Changed : Pass::Same;
 }
 
-/* Evaluates place i, the k-th of order_: `read`, the transform and the bounds, into `e`.
- * `differs`: the parents' states are in the back store. False: `read` or the data answer
- * otherwise than the lookup found (Stale). */
+/* Evaluates place i: `read`, the transform and the bounds, into `e`. `differs`: the
+ * parents' states are in the back store. False: `read` or the data answer otherwise than
+ * the lookup found (Stale). */
 bool SceneEvaluator::evaluatePlace(const Library &lib,
-                                   int k,
+                                   int ahead,
                                    int i,
                                    OverrideProvider *provider,
                                    double time,
@@ -643,16 +613,15 @@ bool SceneEvaluator::evaluatePlace(const Library &lib,
   const TransformRegistry &types = rt.ext<TransformRegistry>();
   const EvaluatedStore &old = stores_[front_];
   const EvaluatedStore &out = stores_[1 - front_];
-  const int n = int(members_.size());
   const bool batching = types.hasEvaluateMany();
   const TransformState root;
   const SceneMember &m = members_[i];
   counters.objectsEvaluated++;
-  if (k + kPrefetchAhead < n) {
-    const PrefetchHint &ahead = hints_[order_[k + kPrefetchAhead]];
+  if (ahead >= 0) {
+    const PrefetchHint &next = hints_[ahead];
     for (int a = 0; a < 5; a++) {
-      for (int line = 0; line < kPrefetchLines[a] && ahead.at[a]; line++) {
-        prefetch(ahead.at[a] + uintptr_t(line * 64));
+      for (int line = 0; line < kPrefetchLines[a] && next.at[a]; line++) {
+        prefetch(next.at[a] + uintptr_t(line * 64));
       }
     }
   }
@@ -774,7 +743,7 @@ Status SceneEvaluator::run(const Scene &scene,
                                      ? boxOf_.lookup_ptr(c.owner->block)
                                      : nullptr)
             {
-              boxes_[*box].valid = false;
+              invalidateBox(*box);
             }
             markDirty(c.owner->block);
           }
@@ -798,7 +767,7 @@ Status SceneEvaluator::run(const Scene &scene,
     patched = p == Patch::Patched;
     if (patched) {
       for (int b : askBoxes_) {
-        boxes_[b].valid = false; /* their types ask for it */
+        invalidateBox(b); /* their types ask for it */
       }
     } else {
       forgetBoxes();
@@ -831,7 +800,7 @@ Status SceneEvaluator::run(const Scene &scene,
     }
     foreign = Status();
     const bool others = stores_[front_].index != index_;
-    const Pass pass = evaluateAll(scene, lib, incremental, foreign);
+    const Pass pass = evaluateAll(scene, lib, incremental, before, foreign);
     if (pass != Pass::Stale) {
       clearDirty(before);
       full_ = false;
@@ -846,6 +815,7 @@ Status SceneEvaluator::run(const Scene &scene,
         front_ = 1 - front_;
         frontStructure_ = structure_;
         applyIndex();
+        noteFailed({changes.places.data(), size_t(changes.places.size())});
       }
       CDCC_ASSERT(reindexed_.size() == 0, "evaluateScene: places a pass left unchanged");
       Status s;

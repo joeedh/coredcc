@@ -403,12 +403,20 @@ int withChild(const Doc &d, int k)
 }
 
 /* kSteps steps: `before(k)` untimed, then `step(k)` and an evaluation timed. Prints the
- * mean ms, and what the counters counted per timed step. */
+ * mean ms, and what the counters counted per timed step. `evaluateMs`: also the
+ * evaluations alone, summed. */
 template <class Before, class Step>
-void evaluatedSteps(Doc &d, const std::string &name, Before &&before, Step &&step)
+void evaluatedSteps(Doc &d,
+                    const std::string &name,
+                    Before &&before,
+                    Step &&step,
+                    double *evaluateMs = nullptr)
 {
   d.evaluate();
   must(d.lib->auditRelations()); /* settles the setup, as deletingOne */
+  /* The first incremental pass after a full lookup copies every place into the back
+   * store (syncBack), once: not a cost of the steps. */
+  d.evaluate();
   double ms = 0;
   Counts sum = {};
   for (int k = 0; k < kSteps; k++) {
@@ -416,7 +424,11 @@ void evaluatedSteps(Doc &d, const std::string &name, Before &&before, Step &&ste
     const Counts from = countsOf(d);
     ms += timeOf([&] {
       step(k);
-      d.evaluate();
+      if (evaluateMs) {
+        *evaluateMs += timeOf([&] { d.evaluate(); });
+      } else {
+        d.evaluate();
+      }
     });
     const Counts to = countsOf(d);
     for (int c = 0; c < kCounts; c++) {
@@ -443,13 +455,19 @@ void evaluated(int)
       Doc d(n);
       d.chainsOfFour();
       d.history->setMemoryBudget(1); /* each delete evicts the one before */
-      double runMs = 0;
-      evaluatedSteps(d, at + "delete, budget of one", nothing, [&](int k) {
-        runMs += timeOf([&] {
-          d.run(kDeleteObjectCommand, {{"objects", d.ids(1, 0, withChild(d, k))}});
-        });
-      });
+      double runMs = 0, evaluateMs = 0;
+      evaluatedSteps(
+          d,
+          at + "delete, budget of one",
+          nothing,
+          [&](int k) {
+            runMs += timeOf([&] {
+              d.run(kDeleteObjectCommand, {{"objects", d.ids(1, 0, withChild(d, k))}});
+            });
+          },
+          &evaluateMs);
       printf("  %-52s %10.4f\n", "  of which the command", runMs / kSteps);
+      printf("  %-52s %10.4f\n", "  of which evaluateScene", evaluateMs / kSteps);
     }
     {
       Doc d(n);

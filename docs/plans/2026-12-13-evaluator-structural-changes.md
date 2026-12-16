@@ -1076,3 +1076,200 @@ needed-parent vacating; S4 and S5 are optional for correctness.
       those tests delete nothing before them; they should find objects by name and skip null handles.
     - Any per-place cache a renderer keeps must compare the handle at a listed place, since a place may hold
       another object (OQ13).
+
+### S5 (2026-12-15): a dirty-driven walk, child lists and depths
+
+- **Built:**
+  - `scene/evaluator_tree.cc`: the hierarchy by place.
+    - Intrusive child lists (`childHead_`, `siblingNext_`, `siblingPrev_`). Every place with a parent is in its
+      parent's list, on a cycle or not; a vacant place is in none and has none.
+    - `SceneMember::parentDepth` is now kept for every place (before, only batching passes set it).
+    - `linkTree` makes the lists and depths after `lookUp`.
+    - `setParent(i, parent)` is the only way a patch changes a parent. If `i` was on a cycle, it walks the cycle
+      through the old links and clears the flags of its places (`touch` remembers each old flag).
+    - `settleTree` runs after a patch's last `setParent`:
+      - It walks up from each touched place, to a root, a place already settled in this patch, or a cycle that
+        nothing broke. Coming back to its own path is a new cycle, which it flags. It sets the depths along
+        the path from the top down. Each place is walked once per patch (`walkAt_`, counted stamps).
+      - It walks down from each touched place through the child lists, skipping places on a cycle, and sets
+        the depths below (`doneAt_`).
+      - It marks the places whose cycle flag changed.
+    - `sortStale`: `order_` is only for full passes now. A patch that changes parents or places sets
+      `orderStale_`, and the next full pass sorts again with `orderByParent`. Debug builds assert that its cycle
+      flags equal the kept ones.
+  - `scene/evaluator_walk.cc`: the incremental pass (`evaluateDirty`).
+    - Places are visited from a min-heap keyed by (depth, place), each once (`queued_`). A non-cyclic parent is
+      always less deep than its child, so it is evaluated first; debug builds assert this for each place.
+    - The walk starts from:
+      - the places notified before the pass;
+      - the places taken or vacated (`reindexed_`);
+      - `failed_`: places whose last result is ModelFailed;
+      - `eachPass_`: places with bounds that no box keeps (`unkeptBounds`);
+      - the users of each box on `staleBoxes_`.
+    - A place whose state moved queues its children that aren't on a cycle. What each visited place does
+      (evaluate, bounds only, or nothing) is decided as the old walk decided it.
+    - `staleBoxes_` lists the boxes invalidated since the last pass. `invalidateBox` is used everywhere a box
+      becomes invalid: the listener, `askOnEpoch`, the patch, a failed `localBounds`, a new box, `forgetBoxes`.
+      Each box has a list of its users (`boxHead_`, `boxNext_`, `boxPrev_`), kept by `deriveBox` and
+      `releaseBox`. `boxStale_` stays a flag per box, set only for the boxes the pass took off the list.
+    - `failed_` and `eachPass_` are lazy: a place that no longer belongs leaves when the pass reaches it.
+      `rebuildWalkLists` makes all three lists from scratch at the end of every full pass.
+  - `evaluateAll` is the full pass only: it calls `evaluateDirty` when the pass is incremental, and sorts
+    `order_` first if it is stale.
+  - The patch no longer copies `cyclic_`, calls `sortByParent` or scans every place's flag.
+    - `vacatePlace` unparents the place's children through its child list, then itself.
+    - `reachedByMember` goes down the child lists instead of `parentUsers_`.
+  - The audit compares each place's depth with a fresh computation. It also checks:
+    - the child lists against the parents (`auditTree`), including that a vacant place has no links;
+    - the walk's lists (`auditWalkLists`): every invalid box in use is listed, each box's users equal its count,
+      and every place with unkept bounds or a failed result is listed.
+  - `Scene::Counters`: `placesVisited` and `boxesScanned` count what the incremental pass looked at.
+- **Tests:**
+  - `tests/scene/pair_doc.h` (new): S3's `Pair`, `sameByHandle` and `step`, moved out of
+    `test_scene_places.cc` so that the new test shares them.
+  - `tests/scene/test_scene_walk.cc` (new):
+    - `testLongChain`: a chain of 400 objects. The top moved evaluates all 400 and the bottom 1. Then:
+      - the middle reparented under the top, and a quarter of the chain under the bottom;
+      - one in the middle deleted, then the top moved;
+      - a delete with `keepChildrenWorld=false`, undone;
+      - a cycle of all 400; one object on it moved evaluates 1;
+      - the cycle broken in the middle, after which the new top moved evaluates all 400;
+      - a cycle of four, one of its objects deleted (the command gives its children no parent) and undone;
+      - one of its objects deleted with `markDeleted` and restored; a time change.
+    - `testCycles`, each step with its statuses asserted:
+      - length 1: its own parent, with a child below it, broken;
+      - length 2: deleted by the command (which gives the child no parent), undone, redone, undone; deleted
+        with `markDeleted` and restored;
+      - length 6 with a tail: broken and closed into a cycle of eight in one patch; one on it deleted and
+        undone; joined to the cycle of two;
+      - the cycle of two closed onto one of its objects; a member on a cycle unlinked; all made roots again.
+    - `testFuzz`: 30 seeds × 40 steps on a `Pair` (6 to 45 objects, half of them start as one chain). Each step
+      has 1-3 random edits: channels, parents (including self and none), runs of parents that make chains,
+      data, `markDeleted` and `restoreFromHistory`, unlink and link, shape bounds notified, the time, and the
+      reparent command.
+    - `testForgetDuringPass`: a `notifyAll` from a `read` during a pass forgets every box. The next pass asks
+      them again.
+  - `test_scene_incremental.cc`'s fuzz gets runs of parents (long chains, and cycles through them). It now
+    compares `changes.places` as sets and checks that each list has parents before children. The incremental
+    pass lists places by depth, and a full pass in `order_`; `Scene::Changes` promises only parents before
+    children.
+  - `test_scene_growth.cc`, counted at 400 and 6400:
+    - the visited places and scanned boxes of each step must be equal at both sizes;
+    - new cases: a delete with shared data (a shape per chain of four), and one shared shape notified.
+- **Counters per step** (the growth test's, at 400 / 6400, equal at both; audit on in debug):
+
+  | Step | Full lookups | Patches | `memberFor` | Evaluated | Visited (S3 in brackets) | Boxes scanned | Copied | BVH |
+  |---|---|---|---|---|---|---|---|---|
+  | Delete, evaluated | 0 | 1 | 1 | 1 | 2 (400 / 6400) | 0 | 2 | partial refit |
+  | then one notified | 0 | 0 | 0 | 3 | 3 (400 / 6400) | 0 | 2 | partial refit |
+  | Delete, shared data | 0 | 1 | 1 | 1 | 2 | 0 (S0: n / 4) | 2 | partial refit |
+  | One shared shape notified | 0 | 0 | 0 | 0 | 4 (its users, bounds only) | 1 | 4 | partial refit |
+  | Undo of a delete | 0 | 1 | 2 | 2 | 2 (400 / 6400) | 0 | 2 | partial refit |
+  | Add one | 0 | 1 | 1 | 1 | 1 (402 / 6402) | 0 | 1 | build |
+  | Reparent, evaluated | 0 | 1 | 1 | 1 | 1 (400 / 6400) | 0 | 1 | partial refit |
+  | Selection click | 0 | 1 | 0 | 0 | 0 (400 / 6400) | 0 | 0 | none |
+  | One object notified | 0 | 0 | 0 | 3 | 3 (400 / 6400) | 0 | 3 | partial refit |
+
+  The bench counts the same at 400, 1600 and 6400: visited 2 for a delete, 1 for a reparent, set data or add,
+  0 for a click, 3 for a notified step; no boxes scanned except set data's 0.02 (the shape it makes).
+- **Bench** (`node tools/bench.mjs scene_commands -- --only evaluated`; ms per step at 400 / 1600 / 6400;
+  medians of 4 runs, the base build and S5 in turns; clang RelWithDebInfo; the machine had other work on it):
+  - **The bench changed:** each case evaluates once more, untimed, before its steps. The first incremental
+    pass after the setup's full lookup copies every place into the back store (`syncBack`) once. That copy
+    added 6400 / 50 = 128 places to every step's mean ("copied 129.96"), and about 0.01 ms at 6400. Both
+    builds below have the change (the base rebuilt from `b468f27` with only the bench changed). The delete
+    case also prints the evaluation alone ("of which evaluateScene").
+
+  | Step | Before (`b468f27`) | S5 |
+  |---|---|---|
+  | Delete, budget of one | 0.0226 / 0.0287 / 0.0764 | 0.0214 / 0.0208 / 0.0309 |
+  | of which the command | 0.0185 / 0.0178 / 0.0277 | 0.0196 / 0.0184 / 0.0272 |
+  | Undo of a delete | 0.0047 / 0.0123 / 0.0486 | 0.0022 / 0.0023 / 0.0025 |
+  | Reparent one | 0.0131 / 0.0202 / 0.0717 | 0.0107 / 0.0117 / 0.0158 |
+  | Set one object's data | 0.0100 / 0.0278 / 0.1178 | 0.0081 / 0.0203 / 0.0827 |
+  | Selection click | 0.0089 / 0.0109 / 0.0258 | 0.0079 / 0.0060 / 0.0073 |
+  | Add one | 0.0306 / 0.0500 / 0.1778 | 0.0213 / 0.0301 / 0.0990 |
+  | One notified (the incremental walk) | 0.0016 / 0.0049 / 0.0193 | 0.0007 / 0.0009 / 0.0017 |
+  | One notified, shared data | 0.0043 / 0.0054 / 0.0191 | 0.0035 / 0.0013 / 0.0029 |
+  | Delete, shared data | 0.0210 / 0.0312 / 0.0644 | 0.0181 / 0.0251 / 0.0262 |
+
+  - **§11's S5 target** (the evaluator's share at 6400 within 1.5× of the share at 400, in the same run):
+    - **Met when the evaluation is timed alone.** In seven runs of the S5 build, "of which evaluateScene" had a
+      median of 0.0035 ms at 400 and 0.0033 ms at 6400 (0.94×). Single runs ranged from 0.0017 to 0.0037 at
+      400 and from 0.0030 to 0.0044 at 6400.
+    - **Not met as the plan defined the share** (total minus the command, two separately timed means):
+      0.0018 against 0.0037 ms (2×) in the interleaved run. Both are about 2 µs, which is below the noise of
+      either mean (the command alone ranged from 0.0178 to 0.0277 between sizes).
+    - Every counted quantity is the same at both sizes. The undo, whose places were touched by the untimed
+      step before it, is flat (0.0022 / 0.0025). What is left in the delete is most likely cache misses on
+      places and hash maps that no earlier step touched, not work that grows.
+  - Set data and add still grow: both build the BVH (C10, OQ6; S4 was skipped). That build is most of their
+    0.08-0.10 ms at 6400.
+- **Where building departed from the design:**
+  - **A heap by depth, not buckets.** §5.8 said "dirty places by depth". A min-heap of (depth, place) costs
+    O(k log k) for k visited places and needs no array as long as the deepest chain.
+  - **Two more starting lists than §5.8 named:**
+    - `failed_`: the old walk evaluated every place whose last result was ModelFailed, at every pass.
+    - `eachPass_`: places whose bounds no box keeps, which §5.8 named "places whose bounds are asked each
+      pass".
+  - **`boxStale_` stays a flag per box,** set for the pass from `staleBoxes_`, which is the list of
+    boxes invalidated since the last pass. The users of a stale box are found through the per-box user
+    lists.
+  - **`forgetBoxes` lists every box.** A `notifyAll` during a pass sets `full_`, and the end of the pass
+    clears it again. This was already so before S5. The old walk then asked every invalid box at the next
+    pass, so S5 keeps that behaviour by listing the boxes (`testForgetDuringPass`).
+  - **`order_` is sorted lazily with `orderByParent`, not by depth.** Full passes keep the order and the
+    `changes.places` order they had. The incremental pass lists places by depth, which still puts parents
+    before children; the incremental fuzz now compares the lists as sets.
+  - **Cycle checks are O(depth), and depth updates are O(subtree).**
+    - Reparenting a place at depth d walks d places up.
+    - A delete in the middle of a long chain moves the depth of everything below it.
+    - The plan accepts both ("walks up from p", "moved subtrees update depths"). The bench's chains of four
+      cost a few places.
+  - **The cycle flags of a broken cycle are cleared through the old links.** `setParent` does this before it
+    relinks, and `settleTree` finds what is a cycle afterwards. This covers several parents changed in one
+    patch, and a cycle broken and another closed in the same patch.
+  - **The bench changed** (above): an untimed pass before the steps, and the evaluation timed alone in the
+    delete case.
+- **Mutation checks**, each applied alone and built in clang debug, where the audit is on (`Doc`);
+  `test_scene_walk`, `_places`, `_incremental`, `_growth`, `_eval`, `_bvh`, `_cache`, `_bulk`, `_mixed`,
+  `_pick`, `_prepare`, `_rerun`, `_paths`, `_drag` and `_many` were run:
+
+  | Mutation | Caught by |
+  |---|---|
+  | No subtree depth update (`settleTree` doesn't walk down) | `test_scene_walk` ("the middle under the top": audit "the depth differs"), `_places`, `_growth` (audit); `_incremental`, `_eval`, `_bulk` (the assert "a place no deeper than its parent") |
+  | Depths not set on the walk up | `test_scene_walk`, `_places`, `_growth`, `_eval`, `_cache` (audit "the depth"); `_incremental`, `_bvh`, `_bulk` (the depth assert) |
+  | `cyclic_` kept when a cycle breaks (`setParent` doesn't clear it) | `test_scene_walk`, `_eval`, `_bulk` (audit "the cycle flag"), `_incremental` (the fuzz) |
+  | A new cycle not found (`settleTree`'s cycle branch off) | every test with a cycle: `_walk`, `_places`, `_incremental`, `_eval`, `_bulk` (the depth assert) |
+  | Changed cycle flags not marked | `test_scene_walk`, `_incremental` (the fuzzes), `_eval` |
+  | A stale box not listed (the listener sets `valid = false` only) | `test_scene_walk`, `_incremental`, `_growth` (`boxesScanned == 1`), `_eval`, `_cache`, `_bulk`, `_pick`, `_paths` |
+  | `forgetBoxes` doesn't list | escaped the first run; `testForgetDuringPass` (added) catches it |
+  | The patch's own box invalidation not listed | escapes; see below |
+  | A vacated place not unlinked from its parent's child list | `test_scene_walk`, `_places`, `_growth`, `_bulk`, `_paths` (audit "the child lists differ from the parents"); `_incremental`, `_eval` (a wild allocation) |
+  | A moved place doesn't queue its children | `test_scene_walk` (`e.now() == n`), `_places`, `_incremental`, `_growth` (`placesVisited == 3`), `_eval`, `_paths` |
+  | The heap by place, not by depth | `test_scene_walk`, `_places`, `_incremental` (results differ), `_eval` |
+  | `noteEachPass` left out for a refreshed place | `test_scene_incremental`, `_eval`, `_bvh`, `_cache`, `_mixed`, `_pick` (audit "eachPass_ misses the place") |
+  | `noteEachPass` left out for a data user | `test_scene_incremental` (audit, "a shared shape's Spatial overridden") |
+  | `noteFailed` left out | `test_scene_eval` (audit "failed_ misses the place") |
+
+  - **"The patch's own box invalidation not listed" escapes, and can't be caught.** A box is invalidated by
+    the patch because a named block owns it. Every place that uses the box names that block as its own or as
+    its data, so the patch refreshes it: it is marked dirty and evaluated in the same pass, and asking the
+    bounds makes the box valid again. The listing stays as a safety net, as S2's "the changed block's box
+    kept" did for the same reason.
+- **Gates:** all passed. S3's counts were 272 / 271 / 267 / 274; S5 adds one test, `test_scene_walk`.
+  - pre-commit (`native-clang-release`): 273 tests;
+  - `ci --only native-msvc-debug`: 272 tests;
+  - `ci --only wasm-st-debug`: 268 tests;
+  - the full clang debug suite: 275 tests.
+- **For S6:**
+  - What still grows with n in a patched step:
+    - an add's BVH build (S4 was skipped);
+    - O(depth) and O(subtree) work on long chains (above);
+    - `children()` and `recorded()`, which stay lazy O(n) for whoever asks (OQ12). `children()` could read
+      the child lists if the front store had its own.
+  - `grows()` cases for the evaluated delete one at a time and the evaluated reparent (§7's S6 row) should
+    time the evaluation alone, as the bench's delete case now can, and settle the back store first. A first
+    incremental pass after a full lookup copies every place once.
+  - Full passes rebuild the walk's lists from scratch, in O(n + boxes). That is O(1) per object of a pass
+    that is O(n) anyway.
