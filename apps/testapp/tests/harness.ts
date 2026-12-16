@@ -8,6 +8,7 @@
  */
 import {spawnSync} from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import {CdpClient} from '../cdp.mjs'
 import {APP_DIR, launch} from '../nwjs/launcher.mjs'
@@ -91,7 +92,11 @@ export async function startApp(opts: AppOptions): Promise<App> {
      * A killed child exits with code null, which says nothing, so say what was left alive. */
     let hung = ''
     const timer = setTimeout(() => {
-      hung = processesOf(inst.profileDir) || 'no nw.exe process was found'
+      /* Free memory too: one sighting was on a machine that had run out. */
+      const gb = (bytes: number) => (bytes / 2 ** 30).toFixed(1)
+      hung =
+        `free memory: ${gb(os.freemem())} of ${gb(os.totalmem())} GB\n` +
+        (processesOf(inst.profileDir) || 'no nw.exe process was found')
       inst.child.kill()
     }, QUIT_MS)
     await inst.exited
