@@ -2,6 +2,8 @@
 
 - **Status:** draft v3, after two fresh-context reviews (§9). The owner renamed `touch` to `willChange`
   (2026-12-02); the review records in §9 keep the old name. The owner answered every open question (§8).
+- **v4 (2026-12-16):** S1 is built (§10). S2 to S4 were checked against master `f291ede`; **§11 says what changes,
+  and wins over §4 to §6 where they differ.** Line numbers above §10 are from `3068993`.
 - **Origin:** the owner's decision on OQ-R3 of `2026-12-02-rerun-determinism.md`: a command that makes blocks
   needs undo and redo handlers. `CreatedBlocks` covers the blocks it makes. This plan covers the blocks it
   changes but didn't make.
@@ -368,3 +370,131 @@ What S1 did that the plan didn't say, or said otherwise:
   own undo.
 - **Tests:** `tests/command/test_command_block_snapshot.cc` and `tests/drive/test_drive_assign.cc`. Each of 15
   mutations of the new code (a dropped invalidation, put-back, notice, pin, check) made one of them fail.
+
+## 11. S2 to S4 checked against master `f291ede` (2026-12-16)
+
+### 11.1 Claims of §4 that no longer hold, or never did
+- **§4.6, "HistoryLost when the attachment set differs": wrong inside a record with more than one command.**
+  - All the checks of a record run before any of its commands is undone (`CommandRecord::checkUndoPass`).
+  - Take a group: edit A with a `BlockSnapshot`, then detach an attachment from A. At the preflight A lacks the
+    attachment, so the check would answer HistoryLost, and the history would drop the group and everything older.
+    The undo would in fact have worked, since the detach is undone first.
+  - The same holds for "destroyed": a redo can make a block again under its id.
+  - `command.h` already states the rule: a check must not read state that an earlier step changes.
+- **§4.8, "a block back at its start is left out of undo for now": a cancel then loses the drag.** `end` marks the
+  block unchanged, a later move isn't followed by an `end`, and the cancel's undo skips it (`restore`, the
+  `unchanged` test).
+- **§4.5 fits the current `enforceBudget` badly.** It now counts the records to drop from their cached sizes before
+  dropping any, to shift the list once (`1d186c5`). What a record frees in the store isn't known before it is
+  dropped.
+- **§4.9 and S4's test: `cdcc.set` doesn't need `willChange`.** From a script's `exec` it runs a sub-command with
+  its own undo. What has no undo is `cdcc.write`, the raw write.
+- **S4 has no design for the slots.** A script command is a handle in JS with a table of slots per registration. Nothing
+  says who holds the `BlockSnapshot`, who calls `end`, or what happens to a command without a `redo` method, whose
+  redo runs `exec` again.
+
+### 11.2 S2: preflight
+- **`UndoPreflight::stepsBefore()`:** how many commands of the pass act before the one asked now. `checkUndoPass` and
+  `checkRedoPass` count each command once its own check is done, whether or not it has a check slot.
+- **`BlockSnapshot::checkUndo(ctx)` and `checkRedo(ctx)`** look at each block that undo or redo would restore:
+
+| What | Answer |
+|---|---|
+| The Library is gone | HistoryLost |
+| The Context is of another Library | refusal (that can pass) |
+| `checkRedo` before `end` | refusal |
+| The block's data isn't there (Detached or a Placeholder, also InHistory from those) | refusal: only the host changes that, not an undo step |
+| The block's type or an attachment's type has no `assign`, or a version older than the image's | HistoryLost |
+| The block is gone, with no step before this one | HistoryLost |
+| The attachment set differs, with no step before this one | HistoryLost |
+| The block is gone, or the attachment set differs, after other steps | ok: the restore itself finds out, all or nothing |
+
+- A command that forwards `checkUndo` gets the history's second chance: a failed undo is rolled forward and may be tried
+  once more before it becomes a barrier (`LinearHistory::afterFailedUndo`).
+
+### 11.3 S2: folding
+- **`bool foldFrom(BlockSnapshot &next)`** refuses, with neither changed, unless all of these hold:
+  - both have had `end`, and neither has had `rollback`;
+  - they have the same Library and the same store;
+  - a block in both has the same attachment set in this one's before image and in `next`'s after image.
+- **Then, per block of `next`:**
+  - its after image is `next`'s after image, or `next`'s before image if `next` found it unchanged;
+  - a block that this one lists too keeps this one's before image, and `unchanged` is worked out again;
+  - a block that only `next` lists moves over whole, or is dropped if `next` found it unchanged.
+- **Keys move,** so no chunk is freed and stored again.
+
+### 11.4 S2: interactive commands
+- **`end` sets `live_`** when it runs in the exec of a top-level Interactive command. A redo, an Exact undo and a fold
+  clear it. While it is set, a BestEffort undo (the cancel) and `rollback` restore every listed block, those found
+  unchanged included.
+- Only interactive commands get it. Restoring an unchanged block elsewhere could overwrite a change that a failed
+  parent command has already taken back.
+- **`end` is called again in `finishInteractive`.** `willChange` may be called during the drag if `exec` ran no
+  sub-command.
+
+### 11.5 S2: the audit
+- **`SnapshotAudit`, a Runtime extension in `command/`,** holds the setting, so `base/` learns nothing of snapshots:
+  `rt.ext<SnapshotAudit>().setEnabled(true)`. The state of a running audit is the executor's.
+- **What it does:** at the start of every exec it hashes each block's payloads (data and persistent attachments) and
+  ref tables. It compares and starts again around each sub-command, and compares at the end of an exec that returned ok.
+  It does the same around `finishInteractive`.
+- **What it reports:** for a command that called `willChange`, the blocks that changed and weren't listed, weren't there
+  at the start of the exec, or were made by a sub-command and then changed by the parent. Blocks the exec made itself
+  are fine (the record's latch knows them).
+- **How it reports:** `Runtime::warn`, naming the command and the blocks, and a count (`findings()`) for tests. The run
+  isn't failed: rolling it back can't undo the change either.
+- **Skipped:** blocks that a registered predicate names. `scene/` registers one for objects that wait for their
+  transform type: reading one resolves it, which changes its payload. Also blocks that don't serialize.
+
+### 11.6 S3: chunks
+- **`SnapshotStore::putChunks(raw, keys)`** splits at content-defined boundaries with a gear hash: at least 2 KB, about
+  8 KB on average, at most 32 KB. `readChunks(keys, out)` joins them. A payload below 2 KB is one chunk, as now.
+- A `Part` holds a list of keys. Equal bytes split the same way, so `same` compares the lists.
+- The size limit of a payload (§5.2) stays.
+
+### 11.7 S3: the budget
+- **`BlockSnapshot::byteSize`** leaves the chunks out when its store came from `UndoHistory::snapshotStore`, and counts
+  them at full size when it is the Runtime's. So a custom history that gives a store must add that store's
+  `total()` itself; its doc comment says so.
+- **`LinearHistory::memoryUsed()`** is the records' cached sizes plus the store's total, and `enforceBudget` compares that.
+- **`enforceBudget` drops one record at a time,** reads the total again, and shifts the list once at the end. Until
+  then the dropped places are null and `floor_` is past them, so `state()`, `canUndo()` and `head()` still answer from a
+  `discard` slot.
+- Snapshot chunks of an open group or an open interactive command count against the budget from the start;
+  `beginGroup`'s doc comment says a group doesn't, so it gets the exception.
+
+### 11.8 S4: scripts
+- **The command declares it:** `defineCommand(ctx, {id, snapshotUndo: true, ...}, Cls)`. `undo` and `redo` are then
+  optional methods, and `cdcc.willChange(ctx, path)` works in `exec`. Elsewhere, and in a command that didn't declare
+  it, `willChange` throws.
+  - Why not for every script command: one without `redo` is redone by running `exec` again, which a snapshot doesn't fit
+    (its second restore comes at a discard that a re-run never gets to). Adding the slots to every command would change
+    how its failures are handled (`checkUndo` decides between a retry and a barrier).
+- **In C++:** `CommandDef::snapshotUndo()`. `registerForeignCommand` wraps each instance in a native command that has the
+  foreign one and a `BlockSnapshot`:
+  - **exec:** the script's, then `end`. If the script's fails, or leaves a sticky error, `rollback`;
+  - **undo and redo:** the images are restored first, then the script's method runs, if it has one. If that fails, the
+    images are put back, as when a block's restore fails;
+  - **checkUndo and checkRedo:** the snapshot's, then the script's;
+  - **finishInteractive:** the script's, then `end`;
+  - **byteSize and discard:** both;
+  - **writeInteractive** only if the class has it: without the slot, a write goes to the path directly.
+- **`BlockSnapshot::undo` and `redo` take an optional `then`,** which runs inside the all-or-nothing scope, for the
+  point above.
+- **`path`** names a block or anything inside one; the block that owns it is listed. A path whose owner isn't a block
+  throws.
+- `cdcc.write` inside the same `exec` then edits the block, and `cdcc.set` still runs as a sub-command, so every
+  `willChange` comes before the first `cdcc.set`.
+
+### 11.9 Tests this adds to §6
+- **S2:** the group of 11.1 (edit, then detach) undoes and redoes; HistoryLost for the same difference with the command
+  alone; a cancel after an unchanged `end` and a later move; a fold where `next` found a block unchanged; a fold refused for
+  each condition of 11.3, with `next` whole; the audit's window around a sub-command and `finishInteractive`.
+- **S3:** an insertion in the middle of a large block stores few new chunks; a `discard` slot that reads `state()` during
+  an eviction.
+- **S4:** undo and redo of `cdcc.write` without `undo` or `redo` methods; a throw in `exec` after a write; a throw in the
+  script's `undo`; an interactive one, committed and cancelled; `willChange` refused outside `exec`, after a `cdcc.set`, in
+  an undeclared command, and for a path that isn't in a block.
+
+### 11.10 Pressure test of v4
+(Running.)
