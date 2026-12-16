@@ -93,7 +93,10 @@ static void test_units_agree()
                          UnitFamily::Angle,
                          UnitFamily::Time,
                          UnitFamily::Mass,
-                         UnitFamily::Factor})
+                         UnitFamily::Factor,
+                         UnitFamily::Illuminance,
+                         UnitFamily::LuminousIntensity,
+                         UnitFamily::Luminance})
     {
       const PropertyDef def = PropertyDef::vecProp("v", 3).subtype(row.subtype).unit(u);
       test_assert(def.validate().ok() == (u == none || row.unit == any || row.unit == u));
@@ -104,6 +107,16 @@ static void test_units_agree()
                          .unit(UnitFamily::Mass)
                          .validate(),
                      "the subtype Angle and the unit Mass"));
+  test_assert(hasMsg(PropertyDef::floatProp("a")
+                         .subtype(PropSubtype::Distance)
+                         .unit(UnitFamily::Illuminance)
+                         .validate(),
+                     "the subtype Distance and the unit Illuminance"));
+  test_assert(PropertyDef::floatProp("a")
+                  .subtype(PropSubtype::None)
+                  .unit(UnitFamily::Illuminance, "fc")
+                  .validate()
+                  .ok());
 }
 
 static void test_validate()
@@ -147,7 +160,16 @@ static void test_display()
   test_assert(shows(UnitFamily::Length, "", "m") &&
               shows(UnitFamily::Length, "millimeters", "mm"));
   test_assert(shows(UnitFamily::None, "", "") && shows(UnitFamily::Length, "kg", "m"));
-  for (const char *name : {"None", "Length", "Angle", "Time", "Mass", "Factor"}) {
+  for (const char *name : {"None",
+                           "Length",
+                           "Angle",
+                           "Time",
+                           "Mass",
+                           "Factor",
+                           "Illuminance",
+                           "LuminousIntensity",
+                           "Luminance"})
+  {
     test_assert(unitFamilyOfName(name) &&
                 strcmp(unitFamilyName(*unitFamilyOfName(name)), name) == 0);
   }

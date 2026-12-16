@@ -79,7 +79,9 @@ export type PropSubtype =
   | 'None' | 'Color' | 'ColorGamma' | 'Angle' | 'Distance' | 'Factor' | 'Percentage' | 'Time'
   | 'Direction' | 'Euler' | 'Xyz' | 'FilePath' | 'Password'
 /** A family of units: the names of the bound enum UnitFamily. */
-export type UnitFamily = 'None' | 'Length' | 'Angle' | 'Time' | 'Mass' | 'Factor'
+export type UnitFamily =
+  | 'None' | 'Length' | 'Angle' | 'Time' | 'Mass' | 'Factor' | 'Illuminance' | 'LuminousIntensity'
+  | 'Luminance'
 
 /** A property's description, or a path's (bind/meta.h says which fields there are when). An
  * integer past 2^53 is a string. */

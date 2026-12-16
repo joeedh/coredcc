@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 test_init;
 
@@ -71,6 +72,41 @@ static void test_parse()
   test_assert(!units::parse("1 m", UnitFamily::None, "").ok());
 }
 
+/* Illuminance, LuminousIntensity and Luminance (unit stage U1). */
+static void test_light()
+{
+  const double kFc = 10.763910416709722;
+  test_assert(kFc == 1.0 / (0.3048 * 0.3048)); /* the literal is that double */
+  test_assert(units::format(kFc, UnitFamily::Illuminance, "fc", 3) == "1 fc");
+  test_assert(units::format(100.0, UnitFamily::Illuminance, "lx", 1) == "100 lx");
+  test_assert(units::format(1000.0, UnitFamily::LuminousIntensity, "cd", 0) == "1000 cd");
+  test_assert(units::format(250.0, UnitFamily::Luminance, "", 0) ==
+              "250 cd/m\xC2\xB2");
+  test_assert(near(parsed("2 fc", UnitFamily::Illuminance, "lx"), 2.0 * kFc));
+  test_assert(near(parsed("2 foot-candle", UnitFamily::Illuminance, "lx"), 2.0 * kFc));
+  test_assert(near(parsed("2 footcandles", UnitFamily::Illuminance, "lx"), 2.0 * kFc));
+  test_assert(near(parsed("2", UnitFamily::Illuminance, "fc"), 2.0 * kFc));
+  test_assert(units::format(parsed("2 fc", UnitFamily::Illuminance, "lx"),
+                            UnitFamily::Illuminance,
+                            "foot-candle",
+                            6) == "2 fc");
+  test_assert(near(parsed("5 cd", UnitFamily::LuminousIntensity, "cd"), 5.0));
+  test_assert(near(parsed("5 candela", UnitFamily::LuminousIntensity, "cd"), 5.0));
+  for (const char *spelled : {"cd/m\xC2\xB2", "nit", "nits", "nt", "cd/m2"}) {
+    test_assert(near(parsed((std::string("7 ") + spelled).c_str(), UnitFamily::Luminance, "nit"),
+                     7.0));
+    test_assert(near(parsed("7", UnitFamily::Luminance, spelled), 7.0));
+  }
+  /* The source is read as UTF-8 (/utf-8): the literal is the escape's bytes. */
+  test_assert(strcmp("cd/m²", "cd/m\xC2\xB2") == 0);
+
+  Result<double> bad = units::parse("3 luxx", UnitFamily::Illuminance, "lx");
+  test_assert(!bad.ok() && strstr(bad.status().message(), "unknown Illuminance unit 'luxx'"));
+  test_assert(bad.status().suggestions().size() > 0);
+  test_assert(!units::parse("3 lx", UnitFamily::Luminance, "nit").ok());
+  test_assert(!units::parse("3 cd/m3", UnitFamily::Luminance, "nit").ok());
+}
+
 /* parse(format(x)) is within half a displayed digit, in base units. */
 static void test_round_trip()
 {
@@ -86,7 +122,10 @@ static void test_round_trip()
                                  UnitFamily::Angle,
                                  UnitFamily::Time,
                                  UnitFamily::Mass,
-                                 UnitFamily::Factor};
+                                 UnitFamily::Factor,
+                                 UnitFamily::Illuminance,
+                                 UnitFamily::LuminousIntensity,
+                                 UnitFamily::Luminance};
   int checked = 0;
   for (UnitFamily f : families) {
     for (const units::Unit &u : units::unitsOf(f)) {
@@ -117,6 +156,7 @@ int main()
 {
   test_format();
   test_parse();
+  test_light();
   test_round_trip();
   return test_end();
 }

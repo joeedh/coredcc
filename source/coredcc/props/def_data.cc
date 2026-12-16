@@ -268,15 +268,9 @@ std::optional<PropSubtype> subtypeOfName(std::string_view s)
 
 std::optional<UnitFamily> unitOfName(std::string_view s)
 {
-  for (const UnitFamily f : {UnitFamily::None,
-                             UnitFamily::Length,
-                             UnitFamily::Angle,
-                             UnitFamily::Time,
-                             UnitFamily::Mass,
-                             UnitFamily::Factor})
-  {
-    if (s == defdata::unitKey(f)) {
-      return f;
+  for (int i = 0; i < kUnitFamilyCount; i++) {
+    if (s == defdata::unitKey(UnitFamily(i))) {
+      return UnitFamily(i);
     }
   }
   return std::nullopt;
@@ -848,6 +842,12 @@ const char *unitKey(UnitFamily unit)
     return "MASS";
   case UnitFamily::Factor:
     return "FACTOR";
+  case UnitFamily::Illuminance:
+    return "ILLUMINANCE";
+  case UnitFamily::LuminousIntensity:
+    return "LUMINOUS_INTENSITY";
+  case UnitFamily::Luminance:
+    return "LUMINANCE";
   }
   return "?";
 }

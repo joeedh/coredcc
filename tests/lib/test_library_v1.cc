@@ -3,8 +3,8 @@
  * it again (docs/plans/2026-12-11-a5-schemas-and-custom-props.md, stages F0 and F1).
  *
  * The test loads it, checks every block, saves it again and checks that the result is
- * the fixture but for its version number (2) and checksum, and that loading it gives the
- * same blocks. The fixture is compiled in (tests/CMakeLists.txt), so the WASM presets read
+ * the fixture but for its version number (2), its checksum and one scene setting that
+ * builds since U1 write (withIlluminanceUnit), and that loading it gives the same blocks. The fixture is compiled in (tests/CMakeLists.txt), so the WASM presets read
  * it too.
  *
  * The generator that made it (makeFixture) still runs, as a test: what it makes now is
@@ -13,8 +13,10 @@
 
 #include "coredcc/api/library_io.h"
 #include "coredcc/lib/block_io.h"
+#include "coredcc/lib/payload_access.h"
 #include "coredcc/scene/builtins.h"
 #include "coredcc/scene/object.h"
+#include "coredcc/scene/payload_fields.h"
 #include "coredcc/scene/scene.h"
 
 #include <cstdio>
@@ -731,18 +733,102 @@ Bytes withVersion(const Bytes &file, uint32_t version)
   return b;
 }
 
+uint64_t readLe(const Bytes &b, size_t at, int n)
+{
+  uint64_t v = 0;
+  for (int i = 0; i < n; i++) {
+    v |= uint64_t(b[int(at) + i]) << (8 * i);
+  }
+  return v;
+}
+void appendLe(Bytes &b, uint64_t v, int n)
+{
+  for (int i = 0; i < n; i++) {
+    b.append(uint8_t(v >> (8 * i)));
+  }
+}
+
+/* `file` as a build with unit stage U1 saves it: the scene writes every unit setting,
+ * defaults too, and since U1 that includes `illuminanceUnit`, which the fixture's scene
+ * lacks. It is the payload's last entry, so the scene's blob (the one that holds
+ * "factorUnit") gains one entry at its end, and the DATA chunk, the last, is rebuilt. */
+Bytes withIlluminanceUnit(const Bytes &file, const Library &lib)
+{
+  BlockWriter w(lib);
+  const BlockEntry e = detail::valueField("illuminanceUnit", PropValue::ofString("lx"));
+  w.entries(std::span<const BlockEntry>(&e, 1));
+  const Result<BlockPayload> one = detail::PayloadAccess::take(w, 1);
+  test_assert(one.ok());
+  const Bytes &entry = one->bytes; /* a count, then the entry */
+
+  size_t at = 28; /* magic, version, minReader, totalBytes, chunk count */
+  const uint64_t chunks = readLe(file, 24, 4);
+  for (uint64_t c = 0; c + 1 < chunks; c++) {
+    at += 24 + size_t(readLe(file, at + 16, 8));
+  }
+  test_assert(readLe(file, at, 4) == detail::libio::kTagData);
+  Bytes out;
+  for (size_t i = 0; i < at; i++) {
+    out.append(file[int(i)]);
+  }
+  Bytes data;
+  size_t in = at + 24;
+  const uint64_t blobs = readLe(file, in, 4);
+  appendLe(data, blobs, 4);
+  in += 4;
+  int found = 0;
+  for (uint64_t k = 0; k < blobs; k++) {
+    const bool lz4 = file[int(in)] != 0;
+    const uint64_t raw = readLe(file, in + 1, 8);
+    const size_t size = size_t(readLe(file, in + 9, 8));
+    const std::string_view bytes(reinterpret_cast<const char *>(file.data()) + in + 17, size);
+    in += 17;
+    const bool scene = !lz4 && bytes.find("factorUnit") != std::string_view::npos;
+    found += scene ? 1 : 0;
+    const size_t grow = scene ? size_t(entry.size()) - 4 : 0;
+    data.append(uint8_t(lz4 ? 1 : 0));
+    appendLe(data, raw + grow, 8);
+    appendLe(data, size + grow, 8);
+    for (size_t i = 0; i < size; i++) {
+      data.append(file[int(in + i)]);
+    }
+    if (scene) {
+      const size_t count = size_t(data.size()) - size;
+      const uint64_t n = readLe(data, count, 4) + 1;
+      for (int i = 0; i < 4; i++) {
+        data[int(count) + i] = uint8_t(n >> (8 * i));
+      }
+      for (int i = 4; i < int(entry.size()); i++) {
+        data.append(entry[i]);
+      }
+    }
+    in += size;
+  }
+  test_assert(found == 1);
+  appendLe(out, detail::libio::kTagData, 4);
+  appendLe(out, readLe(file, at + 4, 4), 4);
+  appendLe(out, uint64_t(data.size()), 8);
+  appendLe(out, uint64_t(data.size()), 8);
+  for (const uint8_t b : data) {
+    out.append(b);
+  }
+  appendLe(out, 0, 8); /* the checksum */
+  fixUp(out);
+  return out;
+}
+
 void test_save_and_load_again()
 {
   World first;
   first.load({kFixture, sizeof(kFixture)});
   const Bytes saved = first.save();
-  /* Version 2, which a version 1 reader opens: nothing else changed. The objects are
-   * placeholders here, written back as they were. */
+  /* Version 2, which a version 1 reader opens. Nothing else changed but the scene's new
+   * setting. The objects are placeholders here, written back as they were. */
   test_assert(versions(saved) == std::make_pair(uint32_t(2), uint32_t(1)));
   Bytes fixture;
   fixture.resize(sizeof(kFixture));
   memcpy(fixture.data(), kFixture, sizeof(kFixture));
-  test_assert(sameBytes(saved, withVersion(fixture, 2)));
+  test_assert(sameBytes(saved, withIlluminanceUnit(withVersion(fixture, 2), first.lib)));
   World second;
   checkFixture(second, second.load(view(saved)), false);
   checkSame(first, second);

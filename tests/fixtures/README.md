@@ -14,7 +14,10 @@ loads it, checks every block, saves it again and loads that.
 - **It can't be made again:** builds since stage F1 write version 2, so the test lost `--write`. Ids are
   random, so a new one would differ in its bytes anyway.
 - **Since F1,** the test also checks that:
-  - a save of the fixture is the fixture with its version set to 2 (and its checksum fixed);
+  - a save of the fixture is the fixture with its version set to 2 (and its checksum fixed), and, since
+    unit stage U1 (`docs/plans/2026-12-16-attachments-on-the-datapath.md`), with the scene setting
+    `illuminanceUnit` ("lx") at the end of the scene's payload: a scene writes its unit settings, defaults
+    too;
   - a second save gives the same bytes;
   - that save, stamped version 1 again, loads strictly;
   - the generator still runs, and makes version 2 with the same blocks.

@@ -444,6 +444,7 @@ Status registerUnitSettings(Runtime &rt)
   addUnit(st, "timeUnit", UnitFamily::Time);
   addUnit(st, "massUnit", UnitFamily::Mass);
   addUnit(st, "factorUnit", UnitFamily::Factor);
+  addUnit(st, "illuminanceUnit", UnitFamily::Illuminance);
 
   ValueAccessor fps;
   fps.get = [](const PointerRef &p, Context &) {

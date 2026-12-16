@@ -102,7 +102,8 @@ void testRoundTrip()
                          UnitFamily::Angle,
                          UnitFamily::Time,
                          UnitFamily::Mass,
-                         UnitFamily::Factor})
+                         UnitFamily::Factor,
+                         UnitFamily::Illuminance})
     {
       must(d.sc().units.setDisplayIndex(
           f, int(r.below(uint32_t(UnitSettings::unitCount(f))))));

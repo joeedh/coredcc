@@ -25,21 +25,21 @@ const char *unitFamilyName(UnitFamily family)
     return "Mass";
   case UnitFamily::Factor:
     return "Factor";
+  case UnitFamily::Illuminance:
+    return "Illuminance";
+  case UnitFamily::LuminousIntensity:
+    return "LuminousIntensity";
+  case UnitFamily::Luminance:
+    return "Luminance";
   }
   return "?";
 }
 
 std::optional<UnitFamily> unitFamilyOfName(std::string_view name)
 {
-  for (const UnitFamily f : {UnitFamily::None,
-                             UnitFamily::Length,
-                             UnitFamily::Angle,
-                             UnitFamily::Time,
-                             UnitFamily::Mass,
-                             UnitFamily::Factor})
-  {
-    if (name == unitFamilyName(f)) {
-      return f;
+  for (int i = 0; i < kUnitFamilyCount; i++) {
+    if (name == unitFamilyName(UnitFamily(i))) {
+      return UnitFamily(i);
     }
   }
   return std::nullopt;
@@ -61,6 +61,9 @@ const char *const kMinuteAliases[] = {"minute", "minutes", nullptr};
 const char *const kHourAliases[] = {"hr", "hour", "hours", nullptr};
 const char *const kPoundAliases[] = {"lbs", nullptr};
 const char *const kPercentAliases[] = {"percent", nullptr};
+const char *const kFootcandleAliases[] = {"foot-candle", "foot-candles", nullptr};
+/* "nit" and "nits" are the name and its plural. */
+const char *const kNitAliases[] = {"nt", "cd/m2", nullptr};
 
 const Unit kLength[] = {
     {"meter", "m", 1.0, true, kNoAliases},
@@ -93,6 +96,19 @@ const Unit kMass[] = {
 const Unit kFactor[] = {
     {"factor", "", 1.0, false, kNoAliases},
     {"percent", "%", 0.01, false, kPercentAliases},
+};
+/* A footcandle is a lumen per square foot: 1/(0.3048*0.3048) lux, written as that double
+ * (1/0.3048/0.3048 rounds to another). */
+const Unit kIlluminance[] = {
+    {"lux", "lx", 1.0, true, kNoAliases},
+    {"footcandle", "fc", 10.763910416709722, true, kFootcandleAliases},
+};
+const Unit kLuminousIntensity[] = {
+    {"candela", "cd", 1.0, true, kNoAliases},
+};
+/* The symbol is cd/m² in UTF-8 (U+00B2 SUPERSCRIPT TWO). */
+const Unit kLuminance[] = {
+    {"nit", "cd/m\xC2\xB2", 1.0, true, kNitAliases},
 };
 
 bool isDigit(char c)
@@ -170,6 +186,12 @@ std::span<const Unit> unitsOf(UnitFamily family)
     return kMass;
   case UnitFamily::Factor:
     return kFactor;
+  case UnitFamily::Illuminance:
+    return kIlluminance;
+  case UnitFamily::LuminousIntensity:
+    return kLuminousIntensity;
+  case UnitFamily::Luminance:
+    return kLuminance;
   }
   return {};
 }

@@ -33,6 +33,7 @@ coredcc_test(test_scene_documents SOURCES scene/test_scene_documents.cc DEPS cor
 coredcc_test(test_scene_objects SOURCES scene/test_scene_objects.cc DEPS coredcc_scene)
 coredcc_test(test_scene_rerun SOURCES scene/test_scene_rerun.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_custom SOURCES scene/test_scene_custom.cc DEPS coredcc_scene)
+coredcc_test(test_unit_families SOURCES scene/test_unit_families.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_undo SOURCES scene/test_scene_custom_undo.cc DEPS coredcc_scene)
 coredcc_test(test_scene_attachments SOURCES scene/test_scene_attachments.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_custom_io SOURCES scene/test_scene_custom_io.cc DEPS coredcc_scene)

@@ -159,7 +159,11 @@ void test_format_constants()
               strcmp(defdata::unitKey(UnitFamily::Angle), "ANGLE") == 0 &&
               strcmp(defdata::unitKey(UnitFamily::Time), "TIME") == 0 &&
               strcmp(defdata::unitKey(UnitFamily::Mass), "MASS") == 0 &&
-              strcmp(defdata::unitKey(UnitFamily::Factor), "FACTOR") == 0);
+              strcmp(defdata::unitKey(UnitFamily::Factor), "FACTOR") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::Illuminance), "ILLUMINANCE") == 0 &&
+              strcmp(defdata::unitKey(UnitFamily::LuminousIntensity), "LUMINOUS_INTENSITY") ==
+                  0 &&
+              strcmp(defdata::unitKey(UnitFamily::Luminance), "LUMINANCE") == 0);
   test_assert(strcmp(defdata::sliderKey(SliderStyle::Default), "DEFAULT") == 0 &&
               strcmp(defdata::sliderKey(SliderStyle::Slider), "SLIDER") == 0 &&
               strcmp(defdata::sliderKey(SliderStyle::Number), "NUMBER") == 0);
@@ -482,8 +486,15 @@ void test_newer_parts()
   Result<PropertyDef> d = defFromValue(with(base, "laterPart", PropValue::ofInt(3)), rt, nullptr, &ignored);
   test_assert(d.ok() && ignored);
   ignored = false;
-  d = defFromValue(with(base, "unit", PropValue::ofString("Luminance")), rt, nullptr, &ignored);
-  test_assert(d.ok() && ignored && d->numeric()->unit == UnitFamily::None);
+  /* A family of a newer build; keys are case-sensitive, so "Luminance" is one too. */
+  for (const char *key : {"RADIANCE", "Luminance"}) {
+    ignored = false;
+    d = defFromValue(with(base, "unit", PropValue::ofString(key)), rt, nullptr, &ignored);
+    test_assert(d.ok() && ignored && d->numeric()->unit == UnitFamily::None);
+  }
+  ignored = false;
+  d = defFromValue(with(base, "unit", PropValue::ofString("LUMINANCE")), rt, nullptr, &ignored);
+  test_assert(d.ok() && !ignored && d->numeric()->unit == UnitFamily::Luminance);
   ignored = false;
   d = defFromValue(with(base, "subtype", PropValue::ofString("Hologram")), rt, nullptr, &ignored);
   test_assert(d.ok() && ignored && d->subtype() == PropSubtype::None);

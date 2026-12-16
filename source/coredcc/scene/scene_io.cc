@@ -28,7 +28,8 @@ constexpr UnitField kUnits[] = {{"lengthUnit", UnitFamily::Length},
                                 {"angleUnit", UnitFamily::Angle},
                                 {"timeUnit", UnitFamily::Time},
                                 {"massUnit", UnitFamily::Mass},
-                                {"factorUnit", UnitFamily::Factor}};
+                                {"factorUnit", UnitFamily::Factor},
+                                {"illuminanceUnit", UnitFamily::Illuminance}};
 
 Vector<RefCell> withoutNulls(const Vector<RefCell> &cells)
 {

@@ -132,7 +132,8 @@ const char *kindKey(PropKind kind);
 /** A subtype's key: NONE, COLOR, COLOR_GAMMA, ANGLE, DISTANCE, FACTOR, PERCENTAGE, TIME,
  * DIRECTION, EULER, XYZ, FILE_PATH, PASSWORD (the custom-property command's keys). */
 const char *subtypeKey(PropSubtype subtype);
-/** A unit family's key: NONE, LENGTH, ANGLE, TIME, MASS, FACTOR. */
+/** A unit family's key: NONE, LENGTH, ANGLE, TIME, MASS, FACTOR, ILLUMINANCE,
+ * LUMINOUS_INTENSITY, LUMINANCE. */
 const char *unitKey(UnitFamily unit);
 /** A slider style's key: DEFAULT, SLIDER, NUMBER. */
 const char *sliderKey(SliderStyle slider);

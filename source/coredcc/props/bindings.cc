@@ -51,7 +51,9 @@ const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::PropSubty
 const litestl::binding::BindingBase *litestl::binding::Binder<coredcc::UnitFamily>::bind()
 {
   static const BindingBase *e = bindNamedEnum(
-      "coredcc::UnitFamily", coredcc::UnitFamily::Factor, coredcc::unitFamilyName);
+      "coredcc::UnitFamily",
+      coredcc::UnitFamily(coredcc::kUnitFamilyCount - 1),
+      coredcc::unitFamilyName);
   return e;
 }
 

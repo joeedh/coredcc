@@ -66,6 +66,7 @@ void testSettings()
   must(write(d, "scene.units.massUnit", PropValue::ofString("pound")));
   must(write(d, "scene.units.angleUnit", PropValue::ofString("radian")));
   must(write(d, "scene.units.factorUnit", PropValue::ofString("percent")));
+  must(write(d, "scene.units.illuminanceUnit", PropValue::ofString("footcandle")));
   must(write(d, "scene.units.startFrame", PropValue::ofFloat(1001.0)));
   must(write(d, "scene.units.fps", PropValue::ofFloat(29.97)));
   const UnitSettings s = d.ctx->units();
@@ -76,12 +77,14 @@ void testSettings()
   test_assert(!strcmp(s.displayUnit(UnitFamily::Time).name, "frame"));
   test_assert(!strcmp(s.displayUnit(UnitFamily::Mass).name, "pound"));
   test_assert(!strcmp(s.displayUnit(UnitFamily::Factor).name, "percent"));
+  test_assert(!strcmp(s.displayUnit(UnitFamily::Illuminance).name, "footcandle"));
   /* Each reads what it was set to, so that undo is exact. */
   for (const char *m : {"lengthUnit",
                         "angleUnit",
                         "timeUnit",
                         "massUnit",
                         "factorUnit",
+                        "illuminanceUnit",
                         "fps",
                         "startFrame"})
   {
@@ -108,6 +111,7 @@ void testSettings()
                         "timeUnit",
                         "massUnit",
                         "factorUnit",
+                        "illuminanceUnit",
                         "fps",
                         "startFrame"})
   {
@@ -517,7 +521,7 @@ void testRoundTrip()
   Rand r(3);
   UnitSettings s;
   for (int n = 0; n < 3000; n++) {
-    const UnitFamily family = UnitFamily(1 + r.below(5));
+    const UnitFamily family = UnitFamily(1 + r.below(uint32_t(kUnitFamilyCount - 1)));
     must(s.setDisplayIndex(family,
                            int(r.below(uint32_t(UnitSettings::unitCount(family))))));
     s.rate = *FrameRate::of(1 + r.below(240), 1 + r.below(10));

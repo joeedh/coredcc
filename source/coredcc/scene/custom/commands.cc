@@ -9,6 +9,7 @@
 #include "coredcc/command/block_edits.h"
 #include "coredcc/command/history_block.h"
 #include "coredcc/command/literal.h"
+#include "coredcc/props/def_data.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"
@@ -456,12 +457,11 @@ PropertyDef subtypeInput()
 
 PropertyDef unitInput()
 {
-  static constexpr const char *kKeys[] = {"NONE", "LENGTH", "ANGLE", "TIME", "MASS", "FACTOR"};
   PropertyDef d = PropertyDef::enumProp("unit");
-  for (int i = 0; i < int(std::size(kKeys)); i++) {
-    d.item(kKeys[i], i);
+  for (int i = 0; i < kUnitFamilyCount; i++) {
+    d.item(defdata::unitKey(UnitFamily(i)), i); /* the keys a def file has */
   }
-  return d.description("The unit family of a numeric kind").access(kFlat);
+  return d.description("The unit family of a numeric kind, by its def-data key").access(kFlat);
 }
 
 PropertyDef blockInput()

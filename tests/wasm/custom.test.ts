@@ -234,3 +234,33 @@ test("a script-defined object type's objects have `custom`", () => {
   cdcc.undo(ctx)
   assert.equal(cdcc.get(ctx, path), '')
 })
+
+/* The light families (attachments-and-light plan, stage U1): `unit` by key or by the family's
+ * number, and the luminance symbol, which isn't ASCII, both ways across the boundary. */
+test('light units: keys, numbers, and cd/m² through a script', () => {
+  const nits = 'cd/m²'
+  assert.equal(nits, 'cd/m²') /* the source is UTF-8 */
+  add('glow', 'FLOAT', {unit: 'LUMINANCE', default: '250'})
+  const meta = cdcc.meta(ctx, at('glow'))
+  assert.equal(meta.unit, 'Luminance')
+  assert.equal(cdcc.format(ctx, at('glow')), `250 ${nits}`)
+  assert.equal(cdcc.parse(ctx, at('glow'), `3 ${nits}`), 3)
+  assert.equal(cdcc.parse(ctx, at('glow'), '4 nits'), 4)
+  assert.equal(cdcc.formatUnit(5, meta), `5 ${nits}`)
+  assert.equal(cdcc.parseUnit(`6 ${nits}`, meta), 6)
+  assert.equal(cdcc.formatUnit(5, {unit: 'Luminance', displayUnit: 'nits'}), `5 ${nits}`)
+
+  /* The `unit` input takes the family's number too: 6 to 8 are the light families. */
+  const families: [number, string][] = [[6, 'Illuminance'], [7, 'LuminousIntensity'], [8, 'Luminance']]
+  for (const [n, family] of families) {
+    add(`n${n}`, 'FLOAT', {unit: n})
+    assert.equal(cdcc.meta(ctx, at(`n${n}`)).unit, family)
+  }
+  assert.throws(() => add('n9', 'FLOAT', {unit: 9}), fails(StatusCode.OutOfRange, /unit: 9 is not one of its values/))
+
+  add('sun', 'FLOAT', {unit: 'ILLUMINANCE', default: '107.63910416709722'})
+  assert.equal(cdcc.format(ctx, at('sun')), '107.639 lx')
+  cdcc.set(ctx, 'scene.units.illuminanceUnit', 'footcandle')
+  assert.equal(cdcc.format(ctx, at('sun')), '10 fc')
+  assert.equal(cdcc.get(ctx, 'scene.units.illuminanceUnit', {names: true}), 'footcandle')
+})

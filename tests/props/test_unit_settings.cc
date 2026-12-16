@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <numeric>
 
@@ -21,7 +22,10 @@ constexpr UnitFamily kFamilies[] = {UnitFamily::Length,
                                     UnitFamily::Angle,
                                     UnitFamily::Time,
                                     UnitFamily::Mass,
-                                    UnitFamily::Factor};
+                                    UnitFamily::Factor,
+                                    UnitFamily::Illuminance,
+                                    UnitFamily::LuminousIntensity,
+                                    UnitFamily::Luminance};
 
 bool is(const Result<FrameRate> &r, int num, int den)
 {
@@ -186,8 +190,10 @@ void testFrames()
 void testDisplay()
 {
   UnitSettings s;
-  const char *const defaults[] = {"meter", "degree", "second", "kilogram", "factor"};
-  for (int i = 0; i < 5; i++) {
+  const char *const defaults[] = {
+      "meter", "degree", "second", "kilogram", "factor", "lux", "candela", "nit"};
+  static_assert(std::size(defaults) == std::size(kFamilies));
+  for (int i = 0; i < int(std::size(kFamilies)); i++) {
     const UnitFamily f = kFamilies[i];
     test_assert(!strcmp(s.displayUnit(f).name, defaults[i]));
     test_assert(UnitSettings::unitCount(f) ==
@@ -202,7 +208,7 @@ void testDisplay()
         test_assert(units::format(1234.5678, f, s, 3) ==
                     units::format(1234.5678, f, unit.name, 3));
         for (const char *text :
-             {"12.5", "12.5 cm", "90deg", "3 h", "2 lb", "50%", "x", ""})
+             {"12.5", "12.5 cm", "90deg", "3 h", "2 lb", "50%", "4 fc", "3 nits", "x", ""})
         {
           const Result<double> a = units::parse(text, f, s),
                                b = units::parse(text, f, unit.name);
@@ -237,6 +243,11 @@ void testDisplay()
   test_assert(s.setDisplayUnit(UnitFamily::Length, "cm").ok());
   test_assert(units::format(0.015, UnitFamily::Length, s, 3) == "1.5 cm");
   test_assert(*units::parse("1.5", UnitFamily::Length, s) == 0.015);
+  test_assert(s.setDisplayUnit(UnitFamily::Illuminance, "fc").ok());
+  test_assert(units::format(10.763910416709722 * 3, UnitFamily::Illuminance, s, 3) ==
+              "3 fc");
+  test_assert(*units::parse("3", UnitFamily::Illuminance, s) == 10.763910416709722 * 3);
+  test_assert(units::format(5.0, UnitFamily::Luminance, s, 3) == "5 cd/m\xC2\xB2");
 }
 
 } // namespace

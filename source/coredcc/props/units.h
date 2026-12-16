@@ -3,8 +3,8 @@
 /** \file
  * Unit families for numeric properties: formatting a value in a display unit, and
  * parsing user text back. Values are always stored in the family's base unit (meters,
- * radians, seconds, kilograms, factor). No expressions: one number and an optional
- * unit. Frames are in props/unit_settings.h.
+ * radians, seconds, kilograms, factor, lux, candela, nits). No expressions: one number
+ * and an optional unit. Frames are in props/unit_settings.h.
  */
 
 #include "coredcc/base/status.h"
@@ -17,7 +17,33 @@
 
 namespace coredcc {
 
-enum class UnitFamily : uint8_t { None, Length, Angle, Time, Mass, Factor };
+/**
+ * What a number measures. The numbers aren't saved anywhere (files hold keys and symbols,
+ * scripts names), but new families go at the end all the same.
+ *
+ * - Illuminance: lux (`lx`) and footcandles (`fc`).
+ * - LuminousIntensity: candela (`cd`).
+ * - Luminance: nits, printed as `cd/m²`; `nit`, `nits`, `nt` and `cd/m2` parse too.
+ *
+ * A family that gains an enumerator also needs: its name in unitFamilyName, its key in
+ * defdata::unitKey and in core.customProperty.add's `unit` input, a TS name in
+ * bind/ts/index.ts, and, if it has more than one unit, a scene field (scene_io.cc) and a
+ * member of coredcc.UnitSettings (api/format.cc). tests/scene/test_unit_families.cc
+ * walks every family and fails for a list that misses one.
+ */
+enum class UnitFamily : uint8_t {
+  None,
+  Length,
+  Angle,
+  Time,
+  Mass,
+  Factor,
+  Illuminance,
+  LuminousIntensity,
+  Luminance,
+};
+/** How many families there are: one past the last enumerator. */
+inline constexpr int kUnitFamilyCount = int(UnitFamily::Luminance) + 1;
 
 const char *unitFamilyName(UnitFamily family);
 /** The family of that name, if there is one. */

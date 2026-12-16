@@ -71,7 +71,8 @@ inline constexpr const char *kUnitsMember = "units";
 
 /**
  * Registers the struct, unless it is there: `lengthUnit`, `angleUnit`, `timeUnit`,
- * `massUnit` and `factorUnit` (enums of the units' names), `fps` and `startFrame`.
+ * `massUnit`, `factorUnit` and `illuminanceUnit` (enums of the units' names), `fps` and
+ * `startFrame`. A family with one unit has no member: there is nothing to choose.
  *
  * A scene of any type has units when its struct has a Pointer member `units` to it
  * (addUnitSettings), whose data is a UnitSettings.

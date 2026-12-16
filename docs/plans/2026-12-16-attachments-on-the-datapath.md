@@ -2,8 +2,8 @@
 
 Status: plan, pressure-tested once and revised (2026-12-16; "Pressure test" below says what broke and what
 changed). The owner took all six recommendations of "Open questions" on 2026-12-16, so every "open
-question" the text names is decided as recommended. Stages A1, A2 and A3 are built (2026-12-16, "A1 results" to "A3
-results" at the end); U1 and U2 are not. It covers two rows of "Tracked, without a plan yet" in
+question" the text names is decided as recommended. Stages A1, A2, A3 and U1 are built (2026-12-16, "A1 results" to "U1
+results" at the end); U2 is not. It covers two rows of "Tracked, without a plan yet" in
 [the task list](../implementation-tasklist.md): `attachments` on the datapath of `coredcc.Object`, `coredcc.Scene`
 and `coredcc.ObjectData`, and unit families for light. forgedcc asked for both on 2026-12-03 in its C3 plan
 (`C:\dev\forgedcc\docs\plans\2026-12-03-c3-neutral-blocks.md`, §9, lines 524-532). Neither blocks C3. Both are
@@ -849,3 +849,92 @@ Built 2026-12-16 on the branch `attachments-datapath`, on A2 (`df951f8`).
   before `notes.cc` was in its sources.)
 - `node tools/gate.mjs ci --only wasm-st-debug`: passed, 274 tests.
 - `node tools/gate.mjs ci --only native-clang-debug`: passed, 281 tests, `testapp_napi` among them.
+
+## U1 results
+
+Built 2026-12-16 on the branch `attachments-datapath`, on master `9c8fbe5`.
+
+### What was built
+- **`kUnitFamilyCount`** in `props/units.h`, one past `Luminance`. Taken from it:
+  - `UnitSettings::kFamilies`. Its defaults are now `kDefaultDisplay[]`, sized by its initializer and checked
+    against `kFamilies` with a `static_assert`; `display_` is a `std::array` copied from it.
+  - The binding's last enumerator (`props/bindings.cc`).
+  - The loops of `unitFamilyOfName` and `unitOfName`, which were hand-written lists.
+  - `core.customProperty.add`'s `unit` input: its items are now `defdata::unitKey(i)` for every family, not a
+    hand-written list of keys. Its description says the keys are def data's.
+- **The families,** appended after `Factor`:
+  - Illuminance: `lux` (`lx`), and `footcandle` (`fc`, aliases `foot-candle` and `foot-candles`), whose scale
+    is the literal `10.763910416709722`.
+  - LuminousIntensity: `candela` (`cd`).
+  - Luminance: `nit`, printed as `cd/m²`. `nit` and `nits` are its name and plural; the aliases are `nt` and
+    `cd/m2`.
+  - Def-data keys `ILLUMINANCE`, `LUMINOUS_INTENSITY` and `LUMINANCE`; script names `Illuminance`,
+    `LuminousIntensity` and `Luminance`, in the TS union too.
+- **`illuminanceUnit`:** a member of `coredcc.UnitSettings` and a field of the scene's payload, written as the
+  other unit settings are (a default too).
+- **Documents:** `props/units.h` (the families, and every list a new family needs), `api/format.h`,
+  `def_data.h`, `docs/file-format.md` (the keys), `tests/fixtures/README.md`. `docs/schemas.md` lists no keys.
+
+### What differed from the plan
+- **The version 1 fixture's byte check.** `test_lib_library_v1` checked that a save of
+  `tests/fixtures/library_v1.cdcclib` is the fixture with only its version and checksum changed. Every scene
+  a U1 build saves holds `illuminanceUnit`, so the scene's payload grows by one entry. The fixture can't be
+  made again (it is version 1), so the test now builds the expected file from the fixture with
+  `withIlluminanceUnit`: the scene's blob (the one that holds "factorUnit") gains the entry
+  `illuminanceUnit = "lx"` at its end, and the DATA chunk is rebuilt. The plan didn't name this test.
+- **Pinned counts:** `test_scene_formats`' `unreadFields().size() == 15` became 16, because the test now
+  also gives the scene an `illuminanceUnit` it can't read ("phot"). No other golden file or count changed.
+- **The plan's alias list** named `nit` and `nits`; they are the unit's name and its plural, which every unit
+  parses, so the aliases are only `nt` and `cd/m2`.
+- **A script can't give `core.customProperty.add` a `displayUnit`**: the command has no such input. A test
+  that tried it was removed.
+
+### `cd/m²`
+- In the source it is written as an escape, `"cd/m\xC2\xB2"` (UTF-8 of U+00B2), as the other non-ASCII
+  symbols in `units.cc` are. `test_props_units` also checks that the literal `"cd/m²"` in a source file is
+  those bytes, which passes under clang-cl and MSVC (both build with `/utf-8`).
+- Everywhere else it is UTF-8 bytes in a `const char *` or a string, compared byte by byte: the scene's string
+  field holds the symbol of the display unit, def data holds a display unit as text, and scripts get and give
+  UTF-8 strings.
+- A script reaches it through `format`, `parse`, `formatUnit` and `parseUnit`. `tests/wasm/custom.test.ts`,
+  "light units", round-trips it on both backends: a LUMINANCE property formats as `250 cd/m²`, `3 cd/m²`
+  parses to 3, and `formatUnit`/`parseUnit` agree.
+- Luminance has one unit, so it has no scene setting, and the scene's payload never holds `cd/m²`.
+
+### Numbers
+- **A script may give `unit` as a number:** `coerceEnum` (`props/def.cc`) takes an integral number whose value
+  is an item's. The numbers are Illuminance 6, LuminousIntensity 7 and Luminance 8; 9 is OutOfRange ("unit:
+  9 is not one of its values") until U2. The script test pins all four.
+
+### What the tests showed
+- **New tests:**
+  - `tests/scene/test_unit_families.cc`, the walk over every family, 0 to `kUnitFamilyCount`: name and def-data
+    key round-trip; `core.customProperty.add`'s `unit` input has the key, and a property added with it has the
+    family; the binding names it; a family with more than one unit has exactly one scene field that changes
+    with its display unit, and a `coredcc.UnitSettings` member of that name whose items are the units' names;
+    every unit's name is an identifier.
+  - `test_props_units` (`test_light`), `test_props_def` (Distance with Illuminance fails, None with it passes),
+    `test_props_def_data` (the new keys; "RADIANCE" and "Luminance" are unknown and `ignored`;
+    "LUMINANCE" isn't), `test_props_unit_settings` (fc as the display unit), `test_scene_units` and
+    `test_scene_io` (saved and read back), `test_scene_formats` (an unknown `illuminanceUnit` is kept and
+    written back until one is set; `testUnitsWritten`: a new scene's payload holds `illuminanceUnit = "lx"`).
+- **The walk test, shown failing** with one list at a time made to miss the new families (temporary edits,
+  reverted):
+  - the scene's fields without `illuminanceUnit`: "Illuminance: 0 scene fields changed";
+  - `registerUnitSettings` without it: "no member 'illuminanceUnit' of coredcc.UnitSettings";
+  - the binding's last enumerator back to `Factor`: the item count fails;
+  - the `unit` input with 6 keys: the item count fails, then the add aborts;
+  - `unitOfName` with 6 families: the def round trip fails;
+  - `unitFamilyOfName` with 6 families: the name round trip fails;
+  - the unit named `foot-candle`: every Runtime fails `registerUnitSettings` ("item key 'foot-candle' is not an
+    identifier"), so the test aborts while making its document.
+  - A short `kDefaultDisplay` is a compile error (the `static_assert`), and so is a missing case in a switch
+    under clang.
+- **`test_lib_library_v1` failed** before its change (`sameBytes(saved, withVersion(fixture, 2))`).
+
+### Gates
+- `node tools/gate.mjs pre-commit`: passed, 280 tests. (A first run failed in `spike_napi`, on the test that
+  gave `displayUnit`.)
+- `node tools/gate.mjs ci --only wasm-st-debug`: passed, 275 tests (`spike_ts` type-checks
+  `enums.types.ts`).
+- `node tools/gate.mjs ci --only native-msvc-debug`: passed, 279 tests.

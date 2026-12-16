@@ -247,22 +247,23 @@ void testSceneFields()
   e.append(detail::valueField("angleUnit", PropValue::ofString("turns")));   /* 3 */
   e.append(detail::valueField("massUnit", PropValue::ofInt(1)));             /* 4 */
   e.append(detail::valueField("timeUnit", PropValue::ofString("f")));
+  e.append(detail::valueField("illuminanceUnit", PropValue::ofString("phot"))); /* 5 */
   for (const PropValue &v : {vec2(24.5, 1),
                              vec2(0, 1),
                              vec2(1e9, 1),
                              vec2(nan, 1),
                              vec2(50, 2),
                              vec2(2997, 100),
-                             vec2(1, 1000000)}) /* 5 to 11 */
+                             vec2(1, 1000000)}) /* 6 to 12 */
   {
     e.append(detail::valueField("frameRate", v));
   }
-  e.append(detail::valueField("objects", PropValue::ofInt(1))); /* 12 */
+  e.append(detail::valueField("objects", PropValue::ofInt(1))); /* 13 */
   f.out.entries(std::span<const BlockEntry>(e.data(), size_t(e.size())));
   BlockHandle h;
   must(readInto(d, kSceneType, *PayloadAccess::take(f.out, 1), &h));
   const Scene &s = *Scene::of(*d.lib, h);
-  test_assert(s.unreadFields().size() == 15 && s.frame == 7.0 &&
+  test_assert(s.unreadFields().size() == 16 && s.frame == 7.0 &&
               s.units.startFrame == 3.0);
   test_assert(s.units.rate == FrameRate() && s.cells().size() == 0);
   test_assert(strcmp(s.units.displayUnit(UnitFamily::Length).symbol, "cm") == 0);
@@ -276,7 +277,7 @@ void testSceneFields()
   must(readInto(d, kSceneType, *again, &h2));
   Scene &s2 = *Scene::of(*d.lib, h2);
   test_assert(same(writePayload(*d.lib, h2)->bytes, again->bytes) && s2.units == s.units);
-  test_assert(s2.unreadFields().size() == 15 && s2.frame == 7.0);
+  test_assert(s2.unreadFields().size() == 16 && s2.frame == 7.0);
   /* A setting that this build couldn't read is still the last one, so a newer build has
    * it. Until it is set. */
   const auto last = [&](const char *name) {
@@ -299,16 +300,47 @@ void testSceneFields()
   test_assert(last("angleUnit") == PropValue::ofString("rad") &&
               last("frameRate") == vec2(30000, 1001));
   test_assert(last("massUnit") == PropValue::ofInt(1) && last("factorUnit").tryString());
+  /* An illuminance unit this build doesn't know is kept too, until one is set. */
+  test_assert(last("illuminanceUnit") == PropValue::ofString("phot"));
+  test_assert(s2.units.displayIndex(UnitFamily::Illuminance) == 0);
+  must(s2.units.setDisplayUnit(UnitFamily::Illuminance, "fc"));
+  test_assert(last("illuminanceUnit") == PropValue::ofString("fc"));
+  /* The default again: the kept one is written, as for the other settings. */
+  must(s2.units.setDisplayUnit(UnitFamily::Illuminance, "lx"));
+  test_assert(last("illuminanceUnit") == PropValue::ofString("phot"));
 
   Scene *copy = s2.duplicate();
-  test_assert(copy->unreadFields().size() == 15 && copy->byteSize() == s2.byteSize());
-  test_assert(s2.byteSize() >= sizeof(Scene) + 15 * sizeof(BlockEntry));
+  test_assert(copy->unreadFields().size() == 16 && copy->byteSize() == s2.byteSize());
+  test_assert(s2.byteSize() >= sizeof(Scene) + 16 * sizeof(BlockEntry));
   litestl::alloc::Delete(copy);
   d.lib->setFlag(h2, BlockFlags::Root, true);
   d.sc().remove(*d.lib, d.scene, d.idOf(kept)).status().ignore();
   d.sc().remove(*d.lib, d.scene, d.idOf(weak)).status().ignore();
   must(d.lib->collect().status());
   test_assert(d.lib->get(kept) && !d.lib->get(weak));
+}
+
+/* A scene writes each unit setting, a default too (unit stage U1 added illuminanceUnit),
+ * so a file it saves always holds them. */
+void testUnitsWritten()
+{
+  IoDoc d;
+  const Result<BlockPayload> p = writePayload(*d.lib, d.scene);
+  must(p.status());
+  BlockReader in(*d.lib, *p);
+  Vector<BlockEntry> all;
+  in.entries(all);
+  int found = 0;
+  for (const BlockEntry &x : all) {
+    if (strcmp(x.name.c_str(), "illuminanceUnit") == 0) {
+      found++;
+      test_assert(x.value == PropValue::ofString("lx"));
+    }
+    if (strcmp(x.name.c_str(), "factorUnit") == 0) {
+      test_assert(x.value == PropValue::ofString(""));
+    }
+  }
+  test_assert(found == 1);
 }
 
 void testEntries()
@@ -340,6 +372,7 @@ int main()
   testObjectFields();
   testNullPointerField();
   testSceneFields();
+  testUnitsWritten();
   testEntries();
   return test_end();
 }

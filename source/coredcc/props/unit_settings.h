@@ -7,7 +7,9 @@
 
 #include "coredcc/props/units.h"
 
+#include <array>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -58,8 +60,8 @@ private:
  *
  * - Time has one more unit here than in units::unitsOf: the frame ("f"), one over the
  * frame rate. As a unit it is a length of time, without `startFrame`.
- * - The defaults are meters, degrees, seconds, kilograms, factors, and 24 frames per
- * second.
+ * - The defaults are meters, degrees, seconds, kilograms, factors, lux, candela, nits,
+ * and 24 frames per second.
  */
 class UnitSettings {
 public:
@@ -103,8 +105,12 @@ public:
   bool operator==(const UnitSettings &) const = default;
 
 private:
-  static constexpr int kFamilies = 6;
-  uint8_t display_[kFamilies] = {0, 0, 1, 0, 0, 0};
+  static constexpr int kFamilies = kUnitFamilyCount;
+  /* One per family, in the enum's order: degrees for Angle, the base unit otherwise. */
+  static constexpr uint8_t kDefaultDisplay[] = {0, 0, 1, 0, 0, 0, 0, 0, 0};
+  static_assert(std::size(kDefaultDisplay) == size_t(kFamilies),
+                "UnitSettings needs a default display unit for each family");
+  std::array<uint8_t, kFamilies> display_ = std::to_array(kDefaultDisplay);
 };
 
 namespace units {
