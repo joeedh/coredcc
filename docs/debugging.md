@@ -761,6 +761,18 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   failed too") is the bad case: the record and the redo side are dropped, because what is
   applied is unknown. It means a command's `undo` or `redo` isn't atomic or exact.
 
+### Undo: "snapshot audit: 'X' changed blocks that its undo won't restore"
+- **Symptom:** the warning, on a Runtime where a test turned `SnapshotAudit` on.
+- **Cause:** command X uses a `BlockSnapshot`, and the audit compared the Library around its code. The message names
+  each block and why:
+  - "not listed with willChange": X changed it and never listed it, so undo leaves the change;
+  - "changed before its willChange": the before image already holds the change.
+- **Fix:** call `willChange` for the block first, before any change and any sub-command. Edit a block that a
+  sub-command made in a later sub-command. If X didn't change the block, its payload changes when it is read: register
+  such blocks with `SnapshotAudit::addSkip`, as `scene/object.cc` does for objects that wait for their transform type.
+- **How to spot it next time:** `rt.ext<SnapshotAudit>().setEnabled(true)` in the command's test, and assert that
+  `findings()` is 0.
+
 ### Test app: A test app test fails with "could not connect to CDP on port N: no page target yet"
 - **Symptom:** in the `testapp` ctest, every test of one file fails, and the first error is
   this one from `CdpClient.connect` (`apps/testapp/cdp.mjs`). Seen once, on CI's

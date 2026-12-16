@@ -132,6 +132,12 @@ public:
    * Library (noteRefsChanged(block)). readObject does all of this; read(), which is const,
    * resolves only when no reference would change. */
   bool resolve();
+  /** Whether its channels wait for the transform type: reading the object may resolve them,
+   * which changes what write() writes. */
+  bool waiting() const
+  {
+    return file_ && file_->pending;
+  }
   /**
    * The fields of a file that this build doesn't consume, kept whole (their bytes, field
    * type and def or none, present or absent): of a newer build, holding pointers, values a

@@ -1,6 +1,7 @@
 #include "coredcc/command/executor/internal.h"
 
 #include "coredcc/api/resolve.h"
+#include "coredcc/command/executor/auditor.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/last_used.h"
 #include "coredcc/lib/library.h"
@@ -107,8 +108,13 @@ void destroyMade(Runtime &rt,
 } // namespace
 
 CommandExecutor::CommandExecutor(Runtime *rt, UndoHistory *history)
-    : rt_(*rt), history_(history)
+    : rt_(*rt), history_(history), auditor_(std::make_unique<detail::SnapshotAuditor>())
 {
+}
+
+void CommandExecutor::noteListed(Context &ctx, BlockHandle h)
+{
+  auditor_->listed(ctx, h);
 }
 
 CommandExecutor::~CommandExecutor()
@@ -292,7 +298,9 @@ Status CommandExecutor::execFrame(Context &ctx, CommandRecord &rec)
   const int savedDepth = slotDepth_;
   slotDepth_ = 0;
   stack_.append(&rec);
+  auditor_->begin(ctx);
   Status s = rec.exec(ctx);
+  auditor_->end(ctx, rec, s.ok() && !rt_.hasStickyError());
   const bool exempt = neverRedone();
   stack_.pop_back();
   slotDepth_ = savedDepth;
@@ -542,7 +550,9 @@ Result<PropertyBag> CommandExecutor::subRun(Context &ctx,
     rt_.noteRead(ReadKind::SubEnd, detail::statusHash(rec.status()));
     return rec.status();
   }
+  auditor_->pause(ctx);
   const Status ran = execRecord(ctx, **rec);
+  auditor_->resume(ctx);
   rt_.noteRead(ReadKind::SubEnd, ran.ok() ? (*rec)->reads_.h : detail::statusHash(ran));
   CDCC_TRY(ran);
   PropertyBag outputs = (*rec)->outputs();
@@ -811,6 +821,7 @@ CommandExecutor::beginInteractive(Context &ctx, const CommandDef &def, PropertyB
     return rec.status();
   }
   CDCC_TRY(execRecord(ctx, **rec));
+  auditor_->keepListing();
   open_ = std::move(rec).value();
   interactiveSerial_++;
   openCtx_ = &ctx;
@@ -878,8 +889,11 @@ Status CommandExecutor::commit(Context &ctx)
     {
       SlotScope slot(slotDepth_);
       BagScope scope(ctx, *open_);
+      auditor_->beginCommit(ctx);
       f = open_->command().finishInteractive(ctx);
+      auditor_->end(ctx, *open_, f.ok() && !rt_.hasStickyError());
     }
+    auditor_->dropListing();
     f = collect(f);
     if (!f.ok()) {
       /* The edit is half finished: undo all of it, as for a failed live phase. */
@@ -926,6 +940,7 @@ Status CommandExecutor::cancel(Context &ctx)
   CDCC_TRY(bind.status());
   RecordPtr rec = std::move(open_);
   interactiveSerial_++;
+  auditor_->dropListing();
   {
     SlotScope slot(slotDepth_);
     rec->undo(ctx, RollForward::Off); /* a cancelled drag ends undone, never redone */

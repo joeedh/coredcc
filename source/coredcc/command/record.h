@@ -30,8 +30,21 @@ class UndoPreflight {
 public:
   /** An integer per key, 0 until set. EditCommand keys it by its journal. */
   int64_t &counter(const void *key);
+  /** How many commands of the pass act before the one asked now. At 0 the state a check
+   * sees is the state its undo or redo will find; after that, only what no command can
+   * change is (Command's checkUndo). */
+  int stepsBefore() const
+  {
+    return steps_;
+  }
+  /** The record's: a command was asked. */
+  void countStep()
+  {
+    steps_++;
+  }
 
 private:
+  int steps_ = 0;
   std::vector<std::pair<const void *, int64_t>> counters_;
 };
 
@@ -184,6 +197,22 @@ public:
   int subCount() const
   {
     return int(subs_.size());
+  }
+  /** It was started as another command's sub-command. */
+  bool isSub() const
+  {
+    return sub_;
+  }
+  /** Whether its exec made the block itself. While the exec runs, and until the executor
+   * has checked it. */
+  bool madeBlock(const BlockId &id) const
+  {
+    for (const detail::RecordLatch::Made &m : latch_.made) {
+      if (m.id == id) {
+        return true;
+      }
+    }
+    return false;
   }
   /** Sub-command `i`, in the order they ran. */
   const CommandRecord &sub(int i) const

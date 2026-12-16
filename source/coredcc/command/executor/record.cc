@@ -122,14 +122,12 @@ Status CommandRecord::checkUndoPass(Context &ctx)
   for (int i = int(subs_.size()) - 1; i >= 0; i--) {
     CDCC_TRY(subs_[i]->checkUndoPass(ctx));
   }
-  if (!cmd_.get().hasCheckUndo()) {
-    return Status();
-  }
   Status s;
-  {
+  if (cmd_.get().hasCheckUndo()) {
     BagScope scope(ctx, *this);
     s = withSticky(ctx, cmd_.get().checkUndo(ctx));
   }
+  ctx.preflight()->countStep();
   return s.ok() ? s : named(*this, s, "undone");
 }
 
@@ -192,14 +190,12 @@ Status CommandRecord::checkRedoPass(Context &ctx)
   } else if (Status sc = checkScene(ctx); !sc.ok()) {
     return named(*this, sc, "redone");
   }
-  if (!cmd.hasCheckRedo()) {
-    return Status();
-  }
   Status s;
-  {
+  if (cmd.hasCheckRedo()) {
     BagScope scope(ctx, *this);
     s = withSticky(ctx, cmd.checkRedo(ctx));
   }
+  ctx.preflight()->countStep();
   return s.ok() ? s : named(*this, s, "redone");
 }
 

@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/command/executor.h"
+#include "coredcc/lib/attachment.h"
 #include "coredcc/lib/block_io.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/payload_schema.h"
@@ -62,6 +63,36 @@ bool sameTypes(const Vector<TypeId> &a, const Vector<TypeId> &b)
   return true;
 }
 
+/* The record whose exec runs, else the open interactive command's; null for neither. */
+const CommandRecord *recordOf(const Context &ctx)
+{
+  const CommandExecutor *ex = ctx.executor();
+  const CommandRecord *rec = ex ? ex->innermost() : nullptr;
+  return rec ? rec : ex ? ex->openRecord() : nullptr;
+}
+
+/* Takes a pending sticky error out of the way: payloads aren't read or written while
+ * there is one. It is pending again after, ahead of any error set meanwhile. */
+class StickyAside {
+public:
+  explicit StickyAside(Runtime &rt) : rt_(rt), held_(rt.takeStickyError())
+  {
+  }
+  ~StickyAside()
+  {
+    if (!held_.ok()) {
+      gather(held_, rt_.takeStickyError());
+      rt_.setStickyError(std::move(held_));
+    }
+  }
+  StickyAside(const StickyAside &) = delete;
+  StickyAside &operator=(const StickyAside &) = delete;
+
+private:
+  Runtime &rt_;
+  Status held_;
+};
+
 } // namespace
 
 /* ---- lifetime ---- */
@@ -74,7 +105,7 @@ BlockSnapshot::~BlockSnapshot()
 BlockSnapshot::BlockSnapshot(BlockSnapshot &&b) noexcept
     : entries_(std::move(b.entries_)), store_(std::move(b.store_)), rt_(b.rt_),
       lib_(std::move(b.lib_)), root_(b.root_), ended_(b.ended_),
-      restoreAtDiscard_(std::exchange(b.restoreAtDiscard_, false))
+      restoreAtDiscard_(std::exchange(b.restoreAtDiscard_, false)), live_(b.live_)
 {
   b.entries_.clear();
 }
@@ -91,6 +122,7 @@ BlockSnapshot &BlockSnapshot::operator=(BlockSnapshot &&b) noexcept
     root_ = b.root_;
     ended_ = b.ended_;
     restoreAtDiscard_ = std::exchange(b.restoreAtDiscard_, false);
+    live_ = b.live_;
   }
   return *this;
 }
@@ -237,16 +269,34 @@ Status assignAll(Library &lib, BlockHandle h, const Parts &parts, int &done)
 
 /* ---- restoring ---- */
 
-Status BlockSnapshot::restore(Context &ctx, bool after, bool bestEffort)
+Status
+BlockSnapshot::restore(Context &ctx, bool after, bool bestEffort, const ThenFn *then)
 {
+  Runtime &rt = ctx.runtime();
+  /* Its sticky error is taken, so that blocks can be put back. */
+  const auto runThen = [&]() -> Status {
+    Status s = (*then)();
+    if (rt.hasStickyError()) {
+      gather(s, rt.takeStickyError());
+    }
+    return s;
+  };
+  if (entries_.size() == 0) {
+    return then ? runThen() : Status(); /* no Library was noted */
+  }
   Result<Library *> found = detail::libraryOf(ctx, lib_);
   if (!found.ok()) {
-    return found.status();
+    Status s = found.status();
+    if (then && bestEffort) {
+      gather(s, runThen());
+    }
+    return s;
   }
   Library &lib = **found;
+  const bool all = bestEffort && live_;
   Vector<int> order;
   for (int i = 0; i < int(entries_.size()); i++) {
-    if (!entries_[i].unchanged) {
+    if (all || !entries_[i].unchanged) {
       order.append(i);
     }
   }
@@ -265,6 +315,32 @@ Status BlockSnapshot::restore(Context &ctx, bool after, bool bestEffort)
   Vector<BlockHandle> restored;
   Status failure;
   bool partial = false;
+  const auto announce = [&] {
+    if (restored.size() > 0) {
+      lib.noteRefsChanged(
+          std::span<const BlockHandle>(restored.data(), size_t(restored.size())));
+    }
+    ChangeBus &bus = rt.ext<ChangeBus>();
+    for (const BlockId &id : touched) {
+      bus.notify(OwnerKey::ofBlock(id));
+    }
+  };
+  /* Gives the blocks restored so far the state they had before this call; `back` is what
+   * already went wrong doing so. */
+  const auto putBack = [&](Status back) {
+    int ignored = 0;
+    for (int d = int(done.size()) - 1; d >= 0; d--) {
+      gather(back, assignAll(lib, done[d].h, done[d].backup, ignored));
+    }
+    if (!back.ok()) {
+      partial = true;
+      failure = Status::error(
+          failure.code(),
+          (std::string(failure.message()) +
+           "; putting back what it had restored failed too: " + back.message())
+              .c_str());
+    }
+  };
   for (int i : order) {
     Entry &e = entries_[i];
     const Image &image = after ? e.after : e.before;
@@ -322,26 +398,18 @@ Status BlockSnapshot::restore(Context &ctx, bool after, bool bestEffort)
     if (assigned > 0) {
       gather(back, assignAll(lib, h, backup, ignored));
     }
-    for (int d = int(done.size()) - 1; d >= 0; d--) {
-      gather(back, assignAll(lib, done[d].h, done[d].backup, ignored));
-    }
-    if (!back.ok()) {
-      partial = true;
-      failure = Status::error(
-          failure.code(),
-          (std::string(failure.message()) +
-           "; putting back what it had restored failed too: " + back.message())
-              .c_str());
-    }
+    putBack(std::move(back));
     break;
   }
-  if (restored.size() > 0) {
-    lib.noteRefsChanged(
-        std::span<const BlockHandle>(restored.data(), size_t(restored.size())));
-  }
-  ChangeBus &bus = ctx.runtime().ext<ChangeBus>();
-  for (const BlockId &id : touched) {
-    bus.notify(OwnerKey::ofBlock(id));
+  announce();
+  if (then && (bestEffort || failure.ok())) {
+    if (Status s = runThen(); !s.ok()) {
+      gather(failure, s);
+      if (!bestEffort) {
+        putBack(Status());
+        announce();
+      }
+    }
   }
   if (partial) {
     ctx.setLeftPartial(true);
@@ -367,9 +435,7 @@ Status BlockSnapshot::willChange(Context &ctx, BlockHandle h)
     CDCC_TRY(sameLibrary(ctx));
   }
   CommandExecutor *ex = ctx.executor();
-  if (const CommandRecord *rec = ex ? ex->innermost() : nullptr;
-      rec && rec->subCount() > 0)
-  {
+  if (const CommandRecord *rec = recordOf(ctx); rec && rec->subCount() > 0) {
     return failed(StatusCode::FailedPrecondition,
                   "call willChange for every block before running sub-commands");
   }
@@ -404,12 +470,20 @@ Status BlockSnapshot::willChange(Context &ctx, BlockHandle h)
   e.block = HistoryBlock(*lib, h);
   CDCC_TRY(capture(*lib, h, e.before));
   entries_.append(std::move(e));
+  if (ex) {
+    ex->noteListed(ctx, h);
+  }
   return Status();
 }
 
 Status BlockSnapshot::end(Context &ctx)
 {
   ended_ = true;
+  const CommandRecord *rec = recordOf(ctx);
+  const bool subs = rec && rec->subCount() > 0;
+  if (rec && !rec->isSub() && rec->def().has(CommandFlags::Interactive)) {
+    live_ = true;
+  }
   if (entries_.size() == 0) {
     return Status();
   }
@@ -424,7 +498,10 @@ Status BlockSnapshot::end(Context &ctx)
                     "end: a block that willChange listed is gone");
     }
     CDCC_TRY(capture(**found, h, e.after));
-    e.unchanged = same(e.before, e.after);
+    /* With sub-commands it isn't that simple: from 1, a raw write of 2 and then a
+     * sub-command that sets 1 again leave equal images, but undoing the sub-command gives
+     * 2. */
+    e.unchanged = !subs && same(e.before, e.after);
     if (e.unchanged) {
       release(e.after);
     }
@@ -432,23 +509,43 @@ Status BlockSnapshot::end(Context &ctx)
   return Status();
 }
 
-void BlockSnapshot::undo(Context &ctx)
+void BlockSnapshot::undoWith(Context &ctx, const ThenFn *then)
 {
-  if (entries_.size() == 0) {
-    return;
-  }
-  Status s = restore(ctx, false, ctx.undoMode() == UndoMode::BestEffort);
+  const bool bestEffort = ctx.undoMode() == UndoMode::BestEffort;
+  live_ = live_ && bestEffort;
+  Status s = restore(ctx, false, bestEffort, then);
   if (!s.ok()) {
     ctx.runtime().setStickyError(std::move(s));
   }
 }
 
-Status BlockSnapshot::redo(Context &ctx)
+void BlockSnapshot::undo(Context &ctx)
+{
+  undoWith(ctx, nullptr);
+}
+
+void BlockSnapshot::undo(Context &ctx, ThenFn then)
+{
+  undoWith(ctx, &then);
+}
+
+Status BlockSnapshot::redoWith(Context &ctx, const ThenFn *then)
 {
   if (!ended_) {
     return failed(StatusCode::FailedPrecondition, "redo: end wasn't called");
   }
-  return entries_.size() == 0 ? Status() : restore(ctx, true, false);
+  live_ = false;
+  return restore(ctx, true, false, then);
+}
+
+Status BlockSnapshot::redo(Context &ctx)
+{
+  return redoWith(ctx, nullptr);
+}
+
+Status BlockSnapshot::redo(Context &ctx, ThenFn then)
+{
+  return redoWith(ctx, &then);
 }
 
 Status BlockSnapshot::rollback(Context &ctx)
@@ -457,7 +554,137 @@ Status BlockSnapshot::rollback(Context &ctx)
     return Status();
   }
   restoreAtDiscard_ = true;
+  const StickyAside aside(ctx.runtime());
   return restore(ctx, false, true);
+}
+
+Status BlockSnapshot::check(Context &ctx) const
+{
+  if (entries_.size() == 0) {
+    return Status();
+  }
+  if (!lib_.get()) {
+    return failed(StatusCode::HistoryLost, "the command's Library is gone");
+  }
+  Result<Library *> found = detail::libraryOf(ctx, lib_);
+  if (!found.ok()) {
+    return found.status(); /* a Context of another document: that can pass */
+  }
+  const Library &lib = **found;
+  const UndoPreflight *pass = ctx.preflight();
+  const bool first = !pass || pass->stepsBefore() == 0;
+  const BlockTypeRegistry &types = rt_->ext<BlockTypeRegistry>();
+  const AttachmentTypeRegistry &attachments = rt_->ext<AttachmentTypeRegistry>();
+  for (const Entry &e : entries_) {
+    if (e.unchanged) {
+      continue;
+    }
+    const BlockHandle h = e.block.get();
+    const Datablock *b = lib.get(h);
+    if (!b || b->state() == BlockState::Doomed) {
+      if (first) {
+        return failed(StatusCode::HistoryLost, "a block it changed is gone");
+      }
+      continue;
+    }
+    if (b->dataState() != BlockState::Live) {
+      if (first) {
+        return failed(StatusCode::FailedPrecondition,
+                      quoted(lib, h) + " is " + blockStateName(b->dataState()) +
+                          " and has no data to restore into");
+      }
+      continue; /* a Placeholder may not have the type either */
+    }
+    for (const Part &p : e.before.parts) {
+      int64_t version = -1; /* a type that can't restore any */
+      if (p.attachment.isNull()) {
+        const BlockTypeRegistry::Entry *t = types.find(b->type());
+        version = t && t->provider->hasAssign() ? int64_t(t->info.payloadVersion) : -1;
+      } else {
+        const AttachmentTypeRegistry::Entry *t = attachments.find(p.attachment);
+        version = t && t->provider->hasAssign() ? int64_t(t->info.payloadVersion) : -1;
+      }
+      if (version < int64_t(p.version)) {
+        return failed(StatusCode::HistoryLost,
+                      quoted(lib, h) +
+                          " can't be restored: its type, or an attachment's, is gone or "
+                          "older than the snapshot");
+      }
+    }
+  }
+  return Status();
+}
+
+Status BlockSnapshot::checkUndo(Context &ctx) const
+{
+  return check(ctx);
+}
+
+Status BlockSnapshot::checkRedo(Context &ctx) const
+{
+  return ended_ ? check(ctx)
+                : failed(StatusCode::FailedPrecondition, "redo: end wasn't called");
+}
+
+bool BlockSnapshot::foldFrom(BlockSnapshot &next)
+{
+  if (!ended_ || !next.ended_ || restoreAtDiscard_ || next.restoreAtDiscard_) {
+    return false;
+  }
+  if (next.entries_.size() == 0) {
+    return true;
+  }
+  if (entries_.size() == 0) {
+    *this = std::move(next);
+    live_ = false;
+    return true;
+  }
+  if (lib_.get() != next.lib_.get() || !lib_.get() || store_ != next.store_) {
+    return false;
+  }
+  /* Decided before anything moves. */
+  const auto typesOf = [](const Image &image) {
+    Vector<TypeId> out;
+    for (int p = 1; p < int(image.parts.size()); p++) {
+      out.append(image.parts[p].attachment);
+    }
+    return out;
+  };
+  litestl::util::Map<BlockId, int> mine;
+  for (int i = 0; i < int(entries_.size()); i++) {
+    mine.add(entries_[i].block.id(), i);
+  }
+  for (const Entry &n : next.entries_) {
+    const int *at = mine.lookup_ptr(n.block.id());
+    if (at && !sameTypes(typesOf(entries_[*at].before),
+                         typesOf(n.unchanged ? n.before : n.after)))
+    {
+      return false;
+    }
+  }
+  for (Entry &n : next.entries_) {
+    const int *at = mine.lookup_ptr(n.block.id());
+    if (!at) {
+      if (!n.unchanged) {
+        entries_.append(std::move(n));
+        n.before.parts.clear(); /* the keys moved */
+        n.after.parts.clear();
+      }
+      continue;
+    }
+    Entry &e = entries_[*at];
+    Image &last = n.unchanged ? n.before : n.after;
+    release(e.after);
+    e.after = std::move(last);
+    last.parts.clear();
+    last.pins.clear();
+    e.unchanged = same(e.before, e.after);
+    if (e.unchanged) {
+      release(e.after);
+    }
+  }
+  live_ = false;
+  return true;
 }
 
 uint64_t BlockSnapshot::byteSize() const
@@ -479,6 +706,7 @@ void BlockSnapshot::discard()
 {
   if (std::exchange(restoreAtDiscard_, false) && rt_ && lib_.get()) {
     Context ctx(rt_, lib_.get(), root_);
+    const StickyAside aside(*rt_);
     if (Status s = restore(ctx, false, true); !s.ok()) {
       rt_->setStickyError(std::move(s));
     }

@@ -223,6 +223,9 @@ public:
    * script can't undo a block it makes directly, so the executor fails a run of one that
    * does (docs/plans/2026-12-02-rerun-determinism.md §4.1). */
   CommandDef &script(bool on = true);
+  /** Marks a script command whose undo and redo are a BlockSnapshot's
+   * (bind/foreign_command.h). */
+  CommandDef &snapshotUndo(bool on);
   CommandDef &input(PropertyDef def);
   CommandDef &output(PropertyDef def);
 
@@ -257,6 +260,10 @@ public:
   bool isScript() const
   {
     return script_;
+  }
+  bool snapshotUndo() const
+  {
+    return snapshotUndo_;
   }
   TypeId implType() const
   {
@@ -302,6 +309,7 @@ private:
   litestl::util::string icon_;
   CommandFlags flags_ = CommandFlags::None;
   bool script_ = false;
+  bool snapshotUndo_ = false;
   TypeId implType_;
   litestl::util::Vector<PropertyDef, 1> inputs_;
   litestl::util::Vector<PropertyDef, 1> outputs_;

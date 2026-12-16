@@ -20,6 +20,9 @@
 namespace coredcc {
 
 class LastUsedStore;
+namespace detail {
+class SnapshotAuditor;
+}
 
 /**
  * Runs commands: canRun, exec with sub-command grouping, LastUsed values, and the hand
@@ -232,6 +235,11 @@ public:
   Command *interactiveCommand();
   /** Its def. */
   const CommandDef *interactiveDef() const;
+  /** Its record; null when none is open. */
+  const CommandRecord *openRecord() const
+  {
+    return open_.get();
+  }
   /** Moves whenever an interactive command begins, is committed or is cancelled, so a
    * tool can tell whether the one it began is still the open one. Never 0 for an open
    * command. */
@@ -272,6 +280,9 @@ public:
   {
     return running() ? stack_[int(stack_.size()) - 1] : nullptr;
   }
+
+  /** BlockSnapshot::willChange listed the block, for the audit (snapshot_audit.h). */
+  void noteListed(Context &ctx, BlockHandle h);
 
   /** How deep commands may nest through runSub: a command that runs itself (directly or
    * through others) fails with OutOfRange here instead of overflowing the stack. Debug
@@ -365,6 +376,7 @@ private:
   /** Levels an UndoGroup ended during an interactive command: they end when it does. */
   int pendingEnds_ = 0;
   litestl::util::function<void(const char *msg)> groupMisuseHook_;
+  std::unique_ptr<detail::SnapshotAuditor> auditor_;
 };
 
 /**

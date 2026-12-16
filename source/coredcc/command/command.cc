@@ -46,6 +46,12 @@ CommandDef &CommandDef::flags(CommandFlags f)
   return *this;
 }
 
+CommandDef &CommandDef::snapshotUndo(bool on)
+{
+  snapshotUndo_ = on;
+  return *this;
+}
+
 CommandDef &CommandDef::script(bool on)
 {
   script_ = on;

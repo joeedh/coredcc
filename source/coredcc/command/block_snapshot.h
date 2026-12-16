@@ -9,6 +9,7 @@
 #include "coredcc/command/history_block.h"
 #include "coredcc/command/snapshot_store.h"
 
+#include "litestl/util/function.h"
 #include "litestl/util/vector.h"
 
 #include <memory>
@@ -22,7 +23,11 @@ namespace coredcc {
  * - exec calls `willChange(ctx, h)` for each block it is about to change, before its
  * first sub-command, and `end(ctx)` last. When exec fails after a willChange, an `end`
  * that failed included, it calls `rollback` and returns the error.
- * - Forward the command's undo, redo, byteSize and discard to it.
+ * - Forward the command's undo, redo, checkUndo, checkRedo, byteSize and discard to it.
+ * - A command that folds forwards foldFrom to it too. An interactive one calls `end`
+ * again in finishInteractive, and may call it during the drag.
+ * - The command lists every existing block that it changes itself. Undo code of its own
+ * is for state outside blocks (`then`, below). SnapshotAudit checks this in tests.
  * - The executor may call the command's undo after an exec that returned ok but got its
  * outputs wrong (command.h). undo restores the before images, so that copes: also after
  * an `end` that wasn't reached, and also when exec called `rollback` before returning ok,
@@ -53,6 +58,10 @@ namespace coredcc {
  * Context::setLeftPartial, and the error names both;
  * - is best effort when the undo mode is BestEffort (a cancel, the executor's
  * destructor): each block on its own, and the errors gathered;
+ * - runs `then`, when undo or redo is given one, once the blocks are restored: the
+ * command's own undo code. Its failure (its Status, or a sticky error it leaves) puts the
+ * blocks back as a block's failure does. A best-effort undo runs it even when a block
+ * failed;
  * - notifies each block it restored on the ChangeBus, also after a failure, and reports
  * each to the Library (noteRefsChanged(block)): its references are enumerated again,
  * and the epoch moves.
@@ -71,23 +80,51 @@ public:
 
   /**
    * Takes the before image of a Live block. Again for a listed block, it does nothing.
-   * - FailedPrecondition after the running record's first sub-command ("call willChange
-   *   for every block before running sub-commands"), for a block that isn't Live, or in
-   *   another Library than the first;
+   * - FailedPrecondition after the first sub-command of the running record, or of the
+   *   open interactive one ("call willChange for every block before running
+   *   sub-commands"), for a block that isn't Live, or in another Library than the first;
    * - Unsupported for a type, or a persistent attachment's type, without `assign`;
    * - OutOfRange for a payload larger than an lz4 chunk can hold.
    */
   Status willChange(Context &ctx, BlockHandle h);
-  /** Takes each listed block's after image. A block whose two images are the same is left
-   * out of undo and redo (its before image stays, for a later `end`). */
+  /**
+   * Takes each listed block's after image. A block whose two images are the same is left
+   * out of undo and redo (its before image stays, for a later `end`), unless the record
+   * ran sub-commands: undoing those may change the block. Cancelling an interactive
+   * command restores such a block too, since it may have moved since the last `end`.
+   */
   Status end(Context &ctx);
+  using ThenFn = litestl::util::function_ref<Status()>;
   /** Restores the before images. An error becomes the sticky error. */
   void undo(Context &ctx);
+  void undo(Context &ctx, ThenFn then);
   /** Restores the after images. FailedPrecondition before `end`. */
   Status redo(Context &ctx);
+  Status redo(Context &ctx, ThenFn then);
   /** Restores the before images best effort, now and once more at the discard, when the
-   * sub-commands that ran have been undone. */
+   * sub-commands that ran have been undone. A pending sticky error stays pending. */
   Status rollback(Context &ctx);
+  /**
+   * The preflight, for the command's checkUndo and checkRedo. Over the blocks that undo
+   * or redo would restore:
+   * - HistoryLost when the Library is gone, a type has no `assign` any more or an older
+   *   version than its image, or a block is gone;
+   * - FailedPrecondition for a Context of another Library, a block without data
+   * (Detached, a Placeholder), and checkRedo before `end`.
+   *
+   * What an earlier step of the same undo or redo can change (a block that is gone or has
+   * no data) counts only when this command acts first (UndoPreflight::stepsBefore). The
+   * restore itself finds out otherwise, and for a set of attachments that differs.
+   */
+  Status checkUndo(Context &ctx) const;
+  Status checkRedo(Context &ctx) const;
+  /**
+   * Folds a later command's snapshot into this one: each block keeps the first before
+   * image and takes the last after image. False, with neither changed, when one of them
+   * had no `end` or was rolled back, when their Libraries or stores differ, or when the
+   * attachments of a block they share do.
+   */
+  bool foldFrom(BlockSnapshot &next);
   /** What the images take, chunks counted at their full size. */
   uint64_t byteSize() const;
   /** Lets go of the images and the blocks. */
@@ -133,8 +170,11 @@ private:
   void release(Image &image);
   bool same(const Image &a, const Image &b) const;
   Status load(const Image &image, Parts &out) const;
-  /** Restores every entry that undo or redo restores. */
-  Status restore(Context &ctx, bool after, bool bestEffort);
+  /** Restores every entry that undo or redo restores, then runs `then`, if any. */
+  Status restore(Context &ctx, bool after, bool bestEffort, const ThenFn *then = nullptr);
+  void undoWith(Context &ctx, const ThenFn *then);
+  Status redoWith(Context &ctx, const ThenFn *then);
+  Status check(Context &ctx) const;
   Status sameLibrary(Context &ctx) const;
   void releaseAll();
 
@@ -145,6 +185,9 @@ private:
   PointerRef root_;
   bool ended_ = false;
   bool restoreAtDiscard_ = false;
+  /** `end` ran in an interactive command that isn't done: a best-effort undo restores the
+   * blocks found unchanged too. Until a redo, an exact undo or a fold. */
+  bool live_ = false;
 };
 
 } // namespace coredcc

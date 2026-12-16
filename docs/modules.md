@@ -85,7 +85,8 @@ A module uses those above it, and no others.
 - `set_property.h`: setting a path, undoably. `last_used.h`: the inputs of the last run.
 - `undo_strategies.h`: what a command may use to undo, such as `SnapshotProvider`.
 - `block_snapshot.h`: `BlockSnapshot`, the undo of changes to existing blocks by their bytes. `snapshot_store.h`:
-  the content-addressed chunks it keeps them in.
+  the content-addressed chunks it keeps them in. `snapshot_audit.h`: a check for tests that a command lists every
+  block it changes.
 
 ### `layout/`
 - `xml.h` reads layouts, `builder.h` makes them in C++, and `validate.h` checks them against a Context's struct.

@@ -2,6 +2,7 @@
 
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/kit.h"
+#include "coredcc/command/snapshot_audit.h"
 #include "coredcc/lib/provider.h"
 #include "coredcc/lib/read_fields.h"
 #include "coredcc/scene/active_attributes.h"
@@ -653,6 +654,10 @@ Status registerObjectType(Runtime &rt)
   CDCC_TRY(api.add(std::move(dataStruct)).status());
   CDCC_TRY(api.add(sceneObjectStruct()).status());
   CDCC_TRY(api.add(objectStruct()).status());
+  rt.ext<SnapshotAudit>().addSkip([type = TypeId::of(kObjectType)](const Datablock &b) {
+    const Object *o = b.type() == type ? static_cast<const Object *>(b.clientData()) : nullptr;
+    return o && o->waiting();
+  });
   return addObjectBlock(rt);
 }
 
