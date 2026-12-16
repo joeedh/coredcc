@@ -403,11 +403,12 @@ What S1 did that the plan didn't say, or said otherwise:
 | The Library is gone | HistoryLost |
 | The Context is of another Library | refusal (that can pass) |
 | `checkRedo` before `end` | refusal |
-| The block's data isn't there (Detached or a Placeholder, also InHistory from those) | refusal: only the host changes that, not an undo step |
+| The snapshot lists nothing | ok |
+| The block's data isn't there (Detached or a Placeholder, also InHistory from those), with no step before this one | refusal |
 | The block's type or an attachment's type has no `assign`, or a version older than the image's | HistoryLost |
 | The block is gone, with no step before this one | HistoryLost |
-| The attachment set differs, with no step before this one | HistoryLost |
-| The block is gone, or the attachment set differs, after other steps | ok: the restore itself finds out, all or nothing |
+| Either of those two after other steps | ok: the restore itself finds out, all or nothing |
+| The attachment set differs | ok, the same. This replaces §4.6's HistoryLost: another history on the Library, or the host, may put the attachment back |
 
 - A command that forwards `checkUndo` gets the history's second chance: a failed undo is rolled forward and may be tried
   once more before it becomes a barrier (`LinearHistory::afterFailedUndo`).
@@ -430,7 +431,14 @@ What S1 did that the plan didn't say, or said otherwise:
 - Only interactive commands get it. Restoring an unchanged block elsewhere could overwrite a change that a failed
   parent command has already taken back.
 - **`end` is called again in `finishInteractive`.** `willChange` may be called during the drag if `exec` ran no
-  sub-command.
+  sub-command. It checks the open record for that (`CommandExecutor::openRecord`), since no exec runs then.
+- **`end` marks a block unchanged only when the record has no sub-commands,** interactive or not. With them, equal
+  images don't mean there is nothing to undo: after `write(x, 2)` and then `set(x, 1)` from 1, the sub-command's undo
+  puts 2 back. **S1 has this bug.**
+
+### 11.4b Sticky errors (S1 has these too)
+- `writePayload` and `assignPayload` refuse while a sticky error is pending. So `rollback` and `discard` set a pending
+  one aside for their restore and put it back after, with their own error added.
 
 ### 11.5 S2: the audit
 - **`SnapshotAudit`, a Runtime extension in `command/`,** holds the setting, so `base/` learns nothing of snapshots:
@@ -438,17 +446,23 @@ What S1 did that the plan didn't say, or said otherwise:
 - **What it does:** at the start of every exec it hashes each block's payloads (data and persistent attachments) and
   ref tables. It compares and starts again around each sub-command, and compares at the end of an exec that returned ok.
   It does the same around `finishInteractive`.
-- **What it reports:** for a command that called `willChange`, the blocks that changed and weren't listed, weren't there
-  at the start of the exec, or were made by a sub-command and then changed by the parent. Blocks the exec made itself
-  are fine (the record's latch knows them).
+- **What it reports,** for a command that called `willChange` or that declares `snapshotUndo` (11.8):
+  - blocks that changed and weren't listed, those a sub-command made included. Blocks the exec made itself are fine (the
+    record's latch knows them);
+  - blocks that had changed already when `willChange` listed them.
+- **The rule it holds commands to:** a command with a `BlockSnapshot` lists every existing block it changes itself. Its
+  own undo code is for state outside blocks.
+- **What it misses:** blocks the command deletes directly, and record-level changes (a name, the attachment set).
 - **How it reports:** `Runtime::warn`, naming the command and the blocks, and a count (`findings()`) for tests. The run
   isn't failed: rolling it back can't undo the change either.
 - **Skipped:** blocks that a registered predicate names. `scene/` registers one for objects that wait for their
-  transform type: reading one resolves it, which changes its payload. Also blocks that don't serialize.
+  transform type: reading one resolves it, which changes its payload. Also blocks that don't serialize. A block skipped
+  at the start of an exec isn't judged in that exec.
 
 ### 11.6 S3: chunks
 - **`SnapshotStore::putChunks(raw, keys)`** splits at content-defined boundaries with a gear hash: at least 2 KB, about
   8 KB on average, at most 32 KB. `readChunks(keys, out)` joins them. A payload below 2 KB is one chunk, as now.
+- `putChunks` that fails part-way releases what it stored.
 - A `Part` holds a list of keys. Equal bytes split the same way, so `same` compares the lists.
 - The size limit of a payload (§5.2) stays.
 
@@ -459,7 +473,10 @@ What S1 did that the plan didn't say, or said otherwise:
 - **`LinearHistory::memoryUsed()`** is the records' cached sizes plus the store's total, and `enforceBudget` compares that.
 - **`enforceBudget` drops one record at a time,** reads the total again, and shifts the list once at the end. Until
   then the dropped places are null and `floor_` is past them, so `state()`, `canUndo()` and `head()` still answer from a
-  `discard` slot.
+  `discard` slot. `serial_` moves with each drop. With one record or none it returns at once: the store can be over the
+  budget while the history is empty (an open group).
+- **`rerunHead` holds the budget** (`UndoHistory::holdBudget`) until it has discarded the old run. Both runs' chunks are in
+  the store until then, which could evict steps that fit.
 - Snapshot chunks of an open group or an open interactive command count against the budget from the start;
   `beginGroup`'s doc comment says a group doesn't, so it gets the exception.
 
@@ -474,20 +491,23 @@ What S1 did that the plan didn't say, or said otherwise:
   foreign one and a `BlockSnapshot`:
   - **exec:** the script's, then `end`. If the script's fails, or leaves a sticky error, `rollback`;
   - **undo and redo:** the images are restored first, then the script's method runs, if it has one. If that fails, the
-    images are put back, as when a block's restore fails;
+    images are put back, as when a block's restore fails. A cancel (BestEffort) runs the method even if a block failed.
+    With nothing listed, only the method runs;
   - **checkUndo and checkRedo:** the snapshot's, then the script's;
   - **finishInteractive:** the script's, then `end`;
   - **byteSize and discard:** both;
-  - **writeInteractive** only if the class has it: without the slot, a write goes to the path directly.
+  - **writeInteractive** only if the class has it: without the slot, a write goes to the path directly. Slots are per
+    implementation type, so there are two wrapper types, registered once each.
 - **`BlockSnapshot::undo` and `redo` take an optional `then`,** which runs inside the all-or-nothing scope, for the
-  point above.
+  point above. It returns a Status with any sticky error already taken. The restored blocks' references and notices are
+  reported before it runs, and again after a put-back.
 - **`path`** names a block or anything inside one; the block that owns it is listed. A path whose owner isn't a block
   throws.
 - `cdcc.write` inside the same `exec` then edits the block, and `cdcc.set` still runs as a sub-command, so every
   `willChange` comes before the first `cdcc.set`.
 
 ### 11.9 Tests this adds to §6
-- **S2:** the group of 11.1 (edit, then detach) undoes and redoes; HistoryLost for the same difference with the command
+- **S2:** the group of 11.1 (edit, then detach) undoes and redoes; HistoryLost for a destroyed block with the command
   alone; a cancel after an unchanged `end` and a later move; a fold where `next` found a block unchanged; a fold refused for
   each condition of 11.3, with `next` whole; the audit's window around a sub-command and `finishInteractive`.
 - **S3:** an insertion in the middle of a large block stores few new chunks; a `discard` slot that reads `state()` during
@@ -496,5 +516,29 @@ What S1 did that the plan didn't say, or said otherwise:
   script's `undo`; an interactive one, committed and cancelled; `willChange` refused outside `exec`, after a `cdcc.set`, in
   an undeclared command, and for a path that isn't in a block.
 
-### 11.10 Pressure test of v4
-(Running.)
+- **From the pressure test:** a raw write, then a `set` back to the first value, undone; a `willChange` during a drag
+  after a sub-command; a rollback with a sticky error pending; a budget set on an empty history with an open group; a
+  `rerunHead` at the budget; a redo of a group whose first step fills a missing block; a command that lists nothing.
+
+### 11.10 Pressure test of v4 (2026-12-16; fresh-context agent; read the code, no experiments)
+The author checked the findings against the code. All were accepted, and §11.2 to 11.9 include the answers.
+
+**Claims that broke, and the answers:**
+1. **A block whose images are equal needs no restore (blocking, silent; also in S1).** False with sub-commands. → 11.4.
+2. **The images can be put back after a script's `undo` throws.** The sticky error made every restore refuse. → `then`
+   takes it first; 11.4b.
+3. **`willChange` after a sub-command is always refused.** Not during a drag. → `openRecord`, 11.4.
+4. **`used_ > budget_` means the history has a record.** Not with the store's total. → 11.7.
+5. **The budget sees one run at a time.** `rerunHead` has two. → `holdBudget`, 11.7.
+6. **Only the host makes a block a Placeholder.** Undoing an append that filled a missing block does too. → 11.2.
+7. **A snapshot always lists something.** It may not: its checks would have answered HistoryLost. → 11.2, 11.8.
+8. **The audit's "wasn't there at the start" rule.** Wrong for a block it skipped. → 11.5.
+9. **A listed block is covered.** Not if it was changed before `willChange`. → 11.5.
+
+**Also decided from its list of gaps:** the attachment set is no longer a preflight answer; `then` under BestEffort; when
+references are reported; the two wrapper types; `putChunks` cleaning up.
+
+**Claims that held:** all checks run before any undo; `stepsBefore` fixes the group of 11.1 in both directions; `live_`
+fixes the cancel, also when `finishInteractive` or the output check fails; keys aren't freed early or twice in a fold;
+`state()`, `canUndo()` and `head()` with null places below `floor_`; the wrapper keeps the count of live script instances
+right.
