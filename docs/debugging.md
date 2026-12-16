@@ -578,13 +578,16 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   the one whose renderer had crashed. The next gate run and a run of the test alone had none.
   - The old 5 s kill hid it: only this test and "a renderer crash is detected" look at the exit.
   - It was seen before the tests moved to a shared library, so that is not the cause.
-  - Not known: the cause, and whether another NW.js test run on the machine at the same time brings it on.
+  - The machine was out of memory during that gate run: another session's compiler died with "out of
+    memory" at the same minute, and 3.8 GB of 31.5 GB were free two minutes later. No other NW.js test ran
+    then. So low memory may bring it on, and 30 s without an exit may be a starved machine and not a deadlock.
+  - Not known: the cause. The earlier two sightings have no record of the machine's memory.
 - **Fix:** none yet. `close()` kills after 15 s (`QUIT_MS`), and first writes `quit-timeout.txt` into the test's
   artifacts, which it keeps: the processes of that NW.js that were still alive, with their command lines. It
   prints "NW.js did not exit within 15 s of quit". It doesn't fail the test for it.
 - **How to spot it next time:** that line in the test's output, or exit code `null`. Read `quit-timeout.txt`
   first: whether a renderer (`--type=renderer`, where the addon is loaded) or only the browser process was
-  left says where to look.
+  left says where to look. Note how much memory the machine had free, too.
 
 ### Windows: PowerShell: `[IO.File]` writes into the wrong checkout
 - **Symptom:** a file written with `[IO.File]::WriteAllText('docs/x.md', ...)` from a worktree changed the main
