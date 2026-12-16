@@ -431,7 +431,8 @@ if (!flat.current(def)) {
   geometry. coredcc asks them when it evaluates or picks, and keeps nothing that it can't ask again.
 - A block type that implements `RenderGeometry` can be drawn by a renderer ([render-geometry.md](render-geometry.md)).
   Its struct gets the member `activeAttributes` from `coredcc.ObjectData`, so it must not have one of its
-  own: nothing checks this yet, and a member of that name would hide coredcc's.
+  own: nothing checks this yet, and a member of that name would hide coredcc's. `custom` and `attachments`
+  are reserved too ("Attachments on the datapath").
 - **Graphs and `evaluateScene` don't ask again** unless they hear of a change. What a block answers to `queryBlock` (whether it
   implements an interface, and everything the interface's slots return) may change only with one of:
   - a notification of the block: what `setValue` and the commands do, `writeTransform`, `writeParent`, and
@@ -742,6 +743,33 @@ A Pointer member whose target struct is known only per instance sets `PointerAcc
   types read as `unknown`. A command input can't be derived from it (`fromContext`, `bind/input_spec.cc`).
 - **Give it `cell`** when the pointer is a cell, so that `core.property.set` undoes it through the cell and
   puts back a link to a block deleted since.
+
+## Attachments on the datapath
+A block's attachments are reached by path through its `attachments` collection:
+`objects["Cube"].attachments["render.MaterialSlot"].material`. The API is `api/attachments.h`; the design is
+[the attachments plan](plans/2026-12-16-attachments-on-the-datapath.md).
+- **Where it is:** on `coredcc.SceneObject` (so on `coredcc.Object` and a script's object types), `coredcc.Scene`
+  and `coredcc.ObjectData`, beside `custom`. The name `attachments` (`kAttachmentsMember`) is reserved on them
+  and on every struct that inherits one of them: the registry refuses an override of another kind or with
+  another item struct.
+- **A host's own roots** that inherit none of the three call `addAttachments(st)` themselves, as they call
+  `addCustomProperties`.
+- **What is listed:** the attachments whose type has a data struct (`AttachmentTypeInfo::dataStruct`), keyed by
+  the type's name. coredcc's own two (`coredcc.ActiveAttributes`, `coredcc.CustomProperties`) have none, and keep
+  their one address (`activeAttributes`, `custom`). An attachment the block holds unread isn't listed.
+- **A miss is NotFound,** with the reason: a type without a data struct, an attachment that isn't loaded, or
+  no such item.
+- **An attachment's members are members of its block:** a write posts the block, `setPointer` checks a
+  pointer's target type and reports the block's references, and watchers re-read when an attachment comes or
+  goes.
+- **Undo:** `setValueUndo` of a path through `attachments` is a `core.property.set` with
+  `SetPropertyFlags::MemberMayBeMissing`, so a group that attaches and writes, or writes and detaches, undoes
+  and redoes whole. The block type's `setUndo` isn't asked: an attachment isn't the block type's data.
+  - A member's own `undoHandler` still wins; give `runSetProperty` the flag from it.
+  - A host root with a collection of its own named `attachments` keeps its `setUndo`: only the collection
+    `addAttachments` makes is recognised.
+  - A pointer with an `address` callback inside an attachment's struct restarts the canonical path. A write
+    below it goes to the block type's handler unless the address spells `[attachments, "<type>", ...]`.
 
 ## What a write to a member posts
 A datapath write (`setValue`, and `core.property.set` with its undo and redo) tells change listeners which

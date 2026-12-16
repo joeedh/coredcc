@@ -12,6 +12,8 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 - **The `custom` collection** is on `coredcc.SceneObject` (so on `coredcc.Object` and a script's object types),
   `coredcc.Scene` and `coredcc.ObjectData`. A host calls `addCustomProperties(ApiStruct &)` for its own block
   structs. A block whose struct has no `custom` can't have custom properties: the calls and commands refuse it.
+- **`custom` is their one address.** The attachment type `coredcc.CustomProperties` has no data struct, so the
+  block's `attachments` collection doesn't list it, and `attachments["coredcc.CustomProperties"]` is NotFound.
 - **An item per property, keyed by name.** Its struct is one per kind, all derived from
   `coredcc.CustomProperty`:
   - read-only `name`, `kind`, `uiName` and `description`;

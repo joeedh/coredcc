@@ -117,7 +117,8 @@ enum class DuplicatePolicy : uint8_t { Copy, Drop };
 struct AttachmentTypeInfo {
   /** The full type name; its TypeId is the registry key. */
   litestl::util::string name;
-  /** The bound struct of the data, for the datapath layer. */
+  /** The bound struct of the data. Optional: with it the block's `attachments` collection
+   * lists the attachment, where the block's struct has one (api/attachments.h). */
   StructId dataStruct;
   /** The payload version `serialize` writes. */
   uint32_t payloadVersion = 1;

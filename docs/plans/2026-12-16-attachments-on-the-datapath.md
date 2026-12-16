@@ -2,7 +2,8 @@
 
 Status: plan, pressure-tested once and revised (2026-12-16; "Pressure test" below says what broke and what
 changed). The owner took all six recommendations of "Open questions" on 2026-12-16, so every "open
-question" the text names is decided as recommended. Not built yet. It covers two rows of "Tracked, without a plan yet" in
+question" the text names is decided as recommended. Stage A1 is built (2026-12-16, "A1 results" at the end);
+A2, A3, U1 and U2 are not. It covers two rows of "Tracked, without a plan yet" in
 [the task list](../implementation-tasklist.md): `attachments` on the datapath of `coredcc.Object`, `coredcc.Scene`
 and `coredcc.ObjectData`, and unit families for light. forgedcc asked for both on 2026-12-03 in its C3 plan
 (`C:\dev\forgedcc\docs\plans\2026-12-03-c3-neutral-blocks.md`, §9, lines 524-532). Neither blocks C3. Both are
@@ -689,3 +690,65 @@ arithmetic of the foot-candle constant. The author of this revision checked the 
 - A new script suite has to be added to `tests/wasm/run.mjs` by hand (A3).
 - A1's gate includes `wasm-st-debug`, since it changes every catalog.
 - The U1 tests name the files that pin today's family lists.
+
+## A1 results
+
+Built 2026-12-16 on the branch `attachments-datapath`.
+
+### What was built
+- `addAttachments` is called for `coredcc.SceneObject`, `coredcc.Scene` and `coredcc.ObjectData`, beside
+  `addCustomProperties`. `api/attachments.h` has `kAttachmentsMember` and `kAttachmentStruct`
+  (`"coredcc.Attachment"`), and documents the three structs, the reserved name, the misses, the undo routing,
+  and the `address` limit.
+- `find` replaces `lookup`. A registered type without a data struct and an attachment held unread are NotFound
+  with §2's messages; anything else (a Handle key too) is an ok null, which the resolver reports as "no such
+  item in 'attachments'".
+- `coredcc.ActiveAttributes` has no `dataStruct` any more; its struct stays registered and reached through
+  `activeAttributes`.
+- `setValueUndo` (`command/set_property.cc`, `throughAttachments`) checks, after the member's NoUndo flag and
+  `undoHandler` and before the block type's `setUndo`, for a canonical owner that is a block, a key of at least
+  three segments starting with the member `attachments`, and that member of the block type's `dataStruct` (or
+  a parent) being a collection whose item struct is `coredcc.Attachment`. Such a write runs `runSetProperty`
+  with `MemberMayBeMissing`.
+- Documents: `api/attachments.h`, `command/set_property.h` (the steps of `setValueUndo`, the flag),
+  `lib/registry.h` (`setUndo`), `lib/attachment.h` (`dataStruct`), `docs/embedding.md` (new section
+  "Attachments on the datapath"), `docs/custom-properties.md`, `docs/render-geometry.md`, `docs/modules.md`.
+
+### What differed from the plan
+- **The undo failure after a detach outside the history didn't name the key.** A StableRef is resolved by its
+  own walk (`api/resolve.cc`), which said "resolve: no item with that key in 'attachments'" for an ok null.
+  It now says `resolve: no item "test.Note" in 'attachments'` (or `#<handle>`), for every collection. The
+  message is built in a non-inlined helper (`noItem`), so the walk's frame doesn't grow. No test pinned the old
+  text.
+- **The test type's pointer cell is `OptStrong`, not `Strong`.** With a Strong cell, `core.block.delete` of the
+  target deleted the object that holds the attachment too (the delete cascade), which isn't what the test is
+  about. An Optional pointer is OptStrong anyway. Recorded in `debugging.md`.
+- Otherwise the code matched the plan's line numbers at `b474750`.
+
+### What the tests showed
+- `tests/scene/test_scene_attachments.cc`, 13 cases, on the real scene types through `CommandDoc`: the three
+  groups (attach and write; write and detach, with older steps still undoable; detach an unread attachment,
+  attach a new one and write it), each undone and redone twice with a clean history; an object, the scene, a
+  `test.Shape` data block (inherits `coredcc.ObjectData`) and a `test.Host` object (inherits
+  `coredcc.SceneObject`, as a script's object type does); canonical form, `formatRef`/`parseRef`; one post of
+  `(block, x)` with `kOtherAspect` per write, undo and redo; a watcher through a write, a detach and its undo;
+  the pointer member (TypeMismatch for a scene and a data block, relations audit, undo to a deleted target);
+  a block type's `setUndo` skipped for `attachments` and asked for its own member; a host root's own
+  `attachments` collection still going to its `setUndo`; coredcc's two attachments not listed; the misses and
+  their messages.
+- **A detach outside the history:** the write's undo returns NotFound, `resolve: no item "test.Note" in
+  'attachments'; undo of 'core.property.set' failed and was redone; undo can try again`. No sticky error; the
+  history keeps the step (same size, can undo, nothing to redo). Attached again by hand, the same undo works.
+- **Shown failing without the change** (each by a temporary edit, then reverted):
+  - `MemberMayBeMissing` replaced by `None`: all three group tests fail (the redo or undo is lost: "nothing to
+    undo" / "nothing to redo", and a history notice).
+  - The routing switched off: the `setUndo` test fails ("test.Taken's setUndo" takes the write).
+  - The item-struct test dropped from the routing: the host-root test fails (its `setUndo` isn't asked).
+  - Not shown: the "not listed" assertions with `dataStruct` kept for active attributes.
+- `tests/command/test_command_attachments.cc` passes unchanged.
+
+### Gates
+- `node tools/gate.mjs pre-commit`: passed, 279 tests (a first run failed only because `spike_napi` was skipped:
+  the worktree had no `npm ci` in `tests/wasm`).
+- `node tools/gate.mjs ci --only native-clang-debug`: passed, 281 tests.
+- `node tools/gate.mjs ci --only wasm-st-debug`: passed, 274 tests.

@@ -16,6 +16,16 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ## Entries
 
+### Tests: `core.block.delete` of one object deletes another that only points to it
+- **Symptom:** after `core.block.delete` of T, `scene.objects["O"]` is "no such item in 'objects'": O is
+  InHistory too, though only an attachment of O pointed to T.
+- **Cause:** the test's RefCell was `RefKind::Strong`. Strong means "meant to be non-null", and the delete's
+  cascade (on by default) deletes every block whose Strong ref would break, an attachment's cell included.
+- **Fix:** an Optional pointer's cell is `RefKind::OptStrong` (`test_scene_attachments.cc`, the attachments
+  plan's A1).
+- **How to spot it next time:** check the deleted target's users (`lib->usersOf`) and the kinds of their cells;
+  `cascade=false` makes the delete refuse and name them.
+
 ### Graphs: A graph payload made by hand fails to read: "a count of more items than the data holds"
 - **Symptom:** a test that writes a `coredcc.GraphDef` payload byte by byte, and tags it with
   `kGraphDefPayload`, fails to read it with that message, or with "a kind that isn't a name", near the start.

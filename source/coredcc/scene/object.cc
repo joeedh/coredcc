@@ -1,5 +1,6 @@
 #include "coredcc/scene/object.h"
 
+#include "coredcc/api/attachments.h"
 #include "coredcc/api/change_bus.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/command/snapshot_audit.h"
@@ -651,6 +652,7 @@ Status registerObjectType(Runtime &rt)
   dataStruct.uiName("Object Data");
   addActiveAttributesMember(dataStruct);
   addCustomProperties(dataStruct);
+  addAttachments(dataStruct);
   CDCC_TRY(api.add(std::move(dataStruct)).status());
   CDCC_TRY(api.add(sceneObjectStruct()).status());
   CDCC_TRY(api.add(objectStruct()).status());

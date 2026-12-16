@@ -524,7 +524,8 @@ Status detail::registerActiveAttributes(Runtime &rt)
   }
   AttachmentTypeInfo info;
   info.name = kActiveAttributesType;
-  info.dataStruct = StructId::of(kActiveAttributesType);
+  /* No dataStruct: `attachments` doesn't list it, so the names keep one address, the
+   * data block's `activeAttributes` (the attachments plan, §3). */
   info.payloadVersion = 1;
   info.onDuplicate = DuplicatePolicy::Copy;
   return types.add(std::move(info), std::move(provider).value()).status();

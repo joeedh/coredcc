@@ -1,4 +1,5 @@
 /* Objects by path. */
+#include "coredcc/api/attachments.h"
 #include "coredcc/api/context.h"
 #include "coredcc/scene/channel_io.h"
 #include "coredcc/scene/custom_properties.h"
@@ -200,6 +201,7 @@ ApiStruct sceneObjectStruct()
              "Names of locked channels; one component is like location.0."),
          std::move(locks));
   addCustomProperties(st);
+  addAttachments(st);
   return st;
 }
 

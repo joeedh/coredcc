@@ -237,6 +237,9 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   none of their own: `tangent:<set>` belongs to `uv:<set>`, so the active tangents are the active UV set's.
 - **By path:** `<data block>.activeAttributes.uvSet`, for example
   `scene.activeObject.data.activeAttributes.uvSet`. It always resolves, and reads empty for none.
+  - It is the names' one address. The attachment type has no data struct, so the data block's
+    `attachments` doesn't list it, and `attachments["coredcc.ActiveAttributes"]` is NotFound
+    ([the attachments plan](plans/2026-12-16-attachments-on-the-datapath.md), §3).
   - Every struct that derives from `coredcc.ObjectData` has the member. The name `activeAttributes` is
     reserved: a data type's own struct must not have a member called that. Nothing checks this yet, and such
     a member would hide coredcc's.

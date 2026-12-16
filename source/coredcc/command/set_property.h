@@ -25,9 +25,11 @@ struct Command;
  * first:
  * 1. the member: with the NoUndo flag it is set directly, without a command; with an
  *    `ApiMember::undoHandler`, the handler makes the write;
- * 2. the block type of the path's canonical owner, if it has a `BlockTypeInfo::setUndo`
+ * 2. a path through a block's `attachments` (api/attachments.h): a `core.property.set`
+ *    command with SetPropertyFlags::MemberMayBeMissing, never the block type's handler;
+ * 3. the block type of the path's canonical owner, if it has a `BlockTypeInfo::setUndo`
  *    (any member under such a block, through nested structs);
- * 3. otherwise a `core.property.set` command:
+ * 4. otherwise a `core.property.set` command:
  *    - it keeps the canonical path and the whole member's old and new values, so undo
  *      writes to the same member whatever `active` is by then;
  *    - calls with the same non-zero `gestureId`, from beginGesture, on the same
@@ -53,14 +55,16 @@ enum class SetPropertyFlags : uint8_t {
    * found on a live block passes, where it would otherwise answer HistoryLost. The step
    * then fails when it acts, if the member still isn't there. For a member that an
    * earlier step of the same undo or redo may bring back: a custom property that a group
-   * also adds, renames or removes (a record checks every step before any acts).
+   * also adds, renames or removes, or an attachment that a group also attaches or
+   * detaches (setValueUndo passes it for every path through `attachments`). A record
+   * checks every step before any acts.
    */
   MemberMayBeMissing = 1 << 0,
 };
 CDCC_FLAG_OPERATORS(SetPropertyFlags)
 
 /**
- * Sets `path` with a `core.property.set` command, as step 3 of setValueUndo does,
+ * Sets `path` with a `core.property.set` command, as step 4 of setValueUndo does,
  * without asking the member or the block type for a handler: for a member's undo
  * handler that wants the generic step. Errors as setValueUndo's.
  */

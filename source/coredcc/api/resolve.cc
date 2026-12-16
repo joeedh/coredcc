@@ -527,6 +527,17 @@ PointerRef blockPointer(Context &ctx, const OwnerKey &owner)
   return PointerRef{data, e->info.dataStruct, owner};
 }
 
+/* NotFound for a key of a StableRef that names no item: `"name"` or `#handle`. Not
+ * inlined, so that its strings aren't in the walk's frame. */
+CDCC_RESOLVE_NOINLINE Status noItem(const KeySegment &k, const char *collection)
+{
+  const std::string key = k.kind == KeySegment::Kind::Handle
+                              ? "#" + std::to_string(k.handle)
+                              : "\"" + std::string(k.text.c_str()) + "\"";
+  return err(StatusCode::NotFound,
+             "resolve: no item " + key + " in '" + collection + "'");
+}
+
 } // namespace detail::resolver
 
 using namespace detail::resolver;
@@ -650,8 +661,7 @@ Result<ResolvedPath> resolve(Context &ctx, const StableRef &ref)
     }
     PointerRef item = *found;
     if (item.isNull()) {
-      return err(StatusCode::NotFound,
-                 std::string("resolve: no item with that key in '") + m->name() + "'");
+      return noItem(k, m->name());
     }
     CDCC_TRY(w.enter(item, *m, &k));
     if (!w.cur.type) {

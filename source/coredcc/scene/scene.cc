@@ -1,5 +1,6 @@
 #include "coredcc/scene/scene.h"
 
+#include "coredcc/api/attachments.h"
 #include "coredcc/api/format.h"
 #include "coredcc/api/ref_text.h"
 #include "coredcc/base/kit.h"
@@ -762,6 +763,7 @@ ApiStruct sceneStruct()
 
   addUnitSettings(st, [](const PointerRef &p) { return &self(p).units; });
   addCustomProperties(st);
+  addAttachments(st);
   return st;
 }
 

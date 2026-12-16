@@ -102,7 +102,8 @@ struct BlockTypeInfo {
   uint32_t payloadVersion = 1;
   BlockStorage storage = BlockStorage::Unspecified;
   /** Optional: how `setValueUndo` undoes writes to members under blocks of this type, at
-   * any depth of nested structs. A member's own handler or NoUndo flag wins over it. */
+   * any depth of nested structs. A member's own handler or NoUndo flag wins over it. It
+   * isn't asked for a path through the block's `attachments` (api/attachments.h). */
   SetUndoFn setUndo;
   /** `evaluateScene` asks again for the kept bounds of blocks of this type (Spatial with
    * Invalidation) at every move of the Library's epoch, as it did for all types before

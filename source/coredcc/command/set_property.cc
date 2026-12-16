@@ -1,5 +1,6 @@
 #include "coredcc/command/set_property.h"
 
+#include "coredcc/api/attachments.h"
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/resolve.h"
 #include "coredcc/base/kit.h"
@@ -14,6 +15,7 @@
 #include "litestl/binding/binding.h"
 #include "litestl/util/map.h"
 
+#include <cstring>
 #include <utility>
 
 namespace coredcc {
@@ -366,6 +368,29 @@ const SetUndoFn *blockTypeHandler(Context &ctx, const ResolvedPath &rp)
   return e && e->info.setUndo ? &e->info.setUndo : nullptr;
 }
 
+/* Whether the path goes through a block's `attachments` (addAttachments): its canonical
+ * key starts there, and that member of the block's root struct is the collection whose
+ * item struct only addAttachments names. A host root's own `attachments` isn't. */
+bool throughAttachments(Context &ctx, const ResolvedPath &rp)
+{
+  const StableRef &ref = rp.canonical;
+  const Library *lib = ctx.library();
+  if (ref.owner.kind != OwnerKey::Kind::Block || !lib || ref.key.size() < 3 ||
+      ref.key[0].kind != KeySegment::Kind::Member ||
+      strcmp(ref.key[0].text.c_str(), kAttachmentsMember) != 0)
+  {
+    return false;
+  }
+  const Datablock *b = lib->get(lib->find(ref.owner.block));
+  const BlockTypeRegistry::Entry *e =
+      b ? ctx.runtime().ext<BlockTypeRegistry>().find(b->type()) : nullptr;
+  const ApiMember *m =
+      e ? ctx.runtime().ext<ApiRegistry>().findMember(e->info.dataStruct, kAttachmentsMember)
+        : nullptr;
+  return m && m->kind() == MemberKind::Collection &&
+         m->collection().itemStruct == StructId::of(kAttachmentStruct);
+}
+
 /* Whether a sub-command of `rec`, at any depth, was run with the gesture. */
 bool subHasGesture(const CommandRecord &rec, uint64_t gestureId)
 {
@@ -391,6 +416,11 @@ setValueUndo(Context &ctx, const Path &path, const PropValue &value, uint64_t ge
   }
   if (rp->member && rp->member->undoHandlerFn()) {
     return rp->member->undoHandlerFn()(ctx, *rp, path, value, gestureId);
+  }
+  if (throughAttachments(ctx, *rp)) {
+    /* Not the block type's data; the attachment may come or go in the same group. */
+    return runSetProperty(
+        ctx, path, value, gestureId, SetPropertyFlags::MemberMayBeMissing);
   }
   if (const SetUndoFn *handler = blockTypeHandler(ctx, *rp)) {
     return (*handler)(ctx, *rp, path, value, gestureId);

@@ -2,8 +2,10 @@
 
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/lib/type_names.h"
 
 #include <cstring>
+#include <string>
 
 namespace coredcc {
 
@@ -37,6 +39,31 @@ PointerRef pointerTo(const Item &item)
                    : PointerRef();
 }
 
+/* Why `name` isn't an item: NotFound with the reason, or an ok null for no reason the
+ * collection knows. NotFound in both, so that MemberMayBeMissing passes either. */
+Result<PointerRef> whyMissing(const PointerRef &self, Context &ctx, const char *name)
+{
+  const TypeId type = detail::typeNamed(name);
+  const AttachmentTypeRegistry::Entry *e =
+      type ? ctx.runtime().ext<AttachmentTypeRegistry>().find(type) : nullptr;
+  if (e && !e->info.dataStruct) {
+    return Status::error(StatusCode::NotFound,
+                         (std::string("'") + name + "' isn't listed in '" +
+                          kAttachmentsMember + "': its type has no data struct")
+                             .c_str());
+  }
+  const Library *lib = ctx.library();
+  const BlockHandle h = lib && self.owner.kind == OwnerKey::Kind::Block
+                            ? lib->find(self.owner.block)
+                            : BlockHandle();
+  if (h && type && lib->hasAttachment(h, type) && !lib->attachment(h, type)) {
+    return Status::error(
+        StatusCode::NotFound,
+        (std::string("the block's '") + name + "' isn't loaded").c_str());
+  }
+  return PointerRef();
+}
+
 } // namespace
 
 void addAttachments(ApiStruct &st)
@@ -58,17 +85,23 @@ void addAttachments(ApiStruct &st)
     });
     return index < 0 ? pointerTo(found) : PointerRef();
   };
-  a.lookup = [](const PointerRef &self, Context &ctx, const KeySegment &key) {
+  a.find = [](const PointerRef &self,
+              Context &ctx,
+              const KeySegment &key) -> Result<PointerRef> {
+    if (key.kind != KeySegment::Kind::StringKey) {
+      return PointerRef();
+    }
     Item found;
     eachAttachment(self, ctx, [&](const Item &item) {
-      if (key.kind == KeySegment::Kind::StringKey &&
-          strcmp(item.type->info.name.c_str(), key.text.c_str()) == 0)
-      {
+      if (strcmp(item.type->info.name.c_str(), key.text.c_str()) == 0) {
         found = item;
       }
       return found.type != nullptr;
     });
-    return pointerTo(found);
+    if (found.type) {
+      return pointerTo(found);
+    }
+    return whyMissing(self, ctx, key.text.c_str());
   };
   a.keyOf = [](const PointerRef &self, Context &ctx, const PointerRef &item) {
     KeySegment key = KeySegment::stringKey("");
@@ -82,7 +115,7 @@ void addAttachments(ApiStruct &st)
     return key;
   };
   st.addCollection(
-      PropertyDef::collectionProp("attachments", StructId::of("coredcc.Attachment")),
+      PropertyDef::collectionProp(kAttachmentsMember, StructId::of(kAttachmentStruct)),
       std::move(a));
 }
 

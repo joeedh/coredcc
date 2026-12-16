@@ -76,6 +76,8 @@ A module uses those above it, and no others.
 - `change_bus.h`: who is told what changed. `aspects.h`: `ChangeAspects`, which aspects of an owner a
   change touched.
 - `format.h`: values as text and back, in the scene's units.
+- `attachments.h`: `addAttachments`, the `attachments` collection of a block's struct, which the scene's three
+  root structs have.
 
 ### `command/`
 - `command.h`: `Command` and `CommandDef`. `executor.h`: running them, and undo groups (`beginGroup`,
