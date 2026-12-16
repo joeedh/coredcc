@@ -1,8 +1,7 @@
 # Tests on a shared library
 
-Status: steps 1 and 2 were tried in the worktree `../coredcc-shared-test-lib` (branch `shared-test-lib`,
-2026-12-16); see "Results". Step 1 works. Step 2 reached 7.9%, and its evidence did not hold up in review.
-Nothing is on master but this plan; the owner decides what merges.
+Status: step 1 is on master (2026-12-16). The owner dropped step 2's test removal, and step 3 is not needed.
+See "Results" and "Outcome".
 
 ## Why
 - Build folders are too big. forgedcc's `build/native-clang` reached 25 GB, 11.3 GB of it Debug PDBs
@@ -274,3 +273,29 @@ tests'):
 - **Step 2:** do not finish it by line coverage. Either choose tests by what they assert (a reviewer reads each
   candidate beside the tests that cover the same lines), or reach the size by putting a module's small tests in
   one executable, which removes no assertion.
+
+### Outcome (2026-12-16)
+- **Owner's decisions:** step 1 goes to master; the 20% cut is skipped; no step 3. The removal commit was
+  dropped from the branch, and no test was removed.
+- **litestl:** PR 52 (the three commits above, merged by the owner) and PR 53 (below); coredcc's pin is
+  `1bc7694`. UberTopo's suite passed on the `attr` commit, on the DLL and with its own option off.
+- **Benchmarks found one slowdown, fixed in PR 53:**
+  - With `typeKey<T>()` kept in a function-local static, `scene`'s "every root moved" was 13% slower at best
+    and 19% at the median, in each of five rounds. That static's thread-safety check reads a thread-local on
+    every call.
+  - `typeKey<T>()` now keeps its answer in `detail::TypeKeyCache<T>::key`, an atomic pointer that is null until
+    first asked. That case is level with master again.
+  - `scene`, `graph`, `drive`: level. `scene_commands` and `values`: no case slower in every one of five rounds
+    against a baseline built the same way in the worktree; totals within 0.4%.
+  - The benchmark tool's `--against` waits for under 0.6 busy cores and never got it, so these were run in
+    turns by hand, on a machine with about 1.1 of 16 cores busy.
+  - A comparison of two programs built in different build folders showed three cases 10 to 13% slower that the
+    same-shape comparison did not. Compare within one build shape.
+- **Added on the way in:** the build of `coredcc_shared` fails past 55,000 exports
+  (`cmake/CoredccExportCount.cmake`).
+- **Gates on the merged tree's content:** pre-commit (273 tests), `native-msvc-debug` (272) and
+  `native-clang-debug` (275), all passed. The other presets ran on the earlier tree and run again in CI.
+- **Still not measured:** a fair clean-build time (litestl compiles twice), and ctest time on the DLL (UberTopo
+  saw its Debug tests 18% slower in total before PR 53).
+- **For hosts:** `COREDCC_TEST_SHARED` is off when coredcc is a subdirectory. A host must supply litestl at or
+  past `1bc7694`.

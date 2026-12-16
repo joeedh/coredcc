@@ -95,7 +95,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   delete, reparent or selection click no longer redoes every object. Draft v3, after two pressure tests.
 - [Tests on a shared library](plans/2026-12-16-tests-on-a-shared-library.md): the native tests link one DLL
   instead of the static libraries, so that the libraries' debug info is written once and not into each test's
-  PDB; then tests are removed until they are 20% smaller. Staged by the owner; steps 1 and 2 tried in a worktree, results in the plan, nothing merged.
+  PDB; then tests are removed until they are 20% smaller. Step 1 is done (2026-12-16); the owner dropped the removal.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.
