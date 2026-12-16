@@ -46,7 +46,20 @@ inline constexpr const char *kAttachmentStruct = "coredcc.Attachment";
  *     restarts the canonical key there. Unless the callback spells
  *     `[attachments, "<type>", ...]` itself, a write below it isn't recognised, and the
  *     block type's handler takes it.
+ * - **Static checks** (`staticItem`, api/static_resolve.h) look the key up in `rt`'s
+ *   AttachmentTypeRegistry when the check runs:
+ *   - a registered type with a data struct: that struct, exactly;
+ *   - a registered type without one: the NotFound error above, as at run time;
+ *   - a name no kit has registered (yet), or a Handle key: "can't tell". An index key
+ *     (`attachments[0]`) is "can't tell" too, and `.active` is an error: there is none.
+ *
+ *   So a layout check or a script command's `fromContext` input made before a kit
+ *   registers its attachment type can't tell, and is warned about or refused; one made
+ *   after sees the struct. A kit registers its attachment types before its layouts and
+ *   commands.
+ * - `rt` must be the Runtime whose ApiRegistry `st` is added to: the collection keeps a
+ *   pointer to it.
  */
-void addAttachments(ApiStruct &st);
+void addAttachments(ApiStruct &st, Runtime &rt);
 
 } // namespace coredcc

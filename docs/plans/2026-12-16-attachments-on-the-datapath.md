@@ -2,8 +2,8 @@
 
 Status: plan, pressure-tested once and revised (2026-12-16; "Pressure test" below says what broke and what
 changed). The owner took all six recommendations of "Open questions" on 2026-12-16, so every "open
-question" the text names is decided as recommended. Stage A1 is built (2026-12-16, "A1 results" at the end);
-A2, A3, U1 and U2 are not. It covers two rows of "Tracked, without a plan yet" in
+question" the text names is decided as recommended. Stages A1 and A2 are built (2026-12-16, "A1 results" and "A2
+results" at the end); A3, U1 and U2 are not. It covers two rows of "Tracked, without a plan yet" in
 [the task list](../implementation-tasklist.md): `attachments` on the datapath of `coredcc.Object`, `coredcc.Scene`
 and `coredcc.ObjectData`, and unit families for light. forgedcc asked for both on 2026-12-03 in its C3 plan
 (`C:\dev\forgedcc\docs\plans\2026-12-03-c3-neutral-blocks.md`, §9, lines 524-532). Neither blocks C3. Both are
@@ -752,3 +752,47 @@ Built 2026-12-16 on the branch `attachments-datapath`.
   the worktree had no `npm ci` in `tests/wasm`).
 - `node tools/gate.mjs ci --only native-clang-debug`: passed, 281 tests.
 - `node tools/gate.mjs ci --only wasm-st-debug`: passed, 274 tests.
+
+## A2 results
+
+Built 2026-12-16 on the branch `attachments-datapath`, after A1 was merged (`d9dc009`).
+
+### What was built
+- `addAttachments(ApiStruct &, Runtime &)`. The collection's `staticItem` keeps the `Runtime *` and looks the key
+  up in its AttachmentTypeRegistry when a check runs:
+  - a registered type with a data struct: that struct;
+  - a registered type without one: the NotFound error of §2, with the same text (shared with `find`);
+  - an unknown name or a Handle key: a null StructId, which `only()` makes "can't tell".
+- Callers: `sceneObjectStruct(Runtime &)` (`scene/object.h`), `sceneStruct(Runtime &)` in `scene/scene.cc`,
+  `coredcc.ObjectData` in `registerObjectType`, and the test fixture (`tests/api/scene_fixture.h`).
+- Documents: `api/attachments.h` (static checks, and that `rt` must be the struct's Runtime); `docs/embedding.md`
+  ("Attachments on the datapath": static checks, and that a kit registers its attachment types before its
+  layouts and commands).
+
+### What differed from the plan
+- Nothing in the code. An index key (`attachments[0]`) needed no work: without a string key `staticItem` isn't
+  asked for an index, and the static walk falls back to `itemStruct`, which isn't registered, so it is "can't
+  tell" as the plan says. `.active` is the error "'attachments' has no active item".
+- The `fromContext` test is in `tests/scene/test_scene_attachments.cc` (`test_from_context`), which now also
+  depends on `coredcc_bind`: it uses the real scene types and `inputSpecContext`, as a script command's input does.
+
+### What the tests showed
+- `tests/api/test_static_resolve.cc` (`test_attachments`): "can't tell" before the type is registered; then
+  `member test.Note.x` and `struct test.Note` exactly; a member the struct hasn't is the usual error; a type
+  without a data struct is §2's error at the subscript; an unknown name, `[#3]` and `[0]` are "can't tell";
+  `.active` is an error.
+- `tests/layout/test_validate.cc` (`test_attachments`): the layout path is a Warning ("it can't be checked")
+  before the type is registered, gives no issue after, and a type without a data struct is an Error.
+- `test_from_context`: refused ("it can't be checked") for a name no kit has registered; NotFound "no data
+  struct" for a type without one; accepted as a Float input for `test.Note`; and accepted for the first name
+  once a kit registers it.
+- **Shown failing without the change** (`staticItem` set to null, then reverted): the static-resolve test (the
+  exact struct, the missing member, the no-data-struct error all came back "can't tell"), the layout test (still
+  a warning after registration; no error for the bare type), and `test_from_context` (refused for `test.Note`).
+- **The A1 review's check:** with `coredcc.ActiveAttributes` given its `dataStruct` back (temporary edit,
+  reverted), `test_own_types_not_listed` fails: both `.length` assertions fail (1 and 2, not 0 and 1), and
+  `attachments[0].x` then reads the active-attributes struct ("no member 'x' in coredcc.ActiveAttributes"),
+  which aborts the test. So the "not listed" assertions do catch it; the test is unchanged.
+
+### Gates
+- `node tools/gate.mjs pre-commit`: passed, 279 tests.

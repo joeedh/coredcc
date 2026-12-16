@@ -652,9 +652,9 @@ Status registerObjectType(Runtime &rt)
   dataStruct.uiName("Object Data");
   addActiveAttributesMember(dataStruct);
   addCustomProperties(dataStruct);
-  addAttachments(dataStruct);
+  addAttachments(dataStruct, rt);
   CDCC_TRY(api.add(std::move(dataStruct)).status());
-  CDCC_TRY(api.add(sceneObjectStruct()).status());
+  CDCC_TRY(api.add(sceneObjectStruct(rt)).status());
   CDCC_TRY(api.add(objectStruct()).status());
   rt.ext<SnapshotAudit>().addSkip([type = TypeId::of(kObjectType)](const Datablock &b) {
     const Object *o = b.type() == type ? static_cast<const Object *>(b.clientData()) : nullptr;

@@ -101,7 +101,7 @@ Status notABlock()
 } // namespace
 
 /* Setting writes without notifying: setValue does that. */
-ApiStruct sceneObjectStruct()
+ApiStruct sceneObjectStruct(Runtime &rt)
 {
   ApiStruct st(kSceneObjectStruct);
   st.uiName("Scene Object").description("Something placed in a scene.");
@@ -201,7 +201,7 @@ ApiStruct sceneObjectStruct()
              "Names of locked channels; one component is like location.0."),
          std::move(locks));
   addCustomProperties(st);
-  addAttachments(st);
+  addAttachments(st, rt);
   return st;
 }
 

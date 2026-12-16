@@ -34,7 +34,7 @@ coredcc_test(test_scene_objects SOURCES scene/test_scene_objects.cc DEPS coredcc
 coredcc_test(test_scene_rerun SOURCES scene/test_scene_rerun.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_custom SOURCES scene/test_scene_custom.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_undo SOURCES scene/test_scene_custom_undo.cc DEPS coredcc_scene)
-coredcc_test(test_scene_attachments SOURCES scene/test_scene_attachments.cc DEPS coredcc_scene)
+coredcc_test(test_scene_attachments SOURCES scene/test_scene_attachments.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_custom_io SOURCES scene/test_scene_custom_io.cc DEPS coredcc_scene)
 coredcc_test(test_scene_custom_newer SOURCES scene/test_scene_custom_newer.cc DEPS coredcc_scene)
 # STATIC: it replaces operator new, which the shared library's allocations would bypass.

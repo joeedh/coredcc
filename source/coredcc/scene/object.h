@@ -358,8 +358,9 @@ Status registerSceneType(Runtime &rt);
 Status registerEvaluated(Runtime &rt);
 /** Whether that was done: the last thing registerSceneTypes does. */
 bool evaluatedRegistered(Runtime &rt);
-/** The struct of coredcc.SceneObject: what any Transformable block has by path. */
-ApiStruct sceneObjectStruct();
+/** The struct of coredcc.SceneObject: what any Transformable block has by path. Its
+ * `attachments` keep a pointer to `rt`. */
+ApiStruct sceneObjectStruct(Runtime &rt);
 /** The struct of coredcc.Object. */
 ApiStruct objectStruct();
 /** The Live block an id names, or null. */

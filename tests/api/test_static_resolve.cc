@@ -2,6 +2,7 @@
 #include "scene_fixture.h"
 
 #include "coredcc/api/static_resolve.h"
+#include "coredcc/lib/attachment.h"
 #include "coredcc/base/text.h"
 
 #include <string>
@@ -315,6 +316,71 @@ static void test_items()
   test_assert(s.is(kRoot, "keyed[0].rightOnly", "member Right.rightOnly"));
 }
 
+namespace {
+
+/* An attachment type of test.Note (struct test.Note, `x`) and one without a struct. */
+struct NoteData {
+  double x = 0;
+};
+
+struct NoteProvider {
+  void destroy(void *data)
+  {
+    litestl::alloc::Delete(static_cast<NoteData *>(data));
+  }
+  static lbt::Struct<NoteProvider> *defineBindings()
+  {
+    auto *st = new lbt::Struct<NoteProvider>("test::StaticNote", sizeof(NoteProvider));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("data"));
+    return st;
+  }
+};
+
+void addNoteType(Runtime &rt, const char *name, StructId dataStruct)
+{
+  const std::string impl = std::string(name) + "#provider";
+  test_assert((registerImpl<AttachmentProvider, NoteProvider>(rt, impl).ok()));
+  Result<Owned<AttachmentProvider>> owned =
+      own<AttachmentProvider>(rt, impl, litestl::alloc::New<NoteProvider>("provider"));
+  AttachmentTypeInfo info;
+  info.name = name;
+  info.dataStruct = dataStruct;
+  test_assert(owned.ok() &&
+              rt.ext<AttachmentTypeRegistry>().add(info, std::move(owned).value()).ok());
+}
+
+} // namespace
+
+/* `attachments` (the attachments plan, §7): exact by a registered type's name, an error
+ * for a type without a data struct, "can't tell" for an unknown name, a handle or an
+ * index, and an error for `.active`. Unknown until the type is registered. */
+static void test_attachments()
+{
+  StaticWorld s;
+  const char *x = "objects[0].attachments[\"test.Note\"].x";
+  test_assert(s.is(kScene, x, " ?"));
+  ApiStruct note("test.Note");
+  note.addField(PropertyDef::floatProp("x"), &NoteData::x);
+  test_assert(s.w.rt.ext<ApiRegistry>().add(std::move(note)).ok());
+  addNoteType(s.w.rt, "test.Note", StructId::of("test.Note"));
+  addNoteType(s.w.rt, "test.Bare", StructId());
+  test_assert(s.is(kScene, x, "member test.Note.x"));
+  test_assert(s.is(kScene, "objects[0].attachments[\"test.Note\"]", "struct test.Note"));
+  test_assert(s.is(kScene,
+                   "objects[0].attachments[\"test.Note\"].y",
+                   "! no member 'y' in test.Note (at offset 35)"));
+  test_assert(s.is(kScene,
+                   "objects[0].attachments[\"test.Bare\"].x",
+                   "! 'test.Bare' isn't listed in 'attachments': its type has no data "
+                   "struct (at offset 22)"));
+  test_assert(s.is(kScene, "objects[0].attachments[\"acme.nope\"].x", " ?"));
+  test_assert(s.is(kScene, "objects[0].attachments[#3].x", " ?"));
+  test_assert(s.is(kScene, "objects[0].attachments[0].x", " ?"));
+  test_assert(s.is(kScene,
+                   "objects[0].attachments.active.x",
+                   "! 'attachments' has no active item (at offset 22)"));
+}
+
 static void test_structs()
 {
   StaticWorld s;
@@ -416,6 +482,7 @@ int main()
   test_several();
   test_unknown();
   test_items();
+  test_attachments();
   test_structs();
   test_against_resolve();
   return test_end();

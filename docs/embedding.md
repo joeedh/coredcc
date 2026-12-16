@@ -752,8 +752,13 @@ A block's attachments are reached by path through its `attachments` collection:
   and `coredcc.ObjectData`, beside `custom`. The name `attachments` (`kAttachmentsMember`) is reserved on them
   and on every struct that inherits one of them: the registry refuses an override of another kind or with
   another item struct.
-- **A host's own roots** that inherit none of the three call `addAttachments(st)` themselves, as they call
-  `addCustomProperties`.
+- **A host's own roots** that inherit none of the three call `addAttachments(st, rt)` themselves, as they call
+  `addCustomProperties`. `rt` is the Runtime whose ApiRegistry the struct goes into.
+- **Static checks** (layouts, a script command's `fromContext` input) look the key up in the
+  AttachmentTypeRegistry when they run: `attachments["render.MaterialSlot"].material` is checked exactly once
+  the type is registered, a type without a data struct is an error, and a name no kit has registered (yet), a
+  handle or an index can't be told: a layout gets a warning, and a `fromContext` input is refused.
+  **So a kit registers its attachment types before its layouts and commands.**
 - **What is listed:** the attachments whose type has a data struct (`AttachmentTypeInfo::dataStruct`), keyed by
   the type's name. coredcc's own two (`coredcc.ActiveAttributes`, `coredcc.CustomProperties`) have none, and keep
   their one address (`activeAttributes`, `custom`). An attachment the block holds unread isn't listed.

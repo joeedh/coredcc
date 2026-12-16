@@ -704,7 +704,7 @@ CollectionAccessor collectionOf(bool selectedOnly)
   return c;
 }
 
-ApiStruct sceneStruct()
+ApiStruct sceneStruct(Runtime &rt)
 {
   ApiStruct st(kSceneType);
   st.uiName("Scene").description("Objects, and the time.");
@@ -763,7 +763,7 @@ ApiStruct sceneStruct()
 
   addUnitSettings(st, [](const PointerRef &p) { return &self(p).units; });
   addCustomProperties(st);
-  addAttachments(st);
+  addAttachments(st, rt);
   return st;
 }
 
@@ -773,7 +773,7 @@ Status registerSceneType(Runtime &rt)
 {
   CoreKitScope kitScope(rt);
   CDCC_TRY(registerUnitSettings(rt));
-  CDCC_TRY(rt.ext<ApiRegistry>().add(sceneStruct()).status());
+  CDCC_TRY(rt.ext<ApiRegistry>().add(sceneStruct(rt)).status());
   const std::string impl = std::string(kSceneType) + "#provider";
   CDCC_TRY((registerImpl<BlockProvider, SceneProvider>(rt, impl)));
   Result<Owned<BlockProvider>> provider = own<BlockProvider>(

@@ -207,7 +207,7 @@ inline void registerStructs(Runtime &rt, Scene &scene, Tool &tool)
     return PointerRef{&static_cast<Object *>(self.data)->mod, kMod, OwnerKey()};
   };
   object.addPointer(PropertyDef::pointerProp("mod", kMod), std::move(modPtr));
-  addAttachments(object);
+  addAttachments(object, rt);
   test_assert(reg.add(std::move(object)).ok());
 
   ApiStruct t("Tool");

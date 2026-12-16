@@ -39,19 +39,30 @@ PointerRef pointerTo(const Item &item)
                    : PointerRef();
 }
 
+/* A registered type of that name, or null. */
+const AttachmentTypeRegistry::Entry *typeOf(Runtime &rt, const char *name)
+{
+  const TypeId type = detail::typeNamed(name);
+  return type ? rt.ext<AttachmentTypeRegistry>().find(type) : nullptr;
+}
+
+Status noDataStruct(const char *name)
+{
+  return Status::error(StatusCode::NotFound,
+                       (std::string("'") + name + "' isn't listed in '" +
+                        kAttachmentsMember + "': its type has no data struct")
+                           .c_str());
+}
+
 /* Why `name` isn't an item: NotFound with the reason, or an ok null for no reason the
  * collection knows. NotFound in both, so that MemberMayBeMissing passes either. */
 Result<PointerRef> whyMissing(const PointerRef &self, Context &ctx, const char *name)
 {
-  const TypeId type = detail::typeNamed(name);
-  const AttachmentTypeRegistry::Entry *e =
-      type ? ctx.runtime().ext<AttachmentTypeRegistry>().find(type) : nullptr;
+  const AttachmentTypeRegistry::Entry *e = typeOf(ctx.runtime(), name);
   if (e && !e->info.dataStruct) {
-    return Status::error(StatusCode::NotFound,
-                         (std::string("'") + name + "' isn't listed in '" +
-                          kAttachmentsMember + "': its type has no data struct")
-                             .c_str());
+    return noDataStruct(name);
   }
+  const TypeId type = detail::typeNamed(name);
   const Library *lib = ctx.library();
   const BlockHandle h = lib && self.owner.kind == OwnerKey::Kind::Block
                             ? lib->find(self.owner.block)
@@ -66,7 +77,7 @@ Result<PointerRef> whyMissing(const PointerRef &self, Context &ctx, const char *
 
 } // namespace
 
-void addAttachments(ApiStruct &st)
+void addAttachments(ApiStruct &st, Runtime &rt)
 {
   CollectionAccessor a;
   a.length = [](const PointerRef &self, Context &ctx) {
@@ -113,6 +124,17 @@ void addAttachments(ApiStruct &st)
       return false;
     });
     return key;
+  };
+  /* At check time, by the registry as it is then: a kit may register its type later. The
+   * struct holding this lives in `rt`'s ApiRegistry, so the pointer outlives it. */
+  a.staticItem = [runtime = &rt](const KeySegment &key) -> Result<StructId> {
+    const AttachmentTypeRegistry::Entry *e =
+        key.kind == KeySegment::Kind::StringKey ? typeOf(*runtime, key.text.c_str())
+                                                : nullptr;
+    if (e && !e->info.dataStruct) {
+      return noDataStruct(key.text.c_str());
+    }
+    return e ? e->info.dataStruct : StructId(); /* null: "can't tell" */
   };
   st.addCollection(
       PropertyDef::collectionProp(kAttachmentsMember, StructId::of(kAttachmentStruct)),

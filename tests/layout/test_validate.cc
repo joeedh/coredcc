@@ -3,6 +3,7 @@
 
 #include "coredcc/api/ref_text.h"
 #include "coredcc/command/last_used.h"
+#include "coredcc/lib/attachment.h"
 #include "coredcc/layout/builder.h"
 #include "coredcc/layout/validate.h"
 #include "coredcc/layout/xml.h"
@@ -202,6 +203,60 @@ static void test_props()
       "<prop path='commandDefaults[\"test.add\"].other'/>",
       "<prop> path: no member 'other' in coredcc.CommandDefaults:test.add (at offset 27)",
       "path="));
+}
+
+namespace {
+
+struct SlotData {
+  double x = 0;
+};
+
+struct SlotProvider {
+  void destroy(void *data)
+  {
+    litestl::alloc::Delete(static_cast<SlotData *>(data));
+  }
+  static lbt::Struct<SlotProvider> *defineBindings()
+  {
+    auto *st = new lbt::Struct<SlotProvider>("test::LayoutSlot", sizeof(SlotProvider));
+    BIND_STRUCT_METHOD(st, destroy, MARGS("data"));
+    return st;
+  }
+};
+
+void addSlotType(Runtime &rt, const char *name, StructId dataStruct)
+{
+  const std::string impl = std::string(name) + "#provider";
+  test_assert((registerImpl<AttachmentProvider, SlotProvider>(rt, impl).ok()));
+  Result<Owned<AttachmentProvider>> owned =
+      own<AttachmentProvider>(rt, impl, litestl::alloc::New<SlotProvider>("provider"));
+  AttachmentTypeInfo info;
+  info.name = name;
+  info.dataStruct = dataStruct;
+  test_assert(owned.ok() &&
+              rt.ext<AttachmentTypeRegistry>().add(info, std::move(owned).value()).ok());
+}
+
+} // namespace
+
+/* A path through `attachments` (the attachments plan, §7): a warning until its type is
+ * registered, then none; an error for a type without a data struct. */
+static void test_attachments()
+{
+  LayoutWorld w;
+  const char *prop = "<prop path='objects[0].attachments[\"test.Slot\"].x'/>";
+  test_assert(
+      w.one(prop, std::string("<prop> path: ") + kUnknown, "path=", LayoutSeverity::Warning));
+  ApiStruct slot("test.Slot");
+  slot.addField(PropertyDef::floatProp("x"), &SlotData::x);
+  test_assert(w.rt.ext<ApiRegistry>().add(std::move(slot)).ok());
+  addSlotType(w.rt, "test.Slot", StructId::of("test.Slot"));
+  addSlotType(w.rt, "test.Bare", StructId());
+  test_assert(w.fine(prop));
+  test_assert(w.one("<prop path='objects[0].attachments[\"test.Bare\"].x'/>",
+                    "<prop> path: 'test.Bare' isn't listed in 'attachments': its type has "
+                    "no data struct (at offset 22)",
+                    "path="));
 }
 
 static void test_prefixes()
@@ -591,6 +646,7 @@ static void test_hostile()
 int main()
 {
   test_props();
+  test_attachments();
   test_prefixes();
   test_conditions();
   test_commands();

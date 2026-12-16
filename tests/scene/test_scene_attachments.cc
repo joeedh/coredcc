@@ -2,12 +2,13 @@
  * object, a scene, a data block and a host's object type; canonical paths; posts, watchers
  * and pointer members; undo through `core.property.set` with MemberMayBeMissing, in groups
  * that attach or detach, and never through the block type's `setUndo`; what isn't listed
- * and why. */
+ * and why. A script command's fromContext input through `attachments` (stage A2). */
 #include "command_doc.h"
 
 #include "coredcc/api/attachments.h"
 #include "coredcc/api/change_bus.h"
 #include "coredcc/api/ref_text.h"
+#include "coredcc/bind/input_spec.h"
 #include "coredcc/command/attachment_commands.h"
 #include "coredcc/lib/attachment.h"
 #include "coredcc/lib/block_io.h"
@@ -692,6 +693,37 @@ static void test_detach_outside()
   d.healthy();
 }
 
+/* A script command's fromContext input through `attachments` (the plan's §7, stage A2):
+ * refused for a name no kit has registered, accepted once a kit registers it, with the
+ * member's def. */
+static void test_from_context()
+{
+  AttDoc d;
+  const auto spec = [&](const char *type) {
+    const std::string path =
+        std::string("scene.objects[\"O\"].attachments[\"") + type + "\"].x";
+    return script::inputSpecContext(*d.ctx, "x", path.c_str(), false, false);
+  };
+  test_assert(says(spec("test.Late").status, StatusCode::InvalidArgument, "can't be checked"));
+  test_assert(says(spec("test.Bare").status, StatusCode::NotFound, "no data struct"));
+  script::SpecResult made = spec("test.Note");
+  must(made.status);
+  CommandDef def("test.fromAttachment");
+  must(script::commandDefSpecInput(def, made.value));
+  test_assert(def.inputDef(0).kind() == PropKind::Float);
+
+  /* A kit registers test.Late later, with the same struct: then it is accepted. */
+  must(registerImpl<AttachmentProvider, NoteProvider>(d.rt, "test.Late#provider"));
+  Result<Owned<AttachmentProvider>> owned = own<AttachmentProvider>(
+      d.rt, "test.Late#provider", litestl::alloc::New<NoteProvider>("provider"));
+  must(owned.status());
+  AttachmentTypeInfo info;
+  info.name = "test.Late";
+  info.dataStruct = StructId::of("test.Note");
+  must(d.rt.ext<AttachmentTypeRegistry>().add(info, std::move(owned).value()).status());
+  must(spec("test.Late").status);
+}
+
 int main()
 {
   test_group_attach_write();
@@ -707,5 +739,6 @@ int main()
   test_misses();
   test_group_replace_opaque();
   test_detach_outside();
+  test_from_context();
   return test_end();
 }
