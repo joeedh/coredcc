@@ -768,7 +768,7 @@ static void test_nested_sub_commands()
   test_assert(g_log == "undo;undo;parent-undo;grandparent-undo;");
   g_log.clear();
   test_assert(s.ex.redo(s.ctx).ok() && s.w.tool.count == 15); /* re-exec at depth */
-  test_assert(g_log == "discard;discard;exec1;exec10;" &&
+  test_assert(g_log == "exec1;exec10;discard;discard;" &&
               s.history.at(0).subCount() == 1);
   /* A failure at the top rolls back every level, innermost last-run first. */
   test_assert(s.ex.undo(s.ctx).ok());

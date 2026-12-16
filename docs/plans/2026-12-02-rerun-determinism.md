@@ -2,7 +2,7 @@
 
 - **Status:** v7, revised after review 5 (2026-12-10, of v6 against master `b63fb92`, before building C2).
   C1 is built (`3ba5424`), and C2 and C3 (§10): the plan is done. The nine RerunSafe candidates that C3 left are
-  decided (§11). v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
+  decided (§11), and G2, the problem §11 left open, is fixed (§12). v6 was revised after review 4, with the owner's answers to OQ-R2 and OQ-R6. v1–v5 also made a re-run's ids repeat, with a seeded id
   stream per record. Three reviews broke each version of that (§9), and the owner chose to drop it (option b,
   2026-12-02). What is left: block-making stays under `redo` slots at every level, and a re-run's reads of
   the context are locked or checked. Open questions in §8.
@@ -576,7 +576,7 @@ Each is about a run that was undone, discarded, then made again.
 | | Problem | Outcome |
 |---|---|---|
 | G1 | A script's sub-command has the inputs it isn't given filled with last-used values, which can change between the undo and the redo. The drift check warns. | Documented in `docs/script-hosts.md`: give the inputs, or pass `lastUsed: false`. |
-| G2 | A re-run discards the old sub-records, and their pins, before its exec makes new ones. If that exec runs `core.block.purge` first, the purge can destroy a block that only those pins held, such as the target of a weak reference. Undoing again then brings back a reference to nothing. | **Open.** Discarding after the exec may fix it, but a discarded delete may destroy what the new one needs, so it needs its own look. |
+| G2 | A re-run discards the old sub-records, and their pins, before its exec makes new ones. If that exec runs `core.block.purge` first, the purge can destroy a block that only those pins held, such as the target of a weak reference. Undoing again then brings back a reference to nothing. | Fixed (§12): the old sub-records are discarded after the exec. |
 | G3 | A command that ran without a scene wasn't checked against the library it ran in, so a redo through another document's Context could edit that document if the ids matched. | Fixed: `SceneLock` keeps the library for every kind, and `checkScene` compares it first. |
 
 - **Known, and left as they are:**
@@ -598,3 +598,72 @@ Each is about a run that was undone, discarded, then made again.
   - `tests/command/test_command_rerun_context.cc` has the redo through another document without a scene.
 - **15 deliberate faults, all caught,** against a clean run that passed: pins, restored places and defaults, the
   put-back of a failed write, the library check, and the note of a member read.
+
+## 12. G2: a re-run keeps its old pins through its exec (2026-12-16)
+§11's pressure test left G2 open. A test confirmed it on master `8a0a3a8`.
+- **The case:**
+  - A mesh is garbage, and only a weak row of a placeholder points at it.
+  - It was deleted, and the delete was undone, so that undone delete holds the mesh.
+  - A parent without `redo` runs `core.block.purge`, then `core.block.unlinkRef` on the row.
+  - In the first run the purge spares the mesh, because the undone delete still pins it. The history pushes the
+    parent after its exec, and only then truncates the redo side; from then on the parent's unlinkRef holds the
+    mesh.
+  - Undo, then redo: the re-run discarded the old unlinkRef first, so the purge freed the mesh. The redo returned
+    ok with no warning, and the next undo put back a row to nothing.
+- **Where it can happen.** In the state the undo leaves, the pins the re-run drops are only its own old
+  sub-records'. A block that only those hold is garbage there. Had nothing else held it in the first run, that
+  run's purge would have freed it too, and no sub-record would have pinned it. So something that is gone since
+  held it in the first run. The pressure test (below) found more such holders than the first draft named:
+  - a redo-side record that the first run's push truncated;
+  - the old record that `rerunHead` keeps while it runs the new one;
+  - an older record that the budget or a lost undo dropped since;
+  - a Host pin released since, or FakeUser, Root or a strong reference removed outside the history.
+- **The change:** `CommandRecord::rerun` discards the old sub-records after the exec, as `rerunHead` already
+  discards its old record. When the exec fails, its sub-records are rolled back and the old ones are put back.
+  The record is then as it was before the redo.
+- **Claims:**
+  1. **Every old sub-record is undone when `rerun` runs.** `redo` runs only on an undone record. A roll-forward
+     redoes only the sub-records that its undo pass had undone.
+  2. **Discarding an undone sub-record doesn't change the document.**
+     - RerunSafe's contract says so for those commands.
+     - `DeleteBlock` only unpins when it is undone (`applied` is false).
+     - `CreatedBlocks` can't be under a re-run (§4.1's latch).
+     - `BlockSnapshot` and `SnapshotUndo` restore at discard only after a `rollback`. No built-in under a re-run
+       calls `rollback` and then returns ok, but `BlockSnapshot`'s doc allows it, so the contract now rules such a
+       command out.
+  3. **The old pins change only `collect()` during the exec.** They are History pins. Only Host pins change
+     anything else (`lib/lifetime.cc`, `lib/adopt.cc`).
+  4. **Hosts see no new order of calls.** `rerunHead` already discards an undone run after a new run of the same
+     command. Every redo of a command without `redo` now does it too, so `docs/script-hosts.md` warns that a
+     `discard` keyed like the new run's state deletes that state.
+  5. **A failed re-run leaves the record as it was:** undone, with its old sub-records.
+- **Left as it is:** a purge in a re-run can still free a block that one of the holders above held in the first
+  run, if no sub-record pins it.
+  - The purge's `count` then differs from the first run's.
+  - Only weak rows outside the record can be left without a target, as a purge run by hand at that point would
+    leave them. This assumes every record pins what its undo restores. Two don't, with or without this change:
+    `ElementsDelta` (§11) and `ObjectChanges`, which keeps the parent as a plain `BlockId`.
+- **Tests:**
+  - `test_rerun_keeps_old_pins` in `tests/command/test_command_rerun.cc` is the case above. Before the change it
+    failed: the purge counted 1, the mesh was gone, and the undo put back a row to nothing.
+  - `test_checked_on_redo` checks that a failed redo keeps the record's sub-record.
+  - `test_discard_error_warns`: a discard that fails after the redo took effect gives a warning, and the redo is
+    ok. With the warning code disabled, the test fails.
+  - `test_command_history` and `test_command_review` expected the old order of calls in their logs (the discards
+    first). They now expect the execs first.
+
+### Pressure test (2026-12-16; fresh-context agent; read the code, no experiments)
+- **All five claims survived,** with two caveats that changed the plan:
+  - **Claim 2 rested on a convention.** `BlockSnapshot`'s doc allows an exec that calls `rollback` and returns ok.
+    Such a snapshot restores at discard, which now comes after the new run's edits, so the redo would silently
+    undo them. No built-in does this. RerunSafe's contract now rules it out.
+  - **Claim 4 holds in kind, not in frequency.** See the claim.
+- **A discard's sticky error came after a redo that took effect.** Before the change, it failed the new exec,
+  which was rolled back. Now it made the history's redo fail after the cursor had moved. Under a parent with a
+  `redo` slot, the next sub-record's redo would have been blamed for it. **Fixed:** `rerun` takes the error and
+  makes it a warning of the redo.
+- **"Where it can happen" named too few holders.** It now lists them all. The fix covers each one whenever an old
+  sub-record pins the block.
+- **Records that don't pin what their undo restores:** `ObjectChanges` joins `ElementsDelta` (both predate this
+  change).
+- **No leak or double free:** on every path, the old sub-records are either put back or deleted.

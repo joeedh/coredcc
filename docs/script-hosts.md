@@ -272,9 +272,10 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   `writeChannels` and `read` per object; a pick 0.05 ms against 0.06 ms.
 
 ## Script commands without `redo`
-A script command without a `redo` method is redone by running its `exec` again, after its sub-commands are
-discarded. So its `exec` may run only commands without `redo` and those flagged `CommandFlags.RerunSafe`
-(architecture §6, "Redo"); any other is refused, naming both commands.
+A script command without a `redo` method is redone by running its `exec` again, which makes its sub-commands
+anew. The old ones are discarded after that `exec`, so what they pin lasts through it. So its `exec` may run only
+commands without `redo` and those flagged `CommandFlags.RerunSafe` (architecture §6, "Redo"); any other is refused,
+naming both commands.
 - `cdcc.set` runs `core.property.set`, which is RerunSafe. So are the built-ins that only change or remove what
   exists: scene, object and element edits, graph removals, `core.block.detach`, `core.driver.remove`
   (`tests/scene/test_scene_rerun.cc` lists every built-in's decision).
@@ -284,7 +285,9 @@ discarded. So its `exec` may run only commands without `redo` and those flagged 
   RerunSafe's doc comment says (`command/command.h`):
   - its `exec` reads only its inputs, the document and the context;
   - it makes no blocks;
-  - its `discard` destroys nothing.
+  - its `discard` of an undone run changes nothing in the document, nor anything the new run keeps. It runs after
+    the new run's `exec`: a `discard` that deletes JS state by a key the new run reuses deletes the new run's
+    state. An error it throws becomes a warning of the redo.
 
   Nothing checks the promise. A re-run warns when what the exec read of the context changed (see "Re-running a
   script command"), but nothing sees the JS state the command keeps.

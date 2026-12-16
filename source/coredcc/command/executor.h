@@ -86,9 +86,9 @@ public:
   /**
    * From inside exec: runs a command into the running command's group.
    *
-   * The re-run rule: redoing a command without a `redo` slot discards its sub-commands
-   * and runs its exec again, so under such a command (at any depth) only commands without
-   * a `redo` slot, or RerunSafe ones, may run. Any other is refused with
+   * The re-run rule: redoing a command without a `redo` slot runs its exec again and
+   * then discards its old sub-commands, so under such a command (at any depth) only
+   * commands without a `redo` slot, or RerunSafe ones, may run. Any other is refused with
    * FailedPrecondition before its canRun, naming both. Not checked when nothing of the
    * run can be redone: no history, or a top-level command that is NoUndo or an
    * UndoBarrier.

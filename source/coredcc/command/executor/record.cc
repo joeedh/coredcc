@@ -337,11 +337,12 @@ Status CommandRecord::rerun(Context &ctx)
   if (Status sc = checkScene(ctx); !sc.ok()) {
     return named(*this, sc, "redone");
   }
-  for (CommandRecord *sub : subs_) {
-    sub->discard();
-    litestl::alloc::Delete(sub);
-  }
-  subs_.clear();
+  /* The old sub-commands go once the exec is done, as rerunHead's old record does. Their
+   * pins hold what the first run's did, so a purge in the exec spares it (rerun plan
+   * §12). They are undone, and a RerunSafe discard of an undone run doesn't change the
+   * document. */
+  litestl::util::Vector<CommandRecord *> old;
+  std::swap(old, subs_);
   SceneScope scene(ctx, scene_);
   const bool compare = ranOnce_; /* else this exec sets the reads to compare with */
   /* exec runs its sub-commands again; ctx's executor must collect them. */
@@ -350,7 +351,23 @@ Status CommandRecord::rerun(Context &ctx)
   latch_.made.clear(); /* without an executor nothing checks them */
   if (!s.ok()) {
     rollBackSubs(ctx); /* in the scene they ran in */
+    std::swap(old, subs_); /* the record as it was, undone, for the next redo */
     return s;
+  }
+  const auto addWarning = [&](std::string w) {
+    ctx.runtime().warn(w);
+    warnings_ = warnings_.empty() ? std::move(w) : warnings_ + "; " + w;
+  };
+  for (CommandRecord *sub : old) {
+    sub->discard();
+    litestl::alloc::Delete(sub);
+  }
+  if (ctx.runtime().hasStickyError()) {
+    /* The redo took effect, so the error can't fail it. */
+    const Status e = ctx.runtime().takeStickyError();
+    addWarning(
+        "redo of '" + std::string(def_->name().c_str()) +
+        "': discarding the sub-commands of its previous run failed: " + e.message());
   }
   if (!compare || reads_.h == firstReads_) {
     return s;
@@ -375,8 +392,7 @@ Status CommandRecord::rerun(Context &ctx)
          std::to_string(firstTrace_.size()) + " the first time)";
   }
 #endif
-  ctx.runtime().warn(w);
-  warnings_ = warnings_.empty() ? std::move(w) : warnings_ + "; " + w;
+  addWarning(std::move(w));
   return s;
 }
 

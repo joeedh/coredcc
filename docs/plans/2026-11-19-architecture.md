@@ -510,7 +510,7 @@ resolving the path for writing, `setValueUndo` picks one, the most specific firs
   - An interactive command must fill the `redo` slot, either by replaying recorded samples
     or through a journal. Registration fails with a Status if the slot is null.
   - **The re-run rule** (ubertopo plan `2026-11-30-datapath-undo` §3.2.7). Redoing a
-    command without `redo` discards its sub-commands and runs its exec again, so a
+    command without `redo` runs its exec again and then discards its old sub-commands, so a
     sub-command whose `redo` restores saved state would be thrown away and made anew
     (a journal's transactions released, a new block id). So under such a command, at any
     depth, `runSub` allows only commands without `redo`, or those flagged

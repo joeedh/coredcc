@@ -46,10 +46,10 @@ static void test_sub_commands()
   g_log.clear();
   test_assert(s.ex.undo(s.ctx).ok() && s.w.tool.count == 4);
   test_assert(g_log == "undo;undo;parent-undo;");
-  /* Redo without a redo slot drops the old subs and runs exec, which makes new ones. */
+  /* Redo without a redo slot runs exec, which makes new subs, then drops the old ones. */
   g_log.clear();
   test_assert(s.ex.redo(s.ctx).ok() && s.w.tool.count == 15);
-  test_assert(g_log == "discard;discard;exec1;exec10;" &&
+  test_assert(g_log == "exec1;exec10;discard;discard;" &&
               s.history.at(0).subCount() == 2);
 
   /* A failed exec undoes its sub-commands, and nothing reaches the history. */
