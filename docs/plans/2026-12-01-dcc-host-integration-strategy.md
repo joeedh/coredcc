@@ -807,8 +807,9 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      changed since its first run, the redo proceeds in the new context and warns.
    - **Where the warning goes:** `Runtime::warn`, which a host redirects with `setWarningHandler` (stderr by
      default), and the history's `lastNotice()` and the script `historyNotice`.
-   - **Left open:** nine built-ins are candidates for `RerunSafe` and are untested under a re-run parent
-     (that plan's §10). Flagging them is a separate task, and no milestone waits on it.
+   - **Since:** the nine built-ins that plan's §10 left as candidates are `RerunSafe` and tested under a
+     re-run parent (2026-12-15, its §11). A redo now discards the old run's sub-commands after its exec, so a
+     purge inside the exec spares what the first run's did (2026-12-16, its §12).
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
    **Done and reviewed** (2026-12-11, `2026-12-11-a5-schemas-and-custom-props.md`; the feature report is
