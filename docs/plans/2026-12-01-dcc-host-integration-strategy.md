@@ -159,7 +159,7 @@ From its documentation and issue tracker, not tested here.
 | Kernel as blocks and commands | UberTopo `dcc/` | on a branch, `double` only |
 | Modeling operators and queries | UberTopo | mostly to build (§7) |
 | Render tessellation of a complex | UberTopo | to build (§7) |
-| Procedural authoring | UberTopo, with its own graph evaluator (decision 10) | research only |
+| Procedural authoring | UberTopo, with its own graph evaluator; graphs edited as coredcc `GraphDef`s (decisions 10, 11) | research only |
 | Renderer on webgpu.h, PBR, the page's player | forgedcc | to build (§8) |
 | Shading networks: node types, compiler | forgedcc | built without images (C4, 2026-12-14); images and UVs are C4b, to build |
 | Project file: the library, large data, host sections | forgedcc | to build |
@@ -395,10 +395,11 @@ tasks from that, not from what a general modeler offers.
    follows curved carriers to a tolerance and reports what changed.
 4. **Operators and queries** as coredcc commands: primitive solids, the edits the first tasks need, and
    queries (counts, bounds, validity, measurements, regions and shells). Sets go in and out as list values.
-5. **Procedural authoring** is evaluated by UberTopo's own graph evaluator (decision 10), not by coredcc's.
-   How its graphs are edited is not decided. forgedcc's boundary report recommends coredcc `GraphDef`s of a
-   compiled kind, which a bridge translates for UberTopo's evaluator. It follows UberTopo's own research and is
-   not in the first slice.
+5. **Procedural authoring** is evaluated by UberTopo's own graph evaluator, not by coredcc's (decision 10).
+   - People edit its graphs as coredcc `GraphDef`s, and no second graph editor is built (decision 11). They are
+     of a compiled kind, as shading networks are, and a bridge translates them for UberTopo's evaluator.
+   - Running a generator works without coredcc: only authoring links it (decision 12).
+   - It follows UberTopo's own research and is not in the first slice.
 
 UberTopo gets no bindings of its own. Scripts reach it through commands and datapaths, the same surface the
 UI uses.
@@ -960,8 +961,15 @@ vocabulary. That is the honest size of "agents build models".
 10. **The procedural graph evaluator lives in UberTopo** (§4, §7 step 5). The owner decided this on 2026-12-16,
     after forgedcc's boundary report (forgedcc `docs/research/2026-12-16-repository-boundaries.md`), and
     confirmed it to this session. coredcc's evaluator stays what it is, for the small graphs that drive a
-    scene. Still only recommended by that report: that people edit procedural graphs as coredcc `GraphDef`s
-    of a compiled kind.
+    scene.
+11. **coredcc's `GraphDef` is the only graph that people edit for procedural work** (§7 step 5). Owner,
+    2026-12-16, in forgedcc's boundary-review session, and confirmed to this session. The report recommended it
+    as a compiled kind, with one bridge to UberTopo's evaluator; the bridge is unproven, and a spike comes
+    first.
+12. **Running a generator has to work without coredcc** (§7 step 5). Owner, 2026-12-16, the same way. Each
+    procedural system has a run part, on litestl and UberTopo only, and an author part that links coredcc.
+13. **UberTopo stays one repository for now.** Owner, 2026-12-16, the same way: to be looked at again after a
+    few procedural generators are built.
 
 ### Open
 Each has a recommendation, and the strategy above assumes it. The numbers stay as they were, so that
