@@ -57,6 +57,9 @@ Design and measurements: [plans/2026-12-16-tests-on-a-shared-library.md](plans/2
   `coredcc::detail::descriptorCell` for an interface's descriptor, a function defined in a `.cc` for the rest.
   To find them: list the data symbols (`llvm-nm -g --defined-only`, leaving out string literals, RTTI,
   vftables, float constants) of the test objects and of the DLL's objects, and look at what is in both.
+- **Export count:** a DLL holds 65,535 exports; MSVC RelWithDebInfo had 43,281 on 2026-12-16. The build of
+  `coredcc_shared` fails past 55,000 (`cmake/CoredccExportCount.cmake`). The way out is then to export only
+  what the tests import, about 1,700 symbols (the plan's "Results").
 - **Crash offsets** in a test's report are into `coredcc_shared.dll` when the address is in the library.
 
 ## N-API addons

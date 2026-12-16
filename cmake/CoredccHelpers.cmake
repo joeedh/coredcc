@@ -135,6 +135,11 @@ function(coredcc_define_test_dll)
   if(private_deps)
     target_link_libraries(coredcc_shared PRIVATE ${private_deps})
   endif()
+  # Well under the 65,535 a DLL holds, so that this speaks before the linker does.
+  add_custom_command(TARGET coredcc_shared POST_BUILD VERBATIM
+    COMMAND "${CMAKE_COMMAND}"
+      "-DDEF=${PROJECT_BINARY_DIR}/CMakeFiles/coredcc_shared.dir/$<CONFIG>/exports.def"
+      -DLIMIT=55000 -P "${PROJECT_SOURCE_DIR}/cmake/CoredccExportCount.cmake")
 endfunction()
 
 # Configure fails when a shared test links a static coredcc or litestl library: it would
