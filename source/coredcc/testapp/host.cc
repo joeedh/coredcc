@@ -25,6 +25,7 @@
 #include "coredcc/testapp/boxes.h"
 #include "coredcc/testapp/fields.h"
 #include "coredcc/testapp/items.h"
+#include "coredcc/testapp/notes.h"
 #include "coredcc/tool/builtins.h"
 #include "coredcc/tool/manager.h"
 #include "coredcc/tool/settings.h"
@@ -384,6 +385,7 @@ private:
     CDCC_CHECK(registerEcho(rt_).ok(), "testapp: registering its echo command");
     registerBoxes(rt_);
     registerFieldsBlocks(rt_);
+    registerNotes(rt_);
     PointerAccessor scene;
     scene.target = StructId::of(kSceneType);
     scene.get = [](const PointerRef &, Context &ctx) {

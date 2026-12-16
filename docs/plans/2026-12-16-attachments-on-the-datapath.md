@@ -2,8 +2,8 @@
 
 Status: plan, pressure-tested once and revised (2026-12-16; "Pressure test" below says what broke and what
 changed). The owner took all six recommendations of "Open questions" on 2026-12-16, so every "open
-question" the text names is decided as recommended. Stages A1 and A2 are built (2026-12-16, "A1 results" and "A2
-results" at the end); A3, U1 and U2 are not. It covers two rows of "Tracked, without a plan yet" in
+question" the text names is decided as recommended. Stages A1, A2 and A3 are built (2026-12-16, "A1 results" to "A3
+results" at the end); U1 and U2 are not. It covers two rows of "Tracked, without a plan yet" in
 [the task list](../implementation-tasklist.md): `attachments` on the datapath of `coredcc.Object`, `coredcc.Scene`
 and `coredcc.ObjectData`, and unit families for light. forgedcc asked for both on 2026-12-03 in its C3 plan
 (`C:\dev\forgedcc\docs\plans\2026-12-03-c3-neutral-blocks.md`, §9, lines 524-532). Neither blocks C3. Both are
@@ -796,3 +796,53 @@ Built 2026-12-16 on the branch `attachments-datapath`, after A1 was merged (`d9d
 
 ### Gates
 - `node tools/gate.mjs pre-commit`: passed, 279 tests.
+
+## A3 results
+
+Built 2026-12-16 on the branch `attachments-datapath`, on A2 (`df951f8`).
+
+### What was built
+- **The test app's attachment type `testapp.Note`** (`source/coredcc/testapp/notes.{h,cc}`), registered inside
+  the `testapp` kit's registration (`registerAll`, beside `registerFieldsBlocks`), so it and its struct are
+  owned by the kit.
+  - Data struct `testapp.Note`: a string `text`, and an Optional pointer `target` to `coredcc.SceneObject`
+    with a cell (`RefKind::OptStrong`), written with the owner form of `writeRef`.
+  - Provider: `create`, `destroy`, `serialize`, `deserialize`, `assign` and `forEachRef`; storage Payload.
+  - Any block can have one; the script test puts it on a box.
+- **`tests/wasm/attachments.test.ts`**, added to the list in `tests/wasm/run.mjs`. Four tests, run on both
+  backends (`spike_ts` on wasm-st, `spike_napi` on the addon):
+  - `.length`, a miss before the attach ("no such item in 'attachments'"), read and write with undo and redo,
+    undo past the attach and back, a write without undo;
+  - a PathReader watch: a write, a `core.block.detach` (the path reports an error), and its undo;
+  - `target`: a box (TestBox) is TypeMismatch, an object writes, reads through (`target.name`), undo, redo;
+  - the catalog: `attachments` is a Collection with no target on `coredcc.ObjectData`, `coredcc.SceneObject`
+    and `coredcc.Scene`, and `testapp.Note` is the `testapp` kit's struct with `text` and `target`.
+- `docs/script-hosts.md`, "Inputs captured from the context": a `fromContext` input through `attachments` is
+  checked against the type's data struct, so define the command after the kit that registers the type.
+  `docs/embedding.md` has no list of script paths, so it is unchanged.
+
+### What differed from the plan
+- **`test_optional_inventory` builds the test app's host from its sources** (`tests/CMakeLists.txt`), so
+  `notes.cc` went into that list too, and its golden file `tests/bind/optional_inventory.txt` gained one line,
+  `member testapp.Note.target Pointer->coredcc.SceneObject optional cell` (written with
+  `COREDCC_UPDATE_INVENTORY=1`; no other line changed). The plan didn't mention this test.
+- `tests/bind/test_bind_kits.cc` needed nothing: it checks coredcc's own registrations, and passes.
+
+### What script authors see
+- From A1 (unchanged here): the catalog lists `attachments` on the three structs as a Collection with no
+  `target`, and generated TS paths have `attachments: Prop<"Collection", never, unknown, 'ReadOnly'>` on them
+  and on every struct that inherits them (`TestBox` too). Items are `unknown`.
+- From A3: the test app's catalog and generated paths gain the struct `testapp.Note`
+  (`interface testapp_Note { text: Prop<"String">; target: Prop<"Pointer", never, Anycoredcc_SceneObject,
+  'Optional'> }`). That is the test app's, not coredcc's.
+
+### What the tests showed
+- All four script tests pass on both backends.
+- **Shown failing without the change:** with `registerNotes` taken out of the test app (temporary edit,
+  reverted), all four tests fail on the addon (`spike_napi`: 157 of 161 pass).
+
+### Gates
+- `node tools/gate.mjs pre-commit`: passed, 279 tests. (A first run failed to link `test_optional_inventory`,
+  before `notes.cc` was in its sources.)
+- `node tools/gate.mjs ci --only wasm-st-debug`: passed, 274 tests.
+- `node tools/gate.mjs ci --only native-clang-debug`: passed, 281 tests, `testapp_napi` among them.

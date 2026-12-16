@@ -184,6 +184,10 @@ with `PropertyDef::fromContext(path)`.
   runs an Optional one with `undefined`. A missing collection key, a value that `coerce` would clamp or
   broadcast, a change of kind or unit, or a getter that fails fails the run. An explicit `null` on an
   Optional input means unset, and isn't captured.
+- **Through a block's attachments** (`scene.activeObject.attachments["render.MaterialSlot"].material`): checked
+  against the attachment type's data struct, so it is refused while no kit has registered that type. Define
+  the command after the kit that registers it ([embedding.md](embedding.md), "Attachments on the datapath").
+  Generated TS paths type `attachments` items as `unknown`.
 - **Not remembered:** LastUsedStore never keeps a `fromContext` input, so each fresh run captures again.
 - **`lastCommand()` gives `captured: string[]`** when some input was captured, and has no `captured` key
   otherwise. Repeat a command with `run(id, lastCommand().inputs)` and the captured ones are passed as

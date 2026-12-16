@@ -138,6 +138,7 @@ member coredcc.Scene.units Pointer->coredcc.UnitSettings implicit
 member coredcc.SceneObject.data Pointer->coredcc.ObjectData optional
 member coredcc.SceneObject.parent Pointer->coredcc.SceneObject optional
 member coredcc.SceneObject.transform Pointer->coredcc.TransformChannels optional
+member testapp.Note.target Pointer->coredcc.SceneObject optional cell
 output core.block.delete.count Int implicit
 output core.block.duplicate.block Pointer->* implicit
 output core.block.duplicate.blocks List implicit
