@@ -96,6 +96,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [Tests on a shared library](plans/2026-12-16-tests-on-a-shared-library.md): the native tests link one DLL
   instead of the static libraries, so that the libraries' debug info is written once and not into each test's
   PDB; then tests are removed until they are 20% smaller. Step 1 is done (2026-12-16); the owner dropped the removal.
+  Its data: [per-test sizes](reports/shared-test-lib-per-test-sizes-2026-12-16.csv), and the
+  [removal candidates](reports/shared-test-lib-step2-candidates-2026-12-16.md) that were not removed.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.

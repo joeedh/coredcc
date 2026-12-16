@@ -220,7 +220,7 @@ whole diff and the logs; what the planner checked itself is marked.
 - MSVC shared: Debug 2.11, RelWithDebInfo 2.28. MSVC static was not built.
 - Median test, RelWithDebInfo: PDB 28.2 MB to 6.3 MB, executable 3.6 MB to 0.76 MB.
 - The DLL is 10 MB with a 62 MB PDB (RelWithDebInfo). Objects and static libraries are unchanged (about 1.4 GB).
-- Per-test table: `build/per-test-sizes.csv` in the worktree.
+- Per-test table: [shared-test-lib-per-test-sizes-2026-12-16.csv](../reports/shared-test-lib-per-test-sizes-2026-12-16.csv).
 
 **Time:**
 - After an edit to `base/status.cc`: 256 executables relink either way; 9.7 s shared, 16.3 s static.
@@ -265,7 +265,8 @@ tests'):
   - 16 of the 22 are named in plans or documents as the test of a fix or a stage. `test_relations_sticky` is
     the test of a bug in `docs/debugging.md`; `test_graph_scene` is named in `docs/embedding.md` and
     `docs/modules.md`.
-- **So:** `02bd318` should not merge as it is. Table: `build/step2-candidates.md` in the worktree.
+- **So:** `02bd318` should not merge as it is. Table:
+  [shared-test-lib-step2-candidates-2026-12-16.md](../reports/shared-test-lib-step2-candidates-2026-12-16.md).
 
 ### Recommendation (to the owner, 2026-12-16)
 - **Step 3: no.** Step 1 works without it, and the count is at most 66% of the limit. Keep the tests-only export
