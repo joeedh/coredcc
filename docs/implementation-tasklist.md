@@ -136,12 +136,6 @@ then.
   to the upgrade and left the own field at its default. This build always writes the own field present when
   it keeps one of that name, so only a hand-built file or a foreign writer makes one
   ([file-format.md](file-format.md) says what a writer must do).
-- **A load's charge depends on the order of records in the file** (the object schema plan's fourth review,
-  2026-12-12). Block ids come from OS randomness (`Runtime::newLocalId`), the save sorts records by local id
-  and the load fills them in file order, so a file whose Scene record sorts before its objects needs about
-  10% less limit than one where it sorts after (master: 7,865,088 against 8,185,088 bytes). On master since
-  before the object schema. Which charge differs was not found; `testLoadCost` fixes the ids and checks both
-  orders.
 - **A kept field written as a named entry stays an entry when the read runs migrators** (A5's feature
   review, 2026-12-11; finding 30 of its report). A provider that went from `fields()` back to `bag()` writes
   a kept field as an entry with tag 0xFF. `fields()` reads it as the kept field again, but not when the type

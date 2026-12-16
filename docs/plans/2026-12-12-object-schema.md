@@ -773,6 +773,18 @@ with master's result as a literal (or "differs from master: ..." where this buil
 - 7, `testLoadCost` is deterministic: ids come from a counter, and it runs with the Scene record before
   its objects and after them. The order changes the charge by about 10% (6,860 against 7,567 bytes per
   1,000-byte field), on master too; tracked in `docs/implementation-tasklist.md`, cause not found.
+  - **Explained (2026-12-16), and not a fault.** A load needs the most it has charged at any one time, and
+    `BlockReader::entries(fn)` charges an entry while it is read, then gives the charge back when `fn` takes
+    it. The Scene takes its list of objects that way: 2,000 refs at 4 × `sizeof(RefCell)` each, 320,000 bytes
+    for a moment. Read first, that comes on top of little. Read last, it comes on top of everything else.
+    That accounts for the gap: 7,865,088 against 8,185,088 bytes is exactly 320,000. In `testLoadCost` today
+    the two orders need 2,883 and 2,936 bytes per object. Both charge the same 5,878,619 bytes in total. With
+    the refund turned off, both need 2,940. The 1,000-byte field gap no longer shows: 8,586 against 8,583.
+  - **What the Scene keeps is still covered.** Once the entry's charge is refunded, the RefCells that
+    `takeCells` keeps aren't charged themselves. The DriverList's graphs work the same way. Each list keeps at
+    most one cell per distinct target of its record's own rows, and a Scene has two lists. The parse charged
+    every row `kRowCost` (7 × `sizeof(RefCell)`), so no file can make them outgrow the limit. The tasklist
+    entry is removed.
 - 8, `test_scene_formats.cc` (34.1 KB) is split: versions of transform types and the references of
   waiting objects into `test_scene_object_versions.cc`, the load's charge into
   `test_scene_object_load_cost.cc`; 14.2 KB remain.
