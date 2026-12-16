@@ -44,17 +44,6 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   the file is damaged"). A new
   object's payload's record type name starts with `coredcc.Object` (`docs/file-format.md`).
 
-### A custom pointer reads as accepted though its target is of the wrong struct
-- **Symptom:** a file whose custom pointer named the Scene, for a definition whose target is
-  `coredcc.Object`, read the Scene back as the value.
-- **Cause:** the live view dropped only blocks that weren't Live. The write checks the struct, but a load
-  doesn't go through the write.
-- **Fix:** `Data::live` (`scene/custom/data.cc`) also drops a target whose block type's `dataStruct` isn't a
-  target (`blockIsA`); the stored view keeps it, and a save writes it back.
-- **How to spot it next time:** `test_scene_custom_pointer_io`'s hostile cases build payloads by hand; one
-  for each way a file can disagree with the definition. A test target that loads as a Placeholder (an
-  unregistered block type) doesn't test the wrong-struct case: use a Live block of another struct.
-
 ### A planted fault doesn't build under `/WX`
 - **Symptom:** a fault that replaces a condition with `false` fails to build: an unused variable or
   parameter.
@@ -81,26 +70,6 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** each adapter slot rejects a returned thenable (`2790143`).
 - **How to spot it next time:** an unhandled rejection mentioning a disposed ctx means
   some script code outlived its slot: an `await`, a timer, or a ctx kept in a field.
-
-### A test expecting NotFound gets Internal after a failed undo
-- **Symptom:** `test_command_values` failed: undo returned Internal instead of the
-  NotFound the failing write produced.
-- **Cause:** `LinearHistory::undo` built its own Internal error and ignored the sticky
-  error the failing slot had left on the Runtime.
-- **Fix:** take the sticky error and keep its code, combined with the "dropped" message
-  (`b881658`).
-- **How to spot it next time:** when a code changes between the slot and the caller,
-  look for a layer that makes a new Status instead of passing on or taking the sticky one.
-
-### "NotFound: NotFound: ..." in script errors
-- **Symptom:** errors from a script command's slot had their code prefix repeated once
-  per nesting level.
-- **Cause:** the TS layer passed `statusText(s)` (which includes the code) back as the
-  message of the next Status.
-- **Fix:** `ScriptError` carries `detail` (the Status's own message), and slots pass that
-  on (`e7bf769`).
-- **How to spot it next time:** compare `e.detail` with `e.message`; only `message` should
-  have the "Code: " prefix.
 
 ### Generated TS fails to compile on interface names
 - **Symptom:** `tsc` errors on the generated bindings, at identifiers like
@@ -368,37 +337,20 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   lists them.
 
 ### CI: `test_scene_growth` fails "a budget that drops as many deletions"
-- **Symptom:** "0.0782 ms for 100, 7.1124 ms for 1600" in `native-clang-release` (run 48065496050, 2026-12-08); a
-  re-run passed.
-- **Cause:** two things. `enforceBudget` took records out with `remove_at(0)`, one shift each, so eviction was
-  quadratic (fixed in `1d186c5`). The rest is memory latency: 100 records fit in cache and 1600 don't, so the small
-  run's time is too good and the ratio sits near the limit of 64. Every part of dropping a record (discard, bags,
-  command, free) slows by the same factor, about 2.3x per record from 1600 to 6400, which is the cache's signature
-  rather than an algorithm's.
-- **Fix:** the sizes are 400/6400 since the relations-index plan's S5 (2026-12-13). Before, building 6400 blocks
-  with one delete each took about a minute, because each delete walked the whole library three times
-  (`DeleteObjects::children`, `KeptWorlds::remember`, and `deletePreview`'s `usersOf`, which rebuilt the relations
-  whenever the epoch moved). The relations index (S1-S4) made a delete independent of the library's size, so the
-  case now takes about 0.13 s at 6400 in clang release and 1.5 s in msvc debug. Locally the ratio is about 30 at
-  400/6400, against the limit of 64.
-- **How to spot it next time:** make `grows()` print always, and time the phases with `steady_clock` around them. If
-  every phase grows by the same factor, it is the cache; if one grows faster, that one is the algorithm.
-  `testOneDelete` in the same file counts what the relations index does for one delete at 400 and 6400 blocks; if
-  it fails, a delete has started to depend on the library's size again.
-- **Again at 400/6400 (2026-12-15):** another repo's CI (clang release) failed it with "0.5897 ms for 400, 39.93 ms
-  for 6400", a ratio of 68.
-  - Larger sizes don't help. Each run built one history and dropped it at once, while it was still in the cache.
-    That small run is about twice as fast per record as dropping a cold history, at every size from 200 to 3200.
-    So the ratio stayed at 20 to 46 locally whatever n was.
-  - Dropping is linear. The time per record levels off at large sizes: 2.7 us at 400, 4.5 us at 12800, and 3.9 us
-    at 51200. Most of it is freeing the records; destroying the blocks is about a tenth.
-  - Fix: each run now builds 16n objects in histories of its size and drops them all. The small histories are then
-    as cold as the large one, and the ratio is 17 to 22 at every n.
-  - n is 800 in release. At 400, an injected quadratic costing one pointer read per pair of records gave a ratio
-    of 48 to 59 and passed; at 800 it gave 123 to 128. Debug builds keep 400 for time: the case takes 8 s at 800
-    in clang debug.
-  - Lesson: when a growth case's small run reuses data it has just built, check how much of its speed is the cache.
-    Time it again with the small run made cold.
+- **Symptom:** a ratio over the limit of 64 between the time to drop n records and 16 times as many in
+  `native-clang-release` ("0.0782 ms for 100, 7.1124 ms for 1600", 2026-12-08; "0.5897 ms for 400, 39.93 ms for
+  6400", 2026-12-15). A re-run passed.
+- **Cause:** memory latency, not the algorithm. A small run that drops a history it has just built finds it in
+  the cache, and is about twice as fast per record as dropping a cold one, so the ratio sat near the limit
+  whatever n was. Dropping itself is linear: most of its time is freeing the records.
+- **Fix:** each run builds 16n objects in histories of its size and drops them all, so the small histories are
+  as cold as the large one (ratio 17 to 22 at every n). n is 800 in release, because at 400 an injected
+  quadratic still passed; debug keeps 400 for time (8 s at 800). Earlier quadratic causes, fixed: eviction
+  with `remove_at(0)`, and a delete that walked the whole library (the relations index, S1-S5).
+- **How to spot it next time:** make `grows()` print always, and time the phases with `steady_clock`. If every
+  phase grows by the same factor it is the cache; if one grows faster, that one is the algorithm. Time the
+  small run again with it made cold. `testOneDelete` in the same file fails if a delete starts to depend on
+  the library's size.
 
 ### A relations audit fails: "the relations index is stale"
 - **Symptom:** `Library::auditRelations()` (or `collect()` while `auditsRelations()`, or `CommandDoc` after a
@@ -610,8 +562,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   recognized as an internal or external command".
 - **Cause:** cmd.exe reads the `|` in the regex as a pipe; Node's `spawnSync` doesn't quote it.
 - **Fix:** run `ctest.exe` directly (it needs no Developer environment). It sits beside the `CMAKE_COMMAND` that
-  `CMakeCache.txt` names, which is where the tool that hit this (the retired `tools/ubertopo-spike.mjs`) took it
-  from.
+  `CMakeCache.txt` names.
 
 ### A build started from Git Bash sits at a `cmd` prompt and builds nothing
 - **Symptom:** `cmd //c "tools\devshell.cmd cmake --build ..."` from Git Bash, with `MSYS_NO_PATHCONV=1`
@@ -644,10 +595,6 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   model whose world is parent * local (row vectors) the parent's translation goes through the child's matrix, so a
   wrong rotation or scale shows up there.
 - **Check:** retry with uniform scales; if that is exact, the model is right and the target can't be represented.
-
-### A pre-commit gate fails with "the code changed while the gate ran"
-- An edit of a source file during the run, even of a comment, fails it after the tests pass. Work in another
-  checkout while it runs, and run it again.
 
 ### A native test dies of an access violation now and then
 - **Symptom:** `test_lib_library_hostile` exits with 0xC0000005 (ctest: "SegFault", Git Bash: 139) after all
@@ -791,51 +738,13 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the error names the connect, not an assertion, and the same
   file passes when re-run.
 
-### CI: "a renderer crash is detected" fails with "socket closed without close()"
-- **Symptom:** in `testapp_napi` on CI's `native-clang-debug`, `ta0.test.ts` failed at
-  `assert.ok(app.crashed(), ...)`, after about 17 s. Run 47221917956 (baa564b); the other five jobs
-  passed, and the commit didn't touch the test app's page.
-- **Cause:** the test sent `Page.crash` and then made a call with a 5 s limit. It took a failed call to
-  mean that the socket had closed. On the slow runner the call timed out first, with the crashed renderer
-  still on its way out, so `crashed()` was still false.
-- **Fix:** the test waits for the app to exit (up to 30 s) before it looks, as the abort test in
-  `ta1.test.ts` does (5225514).
-- **How to spot it next time:** an assertion about a crash or an exit right after a call with a short
-  `timeoutMs`. A timeout and a closed socket both give `ok: false`.
-
-### A test app test fails with "EPERM, Permission denied" on a folder in `test-artifacts`
-- **Symptom:** in `testapp_napi`, "two instances run side by side, and both profiles are deleted"
-  (`ta0.test.ts`) failed in `close`, at `fs.rmSync` of `apps/testapp/test-artifacts/pair-a-...`. Seen once
-  in ten local runs of `native-clang-debug`, on a machine busy with other builds (2026-12-06). One more of
-  the ten failed, and its output wasn't kept.
-- **Cause:** `close` (`tests/harness.ts`) deleted the test's artifacts folder right after NW.js exited, and
-  Windows still held it. The profile next to it is deleted by `deleteProfile`, which tries again for three
-  seconds; the artifacts folder had one try.
-- **Fix:** the `rmSync` has `maxRetries`, which tries again on EPERM, EBUSY and ENOTEMPTY.
-- **How to spot it next time:** the error is from `rm`, not an assertion, in a test that passed everything
-  before its `close`, and the same test passes when run again.
-
-### The relations index forgets a block's references after a provider failed twice
-- **Symptom:** after a provider's `forEachRef` failed, `usersOf` misses a user whose cells are plainly there, or
-  a later `auditRelations()` says the index is stale for a block that reported every change.
-- **Cause:** `forEachRefWith` reports a failure only when the provider sets a *new* sticky error. While one is
-  still pending (nobody took it), a second failing enumeration looks like success, and a rescan records the
-  cells it got before the failure (often none) as the block's references, and marks it clean. Found in S3 of the
-  relations-index plan: `destroyFromHistory` settles once to find Strong users and again before its sweep, and
-  takes the sticky error only at its end.
-- **Fix:** `Library::forEachRefWith`, through which every enumeration of a provider or attachment passes,
-  takes any pending sticky error before calling the provider and checks whether the provider set one. If it
-  did, the call fails (its Status carries the provider's message) whether or not an error was pending. The
-  earlier error then goes back as the sticky one (the first error wins, as in `Runtime::setStickyError`);
-  with none pending, the provider's stays sticky as before. Tests: `tests/drive/test_relations_sticky.cc`.
-- **How to spot it next time:** a provider failure in the log, then a stale index; `RelationsStats::rescans`
-  moved for the block although its rescan should have failed.
-
 ### lld-link: "IO failure on output stream: no space on device"
 - **Symptom:** the gate's build fails while linking, on a test that the change didn't touch. Then git and the
   shell fail too, with "No space left on device".
+- **Also seen as:** `llvm-objcopy` crashing with "PLEASE submit a bug report" and a stack dump while linking a
+  wasm test (2026-12-12, 0.3 GB free): a toolchain crash with no toolchain change is more often the disk.
 - **Cause:** C: is full. Each worktree's `build/native-clang` is several GB, and a second preset's tree
-  (`native-msvc`, `wasm-*`) is another 5 to 10 GB. Several worktrees building at once can fill the disk in
+  (`native-msvc` about 14 GB, `wasm-*` about 9 GB) is more. Several worktrees building at once can fill the disk in
   minutes. Found in A5 stage F1.
 - **Fix:** free space. Never delete another worktree's build outputs. Your own you may delete, but it
   costs a full rebuild. After the build stops at a link error, the next gate picks up where it stopped.
@@ -897,18 +806,6 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** regenerate the golden; the chunk isn't critical, so older readers still load the file.
 - **How to spot it next time:** load the new file and look at `Library::fileKits()`: it lists each kit and
   type the chunk names ([schemas.md](schemas.md), "In a file").
-
-### A crash in `PropValue::operator=` from `Vector::contract`, in release builds only
-- **Symptom:** an access violation in `PropValue::freeHeap`, called from `PropValue::operator=` inside
-  `litestl::util::Vector<T>::contract()`. Release only, and not every run.
-- **Cause:** litestl's `contract()` move-assigns elements into memory it just allocated, which holds no
-  constructed objects. `PropValue::operator=` then frees whatever heap pointer the garbage looks like. Any
-  element type whose assignment reads its old value is affected.
-- **Fix:** don't call `contract()` on a Vector of such types. Size it first with `reserve_exact(n)` and append
-  (`scene/custom/data.cc`, `install`). litestl fixed `contract()` in PR #48 (`e85a8a5`, pinned since
-  2026-12-11), and copy assignment, which destroyed its elements twice when it had to grow.
-- **How to spot it next time:** symbolize the crash frames (`llvm-symbolizer --relative-address`); look for
-  `contract` under `operator=`.
 
 ### A custom property's undo fails: "definitions aren't those this step was made for"
 - **Symptom:** undo or redo of `core.customProperty.add`, `.remove` or `.rename` leaves a sticky error that
@@ -1087,10 +984,8 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ### Scripted edits on Windows: CRLF and clang-format noise
 - **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every
-  line. Pass `newline='
-'`; to repair, `sed -i 's/
-$//' <file>`. `git diff --stat` showing every line of a
-  file changed is the sign.
+  line. Pass `newline='\n'` (or write bytes); to repair, `sed -i 's/\r$//' <file>`. `git diff --stat` far
+  larger than the edit, or git's "CRLF will be replaced by LF", is the sign.
 - **`clang-format -i` on a changed file reflows lines the change didn't touch:** much of `tests/` and some
   of `source/` aren't in its current form. Format only the lines you wrote, or drop the whitespace-only
   hunks afterwards. Dropping them with `git apply --unidiff-zero` after leaving some out misplaces the rest
@@ -1141,17 +1036,6 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
 - **Tests of the tools:** `node --test tools/cache.test.mjs`.
 
-### wasm: `llvm-objcopy` crashes with a stack dump while linking a test
-- **Symptom:** `wasm-st-debug` stops with "PLEASE submit a bug report to https://github.com/llvm/llvm-project/issues/"
-  and a stack dump of `llvm-objcopy.exe ... --remove-section=llvm.func_attr.annotate.*`, then
-  "em++: error: ... failed (returned 1)".
-- **Cause:** the disk was full (0.3 GB free, 2026-12-12). A wasm build of the tests takes about 9 GB, a
-  native-msvc one about 14 GB, and other sessions' builds share the drive.
-- **Fix:** free the space (delete a build directory you no longer need) and run it again.
-- **How to spot it next time:** `(Get-PSDrive C).Free/1GB` before and during a gate; a toolchain crash with no
-  change to the toolchain is more often the disk than the compiler.
-
-
 ### A graph keeps an old value after the luminance weights change
 - **Symptom:** after `SocketTypeRegistry::setLuminanceWeights`, a `GraphInstance` evaluated before gave the old
   sum for a `color` into a `float`, even at an interface output with no kernel in between (found in G3 of
@@ -1193,8 +1077,7 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **Cause:** `git checkout` restores nothing for a file that isn't committed yet. Windows PowerShell 5.1's
   `utf8` writes a BOM.
 - **Fix:** keep a copy of the good file outside the tree and copy it back in a `finally`; write with
-  `[IO.File]::WriteAllText` (no BOM). From Git Bash, `cmd //c` with `MSYS_NO_PATHCONV=1` passes `//c` as is,
-  and `cmd` waits for input: run `tools\devshell.cmd` from PowerShell instead.
+  `[IO.File]::WriteAllText` (no BOM).
 - **How to spot it next time:** `git status` and `file <path>` after any mutation run.
 
 ### A walk over many frames is several times slower in debug than the evaluator's
@@ -1211,13 +1094,6 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
 - **Cause:** the mutated source didn't compile (`/WX`: an unused parameter), so the old binary ran.
 - **Fix:** write mutations that compile (`(void)a;`), and read the build output before the test's.
 - **How to spot it next time:** a mutation run whose build printed an error.
-
-### Every line of a file shows as changed after a scripted edit on Windows
-- **Symptom:** git warns "CRLF will be replaced by LF" for files a Python script edited, and their diffs are
-  whole-file.
-- **Cause:** Python's text mode on Windows writes `\r\n`. The tree is LF.
-- **Fix:** open files with `newline=''` (or write bytes), or replace `\r\n` with `\n` afterwards.
-- **How to spot it next time:** `git diff --stat` far larger than the edit, or that warning.
 
 ### `FlatGraph::current` says true, and a fresh view differs
 - **Symptom:** in G5 of `docs/plans/2026-12-13-a6-compiled-graphs.md`, a link from a group node's output
@@ -1242,22 +1118,3 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   it. A test that wants `current()` true makes its other defs first.
 - **How to spot it next time:** compare the Library's epoch before and after the step in question.
 
-### `testapp_napi`: `reset()` finds one foreign handle left over, in some builds only
-- **Symptom:** TA1's `beforeEach` or "reset() gives a fresh document" fails with `{foreignCountBetween: 1}`
-  where 0 was expected, right after "A1: a command that runs itself fails at the nesting cap". Seen by hand in
-  a release build (2026-12-12, master d17f76e) and in forgedcc's CI at coredcc 75edc97 (run 49199565065: all
-  four runs of one commit, none of the commits before and after it). The gates run the test only in debug.
-- **Cause:** in litestl's N-API runtime, `foreignHandle` calls into JS twice (a WeakMap's `get` and `set`).
-  Natively the nesting test ends in "Maximum call stack size exceeded". When the stack ran out inside
-  `foreignHandle`, called by a script command's factory, the handle was already in the table, and the caller
-  got only the exception: one count nobody releases. Where the stack runs out depends on the sizes of the
-  frames between script levels, so a build either hits the few kilobytes where this happens or doesn't.
-- **Fix:** litestl PR #51 (`20b5e1d`): a `foreignHandle` call that fails leaves no handle. Its conformance
-  test asks for a handle from each of the 2,000 deepest frames of an overflowing recursion: 19 handles
-  leaked before the fix, none after.
-- **Not shown:** the test app failing before the fix and passing after it. At 7dd2ba8 the release build
-  passes with either litestl. A coredcc test that sweeps the depth would risk a real stack overflow in a
-  debug build (the nesting test has little stack to spare).
-- **How to spot it next time:** a handle count that is off by one after a test that ends in a stack
-  overflow, in one build configuration or one commit only. Look for a call into JS between making something
-  and telling the caller about it.
