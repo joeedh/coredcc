@@ -126,6 +126,9 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   MSVC's errors show in CI. `node tools/gate.mjs ci --only native-msvc-debug` shows them sooner.
 - **The same for C4458** ("declaration of 'lib' hides class member"): a member function's parameter has
   the name of a member. clang-cl doesn't warn. Rename the member (drive/'s `State::library`).
+  - A lambda's parameter counts too, when the lambda is written inside a member function or a constructor's
+    initializer list: `AttDoc() : CommandDoc([](Runtime &rt, …) {…})` hid `Doc::rt` and failed both MSVC jobs of
+    CI (`tests/scene/test_scene_attachments.cc`, 2026-12-16). The builder's gates were clang and WASM only.
 - **The same for C4456** ("declaration of 'm' hides previous local declaration"): a name declared in an
   `if`'s condition is still in scope in its `else if`, so `if (const A *m = …) {…} else if (const B *m = …)`
   hides the first. Give each its own name (`props/def_compound.cc`, 2026-12-04, which failed both MSVC

@@ -752,6 +752,9 @@ Built 2026-12-16 on the branch `attachments-datapath`.
   the worktree had no `npm ci` in `tests/wasm`).
 - `node tools/gate.mjs ci --only native-clang-debug`: passed, 281 tests.
 - `node tools/gate.mjs ci --only wasm-st-debug`: passed, 274 tests.
+- **CI on `d9dc009` failed in both MSVC jobs:** C4458 in the new test, a lambda parameter `rt` that hides
+  `Doc::rt` (`docs/debugging.md`, "Builds pass on clang-cl but fail on MSVC"). No MSVC gate had been run.
+  Fixed after A3's commit, where `node tools/gate.mjs ci --only native-msvc-debug` passed with 278 tests.
 
 ## A2 results
 

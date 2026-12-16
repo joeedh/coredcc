@@ -239,7 +239,7 @@ void registerOwnRoot(Runtime &rt, ApiStruct &root)
 struct AttDoc : CommandDoc {
   BlockHandle o, s, h, t, u;
 
-  AttDoc() : CommandDoc([](Runtime &rt, ApiStruct &root) { registerOwnRoot(rt, root); })
+  AttDoc() : CommandDoc([](Runtime &r, ApiStruct &root) { registerOwnRoot(r, root); })
   {
     registerNote(rt);
     o = object("O");
