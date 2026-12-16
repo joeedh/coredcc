@@ -110,8 +110,8 @@ struct Budgeted : FlexSetup {
   /* Gives `h` other bytes, as a step of `flex`. */
   Status text(BlockHandle h, std::string t)
   {
-    return edit([=, this](Context &c, Flex &f) {
-      CDCC_TRY(f.snap.willChange(c, h));
+    return edit([=, this](Context &cx, Flex &f) {
+      CDCC_TRY(f.snap.willChange(cx, h));
       noteOf(w.lib, h).text = t;
       return Status();
     });

@@ -134,8 +134,8 @@ struct FlexSetup : Snap {
   /* Runs test.flex setting `h` to `v`. */
   Status set(BlockHandle h, int64_t v)
   {
-    return edit([=, this](Context &c, Flex &f) {
-      CDCC_TRY(f.snap.willChange(c, h));
+    return edit([=, this](Context &cx, Flex &f) {
+      CDCC_TRY(f.snap.willChange(cx, h));
       noteOf(w.lib, h).value = v;
       return Status();
     });

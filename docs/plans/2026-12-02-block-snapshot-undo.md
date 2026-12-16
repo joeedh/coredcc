@@ -4,6 +4,7 @@
   (2026-12-02); the review records in §9 keep the old name. The owner answered every open question (§8).
 - **v4 (2026-12-16):** S1 is built (§10). S2 to S4 were checked against master `f291ede`; **§11 says what changes,
   and wins over §4 to §6 where they differ.** Line numbers above §10 are from `3068993`.
+- **Built (2026-12-16):** S2 to S4 too. §12 says what differs from §11, and wins over it.
 - **Origin:** the owner's decision on OQ-R3 of `2026-12-02-rerun-determinism.md`: a command that makes blocks
   needs undo and redo handlers. `CreatedBlocks` covers the blocks it makes. This plan covers the blocks it
   changes but didn't make.
@@ -542,3 +543,45 @@ references are reported; the two wrapper types; `putChunks` cleaning up.
 fixes the cancel, also when `finishInteractive` or the output check fails; keys aren't freed early or twice in a fold;
 `state()`, `canUndo()` and `head()` with null places below `floor_`; the wrapper keeps the count of live script instances
 right.
+
+## 12. S2 to S4 as built (2026-12-16)
+
+Built as §11 says, with the differences below. Commits are on branch `snapshot-undo`; the task list has the merge.
+
+### 12.1 What differs from §11
+- **`Command::putBack(ctx, applied)`, a new optional slot.** §11 said a failed undo leaves the blocks as they were. That
+  was false for a command with sub-commands that writes to the same blocks itself:
+  - the record redoes the sub-commands after the failure, and each puts back what it saw, so the command's own writes
+    were lost. A failed redo had the same fault the other way round;
+  - it also happened when a sub-command's undo failed, where the command's own undo is never called. So the record has
+    to ask: it calls `putBack` once the sub-commands are back. `BlockSnapshot::putBack` restores the after images, or
+    the before images after a failed redo;
+  - changes made to a listed block outside the history since the step are lost in that case.
+- **`end` checks `assign` again** for each listed block: a sub-command may have attached data that a redo couldn't
+  restore. It answers Unsupported.
+- **`rollback` reports no failure while sub-commands are pending.** It may fail for what they did, and the discard
+  restores again once they are undone. That second failure is reported.
+- **Chunks average about 10 KB,** not 8: the 2 KB minimum comes before the boundary search.
+- **A pointer path outside blocks** (`willChange(ctx, 'scene')`) throws, with a hint to name a member of the target.
+- **A script class without `undo`** is accepted only with `snapshotUndo`. TS checks it by type; at run time, the undo of
+  another command without one fails, as before.
+
+### 12.2 Found on the way
+- **In S1:** the equal-images skip (§11.4) and the sticky errors (§11.4b), both fixed in S2.
+- **Older than S1:** `LinearHistory::state()` from a `discard` slot read a freed record when an undo found the history
+  lost. Eviction and this path now share `dropAt` and `shiftOut`.
+
+### 12.3 How it was checked
+- **Tests:** `tests/command/test_command_block_snapshot_steps.cc`, `test_command_snapshot_store.cc`,
+  `test_command_snapshot_audit.cc`, `tests/scene/test_scene_snapshot_audit.cc`,
+  `tests/bind/test_bind_snapshot_command.cc` and `tests/wasm/snapshot.test.ts` (WASM and N-API).
+- **53 planted faults;** the tests catch 52. The last: an exact undo that doesn't clear `live_`. It would show only in a
+  best-effort undo of the same step after that, and no test has one.
+- **Review** (fresh-context agent, read the code, no experiments): seven findings and the older bug, all confirmed and
+  fixed. Findings 1 and 2 were wrong results (the `putBack` above); the rest were a silent undo for a class without
+  one, a redo that could never work, two false reports, and docs.
+
+### 12.4 Left
+- Scripts can't fold commands (`foldKey`, `foldFrom`), as before.
+- The audit misses blocks that a command deletes directly and record-level changes (§11.5).
+- No built-in command uses `BlockSnapshot` yet.
