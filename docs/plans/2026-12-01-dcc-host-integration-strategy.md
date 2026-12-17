@@ -495,8 +495,8 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
   on `Complex::version()`, which the UberTopo session confirmed is safe until B3.
 - **Draw lists** are one per material program and culled whole by their union bounds, so a list with one
   object in view draws all of its objects.
-- **The rules hold, counted:** an unchanged frame writes 0 bytes and encodes nothing; one moved object writes
-  176 bytes; a mesh edit sends its changed range.
+- **The rules hold, counted:** an unchanged frame writes 0 bytes and encodes no render bundle (it is still
+  drawn and read back); one moved object writes 176 bytes; a mesh edit sends its changed range.
 - **Times at 1024 by 1024, for 1 to 1,000 boxes:**
 
   | | Software adapter | RTX 5050 |
@@ -510,7 +510,12 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
 ### Framebuffer effects
 What the owner asked for on 2026-12-17. It is a requirement, not a design: the design is a forgedcc plan.
 - **One plan covers this section and the next** (owner, 2026-12-17): the pipeline, point light shadows, area
-  lights and a frame accumulator. forgedcc-1 was asked for it the same day. Its steps:
+  lights and a frame accumulator. forgedcc-1 was asked for it the same day.
+  - **The plan:** forgedcc `docs/plans/2026-12-17-renderer-pipeline.md`, draft 2, on the branch
+    `renderer-plan` (forgedcc PR 13). Steps 1 to 3 below are done (2026-12-17); it waits for step 4.
+  - It adds ten proposals the owner didn't ask for, mostly for what a CAD agent needs of a render, and five
+    open questions. None is decided.
+- **Its steps:**
   1. a high-level plan;
   2. a pressure test against two goals, basic PBR workflows and the rendering a CAD LLM agent might need;
   3. the results folded back in;
@@ -538,7 +543,8 @@ What the owner asked for on 2026-12-17. It is a requirement, not a design: the d
 
 ### Shadows and accumulated frames
 Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" covers it.
-- **Point lights cast shadows,** from shadow maps of their own.
+- **Point lights cast shadows,** from shadow maps of their own. A point light already has `castShadows`, on
+  by default, which the renderer ignores today.
 - **A picture can be accumulated from many samples when the user wants it,** as Blender's EEVEE does: each
   sample changes something at random and the frames are averaged.
   - The owner's example: on an area light, each sample moves the shadow map's origin to a random point of the
@@ -546,8 +552,9 @@ Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" cove
   - It is optional. A single frame stays a complete picture.
 - **What that needs that doesn't exist** (forgedcc at `70679c1`):
   - Area lights. The `render` kit's `LightKind` is sun, point or environment, and a light has no size.
-  - A target that keeps the running average between frames, and a count of samples that resets when anything
-    the picture depends on changes.
+  - A target that keeps the running average, and a count of samples that resets when anything the picture
+    depends on changes. forgedcc's plan keeps the average inside one render call until there is a window,
+    and asks the owner whether that is enough (its open question 5).
   - A source of random numbers for a sample that passes can read. The configurable pipeline should give its
     passes the sample's number, since ambient occlusion and the anti-aliasing of the main pass can use the
     same accumulation.
