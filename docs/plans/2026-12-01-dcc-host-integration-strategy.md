@@ -565,11 +565,16 @@ several kinds. No plan is written, and it has no place in the order of work yet;
     with the window.
   - The render-geometry capability's named attributes (A3), which is how a value per vertex or per corner
     reaches the renderer today.
-- **For its plan to decide** (forge-planner's questions, not the owner's):
-  - whether a field over a surface, such as a strain map, is an overlay drawn over the picture or a way of
-    shading the object itself (an attribute and a color ramp, in place of its material);
-  - whether overlays are in the pictures an agent gets from the offscreen renderer, or only in a window;
-  - which repository owns the API: coredcc for what any host draws, forgedcc for what needs its renderer.
+- **Decided by the owner** (2026-12-17), in answer to forge-planner's first two questions: "both,
+  configurable".
+  - **An overlay's author chooses whether it takes part in the material system.** A field over a surface,
+    such as a strain map, can be drawn over the picture or can shade the object itself.
+  - **Users and agents choose which overlays are rendered,** offscreen and in a window alike.
+  - **Overlays can be saved independently.** forge-planner reads this as: an overlay can be written as a
+    picture of its own, apart from the shaded picture. The owner hasn't confirmed that reading; the other
+    is that the choice of overlays is saved on its own.
+- **For its plan to decide** (forge-planner's question, not the owner's): which repository owns the API,
+  coredcc for what any host draws or forgedcc for what needs its renderer.
 
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
