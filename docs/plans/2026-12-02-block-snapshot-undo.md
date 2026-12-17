@@ -582,6 +582,7 @@ Built as §11 says, with the differences below. Commits `34e9cfe` (S2), `111870a
   one, a redo that could never work, two false reports, and docs.
 
 ### 12.4 Left
-- Scripts can't fold commands (`foldKey`, `foldFrom`), as before.
+- Scripts can't fold commands (`foldKey`, `foldFrom`), as before. Planned in
+  [script commands that fold](2026-12-17-script-command-folding.md).
 - The audit misses blocks that a command deletes directly and record-level changes (§11.5).
 - No built-in command uses `BlockSnapshot` yet.
