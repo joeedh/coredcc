@@ -22,18 +22,29 @@ namespace coredcc {
 
 class GeometryBuffers;
 
-/** What an attribute is for. The roles are coredcc's; None is a name of the block's own. */
-enum class GeometryRole : uint8_t { None, Normal, Uv, Color, Tangent };
+/**
+ * What an attribute is for. The roles are coredcc's; None is a name of the block's own.
+ *
+ * Face is the face a vertex belongs to, for a renderer that draws lines between faces or
+ * says which face a pixel shows: one whole number from 0 to kGeometryMaxFace, or -1 for no
+ * face. A triangle's three vertices carry the same number, so a block answers it only
+ * where its faces don't share vertices, and isn't to split vertices for it. Which face a
+ * number is, the block says: it holds for the version the fill gave, and no longer.
+ */
+enum class GeometryRole : uint8_t { None, Normal, Uv, Color, Tangent, Face };
+
+/** The largest face number: a float holds every whole number up to one more exactly. */
+inline constexpr float kGeometryMaxFace = 16777215.0f;
 
 /** An attribute's name taken apart: `uv:lightmap` is Uv and "lightmap", `uv` is Uv and no
  * set. Anything else (`weights`, `uv.a.coord`, `paint:x`) is None, with the whole name as
- * the set. */
+ * the set. `face` has no sets: `face:x` is None. */
 struct GeometryName {
   GeometryRole role = GeometryRole::None;
   std::string_view set;
 };
 GeometryName parseGeometryName(std::string_view name);
-/** Components per vertex of a role's attribute: 3, 2, 4, 4; 0 for None. */
+/** Components per vertex of a role's attribute: 3, 2, 4, 4, and 1 for Face; 0 for None. */
 int geometryRoleComponentCount(GeometryRole role);
 
 /** An attribute a caller wants: one to four floats per vertex. */
@@ -43,8 +54,8 @@ struct GeometryAttribute {
   /** 1 to 4. A role's own count, for a role. */
   int componentCount = 0;
   /** What a vertex gets when the block doesn't have the attribute, for a name that has no
-   * role. A role has its own: uv 0, 0; color 1, 1, 1, 1; tangent 1, 0, 0, 1; normals are
-   * computed from the triangles. */
+   * role. A role has its own: uv 0, 0; color 1, 1, 1, 1; tangent 1, 0, 0, 1; face -1;
+   * normals are computed from the triangles. */
   float fill[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 

@@ -22,6 +22,17 @@ How a block gives a renderer its triangles, and how a renderer takes them. The p
   - The roles are coredcc's, each with its count: `normal` 3, `uv` 2, `color` 4 (linear RGBA), `tangent` 4
     (the sign last).
   - The set's name is the user's. `tangent:<set>` is the tangent basis of `uv:<set>`.
+- **`face`, the face a vertex belongs to** (2026-12-17): a role with one `float` and no sets (`face:x` is a
+  name of the block's own). A renderer asks for it to draw lines between faces, or to say which face a pixel
+  shows.
+  - **Values:** a whole number from 0 to 16,777,215 (`kGeometryMaxFace`), or −1 for "no face". Anything else
+    is refused, as a value that isn't finite is. A block that doesn't give it gets −1 for every vertex.
+  - **A triangle's three vertices carry the same number.** So a block gives it only where its faces don't
+    share vertices, as a faceted solid's don't. A block whose faces share vertices doesn't give it, and isn't
+    to split its vertices for it. `GeometryBuffers` doesn't check this rule.
+  - **Which face a number is, the block says,** by an API of its own. A number holds for the version the fill
+    gave, and coredcc has no way from a number to a datapath.
+  - It has no active set, and `core.attribute.setActive` doesn't take it.
 - **Any other name is the block's own** (`weights`), with the count the renderer states.
 - `parseGeometryName` takes a name apart.
 - **A role with no set** is answered by a block that has one unnamed set, and not by a block whose sets all

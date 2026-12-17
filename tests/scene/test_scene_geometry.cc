@@ -2,12 +2,14 @@
  * checks and repairs, and what a block that misbehaves gets. */
 #include "scene_doc.h"
 
+#include "coredcc/scene/active_attributes.h"
 #include "coredcc/scene/geometry_buffers.h"
 #include "coredcc/scene/render_geometry.h"
 #include "coredcc/testapp/boxes.h"
 
 #include <cmath>
 #include <limits>
+#include <string>
 #include <vector>
 
 test_init;
@@ -46,7 +48,7 @@ struct Mesh {
   std::vector<float> positions;
   std::vector<uint32_t> indices;
   /* Empty for an attribute it doesn't have. */
-  std::vector<float> normals, uvs, weights;
+  std::vector<float> normals, uvs, weights, faces;
   double versionValue = 1.0;
   Bad bad = Bad::None;
   bool giveBounds = false;
@@ -119,7 +121,8 @@ struct Mesh {
       const std::vector<float> *values =
           name == "normal" ? &normals : name == "uv" ? &uvs
                                     : name == "weights" ? &weights
-                                                        : nullptr;
+                                    : name == "face" ? &faces
+                                                     : nullptr;
       if (!values || values->empty()) {
         continue;
       }
@@ -229,6 +232,12 @@ void testNames()
   test_assert(is("weights", GeometryRole::None, "weights"));
   test_assert(is("paint:x", GeometryRole::None, "paint:x"));
   test_assert(is("", GeometryRole::None, ""));
+  /* A face number has no sets. */
+  test_assert(is("face", GeometryRole::Face, ""));
+  test_assert(is("face:a", GeometryRole::None, "face:a"));
+  test_assert(is("face:", GeometryRole::None, "face:"));
+  test_assert(is("faces", GeometryRole::None, "faces"));
+  test_assert(geometryRoleComponentCount(GeometryRole::Face) == 1);
   test_assert(geometryRoleComponentCount(GeometryRole::Normal) == 3);
   test_assert(geometryRoleComponentCount(GeometryRole::Uv) == 2);
   test_assert(geometryRoleComponentCount(GeometryRole::Color) == 4);
@@ -242,6 +251,7 @@ void testNames()
   test_assert(refused({attribute("", 1)}));
   test_assert(refused({attribute("normal", 4)}));
   test_assert(refused({attribute("uv:a", 3)}));
+  test_assert(refused({attribute("face", 2)}));
   test_assert(refused({attribute("weights", 0)}));
   test_assert(refused({attribute("weights", 5)}));
   test_assert(refused({attribute("uv", 2), attribute("uv", 2)}));
@@ -466,6 +476,54 @@ void testBadData()
   test_assert(b.valid() && m.fills == fills + 1);
 }
 
+/* ---- the face a vertex belongs to ---- */
+
+void testFaces()
+{
+  GeoDoc d;
+  const BlockHandle h = d.meshBlock("M");
+  Mesh &m = d.mesh(h);
+  GeometryBuffers b;
+  /* The role's fill is its own, whatever the caller states. */
+  initWith(b, {attribute("face", 1, 7.0f), attribute("face:a", 1, 7.0f)});
+  must(b.update(*d.ctx, h));
+  test_assert(!b.attributeGiven(0) && b.attribute(0).size() == 5);
+  for (int v = 0; v < 5; v++) {
+    test_assert(b.attribute(0)[v] == -1.0f && b.attribute(1)[v] == 7.0f);
+  }
+  must(b.validate());
+
+  /* Given: taken as it is, the largest number and "no face" among them. */
+  m.versionValue = 2.0;
+  m.faces = {0, 0, 0, 0, -1};
+  must(b.update(*d.ctx, h));
+  test_assert(b.attributeGiven(0) && b.attribute(0)[3] == 0.0f && b.attribute(0)[4] == -1.0f);
+  m.versionValue = 3.0;
+  m.faces = {3, 3, 3, 3, kGeometryMaxFace};
+  must(b.update(*d.ctx, h));
+  test_assert(b.attribute(0)[0] == 3.0f && b.attribute(0)[4] == 16777215.0f);
+  must(b.validate());
+
+  /* Not a face number: refused, and the next good fill is taken. */
+  double version = 3.0;
+  for (const float bad : {0.5f, -2.0f, -0.5f, 16777216.0f, 1e9f}) {
+    m.versionValue = ++version;
+    m.faces = {0, 0, bad, 0, 0};
+    const Status s = b.update(*d.ctx, h);
+    test_assert(s.code() == StatusCode::InvalidArgument && !b.valid());
+    test_assert(std::string(s.message()).find("face number") != std::string::npos);
+  }
+  m.versionValue = ++version;
+  m.faces = {1, 1, 1, 1, 2};
+  must(b.update(*d.ctx, h));
+  test_assert(b.valid() && b.attribute(0)[4] == 2.0f);
+
+  /* It has no sets, so no active one, and it isn't a role to make active. */
+  test_assert(activeAttribute(*d.lib, h, GeometryRole::Face).empty());
+  test_assert(setActiveAttribute(*d.lib, h, GeometryRole::Face, "x").code() ==
+              StatusCode::InvalidArgument);
+}
+
 /* ---- which block, and which implementation ---- */
 
 void testOwner()
@@ -629,6 +687,7 @@ int main()
   testBounds();
   testHostile();
   testBadData();
+  testFaces();
   testOwner();
   testSticky();
   testBox();

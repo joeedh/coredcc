@@ -36,6 +36,9 @@ GeometryName parseGeometryName(std::string_view name)
       }
     }
   }
+  if (name == "face") {
+    return {GeometryRole::Face, std::string_view()};
+  }
   return {GeometryRole::None, name};
 }
 
@@ -49,6 +52,8 @@ int geometryRoleComponentCount(GeometryRole role)
   case GeometryRole::Color:
   case GeometryRole::Tangent:
     return 4;
+  case GeometryRole::Face:
+    return 1;
   case GeometryRole::None:
     break;
   }

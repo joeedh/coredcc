@@ -43,7 +43,7 @@ struct Strip {
   std::vector<float> positions;
   std::vector<uint32_t> indices;
   /* Empty for an attribute it doesn't have. */
-  std::vector<float> uvs, normals;
+  std::vector<float> uvs, normals, faces;
   double versionValue = 1.0;
   std::function<void(double, GeometryChangeSink &)> tell;
   /* Writes everything, whatever is asked. */
@@ -120,11 +120,14 @@ struct Strip {
     }
     for (int a = 0; a < sink.attributeCount(); a++) {
       const bool uv = sink.attributeName(a) == "uv";
-      const std::vector<float> &values = uv ? uvs : normals;
-      if (!uv && sink.attributeName(a) != "normal") {
+      const bool face = sink.attributeName(a) == "face";
+      const std::vector<float> &values = uv ? uvs : face ? faces : normals;
+      if (!uv && !face && sink.attributeName(a) != "normal") {
         continue;
       }
-      (uv ? askedUvs : askedNormals) = listOf(sink.attributeRuns(a));
+      if (!face) {
+        (uv ? askedUvs : askedNormals) = listOf(sink.attributeRuns(a));
+      }
       if (values.empty()) {
         continue;
       }
@@ -466,6 +469,44 @@ void testExtra()
   }
 }
 
+/* ---- face numbers in the runs a block wrote ---- */
+
+void testFaceRuns()
+{
+  StripDoc d({attribute("face", 1)});
+  Strip &s = d.strip();
+  test_assert(!d.b.attributeGiven(0) && d.b.attribute(0)[5] == -1.0f);
+  for (uint32_t v = 0; v < s.vertices(); v++) {
+    s.faces.push_back(float(v / 4));
+  }
+  must(d.next(nullptr));
+  test_assert(d.b.attributeGiven(0) && d.b.attribute(0)[5] == 1.0f);
+  d.b.clearChanged();
+
+  /* One vertex's number: taken, and only it is marked. */
+  s.faces[5] = 9.0f;
+  must(d.next([](double, GeometryChangeSink &sink) { must(sink.attribute("face", 5, 1)); }));
+  test_assert(d.b.attribute(0)[5] == 9.0f);
+  test_assert(listOf(d.b.changedAttribute(0)) == (Runs{{5, 1}}));
+  must(d.b.validate());
+
+  /* A number that isn't one, in a run: refused. */
+  s.faces[5] = 2.5f;
+  const Status bad =
+      d.next([](double, GeometryChangeSink &sink) { must(sink.attribute("face", 5, 1)); });
+  test_assert(bad.code() == StatusCode::InvalidArgument && !d.b.valid());
+  s.faces[5] = 1.0f;
+  must(d.next(nullptr));
+  test_assert(d.b.valid() && d.b.attribute(0)[5] == 1.0f);
+
+  /* More vertices from a block that gives none: the new ones get -1. */
+  StripDoc e({attribute("face", 1)});
+  e.strip().addQuad();
+  must(e.next([](double, GeometryChangeSink &sink) { must(sink.resize(20, 30)); }));
+  test_assert(e.b.vertexCount() == 20 && e.b.attribute(0)[19] == -1.0f);
+  must(e.b.validate());
+}
+
 /* ---- blocks that tell it wrong ---- */
 
 void testWrong()
@@ -713,6 +754,7 @@ int main()
   testSizes();
   testAll();
   testExtra();
+  testFaceRuns();
   testWrong();
   if (g_failures > 0) {
     fprintf(stderr, "%d failures\n", g_failures);

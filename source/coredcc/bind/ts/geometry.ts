@@ -66,8 +66,8 @@ export class GeometrySink {
   get attributeCount(): number {
     return this.sink.attributeCount()
   }
-  /** Their names, in order: a role (`normal`, `uv`, `color`, `tangent`), a role and a set (`uv:lightmap`), or a
-   * name of the type's own. */
+  /** Their names, in order: a role (`normal`, `uv`, `color`, `tangent`, `face`), a role and a set
+   * (`uv:lightmap`), or a name of the type's own. */
   get attributeNames(): string[] {
     return [...this.names]
   }

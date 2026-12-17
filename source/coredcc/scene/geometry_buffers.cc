@@ -38,6 +38,31 @@ bool runsFinite(const float *values, size_t components, const GeometryRuns &runs
   return true;
 }
 
+/* Whether each is a face number: whole, from -1 (no face) to kGeometryMaxFace. */
+bool allFaces(const float *values, size_t count)
+{
+  bool ok = true;
+  for (size_t i = 0; i < count; i++) {
+    const float v = values[i];
+    ok = ok && v >= -1.0f && v <= kGeometryMaxFace && v == std::floor(v);
+  }
+  return ok;
+}
+
+bool runsFaces(const float *values, const GeometryRuns &runs)
+{
+  for (const GeometryRun &r : runs) {
+    if (!allFaces(values + r.first, r.count)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const char *const kNotAFace =
+    "a value of the attribute 'face' that isn't a face number: a whole number from 0 to "
+    "16777215, or -1 for no face";
+
 /* Sorts the runs and joins those that touch or overlap. */
 void joinRuns(GeometryRuns &runs)
 {
@@ -477,6 +502,12 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
         return bufferError(StatusCode::InvalidArgument,
                            "a value of the attribute '" + name + "' that isn't finite");
       }
+      if (a.role == GeometryRole::Face &&
+          (everything ? !allFaces(a.values.data(), a.values.size())
+                      : !runsFaces(a.values.data(), runs)))
+      {
+        return bufferError(StatusCode::InvalidArgument, kNotAFace);
+      }
       if (a.role == GeometryRole::Normal) {
         fixNormals(a.values.data(), everything ? nullptr : &runs);
       }
@@ -728,6 +759,9 @@ void GeometryBuffers::fillDefault(Attribute &a, uint32_t first)
     fill[0] = fill[3] = 1.0f;
     fill[1] = fill[2] = 0.0f;
     break;
+  case GeometryRole::Face:
+    fill[0] = -1.0f;
+    break;
   case GeometryRole::Normal:
   case GeometryRole::None:
     break;
@@ -779,6 +813,9 @@ Status GeometryBuffers::finish(const GeometrySink &sink)
     if (a.given && !allFinite(a.values.data(), wanted)) {
       return bufferError(StatusCode::InvalidArgument,
                    "a value of the attribute '" + name + "' that isn't finite");
+    }
+    if (a.given && a.role == GeometryRole::Face && !allFaces(a.values.data(), wanted)) {
+      return bufferError(StatusCode::InvalidArgument, kNotAFace);
     }
   }
   for (Attribute &a : attributes_) {
@@ -837,6 +874,9 @@ Status GeometryBuffers::validate() const
         !allFinite(a.values.data(), a.values.size()))
     {
       return bufferError(StatusCode::Internal, "an attribute of the wrong size, or not finite");
+    }
+    if (a.role == GeometryRole::Face && !allFaces(a.values.data(), a.values.size())) {
+      return bufferError(StatusCode::Internal, "a face number that isn't one");
     }
     if (a.role == GeometryRole::Tangent && a.computed) {
       const int normal = tangentSources(a).normal;

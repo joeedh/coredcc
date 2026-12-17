@@ -129,6 +129,9 @@ ActiveTarget activeTarget(Context &ctx,
   }
   const GeometryName parsed = parseGeometryName(lower);
   t.role = parsed.set.empty() ? parsed.role : GeometryRole::None;
+  if (t.role == GeometryRole::Face) {
+    t.role = GeometryRole::None; /* it has no sets, so none is active */
+  }
   Library *lib = ctx.library();
   if (!lib) {
     t.status = error(StatusCode::FailedPrecondition,

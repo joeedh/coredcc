@@ -57,6 +57,7 @@ int slotOf(GeometryRole role)
     return 1;
   case GeometryRole::Normal:
     return 2;
+  case GeometryRole::Face:
   case GeometryRole::None:
     break;
   }
