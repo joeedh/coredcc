@@ -521,7 +521,10 @@ none is written.
     that reads the resolved radiance, with no chain and no intermediate targets.
   - A prepass that writes linear view depth, world normals and object ids. Nothing on the GPU reads them: they
     are outputs read back for picking and agents, and the prepass runs only when one is asked for.
-  - The prepass has one sample a pixel and the main pass four, which an effect that reads both must handle.
+  - The prepass always has one sample a pixel. The main pass has one or four (`FrameSettings::samples`, four by
+    default), resolved before post. An effect that reads both must handle the difference.
+  - The frame's order: the sun's shadow map, the prepass, the main pass with the background drawn at its end,
+    then post. forgedcc-1 confirmed this list on 2026-12-17.
   - §11 says a kit's forgedcc part can bring render passes. Nothing registers one yet.
 - **Shadows are one sun's,** from one orthographic map (2048 square by default) fitted to the receivers in view
   and filtered by 3×3 taps. No cascades, and no shadows from point lights.
