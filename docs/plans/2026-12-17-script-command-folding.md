@@ -5,7 +5,8 @@ sets do: a nudge run ten times by key repeat is one undo step. This is the first
 [block snapshot undo](2026-12-02-block-snapshot-undo.md).
 
 **Status:** v2 (2026-12-17), not built. v1 was pressure-tested and v2 changes its API (§9). The owner chose the proposals
-of §8 on 2026-12-17. v2 is pressure-tested next, before it is built.
+of §8 on 2026-12-17. v2 was pressure-tested the same day
+(§10) and revised; this is v3, to be built.
 
 ## 1. What exists
 - **`CommandRecord::tryFold`** (`command/executor/record.cc`) folds `next` into the head when:
@@ -41,7 +42,9 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
   recorded between them.
 - **`run(..., {gesture})`** takes an id from `beginGesture`, as `set` does, for any command, native ones too.
 - **Without a gesture** a run never folds.
-- **`cancelGesture(ctx, gesture)`** then takes such runs back (Escape), whether or not they folded.
+- **`cancelGesture(ctx, gesture)`** then takes such runs back (Escape), whether or not they folded. It can't take back a
+  run of a `NoUndo` or `UndoBarrier` command, which leaves no record, nor a run that `rerunLast` repeated (§3.6).
+- **A gesture that isn't a whole number** (`1.5`, `NaN`, `null`) is a TypeError in TS, as for `set`.
 - **The script writes no key and no fold code.**
 
 ## 3. Design
@@ -52,6 +55,9 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 - `runAt` runs through `runUndoable` with it, at the top level and as a sub-command.
 - `beginInteractive` refuses a gesture: a drag is one step already. `canRun` ignores it.
 - **Not an input,** so it isn't remembered, and isn't in `lastCommand().inputs`.
+- **Records of different gestures never fold.** `CommandRecord::tryFold` and the copy in `UnrealHistory::push` refuse
+  when the records' gestures differ, so `cancelGesture` finds every run it was given. Today `core.object.applyDelta`
+  folds by its own `gesture` input, whatever the run's gesture is (§10, B1).
 
 ### 3.2 The native wrapper
 - `CommandDef::folds()`, set by a facade `commandDefFolds`.
@@ -60,7 +66,8 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 - **`foldFrom(next)`** takes `next` as either wrapper type, and refuses unless the def is the same and the snapshots
   agree (3.3). Then it calls `snap.foldFrom(next.snap)`.
 - **Nothing can half fold:** the blocks are all there is to fold, and `BlockSnapshot::foldFrom` decides before it moves
-  anything. No script code runs during a fold, so nothing can throw or call back.
+  anything. The fold itself calls no script code. Around it, `next.discard()` calls the script's `discard`, and `push`
+  calls the head's `byteSize`; neither can change what undo does (3.4).
 
 ### 3.3 A change made outside the history
 - **The fold is refused** when a block in both runs isn't, at the start of `next`, as the head left it: a new const
@@ -68,13 +75,20 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 - Otherwise one undo would skip over the host's own change. `core.object.applyDelta` has the same rule
   (`ObjectChanges::foldFrom`).
 - The check is the wrapper's. `BlockSnapshot::foldFrom` stays as it is: a test fixes its behaviour for this case.
+- **For a block the head found unchanged,** its after image was released by `end`; `continuedBy` compares its before
+  image instead. Blocks are matched through a map, not by comparing every pair.
+- **Only blocks in both runs are checked.** If run 1 changes A, the host writes A, and run 2 changes only B, the runs
+  fold, and one undo also takes back the host's write to A. The end state is the one two undos would give, so this is
+  accepted.
 
 ### 3.4 What is refused
 | Case | Answer |
 |---|---|
 | `folds` without `snapshotUndo`, or with `NoUndo`, `UndoBarrier` or `Interactive` | registration fails: InvalidArgument |
-| `folds` and a class with `undo`, `redo`, `checkUndo` or `checkRedo` | `defineCommand` throws a TypeError (§4). The types refuse `undo` and `redo` too |
-| The same as a field, or assigned in `exec` | the Adapter looks again after `exec`: the run fails, and its blocks are put back |
+| `folds` and a class with `undo`, `redo`, `checkUndo` or `checkRedo`, own or inherited | `defineCommand` throws a TypeError (§4). The types don't refuse it: an overload can't without breaking specs typed as plain `CommandSpec` (§10, B2) |
+| The same as a field | the Adapter's constructor fails, so the run fails |
+| The same assigned in `exec` | the Adapter looks again after `exec`: the run fails, and its blocks are put back |
+| The same assigned later (in `byteSize`, say) | harmless: for a `folds` command the Adapter's `undo` and `redo` never call the class's |
 | A run that had sub-commands (`set`, `invoke`) | it runs and doesn't fold, as for native commands. The docs say so |
 | The slots `foldKey` and `foldFrom` given to `registerForeignCommand` | Unsupported, as now; the message names `folds` |
 
@@ -101,8 +115,10 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 - **A re-run has no gesture.** The next key repeat after one starts a new step.
 
 ### 3.7 WASM and N-API
-Two facades with plain arguments, and no new foreign slot: nothing that only one backend does. `snapshot.test.ts` runs
-on both.
+Three facades with plain arguments (`runInputsGesture`, `commandDefFolds`, and one that tells whether the last record
+folded), and no new foreign slot: nothing that only one backend does. `snapshot.test.ts` runs on both.
+- **`lastCommand()`** has `folded: true` only when it folded; otherwise the key is absent, so existing `deepEqual`
+  checks of `{id, inputs}` hold.
 
 ## 4. Left out (OQ-3)
 - **A class with its own `undo` or `redo`.** The head's JS instance has the first run's state, so its `redo` would
@@ -126,10 +142,16 @@ merge.
 
 ## 6. Tests
 - **`test_bind_snapshot_command.cc`:**
-  - ten runs of one gesture: one step, undone to the first value, redone to the last, `exec` not run again;
-  - another gesture, none, another command with the same gesture, and the same command without `folds`: separate steps;
+  - ten runs of one gesture: one step, undone to the first value, redone to the last, `exec` not run again. Once for a
+    class without `writeInteractive` (`SnapshotCommand`) and once with it (`SnapshotWriteCommand`);
+  - another gesture, none, another command with the same gesture, and the same command without `folds`: separate steps.
+    The other command also has `folds` and changes the same block, or leaving the def out of the comparison goes
+    unnoticed;
   - two blocks, the second only in the later run; a run that changed nothing;
   - refused, leaving two whole steps: a change outside the history, an attachment between the runs, a sub-command;
+  - refused by `BlockSnapshot::foldFrom` itself, after `continuedBy` passed: the second run's `exec` detaches an
+    attachment of the block (a custom property) raw;
+  - a run that changed nothing, then one that did: they fold;
   - after undo and redo; in a group, at the start and the end of a level;
   - `cancelGesture` after a fold;
   - the memory after many folds, an eviction that a fold causes, `validate()`, every handle released once;
@@ -138,10 +160,16 @@ merge.
 - **`test_bind_run.cc`:** a gesture that isn't from `beginGesture`; one with `beginInteractive`; a native command
   (`core.object.applyDelta` has an input of its own for this, which stays).
 - **`snapshot.test.ts`** (WASM and N-API): the example of §2; `run(id, lastCommand().inputs)` after it is a new step;
-  the TypeErrors, also for an `undo` that is inherited, a field, or assigned in `exec`; the types.
-- **`tests/command`:** F3 for a native command, a failed `rerunHead` that puts the folded step back, and the next run.
+  the TypeErrors, also for an `undo` that is inherited, a field, or assigned in `exec`; one assigned in `byteSize` is
+  never called; gestures `1.5`, `NaN`, `null`; `lastCommand()` without `folded` when it didn't fold; the types.
+- **`tests/command`** (with `core.object.applyDelta`):
+  - F3: a refused `rerunHead` leaves the folded step and its serial as they were, and the next run of the gesture still
+    folds;
+  - the fallback of a failed `rerunHead` on an unfolded run that had a gesture;
+  - two runs with the same `gesture` input but different run gestures, or none then one: two steps, and `cancelGesture`
+    takes back its own.
 - **Planted faults,** each of which a test must catch: the def left out of the comparison; the gesture noted without
-  `folds`; `continuedBy` left out, and always false; `snap.foldFrom` not called; its refusal ignored; one wrapper type
+  `folds`; `continuedBy` left out, and always false; the gesture comparison in `tryFold` left out; `snap.foldFrom` not called; its refusal ignored; one wrapper type
   without the slots; the look after `exec` left out; the folded mark left out.
 
 ## 7. Claims v2 depends on
@@ -193,3 +221,28 @@ flat memory; handles released once; a new step after undo and redo; `rerunHead` 
 Optional Int input is remembered.
 
 **The simpler design** (a gesture on `run`) came from this test. It wasn't built there.
+
+## 10. Pressure test of v2 (2026-12-17)
+By a fresh-context agent, which built all three stages as a throwaway prototype, TS included, and ran 282 native tests
+(clang RelWithDebInfo) and every `tests/wasm` suite on N-API, all passing, plus throwaway scenarios. Not run: WASM,
+the testapp suite, the Unreal build, memory after many folds (v1 ran it).
+
+**Held by running it:** claims 1–7 and 9; the gesture facade and its InvalidArgument; `beginInteractive` refusing one;
+the run-time TypeErrors; one step, undo and redo, groups, a new step after undo and redo; `rerunLast` refused and
+`lastCommand().folded`; a repeat with the last inputs is a new step; both wrapper types fold.
+
+**Broke, and the answers:**
+1. **Claim 8, a gesture only matters to `cancelGesture`.** `tryFold` never compares gestures, and `applyDelta` folds by
+   its own input: two runs with different run gestures folded, and `cancelGesture` of the second took nothing back.
+   → Records of different gestures never fold (3.1).
+2. **The types refuse `undo` and `redo`.** An overload falls through to the others; making the others refuse breaks
+   specs typed as plain `CommandSpec` (`apps/testapp/src/backend/methods.ts`). → Only the run-time TypeError (3.4).
+3. **A §6 test, a failed `rerunHead` on a folded step,** can't happen: F3 refuses first. → Replaced (§6).
+4. **The planted fault "its refusal ignored"** wasn't caught: `continuedBy` refuses an attachment first. A raw detach in
+   the second run's `exec` reaches it. → Test added.
+5. **Two planted faults** needed a class with `writeInteractive`, and another folding command on the same block. →
+   §6 says so.
+6. **Smaller:** a fold does reach script code (`discard`, `byteSize`), and `undo` assigned in `byteSize` was later
+   called; a field `undo` was only caught after `exec`; three facades, not two; `folded: false` would break
+   `deepEqual` checks; bad gestures gave raw `BigInt` errors; `continuedBy` must handle released after images;
+   `cancelGesture` can't reach NoUndo runs or re-runs. → 3.2, 3.3, 3.4, 3.7, §2.
