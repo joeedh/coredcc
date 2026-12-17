@@ -52,6 +52,12 @@ CommandDef &CommandDef::snapshotUndo(bool on)
   return *this;
 }
 
+CommandDef &CommandDef::folds(bool on)
+{
+  folds_ = on;
+  return *this;
+}
+
 CommandDef &CommandDef::script(bool on)
 {
   script_ = on;

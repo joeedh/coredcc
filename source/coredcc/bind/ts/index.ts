@@ -333,6 +333,19 @@ export interface CommandSpec {
   /** coredcc restores the blocks that `exec` names with `willChange`, so the class needs no `undo`
    * or `redo` for them (SnapshotCommand). */
   snapshotUndo?: boolean
+  /**
+   * Runs of the command under one gesture (`run(ctx, id, inputs, {gesture})`) are one undo step, if
+   * nothing else was recorded between them: a nudge repeated by a held key. Needs `snapshotUndo`, and
+   * isn't for NoUndo, UndoBarrier or Interactive commands (registration throws).
+   * - The step undoes to the blocks as the first run found them, and redoes to the last run's.
+   * - The class can't have `undo`, `redo`, `checkUndo` or `checkRedo`, as methods or as fields:
+   *   the instance kept is the first run's, so its code would act on the first run's state.
+   *   defineCommand throws a TypeError for a method, and a run fails for a field.
+   * - A run that ran sub-commands (`set`, `invoke`, `run`) doesn't fold, nor one that changes a block
+   *   the host changed outside the history since the previous run.
+   * - `lastCommand()` says `folded: true` for such a step, and `rerunLast` refuses it.
+   */
+  folds?: boolean
   /** Inputs by name: a default, whose kind is the input's (a whole number declares an Int: use
    * `float(1)` for a Float; values.md says what an array or an object is), or a spec of inputs.ts
    * (`pointer`, `required`, `optional`, `listOf`, `structOf`, `bytes`). */
@@ -351,14 +364,25 @@ const optionalSlots: Record<string, string> = {
   writeInteractive: 'writes would bypass it',
 }
 
+/** The slots a command with `folds` can't have: the instance kept is the first run's. */
+const foldsRefuse = ['undo', 'redo', 'checkUndo', 'checkRedo'] as const
+
+/** The first slot of `foldsRefuse` that `cmd` has, as a method or a field. */
+function refusedByFolds(cmd: object): string | undefined {
+  return foldsRefuse.find((slot) => typeof (cmd as Record<string, unknown>)[slot] === 'function')
+}
+
 /** What C++ calls: the user's command with defaults for the slots it left out. */
 class Adapter {
   constructor(
     private cmd: SnapshotCommand,
     private id: string,
     private snapshot: boolean,
-    slots: ReadonlySet<string>
+    slots: ReadonlySet<string>,
+    private folds: boolean
   ) {
+    const refused = folds ? refusedByFolds(cmd) : undefined
+    if (refused) throw new TypeError(`${id}: a command with folds can't have ${refused}, also as a field`)
     for (const [slot, why] of Object.entries(optionalSlots)) {
       if (!slots.has(slot) && typeof (cmd as unknown as Record<string, unknown>)[slot] === 'function') {
         throw new TypeError(`${id}: ${slot} must be a method, not a field (${why})`)
@@ -391,6 +415,9 @@ class Adapter {
     return inSlot(() => {
       try {
         sync('exec', this.cmd.exec(ctx))
+        /* One assigned in exec: the run fails, and its blocks are put back. */
+        const refused = this.folds ? refusedByFolds(this.cmd) : undefined
+        if (refused) throw new TypeError(`${this.id}: a command with folds can't have ${refused}, also as a field`)
         return undefined
       } catch (e) {
         return statusOf(StatusCode.Internal, e)
@@ -399,14 +426,15 @@ class Adapter {
   }
   undo(ctx: Context) {
     inSlot(() => {
-      /* Without snapshotUndo nothing else undoes the command, so a class without undo fails here. */
-      if (this.cmd.undo || !this.snapshot) sync('undo', this.cmd.undo!(ctx))
+      /* Without snapshotUndo nothing else undoes the command, so a class without undo fails here.
+       * With folds the class's own is never called, whenever it was assigned. */
+      if (!this.folds && (this.cmd.undo || !this.snapshot)) sync('undo', this.cmd.undo!(ctx))
     })
   }
   redo(ctx: Context): Status | undefined {
     return inSlot(() => {
       try {
-        sync('redo', this.cmd.redo?.(ctx))
+        if (!this.folds) sync('redo', this.cmd.redo?.(ctx))
         return undefined
       } catch (e) {
         return statusOf(StatusCode.Internal, e)
@@ -470,6 +498,13 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sn
   if (!Number.isInteger(flags) || flags < 0 || flags > 0xffffffff) {
     throw new TypeError(`defineCommand: flags must be CommandFlags bits, not ${flags}`)
   }
+  /* Own or inherited: the prototype chain has both. */
+  const refused = spec.folds ? refusedByFolds(Cls.prototype as object) : undefined
+  if (refused) {
+    throw new TypeError(
+      `defineCommand: ${spec.id}: a command with folds can't have ${refused}: the step it folds into keeps the first run's instance`
+    )
+  }
   const backend = getBindingBackend()
   const def = cd.newCommandDef(spec.id)
   if (!def) throw new Error(`defineCommand: no def for ${spec.id}`)
@@ -479,6 +514,7 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sn
     if (spec.icon !== undefined) check(cd.commandDefIcon(def, spec.icon))
     check(cd.commandDefFlags(def, flags))
     if (spec.snapshotUndo) check(cd.commandDefSnapshotUndo(def, true))
+    if (spec.folds) check(cd.commandDefFolds(def, true))
     for (const [name, v] of Object.entries(spec.inputs ?? {})) addSpec(ctx, def, name, v, false)
     for (const [name, v] of Object.entries(spec.outputs ?? {})) addSpec(ctx, def, name, v, true)
     /* The adapter supplies every required slot; an optional one only when the class has
@@ -490,7 +526,8 @@ export function defineCommand(ctx: Context, spec: CommandSpec, Cls: new () => Sn
     const has: ReadonlySet<string> = new Set(slots)
     const id = spec.id
     const snapshot = !!spec.snapshotUndo
-    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, snapshot, has))}
+    const folds = !!spec.folds
+    const factory = {make: () => backend.foreignHandle(new Adapter(new Cls(), id, snapshot, has, folds))}
     /* checkCtx above: a stale ctx refused while packing the arguments would leave the
      * handle's count with nobody to release it. */
     check(cd.registerForeignCommand(ctx, def as CommandDef, backend.foreignHandle(factory), slots.join(' ')))

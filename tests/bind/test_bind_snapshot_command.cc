@@ -37,6 +37,7 @@ struct Script {
   std::string slots = kCore;
   uint32_t flags = 0;
   bool snapshot = true;
+  bool folds = false;
 
   static bool call(const Slot &f, void **args, string *err)
   {
@@ -97,10 +98,11 @@ struct Script {
 /* A scene with objects a and b at x = 1 and 2, and script commands. */
 struct ScriptDoc : CommandDoc {
   Scripts &host;
+  BlockHandle a, b;
   explicit ScriptDoc(Scripts &h) : host(h)
   {
-    ok("core.object.new", {{"name", PropValue::ofString("a")}});
-    ok("core.object.new", {{"name", PropValue::ofString("b")}});
+    a = blockOut(ok("core.object.new", {{"name", PropValue::ofString("a")}}), "object");
+    b = blockOut(ok("core.object.new", {{"name", PropValue::ofString("b")}}), "object");
     must(write(*ctx, kAX, 1));
     must(write(*ctx, kBX, 2));
     history->clear();
@@ -119,6 +121,7 @@ struct ScriptDoc : CommandDoc {
     CommandDef *def = sc::newCommandDef(id);
     must(sc::commandDefFlags(*def, k.flags));
     must(sc::commandDefSnapshotUndo(*def, k.snapshot));
+    must(sc::commandDefFolds(*def, k.folds));
     Obj factory;
     factory.methods["make"] = [this, &k](void **, void *ret, string *) {
       k.made++;
@@ -134,6 +137,23 @@ struct ScriptDoc : CommandDoc {
   {
     return sc::invoke(*ctx, id).status;
   }
+  int64_t newGesture()
+  {
+    return sc::beginGesture(*ctx).value;
+  }
+  /** Runs `id` under gesture `g`; 0 for none. */
+  Status runIn(const char *id, int64_t g)
+  {
+    sc::RunInputs in = sc::newRunInputs();
+    if (g != 0) {
+      must(sc::runInputsGesture(in, g));
+    }
+    return sc::runAt(*ctx, "", id, in, false).status;
+  }
+  int steps()
+  {
+    return history->size();
+  }
   int findings()
   {
     return rt.ext<SnapshotAudit>().findings();
@@ -146,6 +166,17 @@ Slot moveA(double v)
     CDCC_TRY(sc::willChange(c, kAX));
     return ScriptDoc::write(c, kAX, v);
   };
+}
+
+/* Adds `by` to the x of `path`, which it names first. */
+Status nudge(Context &c, const char *path, double by)
+{
+  CDCC_TRY(sc::willChange(c, path));
+  return ScriptDoc::write(c, path, *sc::getValue(c, path).value.tryFloat() + by);
+}
+Slot nudger(const char *path, double by)
+{
+  return [path, by](Context &c) { return nudge(c, path, by); };
 }
 
 /* No undo code: the blocks go back, and forward again without another exec. */
@@ -379,7 +410,7 @@ void testRegistration()
     const int tables = d.rt.ifaces().tableCount();
     test_assert(!d.add("js.one", k).ok()); /* taken */
     k.slots += " foldKey foldFrom";
-    test_assert(d.add("js.two", k).code() == StatusCode::Unsupported);
+    test_assert(isError(d.add("js.two", k), StatusCode::Unsupported, "`folds`"));
     k.slots = "canRun exec"; /* required slots are missing */
     test_assert(!d.add("js.two", k).ok());
     test_assert(d.rt.ifaces().tableCount() == tables);
@@ -389,6 +420,294 @@ void testRegistration()
     must(d.rt.ext<CommandRegistry>().validate());
   }
   test_assert(host.allReleasedOnce());
+}
+
+/* ---- folds (docs/plans/2026-12-17-script-command-folding.md) ---- */
+
+/* Ten runs of one gesture are one step: undone to the first run's value, redone to the
+ * last one's without exec. Both wrapper types fold. */
+void testFoldSteps()
+{
+  for (const bool writes : {false, true}) {
+    Scripts host;
+    Script k;
+    k.folds = true;
+    if (writes) {
+      k.slots += " writeInteractive"; /* the other wrapper type */
+    }
+    {
+      ScriptDoc d(host);
+      int execs = 0;
+      k.exec = [&](Context &c) {
+        execs++;
+        return nudge(c, kAX, 1);
+      };
+      must(d.add("js.nudge", k));
+      const int64_t g = d.newGesture();
+      for (int i = 0; i < 10; i++) {
+        must(d.runIn("js.nudge", g));
+      }
+      test_assert(d.at(kAX) == 11 && d.steps() == 1 && execs == 10);
+      for (int i = 0; i < 2; i++) {
+        must(d.ex->undo(*d.ctx));
+        test_assert(d.at(kAX) == 1);
+        must(d.ex->redo(*d.ctx));
+        test_assert(d.at(kAX) == 11);
+      }
+      test_assert(execs == 10 && k.redos == 0 && d.findings() == 0);
+      must(d.history->validate());
+    }
+    test_assert(k.discards == k.made && k.made == 10 && host.allReleasedOnce());
+  }
+}
+
+/* Another gesture, none, another command of the gesture, and the same command without
+ * folds: steps of their own. */
+void testFoldSeparate()
+{
+  Scripts host;
+  Script k, other, plain;
+  k.folds = other.folds = true;
+  k.exec = other.exec = plain.exec = nudger(kAX, 1);
+  ScriptDoc d(host);
+  must(d.add("js.nudge", k));
+  must(d.add("js.other", other)); /* folds, and changes the same block */
+  must(d.add("js.plain", plain));
+  const int64_t g = d.newGesture(), g2 = d.newGesture();
+  must(d.runIn("js.nudge", g));
+  must(d.runIn("js.nudge", g));
+  test_assert(d.steps() == 1);
+  must(d.runIn("js.other", g));
+  test_assert(d.steps() == 2);
+  must(d.runIn("js.nudge", g));
+  must(d.runIn("js.nudge", g2));
+  test_assert(d.steps() == 4);
+  must(d.runIn("js.nudge", 0));
+  must(d.runIn("js.nudge", 0));
+  test_assert(d.steps() == 6);
+  must(d.runIn("js.plain", g));
+  must(d.runIn("js.plain", g));
+  test_assert(d.steps() == 8 && d.at(kAX) == 10);
+  for (const double x : {9, 8, 7, 6, 5, 4, 3, 1}) {
+    must(d.ex->undo(*d.ctx));
+    test_assert(d.at(kAX) == x);
+  }
+}
+
+/* A second block in the later run only, and runs that changed nothing, before or after
+ * one that did. */
+void testFoldBlocks()
+{
+  Scripts host;
+  Script k;
+  k.folds = true;
+  int mode = 0; /* 0: a; 1: a and b; 2: a, unchanged */
+  k.exec = [&](Context &c) {
+    if (mode == 2) {
+      CDCC_TRY(sc::willChange(c, kAX));
+      return ScriptDoc::write(c, kAX, *sc::getValue(c, kAX).value.tryFloat());
+    }
+    CDCC_TRY(nudge(c, kAX, 1));
+    return mode == 1 ? nudge(c, kBX, 1) : Status();
+  };
+  ScriptDoc d(host);
+  must(d.add("js.nudge", k));
+  const int64_t g = d.newGesture();
+  for (const int m : {0, 1, 2}) {
+    mode = m;
+    must(d.runIn("js.nudge", g));
+  }
+  test_assert(d.steps() == 1 && d.at(kAX) == 3 && d.at(kBX) == 3);
+  must(d.ex->undo(*d.ctx));
+  test_assert(d.at(kAX) == 1 && d.at(kBX) == 2);
+  must(d.ex->redo(*d.ctx));
+  test_assert(d.at(kAX) == 3 && d.at(kBX) == 3);
+  /* Nothing changed, then a change. */
+  const int64_t g2 = d.newGesture();
+  for (const int m : {2, 0}) {
+    mode = m;
+    must(d.runIn("js.nudge", g2));
+  }
+  test_assert(d.steps() == 2 && d.at(kAX) == 4);
+  must(d.ex->undo(*d.ctx));
+  test_assert(d.at(kAX) == 3);
+  must(d.ex->redo(*d.ctx));
+  test_assert(d.at(kAX) == 4 && d.findings() == 0);
+  must(d.history->validate());
+}
+
+/* What refuses the fold leaves two whole steps: a write outside the history, an
+ * attachment given between the runs, a sub-command, and a detach that only
+ * BlockSnapshot::foldFrom sees. */
+void testFoldRefused()
+{
+  Scripts host;
+  Script k;
+  k.folds = true;
+  int mode = 0; /* 0: nudge a; 1: and a sub-command; 2: and detach a's custom properties */
+  void *detached = nullptr;
+  ScriptDoc d(host);
+  k.exec = [&](Context &c) {
+    CDCC_TRY(nudge(c, kAX, 1));
+    if (mode == 1) {
+      return sc::setValue(c, kBX, sc::makeFloat(7));
+    }
+    if (mode != 2) {
+      return Status();
+    }
+    Result<void *> gone = d.lib->detach(d.a, TypeId::of(kCustomPropertiesType));
+    detached = gone.ok() ? *gone : nullptr;
+    return gone.status();
+  };
+  must(d.add("js.nudge", k));
+  /* `undos`: an attachment that changed outside the history stops an undo there. */
+  const auto twoSteps = [&](const std::function<void()> &between, int second, int undos) {
+    d.history->clear();
+    const double x = d.at(kAX);
+    const int64_t g = d.newGesture();
+    mode = 0;
+    must(d.runIn("js.nudge", g));
+    between();
+    const double outside = d.at(kAX);
+    mode = second;
+    must(d.runIn("js.nudge", g));
+    test_assert(d.steps() == 2 && d.at(kAX) == outside + 1);
+    for (int i = 0; i < undos; i++) {
+      must(d.ex->undo(*d.ctx));
+      test_assert(d.at(kAX) == (i == 0 ? outside : x));
+    }
+  };
+  twoSteps([&] { must(ScriptDoc::write(*d.ctx, kAX, 50)); }, 0, 2);
+  twoSteps(
+      [&] { must(CustomProperties::add(*d.lib, d.a, PropertyDef::floatProp("p"))); }, 0, 1);
+  twoSteps([] {}, 1, 2);
+  test_assert(d.at(kBX) == 2);
+  test_assert(CustomProperties::propertyCount(*d.lib, d.a) == 1);
+  twoSteps([] {}, 2, 0); /* undo can't give the block its attachment back */
+  test_assert(detached != nullptr);
+  must(d.lib->attach(d.a, TypeId::of(kCustomPropertiesType), detached));
+}
+
+/* After an undo and a redo the next run is a new step; a group's level starts one too,
+ * but its end doesn't, and a group of one folds into the history's head. cancelGesture
+ * takes back a folded step. */
+void testFoldHistory()
+{
+  Scripts host;
+  Script k;
+  k.folds = true;
+  k.exec = nudger(kAX, 1);
+  ScriptDoc d(host);
+  must(d.add("js.nudge", k));
+  const int64_t g = d.newGesture();
+  must(d.runIn("js.nudge", g));
+  must(d.ex->undo(*d.ctx));
+  must(d.ex->redo(*d.ctx));
+  must(d.runIn("js.nudge", g));
+  test_assert(d.steps() == 2 && d.at(kAX) == 3);
+
+  d.history->clear();
+  const int64_t g2 = d.newGesture();
+  must(d.runIn("js.nudge", g2));
+  must(d.ex->beginGroup(*d.ctx, "one"));
+  must(d.runIn("js.nudge", g2));
+  must(d.ex->endGroup(*d.ctx));
+  test_assert(d.steps() == 1 && d.at(kAX) == 5);
+  must(d.ex->beginGroup(*d.ctx, "outer"));
+  must(d.runIn("js.nudge", g2));
+  must(d.ex->beginGroup(*d.ctx, "inner"));
+  must(d.runIn("js.nudge", g2));
+  test_assert(d.ex->openGroup()->subCount() == 2);
+  must(d.ex->endGroup(*d.ctx));
+  must(d.runIn("js.nudge", g2));
+  test_assert(d.ex->openGroup()->subCount() == 2);
+  must(d.ex->endGroup(*d.ctx));
+  test_assert(d.steps() == 2 && d.at(kAX) == 8);
+  must(d.ex->undo(*d.ctx));
+  test_assert(d.at(kAX) == 5);
+  must(d.ex->redo(*d.ctx));
+  test_assert(d.at(kAX) == 8);
+
+  const int64_t g3 = d.newGesture();
+  for (int i = 0; i < 3; i++) {
+    must(d.runIn("js.nudge", g3));
+  }
+  test_assert(d.steps() == 3 && d.at(kAX) == 11);
+  must(sc::cancelGesture(*d.ctx, g3));
+  test_assert(d.steps() == 2 && d.at(kAX) == 8 && !d.history->canRedo());
+  must(d.history->validate());
+}
+
+/* Many folds keep the memory flat; a fold that grows the step evicts an older one. */
+void testFoldMemory()
+{
+  Scripts host;
+  Script k, onB;
+  {
+    ScriptDoc d(host);
+    k.folds = true;
+    bool both = false;
+    k.exec = [&](Context &c) {
+      CDCC_TRY(nudge(c, kAX, 1));
+      return both ? nudge(c, kBX, 1) : Status();
+    };
+    onB.exec = nudger(kBX, 1);
+    must(d.add("js.nudge", k));
+    must(d.add("js.onB", onB));
+    const int64_t g = d.newGesture();
+    for (int i = 0; i < 10; i++) {
+      must(d.runIn("js.nudge", g));
+    }
+    const uint64_t ten = d.history->memoryUsed();
+    for (int i = 0; i < 1000; i++) {
+      must(d.runIn("js.nudge", g));
+    }
+    test_assert(d.steps() == 1 && d.at(kAX) == 1011);
+    test_assert(d.history->memoryUsed() <= ten + 256);
+    must(d.history->validate());
+
+    d.history->clear();
+    must(d.runIn("js.onB", 0));
+    const int64_t g2 = d.newGesture();
+    must(d.runIn("js.nudge", g2));
+    test_assert(d.steps() == 2);
+    d.history->setMemoryBudget(d.history->memoryUsed());
+    both = true;
+    must(d.runIn("js.nudge", g2));
+    test_assert(d.steps() == 1 && d.at(kAX) == 1013 && d.at(kBX) == 4);
+    must(d.ex->undo(*d.ctx));
+    test_assert(d.at(kAX) == 1011 && d.at(kBX) == 3 && !d.history->canUndo());
+    must(d.history->validate());
+  }
+  test_assert(k.discards == k.made && onB.discards == onB.made && host.allReleasedOnce());
+}
+
+/* What can't fold is refused when it is registered. */
+void testFoldRegistration()
+{
+  Scripts host;
+  ScriptDoc d(host);
+  const int tables = d.rt.ifaces().tableCount();
+  const auto refused = [&](Script &k, const char *why) {
+    k.folds = true;
+    k.exec = moveA(10);
+    return isError(d.add("js.fold", k), StatusCode::InvalidArgument, why);
+  };
+  Script plain, noUndo, barrier, drag;
+  plain.snapshot = false;
+  test_assert(refused(plain, "needs `snapshotUndo`"));
+  noUndo.flags = uint32_t(CommandFlags::NoUndo);
+  test_assert(refused(noUndo, "NoUndo"));
+  barrier.flags = uint32_t(CommandFlags::UndoBarrier);
+  test_assert(refused(barrier, "UndoBarrier"));
+  drag.flags = uint32_t(CommandFlags::Interactive);
+  test_assert(refused(drag, "Interactive"));
+  test_assert(d.rt.ifaces().tableCount() == tables);
+  Script k;
+  k.folds = true;
+  k.exec = moveA(10);
+  must(d.add("js.fold", k));
+  must(d.runIn("js.fold", d.newGesture()));
 }
 
 } // namespace
@@ -404,5 +723,12 @@ int main()
   testAudit();
   testInteractive();
   testRegistration();
+  testFoldSteps();
+  testFoldSeparate();
+  testFoldBlocks();
+  testFoldRefused();
+  testFoldHistory();
+  testFoldMemory();
+  testFoldRegistration();
   return test_end();
 }

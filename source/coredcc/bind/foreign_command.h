@@ -141,6 +141,22 @@ Status commandDefFlags(CommandDef &def, uint32_t flags);
 /** CommandDef::snapshotUndo: coredcc keeps the bytes of the blocks that the command's exec
  * names with willChange (facades.h), and undo and redo put them back. */
 Status commandDefSnapshotUndo(CommandDef &def, bool on);
+/**
+ * CommandDef::folds: runs of the command under one gesture (runInputsGesture,
+ * run_facades.h) are one undo step, if nothing else was recorded between them. Only with
+ * snapshotUndo, and not with NoUndo, UndoBarrier or Interactive: registerForeignCommand
+ * refuses those (InvalidArgument).
+ * - The native wrapper folds: its slots `foldKey` (the run's gesture, or 0) and
+ *   `foldFrom` (the same def, and BlockSnapshot::continuedBy, then
+ *   BlockSnapshot::foldFrom). The script writes no key and no fold code.
+ * - The step undoes to the first run's before images and redoes to the last run's after
+ *   images, so the script's own `undo`, `redo`, `checkUndo` and `checkRedo` would act on
+ *   the first run's state. TS refuses a class with them; a host of its own must not call
+ *   them for such a command.
+ * - A run that had sub-commands doesn't fold, nor does one that changed a block that the
+ *   host changed outside the history since the step's last run.
+ */
+Status commandDefFolds(CommandDef &def, bool on);
 /** An input whose kind and default come from `defaultValue`: Bool, Int, Float, String
  * or Vec2-4. Other types are InvalidArgument, and so is a name that isn't an
  * identifier. A name the def's inputs already have is AlreadyExists. */
@@ -157,7 +173,8 @@ commandDefOutput(CommandDef &def, const string &name, const PropValue &defaultVa
  * - Each call takes one count of `factory`, whatever the outcome, and releases it on
  *   failure. Registering two commands with one factory needs two counts (two
  *   `foreignHandle` calls in TS).
- * - Folding (`foldKey`, `foldFrom`) isn't supported from scripts yet, and is refused.
+ * - The fold slots (`foldKey`, `foldFrom`) are refused (Unsupported): a script command
+ *   folds with commandDefFolds, through the snapshot's wrapper.
  * - The `core.` namespace is reserved for coredcc's own commands.
  * - A refused registration leaves no table and no def behind.
  * - With CommandDef::snapshotUndo, each instance runs inside a native command that keeps a

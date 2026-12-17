@@ -206,6 +206,8 @@ void addFacades(litestl::binding::BindingManager *mgr)
               "coredcc::commandDefSnapshotUndo",
               script::commandDefSnapshotUndo,
               MARGS("def", "on"));
+  BIND_FACADE(
+      mgr, "coredcc::commandDefFolds", script::commandDefFolds, MARGS("def", "on"));
   BIND_FACADE(mgr,
               "coredcc::commandDefInput",
               script::commandDefInput,

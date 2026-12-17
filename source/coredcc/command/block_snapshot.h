@@ -134,6 +134,15 @@ public:
    * attachments of a block they share do.
    */
   bool foldFrom(BlockSnapshot &next);
+  /**
+   * Whether `next` started each block that both list as this snapshot left it: its before
+   * image is this one's after image, or this one's before image for a block that `end`
+   * found unchanged. When it isn't, something outside the history changed the block in
+   * between, and a fold would make one undo take that change back too. Blocks only one of
+   * them lists aren't checked. False when either had no `end`, or their stores differ.
+   * Changes nothing; a command that folds asks it before foldFrom.
+   */
+  bool continuedBy(const BlockSnapshot &next) const;
   /** What the images take. The chunks are left out when the history gave the store
    * (UndoHistory::snapshotStore), since it counts the store itself; otherwise each counts
    * at its full size. */

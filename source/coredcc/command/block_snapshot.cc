@@ -648,6 +648,34 @@ Status BlockSnapshot::checkRedo(Context &ctx) const
                 : failed(StatusCode::FailedPrecondition, "redo: end wasn't called");
 }
 
+bool BlockSnapshot::continuedBy(const BlockSnapshot &next) const
+{
+  if (!ended_ || !next.ended_) {
+    return false;
+  }
+  if (entries_.size() == 0 || next.entries_.size() == 0) {
+    return true;
+  }
+  if (store_ != next.store_) {
+    return false; /* chunk keys of two stores aren't comparable */
+  }
+  litestl::util::Map<BlockId, int> mine;
+  for (int i = 0; i < int(entries_.size()); i++) {
+    mine.add(entries_[i].block.id(), i);
+  }
+  for (const Entry &n : next.entries_) {
+    const int *at = mine.lookup_ptr(n.block.id());
+    if (!at) {
+      continue;
+    }
+    const Entry &e = entries_[*at];
+    if (!same(e.unchanged ? e.before : e.after, n.before)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool BlockSnapshot::foldFrom(BlockSnapshot &next)
 {
   if (!ended_ || !next.ended_ || restoreAtDiscard_ || next.restoreAtDiscard_) {

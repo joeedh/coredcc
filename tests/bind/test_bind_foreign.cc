@@ -22,13 +22,16 @@ static void test_registration_refusals()
       const char *slots;
       uint32_t flags;
       StatusCode code;
+      const char *text = "";
     };
     const std::string core = kCore;
     const Case cases[] = {
         {"canRun exec byteSize discard", 0, StatusCode::TypeMismatch}, /* no undo */
+        /* A script command folds with `folds` (commandDefFolds), not with the slots. */
         {"canRun exec undo byteSize discard foldKey foldFrom",
          0,
-         StatusCode::Unsupported},
+         StatusCode::Unsupported,
+         "define it with `folds`"},
         {"canRun exec undo byteSize discard foldKey", 0, StatusCode::InvalidArgument},
         {kCore, uint32_t(CommandFlags::Interactive), StatusCode::InvalidArgument},
         {"canRun exec undo byteSize discard bogus", 0, StatusCode::TypeMismatch},
@@ -36,7 +39,7 @@ static void test_registration_refusals()
     for (const Case &c : cases) {
       fakehost::lf::Handle f = 0;
       Status st = registerScript(s, host, &k, "js.a", c.slots, c.flags, &f);
-      test_assert(!st.ok() && st.code() == c.code);
+      test_assert(!st.ok() && st.code() == c.code && strstr(st.message(), c.text));
       test_assert(rt.ifaces().tableCount() == tables);
       test_assert(rt.ext<CommandRegistry>().find("js.a") == nullptr);
       test_assert(host.releasesOf(f) == 1);

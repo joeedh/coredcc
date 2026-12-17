@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace coredcc::script {
@@ -301,6 +302,12 @@ Status commandDefSnapshotUndo(CommandDef &def, bool on)
   return Status();
 }
 
+Status commandDefFolds(CommandDef &def, bool on)
+{
+  def.folds(on);
+  return Status();
+}
+
 Result<PropertyDef> detail::scriptProp(const char *what,
                                        const string &name,
                                        const PropValue &defaultValue,
@@ -426,6 +433,26 @@ std::vector<std::string> detail::splitSlots(const string &slots)
 
 namespace {
 
+/* What a command with CommandDef::folds needs: its undo is all in the snapshot. */
+Status checkFolds(const CommandDef &def)
+{
+  const std::string cmd = def.name().c_str();
+  if (!def.snapshotUndo()) {
+    return error(StatusCode::InvalidArgument,
+                 "command '" + cmd + "': `folds` needs `snapshotUndo`");
+  }
+  for (const auto &[flag, name] : {std::pair{CommandFlags::NoUndo, "NoUndo"},
+                                   std::pair{CommandFlags::UndoBarrier, "UndoBarrier"},
+                                   std::pair{CommandFlags::Interactive, "Interactive"}})
+  {
+    if (def.has(flag)) {
+      return error(StatusCode::InvalidArgument,
+                   "command '" + cmd + "': `folds` can't go with " + name);
+    }
+  }
+  return Status();
+}
+
 Status
 registerWith(Runtime &rt, const CommandDef &def, lf::Handle factory, const string &slots)
 {
@@ -453,7 +480,11 @@ registerWith(Runtime &rt, const CommandDef &def, lf::Handle factory, const strin
   if (has("foldKey") || has("foldFrom")) {
     return error(StatusCode::Unsupported,
                  "command '" + cmd +
-                     "': scripts can't fold commands (foldKey, foldFrom) yet");
+                     "': a script command can't have the slots foldKey and foldFrom; "
+                     "define it with `folds` (CommandDef::folds) instead");
+  }
+  if (def.folds()) {
+    CDCC_TRY(checkFolds(def));
   }
   CDCC_TRY(foreignImplementable(coredcc::detail::ifaceDesc<Command>()));
   if (snapshot) {

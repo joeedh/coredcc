@@ -20,6 +20,10 @@ namespace {
 struct SnapshotCommand {
   Owned<Command> inner;
   BlockSnapshot snap;
+  /** Noted in exec: the def of its record, and the record's gesture if the def folds
+   * (CommandDef::folds), else 0, which never folds. */
+  const CommandDef *def = nullptr;
+  uint64_t gesture = 0;
 
   Status canRun(Context &ctx) const
   {
@@ -28,6 +32,7 @@ struct SnapshotCommand {
   Status exec(Context &ctx)
   {
     Runtime &rt = ctx.runtime();
+    noteRun(ctx);
     Status s = inner->exec(ctx);
     if (s.ok() && !rt.hasStickyError()) {
       s = snap.end(ctx);
@@ -89,6 +94,20 @@ struct SnapshotCommand {
     snap.discard();
     inner->discard();
   }
+  uint64_t foldKey() const
+  {
+    return gesture;
+  }
+  /* Either wrapper type; defined below both. */
+  bool foldFrom(Command next);
+  /* The innermost record is this command's own, also as a sub-command. */
+  void noteRun(const Context &ctx)
+  {
+    const CommandExecutor *ex = ctx.executor();
+    const CommandRecord *rec = ex ? ex->innermost() : nullptr;
+    def = rec ? &rec->def() : nullptr;
+    gesture = rec && rec->def().folds() ? rec->gesture() : 0;
+  }
 
   template <class T> static void bindSlots(lbt::Struct<T> *st)
   {
@@ -102,6 +121,8 @@ struct SnapshotCommand {
     BIND_STRUCT_METHOD(st, finishInteractive, MARGS("ctx"));
     BIND_STRUCT_METHOD(st, byteSize, MARGS());
     BIND_STRUCT_METHOD(st, discard, MARGS());
+    BIND_STRUCT_METHOD(st, foldKey, MARGS());
+    BIND_STRUCT_METHOD(st, foldFrom, MARGS("next"));
   }
   static const lbt::Struct<SnapshotCommand> *defineBindings()
   {
@@ -130,6 +151,23 @@ struct SnapshotWriteCommand : SnapshotCommand {
     return st;
   }
 };
+
+SnapshotCommand *wrapperOf(Command c)
+{
+  SnapshotCommand *w = c.as<SnapshotCommand>();
+  return w ? w : c.as<SnapshotWriteCommand>();
+}
+
+/* The fold calls no script code: the blocks are all there is to fold, and
+ * BlockSnapshot::foldFrom decides before it moves anything. */
+bool SnapshotCommand::foldFrom(Command next)
+{
+  SnapshotCommand *n = wrapperOf(next);
+  if (!n || !def || n->def != def || !snap.continuedBy(n->snap)) {
+    return false;
+  }
+  return snap.foldFrom(n->snap);
+}
 
 template <class T>
 Result<Owned<Command>> wrap(Runtime &rt, Owned<Command> inner, bool writes)
@@ -175,10 +213,7 @@ BlockSnapshot *runningSnapshot(const Context &ctx)
   if (!rec) {
     return nullptr;
   }
-  SnapshotCommand *c = rec->command().as<SnapshotCommand>();
-  if (!c) {
-    c = rec->command().as<SnapshotWriteCommand>();
-  }
+  SnapshotCommand *c = wrapperOf(rec->command());
   return c ? &c->snap : nullptr;
 }
 

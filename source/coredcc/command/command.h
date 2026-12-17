@@ -241,6 +241,9 @@ public:
   /** Marks a script command whose undo and redo are a BlockSnapshot's
    * (bind/foreign_command.h). */
   CommandDef &snapshotUndo(bool on);
+  /** Marks a script command with snapshotUndo whose runs under one gesture fold into one
+   * undo step (bind/foreign_command.h, commandDefFolds). */
+  CommandDef &folds(bool on);
   CommandDef &input(PropertyDef def);
   CommandDef &output(PropertyDef def);
 
@@ -279,6 +282,10 @@ public:
   bool snapshotUndo() const
   {
     return snapshotUndo_;
+  }
+  bool folds() const
+  {
+    return folds_;
   }
   TypeId implType() const
   {
@@ -325,6 +332,7 @@ private:
   CommandFlags flags_ = CommandFlags::None;
   bool script_ = false;
   bool snapshotUndo_ = false;
+  bool folds_ = false;
   TypeId implType_;
   litestl::util::Vector<PropertyDef, 1> inputs_;
   litestl::util::Vector<PropertyDef, 1> outputs_;
