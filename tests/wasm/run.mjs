@@ -42,12 +42,9 @@ const gen = join(out, 'gen')
 rmSync(gen, {recursive: true, force: true})
 mkdirSync(gen, {recursive: true})
 
-// The tools' JS entry points, run by node itself: no shell, so no quoting or %VAR%
-// expansion of paths.
-const tools = {
-  tsc: join(here, 'node_modules', 'typescript', 'bin', 'tsc'),
-  esbuild: join(here, 'node_modules', 'esbuild-wasm', 'bin', 'esbuild'),
-}
+// tsc's JS entry point, run by node itself: no shell, so no quoting or %VAR% expansion of
+// paths. esbuild is called through its API, for the same reason.
+const tsc = join(here, 'node_modules', 'typescript', 'bin', 'tsc')
 /* A step that hangs is stopped here, with its name, well inside the 600 s ctest gives the run. */
 const stepSeconds = 120
 const suitesSeconds = 360
@@ -70,33 +67,39 @@ const stopLeftSuites = () => {
   const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {encoding: 'utf8', timeout: 60000})
   console.error((r.stdout || '').trim() || 'no suite process was left running')
 }
-if (!existsSync(tools.tsc) || !existsSync(tools.esbuild)) {
+if (!existsSync(tsc) || !existsSync(join(here, 'node_modules', 'esbuild'))) {
   console.error(`skipped: missing dev dependencies; run "npm ci" in ${here}`)
   process.exit(77)
 }
-const aliases = [
-  `--alias:@litestl/typescript-runtime=${runtime}`,
-  `--alias:coredcc-script/gen_paths.ts=${genPaths}`,
-  `--alias:coredcc-script=${script}`,
-  `--alias:coredcc-gen=${gen}`,
-]
-/* esbuild-wasm now and then never exits (CI, 2026-12-11: 120 s on one suite that takes 4 s).
- * It isn't what these tests are about, so a bundle that times out is tried again. */
-const bundleSeconds = 60
-const esbuild = (args) => {
-  for (let attempt = 1; ; attempt++) {
-    const status = run([tools.esbuild, ...args, '--bundle', '--platform=node', '--format=esm', '--target=node20', ...aliases, '--log-level=warning'], {}, bundleSeconds)
-    if (status !== 124 || attempt === 3) {
-      return status
-    }
-    console.error(`esbuild: attempt ${attempt + 1} of 3`)
+const {build} = await import('esbuild')
+const alias = {
+  '@litestl/typescript-runtime': runtime,
+  'coredcc-script/gen_paths.ts': genPaths,
+  'coredcc-script': script,
+  'coredcc-gen': gen,
+}
+/* The native esbuild, as apps/testapp has. Its WebAssembly build now and then never exited in
+ * CI (2026-12-11; docs/debugging.md). A bundle that doesn't end is named, and isn't tried again. */
+const esbuild = async (options) => {
+  let timer
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`esbuild timed out after ${stepSeconds} s`)), stepSeconds * 1000)
+  })
+  try {
+    await Promise.race([build({...options, bundle: true, platform: 'node', format: 'esm', target: 'node20', alias, logLevel: 'warning'}), late])
+    return true
+  } catch (e) {
+    console.error(e.message)
+    return false
+  } finally {
+    clearTimeout(timer)
   }
 }
-const bundle = (entry, outfile) => esbuild([entry, `--outfile=${outfile}`])
+const bundle = (entry, outfile) => esbuild({entryPoints: [entry], outfile})
 
 console.log('== generating the bindings TS')
 const genBundle = join(out, 'gen.mjs')
-if (bundle(genScript, genBundle) !== 0 || run([genBundle, modulePath, gen, 'TESTAPP_GetManager']) !== 0) {
+if (!(await bundle(genScript, genBundle)) || run([genBundle, modulePath, gen, 'TESTAPP_GetManager']) !== 0) {
   process.exit(1)
 }
 
@@ -104,7 +107,7 @@ console.log('== gen-paths')
 const paths = join(gen, 'paths.ts')
 const oddPaths = join(gen, 'odd_paths.ts')
 const pathsBundle = join(out, 'gen_paths.mjs')
-if (bundle(join(here, 'gen_paths.ts'), pathsBundle) !== 0 || run([pathsBundle, modulePath, paths, oddPaths]) !== 0) {
+if (!(await bundle(join(here, 'gen_paths.ts'), pathsBundle)) || run([pathsBundle, modulePath, paths, oddPaths]) !== 0) {
   process.exit(1)
 }
 
@@ -142,7 +145,7 @@ writeFileSync(
     2
   )
 )
-if (run([tools.tsc, '-p', tsconfig]) !== 0) {
+if (run([tsc, '-p', tsconfig]) !== 0) {
   process.exit(1)
 }
 
@@ -152,7 +155,7 @@ for (const s of [...suites, ...helpers]) {
   rmSync(mjs(s), {force: true})
 }
 /* One esbuild for all of them: each entry is still its own bundle, named after it. */
-if (esbuild([...[...suites, ...helpers].map((s) => join(here, s)), `--outdir=${out}`, '--out-extension:.js=.mjs']) !== 0) {
+if (!(await esbuild({entryPoints: [...suites, ...helpers].map((s) => join(here, s)), outdir: out, outExtension: {'.js': '.mjs'}}))) {
   process.exit(1)
 }
 if (![...suites, ...helpers].every((s) => existsSync(mjs(s)))) {
