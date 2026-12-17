@@ -24,6 +24,8 @@
 
 ## State
 - [Task list](implementation-tasklist.md): the phases, what is done and reviewed, what is open.
+- [Shading networks: what is left](todo-shading-networks.md): a checklist of what milestone 3 left out, in
+  forgedcc and in coredcc. None of it is scheduled.
 
 ## Plans
 Each phase has one, pressure-tested before it was implemented, with notes on what was built differently.
