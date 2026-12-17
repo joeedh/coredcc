@@ -326,6 +326,51 @@ cdcc.defineCommand(ctx, {id: 'my.jitter', snapshotUndo: true, inputs: {amount: 1
 - **In a command without `redo`,** it can run only with `CommandFlags.RerunSafe`, since it has a redo of its own.
 - The blocks' types need an `assign` slot; coredcc's all have one.
 
+## Script commands that fold
+A command defined with `folds: true` makes runs of one gesture one undo step: a nudge repeated by a held key, say
+(`docs/plans/2026-12-17-script-command-folding.md`). The host gives each run the gesture; the script writes no key
+and no fold code.
+
+```ts
+cdcc.defineCommand(ctx, {id: 'my.nudge', snapshotUndo: true, folds: true, inputs: {x: cdcc.float(1)}}, class {
+  exec(ctx: Context) {
+    const x = cdcc.commandInput(ctx, 'x') as number
+    cdcc.willChange(ctx, path)
+    cdcc.write(ctx, path, (cdcc.get(ctx, path) as number) + x)
+  }
+})
+
+const gesture = cdcc.beginGesture(ctx)          // at the first key press
+cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
+```
+
+- **`run(ctx, id, inputs, {gesture})`** takes an id from `beginGesture`, as `set` does, for any command, native
+  ones too. `cancelGesture(ctx, gesture)` then takes the gesture's runs back (Escape), whether or not they folded.
+  A gesture that isn't a positive whole number (`1.5`, `NaN`, `null`) is a TypeError; one that `beginGesture`
+  didn't give is InvalidArgument. `beginInteractive` refuses a gesture, and `canRun` ignores it.
+- **The gesture isn't an input:** it isn't remembered, and `lastCommand().inputs` doesn't have it.
+- **Runs fold** when they are of the same command and gesture, and nothing else was recorded between them.
+  Without a gesture a run never folds. Records of different gestures never fold, for native commands too.
+- **The step** undoes to the blocks as the first run found them and redoes to the last run's, without running
+  `exec` again. Its history id stays and the serial moves (the table below).
+- **Needs `snapshotUndo`,** and isn't for `NoUndo`, `UndoBarrier` or `Interactive` commands: registration throws
+  InvalidArgument.
+- **No `undo`, `redo`, `checkUndo` or `checkRedo` in the class:** the step keeps the first run's instance, so its
+  code would act on the first run's state. `defineCommand` throws a TypeError for one as a method, own or
+  inherited. As a field, or assigned in `exec`, the run fails, and its blocks are put back. One assigned later is
+  never called. The types don't refuse them.
+- **What doesn't fold:**
+  - a run that had sub-commands (`set`, `invoke`, `run`), as for native commands;
+  - a run that changes a block the host changed outside the history since the step's last run. Only blocks both
+    runs change are checked: a host's write to a block only the earlier run changed is undone with the step;
+  - a run after an undo and a redo, or across the start of an undo group's level. A run may fold across a level's
+    end, and a group of one may fold into the history's head.
+- **The memory** stays flat: the images between the first and the last are released.
+- **`lastCommand()` gives `folded: true`** for a folded step, and has no `folded` key otherwise. `rerunLast`
+  refuses such a step (FailedPrecondition), for native commands too: undoing the step and running the last
+  inputs once would undo every run but one. Repeat a command with `run(id, lastCommand().inputs)` instead; that
+  run has no gesture, so it is a step of its own.
+
 ## Script commands that make blocks
 A script can't undo a block it makes directly, through a host binding that calls `Library::create`: nothing
 records it for redo. So a script command whose run makes one fails, whatever its slots: "'X' makes blocks
@@ -386,7 +431,7 @@ Every transition, what `historyState` shows after it, and what the host does:
 | Transition | `historyState` after it | The host |
 |---|---|---|
 | A command pushes a record | a new `undoId`, above every id before; `redoId` 0 | adds one entry; its own redo side goes, as coredcc's did |
-| A command folds into the head (the sets of one gesture, a fold) | the same `undoId`, a new serial | nothing |
+| A command folds into the head (the sets of one gesture, the runs of one gesture of a command with `folds`) | the same `undoId`, a new serial | nothing |
 | `undo` | `undoId` is the record before; `redoId` the one undone | nothing (its entry's undo made the call) |
 | `redo` | the reverse | nothing |
 | An `undo` or `redo` that a command's `checkUndo` or `checkRedo` refuses | nothing changes, the serial included | nothing: the error says which command refused and why |
@@ -398,6 +443,7 @@ Every transition, what `historyState` shows after it, and what the host does:
 | A failed `redo` that rolled back (what it redid was undone) | a new serial, nothing else | nothing |
 | A failed `redo` that couldn't roll back | the redo side is dropped: `redoId` 0 | drops the entries of its redo side |
 | `rerunLast` that works | the same `undoId`, a new serial | nothing: the entry stands for the new run |
+| `rerunLast` of a folded step (`lastCommand().folded`), refused | nothing changes, the serial included | nothing |
 | `rerunLast` that fails, the old run put back | the same `undoId` | nothing |
 | `rerunLast` whose undo of the old run fails and rolls forward | nothing changes | nothing |
 | `rerunLast` whose undo of the old run fails and can't roll forward | that record is dropped: `undoId` is the one before, `redoId` 0 | drops the entry |

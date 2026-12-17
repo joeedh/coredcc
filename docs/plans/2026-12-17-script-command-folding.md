@@ -4,9 +4,9 @@ A command defined in TS with `defineCommand` can fold a run into the previous on
 sets do: a nudge run ten times by key repeat is one undo step. This is the first item of §12.4 in
 [block snapshot undo](2026-12-02-block-snapshot-undo.md).
 
-**Status:** v2 (2026-12-17), not built. v1 was pressure-tested and v2 changes its API (§9). The owner chose the proposals
-of §8 on 2026-12-17. v2 was pressure-tested the same day
-(§10) and revised; this is v3, to be built.
+**Status:** v3, built (2026-12-17) on branch `script-command-folding`, not merged. v1 was pressure-tested and v2
+changes its API (§9). The owner chose the proposals of §8 on 2026-12-17. v2 was pressure-tested the same day (§10) and
+revised into v3. §10 ends with the faults planted while building.
 
 ## 1. What exists
 - **`CommandRecord::tryFold`** (`command/executor/record.cc`) folds `next` into the head when:
@@ -246,3 +246,28 @@ the run-time TypeErrors; one step, undo and redo, groups, a new step after undo 
    called; a field `undo` was only caught after `exec`; three facades, not two; `folded: false` would break
    `deepEqual` checks; bad gestures gave raw `BigInt` errors; `continuedBy` must handle released after images;
    `cancelGesture` can't reach NoUndo runs or re-runs. → 3.2, 3.3, 3.4, 3.7, §2.
+
+### Planted faults, while building
+Each fault of §6 was planted alone in the built code (clang RelWithDebInfo), the tests run, and the fault
+reverted. Every one was caught.
+
+| Fault | Caught by |
+|---|---|
+| The def left out of the wrapper's comparison | `test_bind_snapshot_command`, `testFoldSeparate`: another command with `folds` on the same block and gesture |
+| The gesture noted without `folds` | `testFoldSeparate`: the same command without `folds` |
+| `continuedBy` left out | `testFoldRefused`: a write outside the history between the runs |
+| `continuedBy` always false | `testFoldSteps`: ten runs are one step |
+| The gesture comparison in `tryFold` left out | `test_command_fold_gestures`, `testRunGestures`: `applyDelta` with one `gesture` input under two run gestures |
+| `snap.foldFrom` not called | `testFoldSteps` |
+| Its refusal ignored | `testFoldRefused`: the second run's `exec` detaches the block's custom properties raw |
+| One wrapper type without the slots (`SnapshotWriteCommand`) | `testFoldSteps`, its run with `writeInteractive` |
+| The Adapter's look after `exec` left out | `snapshot.test.ts` (N-API), "a command with folds has no undo, redo or checks of its own": `redo` assigned in `exec` |
+| The folded mark left out | `test_command_fold_gestures`, `testFoldedRerun`; `test_bind_run`, `test_last` (`lastCommandFolded`) |
+
+**Built differently from the text, or found while building:**
+- **`tests/command`'s tests** are in a new `test_command_fold_gestures.cc`: they need `core.object.applyDelta`,
+  so they link `coredcc_scene`, which the other `tests/command` programs don't.
+- **A host's write to an attachment between two runs** is refused by `continuedBy`, as planned; undoing the earlier
+  of the two steps then fails ("its attachments changed outside the history"), as it does without folding. The test
+  undoes only the later step there.
+- **`rerunLast` given a gesture** ignores it, as `canRunAt` does; TS's `rerunLast` has no way to pass one.

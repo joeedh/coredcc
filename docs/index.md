@@ -82,7 +82,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   redo deserialize them back in place through a new `assign` slot, and unchanged bytes are shared between
   steps, as in Blender's memfile undo.
   - [Script commands that fold](plans/2026-12-17-script-command-folding.md): runs of a `snapshotUndo` command in one
-    gesture, such as key repeat, are one undo step. Draft v2, waiting for the owner's answers.
+    gesture, such as key repeat, are one undo step. v3, built on its branch, not merged.
 - [Optional properties](plans/2026-12-02-optional-props.md): one absence value, `Undefined`, in place of `None`
   and the null pointer; any property can be Optional, and an input without a default that isn't Optional is
   required; an audit of the Pointer defs and of value inputs without a default.

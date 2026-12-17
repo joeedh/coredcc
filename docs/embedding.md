@@ -550,7 +550,9 @@ Check check(const GraphDef &root)
   it ran, also if the prefix's path leads elsewhere by then. The command's own paths are under the prefix
   too, unless they start with `/`.
 - **One `beginGesture` for each drag,** and `cancelGesture` for Escape. It takes back the gesture's sets
-  as far as they are the last commands.
+  as far as they are the last commands, and the runs given the gesture (`run(ctx, id, inputs, {gesture})`,
+  `runInputsGesture`). Runs of a script command with `folds` under one gesture are one undo step
+  (`docs/script-hosts.md`, "Script commands that fold").
 
 ## Threading
 - The public API is single-threaded, on the host's main thread.
@@ -834,7 +836,14 @@ undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
 - **An interactive command** calls `end` again in `finishInteractive`, and may call it during the drag. It may list more
   blocks during the drag, unless its `exec` ran a sub-command.
 - **A command that folds** (`foldKey`, `foldFrom`) calls `BlockSnapshot::foldFrom`. A block keeps the first before image
-  and takes the last after image.
+  and takes the last after image. Ask `continuedBy(next)` first: it is false when the host changed a block both runs
+  list between them, and a fold would then make one undo take the host's change back too. A script command with
+  `folds` gets both from its wrapper (`bind/snapshot_command.cc`).
+- **Folding and gestures:** `CommandRecord::tryFold` refuses records of different gestures (`CommandRecord::gesture`,
+  0 for none), whatever their fold keys say, so `cancelGesture` finds every run it was given. A history of its own
+  that folds (the Unreal spike's `UnrealHistory`) checks it too.
+- **`rerunHead` refuses a folded record** (`CommandRecord::folded`, set by `adoptBags`) with FailedPrecondition:
+  undoing the step and running the last inputs once would undo every run but one.
 - **`SnapshotAudit` finds blocks that a command changes and doesn't list** (`command/snapshot_audit.h`). Turn it on in
   tests: `rt.ext<SnapshotAudit>().setEnabled(true)`. It warns, and counts what it found (`findings()`). It serializes the
   whole Library at each step, so it isn't for release builds.

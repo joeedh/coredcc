@@ -560,7 +560,8 @@ separate.
   - barriers;
   - `rerunHead(newInputs)` for last-command panels.
   - Folding happens only when the head is at the cursor and nothing has been undone since
-    the head was pushed.
+    the head was pushed, and only between records of the same gesture
+    (`2026-12-17-script-command-folding.md`). `rerunHead` refuses a folded record.
 - **Host adapters** (P6+):
   - **`UnrealHistory`:** wraps each finished command in an `FCommandChange` inside its own
     `FScopedTransaction`. It holds no transaction open during a drag: a gesture's
