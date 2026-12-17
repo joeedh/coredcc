@@ -552,6 +552,25 @@ Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" cove
     passes the sample's number, since ambient occlusion and the anti-aliasing of the main pass can use the
     same accumulation.
 
+### Custom overlays (unscheduled)
+The owner's, on 2026-12-17: at some point there is to be an API for custom overlays, for visualization of
+several kinds. No plan is written, and it has no place in the order of work yet; its plan comes later.
+- **What it is for,** in the owner's examples: debugging, and engineering data such as strain maps and the
+  state of a finite element analysis.
+- **Who would use it** isn't decided. Kits and scripts are the likely callers, as agents are for the
+  renderer's other outputs (§10).
+- **What exists to start from:**
+  - coredcc's DrawList (`docs/drawlist-format.md`): lines, points, triangles with a color per corner, and
+    shapes, with depth modes. It is what tools and gizmos draw. forgedcc doesn't draw it yet; C2 put that
+    with the window.
+  - The render-geometry capability's named attributes (A3), which is how a value per vertex or per corner
+    reaches the renderer today.
+- **For its plan to decide** (forge-planner's questions, not the owner's):
+  - whether a field over a surface, such as a strain map, is an overlay drawn over the picture or a way of
+    shading the object itself (an attribute and a color ramp, in place of its material);
+  - whether overlays are in the pictures an agent gets from the offscreen renderer, or only in a window;
+  - which repository owns the API: coredcc for what any host draws, forgedcc for what needs its renderer.
+
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
   pointer parameters as references, canonical bytes to hash, and the TS graph API.
@@ -954,6 +973,9 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    frontends and different agent catalogs. Each profile's frontend is designed as §12 says.
 6. **Animation,** and drivers for any property.
 7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
+
+**Not scheduled:** an API for custom overlays (§8, "Custom overlays"; owner, 2026-12-17). Its plan is written
+later.
 
 Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
