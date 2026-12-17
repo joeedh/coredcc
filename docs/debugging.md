@@ -552,6 +552,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   just past V8's limit of about 984 KB. Keep frames on the command path from growing: check
   `sizeof(PropertyDef)` and `sizeof(PropertyBag)` (a `template <int> struct S; S<sizeof(X)> s;` compile
   error prints them) when adding members to defs, and run `testapp_napi` in Debug.
+- **RelWithDebInfo crashes the same way, now and then (2026-12-17).** In forgedcc's suite, coredcc `a1b0e39`
+  built as a subdirectory with clang RelWithDebInfo, `testapp_napi` failed once at "A1: ... nesting cap" and
+  then "reset()", and passed when run again. The machine was busy with other builds.
+  - The minidump showed the same thing: exception 0x80000003 in `nw.dll`, with 1,048 KB of the crashed
+    thread's stack in use.
+  - Why one run crashes and the next doesn't isn't known. A guess, not checked: how much stack a JS frame
+    takes depends on whether V8 has optimized the function yet, and that depends on timing.
+  - To read a dump without a debugger: the exception stream (type 6) holds the code and address, and the
+    thread list (type 3) holds each thread's captured stack, whose size is the stack in use.
+  - So a failure of A1 followed by every later case in the file is this, if `ta1-*/crash-reports` holds a
+    dump with that code. No fix yet: the case runs off the stack on purpose.
 
 ### Test app: An addon loads in Node but the NW.js page dies at its `require`
 - **Symptom:** in NW.js, the page stops at `require('...node')` with no error and no log line, and nw.exe exits 0.
