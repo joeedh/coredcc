@@ -580,8 +580,21 @@ several kinds. No plan is written, and it has no place in the order of work yet;
   - **One overlay can be rendered on its own,** through the API. An agent either combines overlays in an
     ordinary render or renders them one at a time, as it wants. Nothing about overlays is saved separately:
     this replaced "save them independently" when forge-planner asked what that meant.
-- **For its plan to decide** (forge-planner's question, not the owner's): which repository owns the API,
-  coredcc for what any host draws or forgedcc for what needs its renderer.
+- **The API is forgedcc's** (owner, 2026-12-17). An overlay written against it runs on forgedcc's renderer,
+  and not in Unreal. What a kit's portable part can ask of any host is the next section's.
+
+### A render request any host answers (unscheduled)
+The owner's decision on 2026-12-17, on forge-planner's recommendation: a narrow interface in coredcc, as an
+item of its own, with no plan and no place in the order of work yet.
+- **Why:** coredcc says what a renderer reads (render geometry, the DrawList, the evaluated scene, graphs for
+  shading) and nothing about how one is asked to render. `forgedcc::render` is forgedcc's API, so a kit's
+  portable part or an agent can't ask for a picture without knowing its host (§11, "A renderer is not
+  portable").
+- **What it is:** a request (a camera, a size, and which outputs and overlays are wanted, by name) and a
+  result (images and an id table), which each host's renderer implements.
+- **What it is not:** passes, shaders, effects' settings or GPU resources. Those stay each host's.
+- **When:** not before forgedcc's renderer plan is approved, since that plan decides the names of the outputs
+  and several of its proposals (readable data, named views, comparing two renders) are requests of this kind.
 
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
@@ -986,8 +999,9 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 6. **Animation,** and drivers for any property.
 7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
 
-**Not scheduled:** an API for custom overlays (§8, "Custom overlays"; owner, 2026-12-17). Its plan is written
-later.
+**Not scheduled** (owner, 2026-12-17; each gets a plan later):
+- an API for custom overlays, in forgedcc (§8, "Custom overlays");
+- a render request any host answers, in coredcc (§8, "A render request any host answers").
 
 Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
