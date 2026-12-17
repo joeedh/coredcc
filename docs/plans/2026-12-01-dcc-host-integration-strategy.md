@@ -529,6 +529,22 @@ none is written.
 - **Shadows are one sun's,** from one orthographic map (2048 square by default) fitted to the receivers in view
   and filtered by 3×3 taps. No cascades, and no shadows from point lights.
 
+### Shadows and accumulated frames
+Also the owner's, on 2026-12-17, and also a requirement with no forgedcc plan yet.
+- **Point lights cast shadows,** from shadow maps of their own.
+- **A picture can be accumulated from many samples when the user wants it,** as Blender's EEVEE does: each
+  sample changes something at random and the frames are averaged.
+  - The owner's example: on an area light, each sample moves the shadow map's origin to a random point of the
+    light, so the average is a soft shadow of the right width.
+  - It is optional. A single frame stays a complete picture.
+- **What that needs that doesn't exist** (forgedcc at `70679c1`):
+  - Area lights. The `render` kit's `LightKind` is sun, point or environment, and a light has no size.
+  - A target that keeps the running average between frames, and a count of samples that resets when anything
+    the picture depends on changes.
+  - A source of random numbers for a sample that passes can read. The configurable pipeline should give its
+    passes the sample's number, since ambient occlusion and the anti-aliasing of the main pass can use the
+    same accumulation.
+
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
   pointer parameters as references, canonical bytes to hash, and the TS graph API.
