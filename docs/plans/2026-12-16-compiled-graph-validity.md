@@ -377,6 +377,9 @@ comparison with `flattenGraph` in both directions; the plan no longer needs them
 
 ## Open questions for the owner
 
+**Answered (owner, 2026-12-16), after the build: both as recommended.** The full list waits for its first reader,
+and interior links stay valid in compiled kinds.
+
 1. **Whether to build the full list (`graphProblems`) now.** The pressure test recommended against it, and so did
    the draft's author. *Recommendation, which the plan now follows:* build T1 and T2 as above, and leave the list
    until the bridge or an editor exists to shape it.
