@@ -903,7 +903,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    C4b's images are left.
 4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
    picture), the first editors, coredcc's tools and gizmos. It starts with the application's design plan
-   (§12, "Visual design").
+   (§12, "Visual design"). **Put off by the owner** (2026-12-17): not started, and not to be started until
+   the owner says so. Track D's step 1 (forgedcc's D1) is done.
 5. **Profiles and a second workflow.** Proven by two workflows that share a library kit and show different
    frontends and different agent catalogs. Each profile's frontend is designed as §12 says.
 6. **Animation,** and drivers for any property.
