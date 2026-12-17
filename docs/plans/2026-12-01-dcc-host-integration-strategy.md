@@ -514,7 +514,14 @@ What the owner asked for on 2026-12-17. It is a requirement, not a design: the d
   - **The plan:** forgedcc `docs/plans/2026-12-17-renderer-pipeline.md`, draft 2, on the branch
     `renderer-plan` (forgedcc PR 13). Steps 1 to 3 below are done (2026-12-17); it waits for step 4.
   - It adds ten proposals the owner didn't ask for, mostly for what a CAD agent needs of a render, and five
-    open questions. None is decided.
+    open questions.
+  - **The owner's answers, as forgedcc-1 reported them** (2026-12-17; given in forgedcc's session, not this
+    one): all ten proposals are in; an area light's brightness is the user's choice of candela or nits,
+    candela by default; scattering waits for C4b's image textures; accumulation stays inside one call until
+    there is a window. Whether the default picture stays as it is was still open.
+  - **Of coredcc it asks one thing,** for its face ids: a standard attribute name in the render-geometry
+    capability for the face a vertex belongs to. forge-planner proposed the role `face` (one float, a whole
+    number from 0, the fill −1 for "no face"), not yet confirmed by the owner and not built.
 - **Its steps:**
   1. a high-level plan;
   2. a pressure test against two goals, basic PBR workflows and the rendering a CAD LLM agent might need;
