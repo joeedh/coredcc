@@ -507,6 +507,25 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
   Most of a first frame is the renderer starting. C2's plan listed the software adapter's speed as a risk;
   it didn't happen.
 
+### Framebuffer effects
+What the owner asked for on 2026-12-17. It is a requirement, not a design: the design is a forgedcc plan, and
+none is written.
+- **The renderer needs a pipeline of passes that can be configured,** in place of the one fixed post pass.
+- **At the least it serves:**
+  - screen-space ambient occlusion, with its low-resolution pass, upsampling and denoising;
+  - the passes subsurface scattering needs;
+  - for CAD work, a cavity pass and a sharpening filter.
+- **Later:** a system that computes a voxel radiance field.
+- **What exists** (read in forgedcc at `70679c1`, 2026-12-17):
+  - One post pass: exposure, a tone map and sRGB encoding (`render/shaders/post.slang`). It is one pipeline
+    that reads the resolved radiance, with no chain and no intermediate targets.
+  - A prepass that writes linear view depth, world normals and object ids. Nothing on the GPU reads them: they
+    are outputs read back for picking and agents, and the prepass runs only when one is asked for.
+  - The prepass has one sample a pixel and the main pass four, which an effect that reads both must handle.
+  - §11 says a kit's forgedcc part can bring render passes. Nothing registers one yet.
+- **Shadows are one sun's,** from one orthographic map (2048 square by default) fitted to the receivers in view
+  and filtered by 3×3 taps. No cascades, and no shadows from point lights.
+
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
   pointer parameters as references, canonical bytes to hash, and the TS graph API.
