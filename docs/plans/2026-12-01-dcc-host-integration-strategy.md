@@ -526,8 +526,9 @@ What the owner asked for on 2026-12-17. It is a requirement, not a design: the d
       the same number, so a block whose faces share vertices doesn't answer it and isn't asked to split them.
     - What a number means is the block's, for the geometry version it came with. coredcc has no method from
       a number to a face's datapath; that is between forgedcc and UberTopo.
-    - **Not built.** coredcc adds it once the owner approves the renderer plan. Until then forgedcc can ask
-      for `face` as a name of the block's own, with the same count and fill.
+    - **Built** (coredcc `c5b229e`, 2026-12-17, CI green), after the owner approved the renderer plan in
+      forgedcc's session (forgedcc `3da3559`). The largest number is 16,777,215, and a given value that
+      isn't a face number is refused. `docs/render-geometry.md` has the rules.
 - **Its steps:**
   1. a high-level plan;
   2. a pressure test against two goals, basic PBR workflows and the rendering a CAD LLM agent might need;
