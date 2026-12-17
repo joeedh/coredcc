@@ -358,7 +358,8 @@ inline LibraryRef libraryRef(Library *lib)
  * input was removed, say) is kept and ignored, and listed in diagnostics(). An input has
  * at most one link. To make many, use linkAll, which checks for cycles once. A program
  * that makes graphs it knows are right may use insertLink, which checks nothing:
- * instances check for cycles too, so a wrong graph gives errors and no more.
+ * instances check for cycles too, so a wrong graph gives errors and no more. To list a
+ * def's cycles without evaluating it, use graphCycles (graph/cycles.h).
  *
  * **Edits** are Busy while a graph evaluates. They stamp versions, which is how instances
  * see them; nothing is pushed to instances. Several defs may use each other through group

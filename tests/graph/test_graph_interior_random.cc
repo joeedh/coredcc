@@ -1,13 +1,16 @@
 /*
  * Random edits of graphs with interior links, against a naive evaluator, which looks up
  * the source of every input in the expanded graph. GraphDef::link must refuse a link
- * exactly if it makes a cycle there.
+ * exactly if it makes a cycle there. After every edit, a cycle there is listed by
+ * graphCycles, for the def or for one it reaches.
  */
 #include "fuzz.h"
 #include "graph_fixture.h"
 
+#include "coredcc/graph/cycles.h"
 #include "coredcc/graph/instance.h"
 #include "coredcc/graph/interior.h"
+#include "coredcc/graph/topology.h"
 
 #include <algorithm>
 #include <map>
@@ -316,6 +319,8 @@ struct Naive {
 struct Totals {
   int edits = 0, links = 0, interior = 0, refused = 0, pulls = 0, errors = 0, cycles = 0;
   int batches = 0, batchesRefused = 0, fullPasses = 0;
+  /* Edits after which a def had a cycle, which graphCycles listed. */
+  int listed = 0;
 };
 
 struct Fuzz {
@@ -522,7 +527,42 @@ struct Fuzz {
     }
   }
 
+  /* Whether graphCycles lists an input of `d`, or of a def it reaches. */
+  static bool anyListed(const GraphDef &d)
+  {
+    std::vector<const GraphDef *> stack{&d};
+    std::vector<const GraphDef *> seen{&d};
+    while (!stack.empty()) {
+      const GraphDef *at = stack.back();
+      stack.pop_back();
+      if (graphCycles(*at).size() > 0) {
+        return true;
+      }
+      for (const GraphTopology::Group &g : at->topology()->groups) {
+        const GraphDef *t = at->groupTarget(*g.node);
+        if (t && std::find(seen.begin(), seen.end(), t) == seen.end()) {
+          seen.push_back(t);
+          stack.push_back(t);
+        }
+      }
+    }
+    return false;
+  }
+
+  /* graphCycles finds at least what the naive evaluator does (not the other way: a
+   * def that uses another can cut its cycle). */
   void edit()
+  {
+    editOnce();
+    for (const Graph &g : defs) {
+      if (Naive(*g.def).hasCycle()) {
+        test_assert(anyListed(*g.def));
+        totals.listed++;
+      }
+    }
+  }
+
+  void editOnce()
   {
     totals.edits++;
     const int index = below(3) ? 0 : below(kDefs);
@@ -694,7 +734,8 @@ int main(int argc, char **argv)
   }
   printf("seeds %d to %d: %d edits, %d links (%d interior, %d refused), %d batches (%d "
          "refused), "
-         "%d pulls, %d errors, %d of cycles, %d full passes\n",
+         "%d pulls, %d errors, %d of cycles, %d full passes; %d times a def had a cycle "
+         "that graphCycles listed\n",
          first,
          first + count - 1,
          t.edits,
@@ -706,6 +747,10 @@ int main(int argc, char **argv)
          t.pulls,
          t.errors,
          t.cycles,
-         t.fullPasses);
+         t.fullPasses,
+         t.listed);
+  if (argc <= 2) { /* the default run must meet some */
+    test_assert(t.listed > 0);
+  }
   return test_end();
 }

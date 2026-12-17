@@ -1,7 +1,7 @@
 # What is wrong in a graph, without evaluating it
 
-Status: plan, pressure-tested once and made smaller (2026-12-16). T1 built (2026-12-16); T2 not built. The coredcc planner's own suggestion: no
-host has asked for it. It serves two readers that don't exist yet: UberTopo's planned bridge, which reads compiled
+Status: plan, pressure-tested once and made smaller (2026-12-16). Both stages built (2026-12-16): see "T1
+results" and "T2 results" at the end. The coredcc planner's own suggestion: no host has asked for it. It serves two readers that don't exist yet: UberTopo's planned bridge, which reads compiled
 graphs one definition at a time (`C:\dev\forgedcc\docs\research\2026-12-16-repository-boundaries.md` §3, "How a
 coredcc graph reaches UberTopo's evaluator"), and a node editor that marks what is wrong in a graph without choosing
 roots.
@@ -472,3 +472,64 @@ Built 2026-12-16 on branch `graph-cycles`.
 - **Gates:** `node tools/gate.mjs pre-commit`: passed, 281 tests. `node tools/gate.mjs ci --only native-msvc-debug`:
   passed, 280 tests.
 - **Not checked:** the other four CI presets (CI runs them); a node of unknown type inside a group's def.
+
+## T2 results
+
+Built 2026-12-16 on branch `graph-cycles`.
+
+- **What was built:**
+  - `graph/cycles.h`: `GraphCycleInput` and `graphCycles(def)`, with §2's differences and the threading rule in
+    the doc comment.
+  - `graph/cycles.cc`: `Dependencies::cyclic()` became `components()` (a component number per vertex, -1 off a
+    cycle); `findCycle` tests `>= 0`; `graphCycles` sits beside it. `Dependencies` stays in the anonymous
+    namespace. The file is 14 KB.
+  - `docs/embedding.md`: the section "Checking a graph without evaluating or flattening it", with the table, the
+    rules and the example code (`contains`, `problemOf`, `check`).
+  - `tests/graph/test_graph_check.cc`: `graphCycles` held to the test list, and the example's functions, copied
+    as the docs have them.
+  - Checks added to `test_graph_flat_random`, `test_graph_interior_random` and `test_graph_growth`.
+  - Pointers from `def.h`'s class comment and `readGraphDef`'s doc comment; an entry in `docs/modules.md`.
+- **Threading, as the builder found it:** the evaluator calls `topology()` while a graph evaluates
+  (`Evaluator::sync`, `frame.cc`), and nothing but `link`, `linkAll` and `graphCycles` reads reach tables. So
+  `graphCycles` is main thread only, and may run while a graph evaluates, since it edits nothing. That is stated in
+  its doc comment; no test calls it from a kernel.
+- **Where it differs from the plan:**
+  - **The example stops before cycles if any reachable def has a recursion,** rather than per def: `check` first
+    lists node problems in every def `root` reaches, and calls `graphCycles` only if none is GroupRecursive.
+  - **The example's recursion check walks from the group's def** (`contains(target, def)`), so it is O(N²) on a
+    chain of N nested defs. The docs say so. `test_graph_check`, the 2,000-def chain included, runs in about a second in release.
+  - **A → B (another kind) → A** gives "another kind" in both defs, A's group and B's: each group's def is of
+    the other kind. The plan named only A's.
+  - **"Two separate cycles, numbered 0 and 1 in id order"** is checked against the ids the defs gave (they are
+    random), not against a fixed order.
+  - **The cycle of one** uses a group with an interface input `#a` and the interior output `@<graph.input>.#a`, as
+    planned. `link` refuses it (InvalidArgument), so the test forces it with `insertLink`.
+  - **The cut cycle** links into `@k1.a` with an ordinary `link`, which accepts it.
+  - **The order test** uses two interior inputs, `@ta.a` and `@tb.a`, each on a cycle of one through `@ta.value`
+    and `@tb.value`. It checks that the topology's order did change after the link was removed and made again.
+  - **"`linkAll` refused exactly when `graphCycles` lists"** is checked for every link of each graph in the cycle
+    tests (31 links): unlink it, `linkAll` it alone, put it back with `insertLink`, compare. Only the root def's
+    links are checked, not those inside the 66 nested defs.
+  - **`test_graph_flat_random`** counts both relations and fails on zero in the default run: 395 Cycle errors and
+    395 root-level nodes on cycles met (seeds 1 to 40).
+  - **`test_graph_interior_random`** checks all four defs after every edit, not only the edited one: 294 times a
+    def had a cycle, all listed (seeds 1 to 20). It fails on zero in the default run.
+  - **`test_graph_growth`:** "graphCycles of a chain that is a cycle" (every input listed), and "graphCycles" on
+    both wide defs.
+  - **The fixture** is `flat_fixture.h`'s World and T1's `compiled_doc.h`.
+- **Mutations,** each built and run against `test_graph_check` by hand, then restored (a clean run before and
+  after; `git diff` shows none left):
+
+  | Mutation | What failed |
+  |---|---|
+  | `Dependencies` skips groups (`addSource` takes no target) | the group cycle (`testCycleInGroup`: its list and the flattenGraph relation), the cycle of one, the order test, the 66-def cycle |
+  | `components()` doesn't mark a vertex with an edge to itself | the cycle of one; the order test (its cycles are of one) |
+  | the list left in topology order | the two-kernel test's id order, and the order test |
+  | the example's recursion looks only at the group's own def | A ↔ B, and the 2,000-def chain (A → A and A → B → B still pass) |
+  | the example checks recursion before kind | A → B (another kind) → A |
+
+  Every mutation leaves `linkAll`'s agreement intact: both use the same code, which is the point of that check.
+- **Gates:** `node tools/gate.mjs pre-commit`: passed, 282 tests. `node tools/gate.mjs ci --only
+  native-msvc-debug`: passed, 281 tests.
+- **Not checked:** the other four CI presets (CI runs them); `graphCycles` called from a kernel while a graph
+  evaluates; the cost on large real defs.

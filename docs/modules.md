@@ -154,6 +154,9 @@ A module uses those above it, and no others.
   a def by the evaluator's rules (`flat.cc` beside `evaluator.cc` and `frame.cc`). A view's structure key
   and hash pick the compiled program, its `values()` fill it, and `current()` says whether it is out of date
   (`flat_key.cc`); `NodeTypeDef::valueParam` marks a param that is a value, not structure.
+- `cycles.h`: `graphCycles`, the inputs of a def that are on a cycle, found without evaluating it by the code
+  `linkAll` refuses cycles with (`cycles.cc`). [embedding.md](embedding.md), "Checking a graph without evaluating
+  or flattening it", has the other checks a reader that doesn't flatten makes.
 
 ### `drive/`
 - `drive.h`: `SceneDrivers`, the Library's `OverrideProvider` for the graphs of the document's list of

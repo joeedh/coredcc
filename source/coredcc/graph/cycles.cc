@@ -1,5 +1,8 @@
 /* What edits are refused for: cycles of links (GraphDef::link, linkAll) and defs that
- * contain themselves (setGroup). Nothing here recurses natively: defs may nest deeply. */
+ * contain themselves (setGroup); and graphCycles, which lists what linkAll refuses.
+ * Nothing here recurses natively: defs may nest deeply. */
+#include "coredcc/graph/cycles.h"
+
 #include "coredcc/base/text.h"
 #include "coredcc/graph/interior.h"
 #include "coredcc/graph/provider.h"
@@ -254,20 +257,27 @@ public:
     return i >= 0 ? topo_->nodes[at].inBegin + i : -1;
   }
 
-  /** Whether each vertex is on a cycle, by Tarjan's algorithm. */
-  Vector<bool> cyclic() const
+  const GraphTopology &topology() const
+  {
+    return *topo_;
+  }
+
+  /** The cycle of each vertex, by Tarjan's algorithm: the number of its strongly
+   * connected component, or -1 if it is on no cycle (alone, with no edge to itself). */
+  Vector<int> components() const
   {
     const int n = int(begin_.size()) - 1;
-    Vector<int> number, low, next, stack, walk;
-    Vector<bool> onStack, out;
+    Vector<int> number, low, next, stack, walk, out;
+    Vector<bool> onStack, self;
     for (int i = 0; i < n; i++) {
       number.append(-1);
       low.append(0);
       next.append(begin_[i]);
       onStack.append(false);
-      out.append(false);
+      self.append(false);
+      out.append(-1);
     }
-    int count = 0;
+    int count = 0, cycles = 0;
     auto enter = [&](int v) {
       number[v] = low[v] = count++;
       onStack[v] = true;
@@ -287,7 +297,7 @@ public:
             enter(to);
           } else if (onStack[to]) {
             low[v] = std::min(low[v], number[to]);
-            out[v] = out[v] || to == v;
+            self[v] = self[v] || to == v;
           }
           continue;
         }
@@ -298,13 +308,14 @@ public:
         if (low[v] != number[v]) {
           continue;
         }
-        const bool alone = stack.last() == v;
+        const bool cycle = stack.last() != v || self[v];
         int member = -1;
         while (member != v) {
           member = stack.pop_back();
           onStack[member] = false;
-          out[member] = out[member] || !alone;
+          out[member] = cycle ? cycles : -1;
         }
+        cycles += cycle ? 1 : 0;
       }
     }
     return out;
@@ -374,15 +385,47 @@ private:
 int GraphDef::findCycle(const Vector<GraphLink *> &links) const
 {
   const Dependencies deps(*this);
-  const Vector<bool> cyclic = deps.cyclic();
+  const Vector<int> cycle = deps.components();
   for (int i = 0; i < int(links.size()); i++) {
     /* All that an input depends on is its link. */
     const int at = deps.inputOf(links[i]->to->id(), links[i]->toKey.c_str());
-    if (at >= 0 && cyclic[at]) {
+    if (at >= 0 && cycle[at] >= 0) {
       return i;
     }
   }
   return -1;
+}
+
+Vector<GraphCycleInput> graphCycles(const GraphDef &def)
+{
+  const Dependencies deps(def);
+  const Vector<int> component = deps.components();
+  const GraphTopology &t = deps.topology();
+  Vector<GraphCycleInput> out;
+  for (int i = 0; i < int(t.inputs.size()); i++) {
+    if (component[i] < 0) {
+      continue;
+    }
+    const GraphTopology::Input &in = t.inputs[i];
+    const GraphNode &node = *t.nodes[in.node].node;
+    /* An input vertex has edges only from its link. */
+    const GraphLink *l = node.linkInto(in.key.c_str());
+    out.append(GraphCycleInput{node.id(), in.key, l ? l->id : LinkId(), component[i]});
+  }
+  std::sort(
+      out.begin(), out.end(), [](const GraphCycleInput &a, const GraphCycleInput &b) {
+        return a.node != b.node ? a.node < b.node
+                                : strcmp(a.socket.c_str(), b.socket.c_str()) < 0;
+      });
+  /* Numbered again by their first input in this order. */
+  Map<int, int> number;
+  for (GraphCycleInput &c : out) {
+    if (!number.lookup_ptr(c.cycle)) {
+      number.add(c.cycle, int(number.size()));
+    }
+    c.cycle = *number.lookup_ptr(c.cycle);
+  }
+  return out;
 }
 
 /* ---- setGroup ---- */

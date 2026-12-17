@@ -1,5 +1,6 @@
-/* GraphDef::topology on defs of a compiled kind, and of a kind that isn't registered: what
- * a reader that translates compiled defs one at a time meets (graph validity plan, T1). */
+/* GraphDef::topology on defs of a compiled kind, and of a kind that isn't registered:
+ * what a reader that translates compiled defs one at a time meets (graph validity plan,
+ * T1). */
 #include "compiled_doc.h"
 
 #include "coredcc/graph/topology.h"
@@ -152,7 +153,8 @@ void testRebuilding()
   /* An interface socket of the group's def. */
   addSocket(inner, SocketSide::Input, "j", "float");
   const Topology rebuilt = d.topology();
-  test_assert(rebuilt != t && rebuilt->groups[0].targetInterface == inner.interfaceVersion());
+  test_assert(rebuilt != t &&
+              rebuilt->groups[0].targetInterface == inner.interfaceVersion());
   test_assert(rebuilt->nodes[rebuilt->find(doc.group)].interfaceIns == 2);
   t = rebuilt;
 

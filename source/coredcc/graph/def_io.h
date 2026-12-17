@@ -31,7 +31,9 @@ void writeGraphDef(const GraphDef &def, BlockWriter &out);
  * recursions aren't: the evaluator reports them. A value of a type this build doesn't
  * know is Unsupported, and a type name with the id of another name is InvalidArgument.
  * Kinds aren't either: a kind that isn't registered is kept, and nodes of another kind
- * than the def's are read.
+ * than the def's are read. To check a def that was read without evaluating it, see
+ * graphCycles (graph/cycles.h) and docs/embedding.md, "Checking a graph without
+ * evaluating or flattening it".
  */
 GraphDef *readGraphDef(BlockReader &in, BlockId self);
 

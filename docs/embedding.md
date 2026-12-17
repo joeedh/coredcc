@@ -369,6 +369,146 @@ if (!flat.current(def)) {
 }
 ```
 
+### Checking a graph without evaluating or flattening it
+A reader that translates defs one at a time (a bridge to another evaluator, say), or an editor that marks what is
+wrong without choosing roots, can't use what the evaluator or `flattenGraph` report: both see only what a pull or a
+root reaches. It checks each def itself. Edits that check nothing let each of these problems in: undo
+(`restoreNode`, `restoreRef`), `insertLink`, files, and a node type registered after its node was pasted. An
+ordinary `link` inside a group's def can also close a cycle in every def that uses it.
+
+| Problem | Of | The check |
+|---|---|---|
+| Unknown type | a node | `!node.type()` |
+| Another kind | a node | `!node.type()->belongsTo(def.kind())`; a foreach in a compiled def is one |
+| Group missing | a group or foreach node | `def.groupTarget(node)` is null: no def, a deleted one, or a block that isn't a graph |
+| Group of another kind | a group or foreach node | `groupTarget(node)->kind() != def.kind()` |
+| Group contains this def | a group or foreach node | its def is `def`, or reaches it through groups |
+| Cycle | an input | `graphCycles(def)` (`graph/cycles.h`) |
+
+- **One problem per node, in the evaluator's order:** unknown type, then another kind; for a group, missing,
+  then kind, then recursion. So in A → B (another kind) → A, both groups are "another kind", as the evaluator
+  says.
+- **Per def.** A problem inside a group's def is that def's, listed once. `flattenGraph` reports it once per
+  path that reads it, and only if something reads it.
+- **Check recursion first.** In a world where a def contains itself, reach tables aren't cached, so
+  `graphCycles` over N defs costs O(N²), and what it lists depends on where its walk started. The example
+  looks for cycles only when no def contains itself.
+- **`graphCycles` can list more than the evaluator reports.** A `Cycle` error of `flattenGraph` whose `at` is a
+  node of the def names an input that `graphCycles` lists; `test_graph_flat_random` checks it. Its doc comment
+  lists what else it lists:
+  - a cycle that a def using this one cuts: with def T's cycle through `k.a`, a group node on T whose
+    interior input `@k.a` is linked replaces what `k.a` reads, and the def it is in evaluates. A reader that
+    refuses that def because T has cycles refuses a graph that works;
+  - a cycle through a node of unknown type, or through a group of another kind or nested deeper than 64;
+  - a cycle that nothing reads.
+- **Its order follows ids:** by node id, then key. It doesn't change when a link is removed and made again,
+  by undo or by a save and load.
+- **Cost:** the walk over the defs and `graphCycles` are linear in what they visit; `contains` walks the defs
+  below a group, so a chain of N nested defs costs O(N²) to check.
+- **A test runs this code as written:** `tests/graph/test_graph_check.cc` has the functions below, copied.
+  Change one with the other.
+
+```cpp
+enum class Problem { UnknownType, OtherKind, GroupMissing, GroupKind, GroupRecursive };
+
+/* Whether `from` is `def`, or contains it through groups. */
+bool contains(const GraphDef &from, const GraphDef &def)
+{
+  std::vector<const GraphDef *> stack{&from};
+  std::unordered_set<const GraphDef *> seen{&from};
+  while (!stack.empty()) {
+    const GraphDef *d = stack.back();
+    stack.pop_back();
+    if (d == &def) {
+      return true;
+    }
+    for (const GraphTopology::Group &g : d->topology()->groups) {
+      const GraphDef *target = d->groupTarget(*g.node);
+      if (target && seen.insert(target).second) {
+        stack.push_back(target);
+      }
+    }
+  }
+  return false;
+}
+
+/* A node's first problem, in the order the evaluator checks them. */
+std::optional<Problem> problemOf(const GraphDef &def, const GraphNode &node)
+{
+  const NodeType *type = node.type();
+  if (!type) {
+    return Problem::UnknownType;
+  }
+  if (!type->belongsTo(def.kind().c_str())) {
+    return Problem::OtherKind; /* a foreach in a compiled def is one */
+  }
+  if (!hasGroup(type->role)) {
+    return std::nullopt;
+  }
+  const GraphDef *target = def.groupTarget(node);
+  if (!target) {
+    return Problem::GroupMissing;
+  }
+  if (strcmp(target->kind().c_str(), def.kind().c_str()) != 0) {
+    return Problem::GroupKind;
+  }
+  if (contains(*target, def)) {
+    return Problem::GroupRecursive;
+  }
+  return std::nullopt;
+}
+
+struct NodeProblem {
+  const GraphDef *def;
+  NodeId node;
+  Problem problem;
+};
+
+struct Check {
+  std::vector<NodeProblem> nodes;
+  /* The defs with cycles, and theirs. Not looked for when a def contains itself. */
+  std::vector<std::pair<const GraphDef *, litestl::util::Vector<GraphCycleInput>>> cycles;
+};
+
+/* The problems of `root` and of every def it reaches. */
+Check check(const GraphDef &root)
+{
+  std::vector<const GraphDef *> defs{&root}, stack{&root};
+  std::unordered_set<const GraphDef *> seen{&root};
+  while (!stack.empty()) {
+    const GraphDef *d = stack.back();
+    stack.pop_back();
+    for (const GraphTopology::Group &g : d->topology()->groups) {
+      const GraphDef *target = d->groupTarget(*g.node);
+      if (target && seen.insert(target).second) {
+        defs.push_back(target);
+        stack.push_back(target);
+      }
+    }
+  }
+  Check out;
+  bool recursive = false;
+  for (const GraphDef *d : defs) {
+    d->forEachNode([&](const GraphNode &n) {
+      if (const std::optional<Problem> p = problemOf(*d, n)) {
+        out.nodes.push_back({d, n.id(), *p});
+        recursive = recursive || *p == Problem::GroupRecursive;
+      }
+    });
+  }
+  if (recursive) {
+    return out; /* fix that first: the cycles depend on where a walk starts */
+  }
+  for (const GraphDef *d : defs) {
+    litestl::util::Vector<GraphCycleInput> cycles = graphCycles(*d);
+    if (cycles.size() > 0) {
+      out.cycles.emplace_back(d, std::move(cycles));
+    }
+  }
+  return out;
+}
+```
+
 ## Layouts
 - **Text is untrusted.** `parseLayout` is linear in it and refuses what is over `LayoutLimits`. A Layout
   is well formed, but may name what doesn't exist.

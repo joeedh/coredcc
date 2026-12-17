@@ -4,10 +4,12 @@
  * pass-through groups and groups without an output node added, are flattened from every
  * node of a def; an interpreter over the view, which runs the same kernels and converts
  * along each chain, must give what a GraphInstance gives at every socket of every node of
- * the view.
+ * the view. And each cycle the view has at a node of the root def is one that
+ * graphCycles(root) lists.
  */
 #include "flat_edits.h"
 
+#include "coredcc/graph/cycles.h"
 #include "coredcc/graph/evaluator.h"
 #include "coredcc/graph/flat.h"
 #include "coredcc/graph/interior.h"
@@ -233,6 +235,8 @@ struct Totals {
   uint64_t longChains = 0, passThroughs = 0, missingSockets = 0, noOutput = 0;
   uint64_t interior = 0, replaced = 0, cycles = 0, groupErrors = 0, unknown = 0;
   uint64_t rootInterface = 0;
+  /* Cycles at the root def's level, which graphCycles lists: errors, and nodes. */
+  uint64_t listedErrors = 0, listedNodes = 0;
 };
 Totals g_totals;
 
@@ -318,6 +322,33 @@ void count(const GraphDef &root, const FlatGraph &flat)
   }
 }
 
+/* A Cycle error at a node of the root def names an input that graphCycles(root) lists,
+ * and a node of the root def on a cycle has one. */
+void checkCycles(const GraphDef &root, const FlatGraph &flat)
+{
+  const litestl::util::Vector<GraphCycleInput> list = graphCycles(root);
+  auto listed = [&list](NodeId node, const char *key) {
+    for (const GraphCycleInput &c : list) {
+      if (c.node == node && (!key || strcmp(c.socket.c_str(), key) == 0)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const FlatError &e : flat.errors) {
+    if (e.kind == FlatError::Kind::Cycle && e.at.groups.size() == 0) {
+      test_assert(listed(e.at.node, e.socket.c_str()));
+      g_totals.listedErrors++;
+    }
+  }
+  for (const FlatNode &n : flat.nodes) {
+    if (n.cycle >= 0 && n.at.groups.size() == 0) {
+      test_assert(listed(n.at.node, nullptr));
+      g_totals.listedNodes++;
+    }
+  }
+}
+
 /* ---- the comparison ---- */
 
 std::string text(const Got &g, const std::string &type)
@@ -364,6 +395,7 @@ bool compare(World &w, const Graph &g)
   Result<FlatGraph> flat = flattenGraph(*g.def, roots);
   test_assert(flat.ok());
   count(*g.def, *flat);
+  checkCycles(*g.def, *flat);
   Interpreter interp(w, *flat);
   GraphInstance inst(&w.rt, &w.lib, g.id);
   auto engine = [&](const SocketPath &p) {
@@ -474,24 +506,28 @@ int main(int argc, char **argv)
          (unsigned long long)t.failures,
          (unsigned long long)t.messageOnly,
          (unsigned long long)t.steps);
-  printf("met: %llu chains of three or more types, %llu pass-throughs, %llu links to a "
-         "missing socket, %llu outputs of a group with no output node, %llu interior "
-         "outputs read, %llu inputs replaced by interior links, %llu cycles, %llu group "
-         "errors, %llu unknown nodes, %llu root "
-         "interface inputs\n",
-         (unsigned long long)t.longChains,
-         (unsigned long long)t.passThroughs,
-         (unsigned long long)t.missingSockets,
-         (unsigned long long)t.noOutput,
-         (unsigned long long)t.interior,
-         (unsigned long long)t.replaced,
-         (unsigned long long)t.cycles,
-         (unsigned long long)t.groupErrors,
-         (unsigned long long)t.unknown,
-         (unsigned long long)t.rootInterface);
+  printf(
+      "met: %llu chains of three or more types, %llu pass-throughs, %llu links to a "
+      "missing socket, %llu outputs of a group with no output node, %llu interior "
+      "outputs read, %llu inputs replaced by interior links, %llu cycles, %llu group "
+      "errors, %llu unknown nodes, %llu root "
+      "interface inputs; graphCycles listed %llu cycle errors and %llu nodes on cycles\n",
+      (unsigned long long)t.longChains,
+      (unsigned long long)t.passThroughs,
+      (unsigned long long)t.missingSockets,
+      (unsigned long long)t.noOutput,
+      (unsigned long long)t.interior,
+      (unsigned long long)t.replaced,
+      (unsigned long long)t.cycles,
+      (unsigned long long)t.groupErrors,
+      (unsigned long long)t.unknown,
+      (unsigned long long)t.rootInterface,
+      (unsigned long long)t.listedErrors,
+      (unsigned long long)t.listedNodes);
   if (argc <= 2 && !retval) { /* the default run must meet each */
     test_assert(t.longChains > 0 && t.passThroughs > 0 && t.missingSockets > 0 &&
-                t.noOutput > 0 && t.interior > 0 && t.replaced > 0);
+                t.noOutput > 0 && t.interior > 0 && t.replaced > 0 &&
+                t.listedErrors > 0 && t.listedNodes > 0);
   }
   return test_end();
 }

@@ -4,6 +4,8 @@
 #include "edit_fixture.h"
 #include "foreach_fixture.h"
 
+#include "coredcc/graph/cycles.h"
+
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -97,6 +99,18 @@ void testLinks()
       chain.push_back({{f.nodes[i - 1], "value"}, {f.nodes[i], "b"}});
     }
     return secondsOf([&]() { test_assert(f.g.def->linkAll(chain, f.ids).ok()); });
+  }));
+  test_assert(grows("graphCycles of a chain that is a cycle", 500, [](int n) {
+    Fan f(n);
+    std::vector<LinkSpec> chain;
+    for (size_t i = 1; i < f.nodes.size(); i++) {
+      chain.push_back({{f.nodes[i - 1], "value"}, {f.nodes[i], "b"}});
+    }
+    test_assert(f.g.def->linkAll(chain, f.ids).ok());
+    const LinkState back{
+        LinkId{f.g.def->newId()}, f.nodes.back(), "value", f.nodes[0], "b"};
+    test_assert(f.g.def->insertLink(back).ok());
+    return secondsOf([&]() { test_assert(int(graphCycles(*f.g.def).size()) == n); });
   }));
   test_assert(grows("each link's diagnostic", 250, [](int n) {
     Fan f(n);
@@ -197,6 +211,11 @@ void testWide()
     const std::string name = inside ? "interior sockets: " : "an interface: ";
     test_assert(grows(
         (name + "linkAll").c_str(), 250, [&](int n) { return wide(n)->linkAll(); }));
+    test_assert(grows((name + "graphCycles").c_str(), 250, [&](int n) {
+      const auto f = wide(n);
+      f->linkAll();
+      return secondsOf([&]() { test_assert(graphCycles(*f->g.def).size() == 0); });
+    }));
     test_assert(grows((name + "evaluate").c_str(), 250, [&](int n) {
       const auto f = wide(n);
       f->linkAll();
