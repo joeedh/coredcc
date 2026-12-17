@@ -520,8 +520,14 @@ What the owner asked for on 2026-12-17. It is a requirement, not a design: the d
     candela by default; scattering waits for C4b's image textures; accumulation stays inside one call until
     there is a window. Whether the default picture stays as it is was still open.
   - **Of coredcc it asks one thing,** for its face ids: a standard attribute name in the render-geometry
-    capability for the face a vertex belongs to. forge-planner proposed the role `face` (one float, a whole
-    number from 0, the fill −1 for "no face"), not yet confirmed by the owner and not built.
+    capability for the face a vertex belongs to.
+    - **The role `face`** (owner confirmed, 2026-12-17; forgedcc-1 agreed the same day): one float for each
+      render vertex, a whole number from 0, with the fill −1 for "no face". A triangle's three vertices carry
+      the same number, so a block whose faces share vertices doesn't answer it and isn't asked to split them.
+    - What a number means is the block's, for the geometry version it came with. coredcc has no method from
+      a number to a face's datapath; that is between forgedcc and UberTopo.
+    - **Not built.** coredcc adds it once the owner approves the renderer plan. Until then forgedcc can ask
+      for `face` as a name of the block's own, with the same count and fill.
 - **Its steps:**
   1. a high-level plan;
   2. a pressure test against two goals, basic PBR workflows and the rendering a CAD LLM agent might need;
