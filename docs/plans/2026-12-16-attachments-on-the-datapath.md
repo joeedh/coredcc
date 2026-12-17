@@ -605,6 +605,10 @@ and commands).
 Exposure is added as a label-only family (stage U2); luminance prints as `cd/m²`; a scene setting for
 illuminance only.
 
+**Confirmed after the build (owner, 2026-12-16):**
+- `illuminanceUnit` is written by default, as the other scene settings are (§9.2).
+- Exposure's names stay as the builder chose them: unit `exposureValue`, symbol `EV`, aliases `ev` and `EV100`.
+
 1. **One address for active attributes, or two that are tested alike?** The task list says two that behave
    alike. Recommended: one, by clearing `coredcc.ActiveAttributes`' `dataStruct` (§3), as custom properties
    already have one. §4 shows two addresses differ whenever a block has no names, so "alike" would be a list of
