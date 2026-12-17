@@ -1,6 +1,6 @@
 # What is wrong in a graph, without evaluating it
 
-Status: plan, pressure-tested once and made smaller (2026-12-16); not built. The coredcc planner's own suggestion: no
+Status: plan, pressure-tested once and made smaller (2026-12-16). T1 built (2026-12-16); T2 not built. The coredcc planner's own suggestion: no
 host has asked for it. It serves two readers that don't exist yet: UberTopo's planned bridge, which reads compiled
 graphs one definition at a time (`C:\dev\forgedcc\docs\research\2026-12-16-repository-boundaries.md` §3, "How a
 coredcc graph reaches UberTopo's evaluator"), and a node editor that marks what is wrong in a graph without choosing
@@ -448,3 +448,27 @@ evaluator's message in the code before changing the plan.
 - Main thread, and the caches a const call builds (§1).
 - The cut cycle stated in the docs, since the bridge would otherwise refuse a parent because of a child (§2).
 - The growth test covers `graphCycles`; the loop's cost with a recursion is documented, not tested.
+
+## T1 results
+
+Built 2026-12-16 on branch `graph-cycles`.
+
+- **What was built:**
+  - `tests/graph/test_graph_kind_topology.cc`: a compiled def, a def of a kind that isn't registered, and when the
+    topology is rebuilt, as "T1 tests" lists them.
+  - `tests/graph/compiled_doc.h`: the compiled def, for T1 and T2.
+  - A bullet in `docs/embedding.md` ("Kinds"): `topology()` works for a def of any kind.
+- **No assertion failed on master.** T1 changes no library code and adds no `docs/debugging.md` entry.
+- **Where it differs from the plan:**
+  - **The fixture is `flat_fixture.h`'s World,** not a copy of `test_graph_kinds.cc`'s. It already has the
+    compiled kind and a compiled type with a param (`shader.image`, param `mode`), and T2 needs its
+    `flattenGraph` helpers and the evaluated `t.sum`. `test_graph_kinds.cc`'s World needs `coredcc_drive`.
+  - **The def of a kind that isn't registered** also has a group node with no def and a `graph.input` with no
+    interface, and its unknown node has an input of a socket type that isn't registered (its `type` is null).
+  - **"A new topology after a link"** links `mix2` into `mix3.b`: `shader.image` has no inputs.
+  - **"When an interior key stops being found"** removes the node inside the group's def and inserts it back from
+    `stateOf`: the topology is rebuilt each time, the interior entry is `found` = false with index -1 and then found
+    again, and the input that reads it loses and regains its source.
+- **Gates:** `node tools/gate.mjs pre-commit`: passed, 281 tests. `node tools/gate.mjs ci --only native-msvc-debug`:
+  passed, 280 tests.
+- **Not checked:** the other four CI presets (CI runs them); a node of unknown type inside a group's def.

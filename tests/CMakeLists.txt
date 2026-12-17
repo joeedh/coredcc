@@ -242,6 +242,7 @@ coredcc_test(test_graph_kernels SOURCES graph/test_graph_kernels.cc DEPS coredcc
 coredcc_test(test_graph_growth SERIAL SOURCES graph/test_graph_growth.cc DEPS coredcc_graph)
 coredcc_test(test_graph_random SOURCES graph/test_graph_random.cc DEPS coredcc_graph)
 coredcc_test(test_graph_kinds SOURCES graph/test_graph_kinds.cc DEPS coredcc_drive)
+coredcc_test(test_graph_kind_topology SOURCES graph/test_graph_kind_topology.cc DEPS coredcc_graph)
 coredcc_test(test_graph_kind_commands SOURCES graph/test_graph_kind_commands.cc DEPS coredcc_graph)
 coredcc_test(test_graph_conversions SOURCES graph/test_graph_conversions.cc DEPS coredcc_graph)
 coredcc_test(test_graph_color SOURCES graph/test_graph_color.cc DEPS coredcc_graph)

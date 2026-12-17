@@ -180,6 +180,9 @@ coredcc adds one global of its own, in N-API addons only:
     missing kernel.
   - **A compiled def isn't evaluated:** `GraphInstance` refuses it (FailedPrecondition), and so does a group
     node that evaluates one. `core.driver.add` refuses it, and `SceneDrivers` reports one that a list names.
+  - **A reader of a compiled def may use `GraphDef::topology()`** as the evaluator does. It reads no kind,
+    so it works for a def of any kind, a kind that isn't registered included; a node type with no outputs
+    has `outCount` 0. `tests/graph/test_graph_kind_topology.cc` holds it to that.
   - **A kind this build doesn't know** is kept by name. The def counts as compiled, takes no nodes but the
     three of every kind, and is saved back as it was.
   - **In files** the kind is in the graph's payload, at version 2. A build from before kinds loads any graph
