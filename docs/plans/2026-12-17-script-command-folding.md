@@ -4,8 +4,8 @@ A command defined in TS with `defineCommand` can fold a run into the previous on
 sets do: a nudge run ten times by key repeat is one undo step. This is the first item of §12.4 in
 [block snapshot undo](2026-12-02-block-snapshot-undo.md).
 
-**Status:** draft v2 (2026-12-17), not built. v1 was pressure-tested and v2 changes its API (§9). v2 itself hasn't been
-pressure-tested. The owner's answers to §8 are needed first.
+**Status:** v2 (2026-12-17), not built. v1 was pressure-tested and v2 changes its API (§9). The owner chose the proposals
+of §8 on 2026-12-17. v2 is pressure-tested next, before it is built.
 
 ## 1. What exists
 - **`CommandRecord::tryFold`** (`command/executor/record.cc`) folds `next` into the head when:
@@ -94,7 +94,7 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 - `rerunHead` undoes the whole step and runs the last inputs once. Ten nudges by 1, then `rerunLast`, move by 1.
   Confirmed by running it with `core.object.applyDelta`, which has this fault today. For a command that sets an
   absolute value it is right.
-- **Proposed:**
+- **Decided:**
   - `adoptBags` marks the record as folded. Both histories call it; only one calls `tryFold`;
   - `rerunHead` refuses a folded record with FailedPrecondition, for native commands too;
   - `lastCommand()` still gives it, with `folded: true`, so that "repeat last" works and a redo panel can hide.
@@ -119,7 +119,7 @@ on both.
 ## 5. Stages
 - **F1:** the gesture of `run`.
 - **F2:** `folds`, with the wrapper's slots and `continuedBy`.
-- **F3:** `rerunLast` and `lastCommand` (if OQ-2 is answered so).
+- **F3:** `rerunLast` and `lastCommand`.
 
 Each with its tests and docs (`script-hosts.md`, `facades.h`, `foreign_command.h`, `embedding.md`). One branch and one
 merge.
@@ -158,7 +158,8 @@ New in v2, read by the author but not tested:
 8. A gesture on any command's record has no other effect than `cancelGesture`.
 9. Equal bytes give equal chunk keys, so `continuedBy` has no false refusals when nothing changed.
 
-## 8. Open questions
+## 8. Questions, answered
+The owner chose the proposal of each on 2026-12-17.
 - **OQ-1: who gives the key?** The host, as a gesture of `run` (proposed). Or the script, with a `foldKey(ctx)` method
   as in v1. The method lets a script choose its own key and works in text invocations. It needs an input for the
   gesture, a way to keep that input from being remembered, and rules for key types.
