@@ -35,6 +35,13 @@ Status runInputsSet(const RunInputs &inputs, const string &name, const PropValue
 /** Names a fromContext input that rerunLast captures again, from the context as it is
  * after the undo (CommandExecutor::rerunHead's `recapture`). Only rerunLast reads it. */
 Status runInputsRecapture(const RunInputs &inputs, const string &name);
+/** The gesture of the run, from beginGesture (facades.h): runAt gives it to the record
+ * (CommandRecord::gesture), so cancelGesture takes the run back, and runs of a command
+ * with CommandDef::folds under one gesture are one undo step. Not an input: it isn't
+ * remembered, and lastCommandInputs doesn't have it. runAt refuses an id that isn't
+ * from beginGesture (InvalidArgument), beginInteractiveAt refuses any, and canRunAt and
+ * rerunLast ignore it. */
+Status runInputsGesture(const RunInputs &inputs, int64_t gesture);
 
 /** Runs command `id`, returning its outputs; a sub-command from a script command's exec.
  * Inputs that aren't given have their last-used values, if `lastUsed`, or their defaults.

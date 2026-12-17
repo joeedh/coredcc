@@ -518,6 +518,10 @@ bool CommandRecord::tryFold(CommandRecord &next)
   if (subs_.size() > 0 || next.subCount() > 0 || !mine.hasFold() || !theirs.hasFold()) {
     return false;
   }
+  /* Different gestures never fold, so cancelGesture finds every run it was given. */
+  if (gesture_ != next.gesture_) {
+    return false;
+  }
   const uint64_t key = theirs.foldKey();
   if (key == 0 || mine.foldKey() != key || prefix_ != next.prefix_ ||
       !(scene_ == next.scene_) || !mine.foldFrom(theirs))

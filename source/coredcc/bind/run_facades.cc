@@ -25,6 +25,8 @@ struct RunInputs::Core {
   std::vector<std::pair<std::string, PropValue>> values;
   /** rerunLast's: the fromContext inputs to capture again. */
   std::vector<std::string> recapture;
+  /** runAt's: the gesture of the run (runInputsGesture). */
+  std::optional<int64_t> gesture;
 };
 
 struct InvocationChecks::Core {
@@ -80,6 +82,12 @@ Status runInputsSet(const RunInputs &inputs, const string &name, const PropValue
 Status runInputsRecapture(const RunInputs &inputs, const string &name)
 {
   inputs.core().recapture.emplace_back(view(name));
+  return Status();
+}
+
+Status runInputsGesture(const RunInputs &inputs, int64_t gesture)
+{
+  inputs.core().gesture = gesture;
   return Status();
 }
 
@@ -171,9 +179,22 @@ BagResult runAt(Context &ctx,
   if (Status s = executorOf(ctx, "runAt").status(); !s.ok()) {
     return failed<BagResult>(std::move(s));
   }
+  const std::optional<int64_t> gesture = inputs.core().gesture;
+  if (gesture && !isGesture(ctx.runtime(), uint64_t(*gesture))) {
+    return failed<BagResult>(error(StatusCode::InvalidArgument,
+                                   "runAt: gesture " + std::to_string(*gesture) +
+                                       " isn't from beginGesture"));
+  }
   Result<PropertyBag> r = under(ctx, prefix, [&]() -> Result<PropertyBag> {
     Result<Prepared> p = prepare(ctx, id, inputs, lastUsed);
-    return p.ok() ? detail::runCommand(ctx, *p->def, std::move(p->inputs)) : p.status();
+    if (!p.ok()) {
+      return p.status();
+    }
+    if (!gesture) {
+      return detail::runCommand(ctx, *p->def, std::move(p->inputs));
+    }
+    return ctx.executor()->runUndoable(
+        ctx, *p->def, Owned<Command>(), uint64_t(*gesture), std::move(p->inputs));
   });
   return r.ok() ? ok<BagResult>(std::move(r).value()) : failed<BagResult>(r.status());
 }
@@ -265,6 +286,11 @@ Status beginInteractiveAt(Context &ctx,
 {
   CDCC_TRY(slotGate(ctx, "beginInteractiveAt", {}));
   CDCC_TRY(executorOf(ctx, "beginInteractiveAt").status());
+  if (inputs.core().gesture) {
+    return error(StatusCode::InvalidArgument,
+                 "beginInteractiveAt: an interactive command takes no gesture: its drag "
+                 "is one undo step already");
+  }
   return under(ctx, prefix, [&]() -> Status {
     Result<Prepared> p = prepare(ctx, id, inputs, lastUsed);
     return p.ok() ? ctx.executor()->beginInteractive(ctx, *p->def, std::move(p->inputs))

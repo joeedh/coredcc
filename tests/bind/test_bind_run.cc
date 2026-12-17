@@ -300,6 +300,42 @@ static void test_last()
   test_assert(sc::undo(ctx).ok() && id() == "");
 }
 
+/* A run's gesture goes to its record, so cancelGesture takes the run back. It isn't an
+ * input. A drag refuses one, and canRunAt ignores it. */
+static void test_gesture()
+{
+  RunWorld w;
+  Context &ctx = w.s.ctx;
+  const auto with = [](sc::RunInputs in, int64_t gesture) {
+    test_assert(sc::runInputsGesture(in, gesture).ok());
+    return in;
+  };
+  const int64_t before = count(ctx);
+  const int64_t g = sc::beginGesture(ctx).value;
+  for (const int64_t bad : {int64_t(0), int64_t(-1), g + 1}) {
+    const Status s = sc::runAt(ctx, "", "test.add", with(inputs({}), bad), true).status;
+    test_assert(s.code() == StatusCode::InvalidArgument &&
+                hasMsg(s, "isn't from beginGesture"));
+  }
+  test_assert(count(ctx) == before && w.s.history.size() == 0);
+  /* A native command without fold slots: a step each, both of the gesture. */
+  for (int i = 0; i < 2; i++) {
+    test_assert(
+        sc::runAt(ctx, "", "test.add", with(inputs({{"amount", sc::makeInt(2)}}), g), true)
+            .status.ok());
+  }
+  test_assert(w.s.history.size() == 2 && w.s.history.at(1).gesture() == uint64_t(g) &&
+              count(ctx) == before + 4);
+  test_assert(sc::lastCommandInputs(ctx).value.indexOf("gesture") < 0);
+  test_assert(sc::cancelGesture(ctx, g).ok() && count(ctx) == before &&
+              w.s.history.size() == 0);
+  const Status drag =
+      sc::beginInteractiveAt(ctx, "objects[1].data", "test.dragRadius", with(inputs({}), g), true);
+  test_assert(drag.code() == StatusCode::InvalidArgument && hasMsg(drag, "gesture") &&
+              sc::interactiveId(ctx).value.size() == 0);
+  test_assert(sc::canRunAt(ctx, "", "test.add", with(inputs({}), g + 1), true).ok());
+}
+
 /* From a script's slots, and from a kernel. */
 static void test_slots()
 {
@@ -345,6 +381,7 @@ int main()
   test_checks();
   test_interactive();
   test_last();
+  test_gesture();
   test_slots();
   return test_end();
 }

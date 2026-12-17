@@ -318,6 +318,10 @@ void addLayoutFacades(litestl::binding::BindingManager *mgr)
               "coredcc::runInputsRecapture",
               script::runInputsRecapture,
               MARGS("inputs", "name"));
+  BIND_FACADE(mgr,
+              "coredcc::runInputsGesture",
+              script::runInputsGesture,
+              MARGS("inputs", "gesture"));
   BIND_FACADE(mgr, "coredcc::rerunLast", script::rerunLast, MARGS("ctx", "inputs"));
   BIND_FACADE(
       mgr, "coredcc::invokeAt", script::invokeAt, MARGS("ctx", "prefix", "invocation"));

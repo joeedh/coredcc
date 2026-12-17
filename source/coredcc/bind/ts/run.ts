@@ -26,6 +26,18 @@ export interface RunOptions {
   prefix?: string
   /** Inputs that aren't given have their last-used values: by default. */
   lastUsed?: boolean
+  /** For `run`: the gesture the run belongs to, from `beginGesture`, as `set` takes one. `cancelGesture`
+   * takes the run back, and runs of a command defined with `folds` under one gesture are one undo step.
+   * Not an input, so `lastCommand()` doesn't have it. `beginInteractive` refuses one; `canRun` ignores it. */
+  gesture?: number
+}
+
+/** The gesture of `opts`, checked as `set` checks one; undefined for none. */
+function gestureOf(what: string, opts: RunOptions): bigint | undefined {
+  const g = opts.gesture
+  if (g === undefined) return undefined
+  if (!(Number.isSafeInteger(g) && g > 0)) throw new TypeError(`${what}: a gesture is a positive integer, not ${g}`)
+  return BigInt(g)
 }
 
 function withInputs<R>(ctx: Context, values: Record<string, Writable | undefined>, fn: (inputs: RunInputs) => R): R {
@@ -60,9 +72,11 @@ export function run(
   inputs: Record<string, Writable | undefined> = {},
   opts: RunOptions = {}
 ): Record<string, Value> {
-  return withInputs(ctx, inputs, (raw) =>
-    take(cd.runAt(ctx, opts.prefix ?? '', id, raw, opts.lastUsed ?? true), (bag) => bagToJs(ctx, bag))
-  )
+  const gesture = gestureOf('run', opts)
+  return withInputs(ctx, inputs, (raw) => {
+    if (gesture !== undefined) check(cd.runInputsGesture(raw, gesture))
+    return take(cd.runAt(ctx, opts.prefix ?? '', id, raw, opts.lastUsed ?? true), (bag) => bagToJs(ctx, bag))
+  })
 }
 
 /** Why `run`, or `beginInteractive`, would refuse now: for a tooltip. undefined if it would start.
@@ -127,9 +141,11 @@ export function beginInteractive(
   inputs: Record<string, Writable | undefined> = {},
   opts: RunOptions = {}
 ) {
-  withInputs(ctx, inputs, (raw) =>
+  const gesture = gestureOf('beginInteractive', opts)
+  withInputs(ctx, inputs, (raw) => {
+    if (gesture !== undefined) check(cd.runInputsGesture(raw, gesture))
     check(cd.beginInteractiveAt(ctx, opts.prefix ?? '', id, raw, opts.lastUsed ?? true))
-  )
+  })
 }
 /** The open command's id. */
 export function interactiveId(ctx: Context): string | undefined {

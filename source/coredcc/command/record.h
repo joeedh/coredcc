@@ -291,8 +291,9 @@ public:
   std::string takeWarnings();
   /**
    * Folds `next` into this record if they agree: neither has sub-commands, both have the
-   * fold slots, their fold keys are equal and not 0, they ran with the same path prefix,
-   * and this record's `foldFrom` accepts. Then this record shows `next`'s bags, and
+   * fold slots, they ran under the same gesture (`gesture()`, 0 for both counts), their
+   * fold keys are equal and not 0, they ran with the same path prefix, and this record's
+   * `foldFrom` accepts. Then this record shows `next`'s bags, and
    * `next` is discarded (the caller destroys it). Whether anything was undone since this
    * record was recorded is the caller's to check: LinearHistory and undo groups fold only
    * when nothing was.
