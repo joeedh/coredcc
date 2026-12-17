@@ -103,10 +103,10 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   and illuminance, luminous intensity and luminance as unit families. Pressure-tested once and revised
   (2026-12-16); the owner answered its open questions as recommended. All stages built
   (2026-12-16).
-- [What is wrong in a graph, without evaluating it](plans/2026-12-16-compiled-graph-validity.md): `graphProblems(def)`
-  lists a def's nodes of unknown type or another kind, broken or recursive groups, and inputs on a cycle, by id, for
-  readers of compiled graphs that don't flatten; and tests of `topology()` on compiled kinds. Plan, not
-  pressure-tested.
+- [What is wrong in a graph, without evaluating it](plans/2026-12-16-compiled-graph-validity.md): `graphCycles(def)`
+  lists the inputs of a def that are on a cycle, for readers of compiled graphs that don't flatten; a tested example
+  of the other checks such a reader makes; and tests of `topology()` on compiled kinds. Pressure-tested once and
+  made smaller (2026-12-16). Not built.
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.

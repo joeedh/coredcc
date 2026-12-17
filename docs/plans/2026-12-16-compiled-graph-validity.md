@@ -1,29 +1,38 @@
 # What is wrong in a graph, without evaluating it
 
-Status: plan, not pressure-tested, not built (2026-12-16). The coredcc planner's own suggestion: no host has asked for
-it. It serves two readers that don't exist yet: UberTopo's planned bridge, which reads compiled graphs one definition
-at a time (`C:\dev\forgedcc\docs\research\2026-12-16-repository-boundaries.md` §3, "How a coredcc graph reaches
-UberTopo's evaluator"), and a node editor that marks what is wrong in a graph without choosing roots.
+Status: plan, pressure-tested once and made smaller (2026-12-16); not built. The coredcc planner's own suggestion: no
+host has asked for it. It serves two readers that don't exist yet: UberTopo's planned bridge, which reads compiled
+graphs one definition at a time (`C:\dev\forgedcc\docs\research\2026-12-16-repository-boundaries.md` §3, "How a
+coredcc graph reaches UberTopo's evaluator"), and a node editor that marks what is wrong in a graph without choosing
+roots.
+
+The first draft planned `graphProblems(def)`, one list of six kinds of problem. The pressure test found that five of
+the six are a few lines over today's public API, and that the draft's tests claimed more than is true. The plan is
+now the one thing a reader can't do today (find a def's cycles), a tested example of the rest, and the tests of
+`topology()`. "Pressure test" at the end has the record.
 
 ## Goal and non-goals
 
-- **Goal 1:** `graphProblems(def)` lists what is wrong in one `GraphDef`, of any kind, by node, link and socket id:
-  nodes of unknown type or of another kind, group nodes whose def is missing, of another kind or contains this def,
-  and inputs on a cycle. It doesn't evaluate, flatten or expand groups.
-- **Goal 2:** its cycles are the ones `linkAll` refuses, computed by the same code (`cycles.cc`), and tests hold it to
-  `flattenGraph`, and through it to the evaluator.
-- **Goal 3:** `GraphDef::topology()` is tested properly on a def of a compiled kind, since the bridge reads defs
+- **Goal 1:** `GraphDef::topology()` is tested properly on a def of a compiled kind, since the bridge reads defs
   through it.
+- **Goal 2:** `graphCycles(def)` lists the inputs of one def that are on a cycle, by node, socket and link id. They
+  are the cycles `linkAll` refuses, found by the same code (`cycles.cc`). It doesn't evaluate, flatten or expand
+  groups.
+- **Goal 3:** `docs/embedding.md` shows how a reader that doesn't flatten checks a def: the five other checks (a node
+  of unknown type or of another kind; a group whose def is missing, of another kind, or contains this def), each a
+  few lines over public API, and `graphCycles`. A test runs the example as written.
 - **Not in this plan:**
-  - Refusing anything new in `insertLink`, `restoreNode`, `restoreRef` or `readGraphDef` (§6 says why).
-  - A depth limit on nested groups (§1 says why).
+  - A `graphProblems` list in the library. It waits for its first reader, who decides what the draft couldn't: how
+    many problems one node gets, whether a nested def's cycle counts in a def that cuts it (§2), and what order
+    means. The example of goal 3 is its starting point.
+  - Refusing anything new in `insertLink`, `restoreNode`, `restoreRef` or `readGraphDef` (§4 says why).
+  - A depth limit on nested groups. The evaluator's limit of 64 applies along what a pull reads, so a static depth
+    would flag graphs that evaluate. A reader that walks groups knows its depth as it goes.
   - Interior links (`graph/interior.h`) as a problem. They are valid in every kind. The bridge may refuse them
     itself: `GraphTopology::Group::interior` lists them.
-  - What the evaluator or `flattenGraph` fails on while converting values (a socket type that isn't registered, a
-    constant whose conversion fails), and the group budget (`TooManyGroups`). They belong to expanding and
-    converting, which a direct reader does its own way.
-  - Links that don't work. `GraphDef::diagnostics()` already lists them; `graphProblems` doesn't repeat them.
-  - Scripts, commands and the test app (§7).
+  - What the evaluator or `flattenGraph` fails on while converting values, and the group budget (`TooManyGroups`).
+  - Links that don't work. `GraphDef::diagnostics()` already lists them.
+  - Scripts, commands and the test app (§5).
   - Any change to forgedcc or UberTopo.
 
 ## What exists
@@ -81,6 +90,9 @@ Read for this plan: every file cited below, at the lines cited. Not read: what "
     group nodes and no `graph.input` nodes (`flat.h:42-43`).
 - **`GraphDef::diagnostics()`** lists links that name a missing socket, have a socket type that isn't registered, or
   have no conversion (`graph/def.cc:354-401`). Cached by topology serial (`def.cc:358-361`).
+- **The evaluator's message for a node of a compiled type** is FailedPrecondition, "node type 'x' is of kind 'a',
+  which is compiled, not evaluated" (`evaluator.cc:859-864`). `def_edit.cc`'s `checkKind`, which `insertNode` uses,
+  is InvalidArgument with other words. They are two messages, not one.
 - **forgedcc's shading-network compiler** flattens from the one active output (`C:\dev\forgedcc\source\forgedcc\
   render\network\compile.cc:92-93`), refuses a view with any error (`:51-53`), and refuses `unknownType` and
   `otherKind` nodes (`:54-61`). That is the right scope for a compile: only what the drawn output reaches. It needs
@@ -102,11 +114,18 @@ Read for this plan: every file cited below, at the lines cited. Not read: what "
   - `cyclic()` is Tarjan's algorithm on an explicit stack and returns whether each vertex is on a cycle, a vertex
     with an edge to itself included (`:258-311`). `findCycle` maps a link's input to its vertex (`:374-386`).
 - **Reach tables** (`graph/reach.cc`) don't recurse natively either (`:1`). A group whose def is already on the
-  builder's stack gets no table, so it adds no edges (`:77-78`).
-- **Both are held to the expanded graph.** `test_graph_interior_random` checks, against a naive evaluator of the
-  expanded graph, that `link` refuses a link exactly when it makes a cycle there, and that `linkAll` succeeds only if
-  no cycle results and is refused only if forcing the links in makes one (`tests/graph/test_graph_interior_random.cc:
-  1-5`, `:296-311`, `:478-516`). Its world has one typed node type and no kinds.
+  builder's stack gets no table, so it adds no edges (`:77-78`). A table made in a walk that met a recursion isn't
+  cached: "with a recursion, it depends on where the walk started" (`reach.cc:223`).
+- **`Dependencies` is in an anonymous namespace** and `findCycle` is private (`def.h:671`): a host can't ask for a
+  def's cycles today. It can only try a `linkAll` and see it refused.
+- **A group's interior inputs are in `linksIn()` order** in the topology (`topology.cc:99-103`), and `detachLink`
+  removes by swapping in the last link (`def.cc:624-637`). So the topology's input order changes when a link is
+  removed and made again, and can differ after undo or a save and load.
+- **Both are held to the expanded graph, for links made while there is no cycle.** `test_graph_interior_random`
+  checks, against a naive evaluator of the expanded graph, that `link` refuses a link exactly when it makes a cycle
+  there, and that `linkAll` succeeds only if no cycle results and is refused only if forcing the links in makes one
+  (`tests/graph/test_graph_interior_random.cc:1-5`, `:296-311`, `:478-516`). It checks only from a state with no
+  cycle (`:394-396`, `:497`). Its world has one typed node type, no kinds and no recursion.
 - **They disagree with the evaluator on a node of unknown type:** `link` and `linkAll` refuse a cycle through one;
   the evaluator doesn't see a cycle there.
 
@@ -124,117 +143,84 @@ Read for this plan: every file cited below, at the lines cited. Not read: what "
 
 ## The design
 
-### 1. What it covers
-
-`graphProblems(def)` looks at one def. It reads the topology of the defs its groups reach, and the reach tables
-`link` uses, but it reports only what is in `def`: each problem names a node of `def`, and an input of it for a
-cycle. To check everything a def uses, check each def it reaches; `docs/embedding.md` gets the loop, a walk over
-`topology()->groups` and `groupTarget` with a seen set and an explicit stack.
-
-| Problem | Of | When |
-|---|---|---|
-| `UnknownType` | a node | its type isn't registered (`!node.type()`) |
-| `OtherKind` | a node | its type doesn't belong to `def.kind()` (`!type->belongsTo(kind)`); a foreach in a compiled def is one |
-| `GroupMissing` | a group or foreach node | no def set, or its block isn't a Live graph (`groupTarget` is null) |
-| `GroupKind` | a group or foreach node | its def's kind isn't `def.kind()` |
-| `GroupRecursive` | a group or foreach node | its def is `def`, or reaches `def` through group nodes |
-| `Cycle` | an input of a node | it is on a cycle, as `linkAll` finds cycles in `def` |
-
-- **Per def, not per path.** `flattenGraph` reports a problem of a nested def once per path that reads it, and only
-  if it is read. `graphProblems` reports it once, in the def it is in, read or not. That is what both readers want:
-  the bridge translates each def once, and an editor shows one def.
-- **Recursion is reported in every def on the loop.** For A → B → A, A's list has A's group node and B's has B's.
-  For A → B → B, only B's list has it: A doesn't contain itself, and a reader of A meets it when it checks B.
-- **Cycles follow `linkAll`:** a node of unknown type depends on all its inputs, a group goes through its def's
-  reach table whatever the def's kind, and a group that recurses adds what the reach table gives. So where the
-  evaluator would fail a node of unknown type or a group, `graphProblems` may report a cycle as well. Where a def
-  and the defs it reaches have no other problem, its cycles are the evaluator's (§2).
-- **Left out: nesting depth.** The evaluator's limit of 64 applies along what a pull reads, so a static depth would
-  flag graphs that evaluate. A reader that walks groups knows its depth as it goes, and a host that flattens gets
-  GroupTooDeep from `flattenGraph`.
-- **Left out: foreach.** In a compiled def a foreach node is `OtherKind`. In an evaluated def it is valid; its def
-  gets the group checks above, as the evaluator gives it.
-
-### 2. How it agrees with what exists
-
-- **Cycles share code with `linkAll`.** `Dependencies` moves from `cycles.cc`'s anonymous namespace to an internal
-  header, `graph/dependencies.h` (internal to `graph/`, as `evaluator.h` is). `cyclic()` becomes `components()`,
-  which gives each vertex its strongly connected component, or -1 if it is on no cycle; `findCycle` tests `>= 0`.
-  `graphProblems` reads the input vertices. One cycle algorithm, already held to the expanded graph by
-  `test_graph_interior_random`.
-- **Group messages share code with `flattenGraph`.** The two checks of `flat.cc`'s `checkGroup` that don't need
-  frames (missing, kind) move into one function that both call. Recursion and depth stay in `flat.cc`. The
-  messages are the evaluator's, which `test_graph_flat_random` already compares.
-- **Recursion is a walk over defs, iterative,** in the style of `checkRecursion`: from `def`, collect the defs its
-  groups reach and their group edges, then walk the edges backward from `def`. A group node of `def` is recursive if
-  its def is among those that reach `def`. Linear in the group nodes of the defs reached.
-- **Tests hold it to `flattenGraph`** (stage 3). `test_graph_flat_random` already flattens each def from every node
-  that can be a root (`tests/graph/test_graph_flat_random.cc:351-366`), so every kernel node of the root def is in
-  the view. On that view:
-  1. A root-level node (no groups in its path) has `unknownType` exactly when `graphProblems` has `UnknownType` for
-     it. The same for `otherKind` and `OtherKind`.
-  2. A root-level node with `cycle >= 0` has an input with a `Cycle` problem.
-  3. A `Cycle` error whose `at` is root-level names an input with a `Cycle` problem.
-  4. A group error at a path whose last group node `g` is in def D (D the root for a root-level `at`) is a problem of
-     the same kind for `g` in `graphProblems(D)`, with the same status.
-  5. Where `graphProblems` of the root def and of every def it reaches lists nothing but cycles: (2) holds both ways
-     for kernel nodes, and the view has a Cycle error exactly when some list has a Cycle problem.
-  - It counts how often each relation was met, and fails if (2), (3), (4) or (5) never were.
-- **And to the naive evaluator** in `test_graph_interior_random`: after every edit, some def reachable from the edited
-  one has a `Cycle` problem exactly when `Naive(d).hasCycle()`. Its world has no unknown types, kinds or recursion,
-  so the two must agree.
-
-### 3. Its form
+### 1. `graphCycles`
 
 ```cpp
-// graph/check.h
-struct GraphProblem {
-  enum class Kind : uint8_t { UnknownType, OtherKind, GroupMissing, GroupKind, GroupRecursive, Cycle };
-  Kind kind = Kind::UnknownType;
+// graph/cycles.h (new; cycles.cc has the code)
+/** An input of a def that is on a cycle. */
+struct GraphCycleInput {
   NodeId node;
-  /** Cycle: the input's key (an interior key for a group's interior input), and the link into it. */
+  /** The input's key; an interior key for a group node's interior input. */
   litestl::util::string socket;
+  /** The link into it: all that an input depends on is its link. */
   LinkId link;
-  /** Cycle: which cycle of this def, 0 up, numbered by its first input in the order below. */
-  int cycle = -1;
-  Status status;
+  /** Which cycle of this def, 0 up. Inputs with one number depend on each other. */
+  int cycle = 0;
 };
 
-/** What is wrong in `def`, in node order; per node its own problems, then its inputs on a cycle in the type's
- * order. Computed on each call. */
-litestl::util::Vector<GraphProblem> graphProblems(const GraphDef &def);
+/** The inputs of `def` that depend on themselves, sorted by node id, then key. */
+litestl::util::Vector<GraphCycleInput> graphCycles(const GraphDef &def);
 ```
 
-- **A list by id, not a `Status`.** An editor marks nodes, links and sockets; a reader that wants to refuse takes
-  the first entry's status.
-- **The statuses:** UnknownType, `NodeTypeRegistry::unknown(name)` (NotFound, with suggestions), as the evaluator
-  gives it. OtherKind, FailedPrecondition, worded as `def_edit.cc`'s `checkKind` ("node type 'x' is of kind 'a', and
-  the graph is of kind 'b'"). The group kinds, the evaluator's messages (§2). Cycle, FailedPrecondition, "input 'a'
-  of node N is on a cycle".
-- **A cyclic input always has a link.** Within one def an input vertex has an edge only from its link
-  (`Dependencies`'s constructor), so `link` is never null for a Cycle.
-- **The order depends on the def alone:** node order, then the topology's input order. Not on hash maps.
-- **Not cached.** It costs one pass over the def's nodes and inputs, the reach tables of its groups (cached by
-  `graphReach`), and the walk over the defs it reaches. An editor calls it after an edit, the bridge once per
-  translation. `diagnostics()` is cached because a link's `error` member asks for one entry at a time; nothing asks
-  for one problem at a time. A cache would need a key that covers other defs (recursion, reach tables), which
-  `GraphPassKey` gives, and a member of `GraphDef`. If an editor shows a cost, add one then.
-- **Where:** `graph/check.h` and `graph/check.cc`, about 200 lines; `graph/dependencies.h`, the class moved
-  from `cycles.cc`. `def.h` (26 KB) and `def_edit.cc` (32 KB) don't grow beyond doc comments.
+- **The same code as `linkAll`.** `Dependencies` stays in `cycles.cc`, and `graphCycles` is defined beside
+  `findCycle`. `cyclic()` becomes `components()`: each vertex gets the number of its strongly connected component,
+  or -1 if it is on no cycle (a component of one with no edge to itself). `findCycle` tests `>= 0`. Nothing moves to
+  a header, so `linkAll` can't change by accident.
+- **A cyclic input always has a link.** An input vertex has an edge only from its working link (`Dependencies`'s
+  constructor, `cycles.cc:234-239`).
+- **The order is by id, not by the topology.** Sorted by node id, then by key as bytes; a cycle's number is the
+  order in which its first input appears. The topology's input order changes when a link is removed and made again
+  (What exists), and an answer that reorders under undo is worse for an editor than one that follows ids.
+- **Not cached.** It costs one pass over the def's inputs and nodes, plus the reach tables of its groups. An editor
+  calls it after an edit, the bridge once per translation. If an editor shows a cost, cache it then.
+- **Main thread, as `topology()` is.** It takes a const def but builds caches: this def's topology, and the topology
+  and reach tables of the defs its groups reach. The doc comment says so, with whatever rule `topology()` and
+  `graphReach` already have while a graph evaluates (the builder reads it and states it; it isn't a new rule).
+- **Where:** `graph/cycles.h`, about 30 lines; `cycles.cc` grows from 12 KB by about 60 lines.
 
-### 4. For every def
+### 2. What "a cycle of this def" means
 
-`graphProblems` takes a def of any kind. The rules don't depend on the kind but through `belongsTo` and the group
-kind check. For an evaluated def it is redundant with the evaluator but useful to an editor, and it costs nothing
-to allow. The doc comment says that for an evaluated def the evaluator stays the authority.
+It is what `linkAll` would refuse in `def`: the def as a root, with nothing replaced from outside. The doc comment
+and `docs/embedding.md` state where that differs from what the evaluator and `flattenGraph` report. In every case
+`graphCycles` reports more, never less.
 
-### 5. Nothing new without a Library
+- **A def that uses this one can cut its cycle.** T has `k1.value → k2.a` and `k2.value → k1.a`. R has a group node
+  on T and links into `@k1.a`, an interior input, which replaces what `k1.a` reads. T has a cycle; R evaluates, and
+  `flattenGraph(R)` has no error. So a reader that translates R and refuses because T's list isn't empty refuses a
+  graph that works. That is allowed and may be what the bridge wants; the docs say it plainly.
+- **A node of unknown type** depends on all its inputs here. The evaluator fails the node and doesn't follow them.
+- **A group whose def is of another kind,** or nested deeper than the evaluator's limit of 64, is followed here.
+  The evaluator and `flattenGraph` report GroupKind or GroupTooDeep there and no cycle.
+- **A cycle nothing reads** is listed. `flattenGraph` sees only what its roots reach.
+- **A group that recurses** adds what its reach table gives, which depends on where the walk started (What
+  exists). A def with a recursion is refused by the recursion check of §3 before its cycles matter.
+- **The other way round holds:** a `Cycle` error of `flattenGraph` whose `at` is a node of the root def names an
+  input that `graphCycles(root)` lists. The tests check that direction (T2).
 
-A def without a Library can't point a group at a def (`restoreNode` refuses references without one,
-`def_edit.cc:192-195`), so each of its group nodes is GroupMissing, "the group has no graph". That is the
-evaluator's answer too. Its cycles and node checks work as for any def.
+### 3. The other five checks are an example, with a test
 
-### 6. `insertLink` and loading keep refusing nothing new
+`docs/embedding.md` gets a section, "Checking a graph without evaluating or flattening it", with code a host copies:
+
+| Problem | Of | The check |
+|---|---|---|
+| Unknown type | a node | `!node.type()` |
+| Another kind | a node | `!node.type()->belongsTo(def.kind())`; a foreach in a compiled def is one |
+| Group missing | a group or foreach node | `def.groupTarget(node)` is null |
+| Group of another kind | a group or foreach node | `groupTarget(node)->kind() != def.kind()` |
+| Group contains this def | a group or foreach node | its def is `def`, or reaches it: a walk over `topology()->groups` and `groupTarget`, with a seen set and an explicit stack, as `checkRecursion` does (`cycles.cc:390-416`) |
+| Cycle | an input | `graphCycles(def)` |
+
+- **One problem per node, in the evaluator's order:** unknown type, then another kind; for a group, missing, then
+  kind, then recursion (`frame.cc:236-257`). A → B (another kind) → A is "another kind" in A, as the evaluator says.
+- **Per def.** The example checks one def and ends with the loop over the defs it reaches. `flattenGraph` reports a
+  nested problem once per path that reads it, and only if it is read.
+- **The cost of the loop:** linear, but for a world with a recursion, where reach tables aren't cached and the loop
+  over N defs is O(N²). The example checks recursion first and stops there.
+- **A test holds the example to the code.** `tests/graph/test_graph_check.cc` has the example's functions, copied,
+  and runs them on the graphs of T2's test list. The doc section names the test, and the test's header names the doc
+  section, so one doesn't change without the other.
+
+### 4. `insertLink` and loading keep refusing nothing new
 
 - **A file from another build has to load.** It may hold node types and kinds this build doesn't know, and must be
   saved back as it was (`def_io.h:19-22`).
@@ -244,34 +230,32 @@ evaluator's answer too. Its cycles and node checks work as for any def.
 - **It would cost:** a cycle search per inserted link makes pasting and reading O(n²), where `linkAll` searches once.
 - **The evaluated kind relies on "errors and no more"** (`def.h:360-361`); a refusal would change what loads.
 
-### 7. Scripts and commands: later
+### 5. Scripts and commands: later
 
 No script or command needs it now, and the test app has no editor that would mark problems. When one does, a facade
-`graphProblems(ctx, path)` beside `graphDiagnostics` (`bind/graph_facades.cc:631`) gives the list as JSON, with the
-`wasm-st-debug` gate. It is about 30 lines and doesn't change §3. Commands edit graphs and don't need it.
+beside `graphDiagnostics` (`bind/graph_facades.cc:631`) gives the list as JSON, with the `wasm-st-debug` gate.
 
-### 8. `topology()` on a compiled kind
+### 6. `topology()` on a compiled kind
 
-The bridge reads each def through `topology()` (boundary report §3). Stage 1 tests it on a def of a compiled kind and
-on a def of a kind that isn't registered, with what the bridge will meet: a node type with no outputs, a group with
-an interface, an interior output, links from `graph.input`, a node of unknown type with its sockets as last known,
-and when it is rebuilt. If any of it fails, stage 1 fixes it.
+The bridge reads each def through `topology()` (boundary report §3). Stage T1 tests it on a def of a compiled kind
+and on a def of a kind that isn't registered, with what the bridge will meet: a node type with no outputs, a group
+with an interface, an interior output, links from `graph.input`, a node of unknown type with its sockets as last
+known, and when it is rebuilt. If any of it fails, T1 fixes it.
 
 ## Stages
 
 | Stage | What | Gates |
 |---|---|---|
-| T1 | Tests of `topology()` on compiled kinds (§8); a sentence in `docs/embedding.md` that it works for any kind | pre-commit; `ci --only native-msvc-debug` |
-| T2 | `Dependencies` to `graph/dependencies.h` with `components()`; the shared group messages; `graphProblems`; directed tests; docs | pre-commit; `ci --only native-msvc-debug` |
-| T3 | The comparison with `flattenGraph` and the naive evaluator (§2); a growth test | pre-commit; `ci --only native-msvc-debug` |
+| T1 | Tests of `topology()` on compiled kinds (§6); a sentence in `docs/embedding.md` that it works for any kind | pre-commit; `ci --only native-msvc-debug` |
+| T2 | `graphCycles` (§1, §2); the example and its test (§3); the comparisons; docs | pre-commit; `ci --only native-msvc-debug` |
 
-T2 after T1; T3 after T2. No stage touches bindings, scripts or the test app, so none needs `wasm-st-debug`.
-`node tools/gate.mjs pre-commit` and `node tools/gate.mjs ci --only native-msvc-debug` for each.
+T2 after T1. Neither touches bindings, scripts or the test app, so neither needs `wasm-st-debug`.
 
 ### T1 tests
 
-A new `tests/graph/test_graph_kind_topology.cc` (`test_graph_kinds.cc` is 31 KB), with the kinds fixture of
-`test_graph_kinds.cc`.
+A new `tests/graph/test_graph_kind_topology.cc` (`test_graph_kinds.cc` is 31 KB), with a kinds fixture like
+`test_graph_kinds.cc`'s, plus one compiled node type that has a param (`shader.mix` has none,
+`test_graph_kinds.cc:68-75`).
 
 - **A compiled def:** `graph.input` → `shader.mix.a`; `shader.mix` → `shader.out.surface` (no outputs); a group node
   whose compiled def has an interface input and output and a `graph.output`; the group's output into a second mix;
@@ -288,77 +272,86 @@ A new `tests/graph/test_graph_kind_topology.cc` (`test_graph_kinds.cc` is 31 KB)
 - **A def of a kind that isn't registered** (a standalone `GraphDef(&rt, &lib, {}, "late.kind")`), with a node of
   unknown type inserted with `NodeState::inputs` and `outputs`: its topology node has a null type, role Kernel, and
   those sockets, with their socket types found.
-- **Rebuilding:** `setParam` and `setLiteral` keep the same topology object; `link` and `addInterface` on the group's
-  def give a new one (the boundary report §7 relies on this).
+- **Rebuilding:** `setParam` (on the type that has one) and `setLiteral` keep the same topology object. A new one
+  comes after `link`, after `addInterface` on the group's def, after a node type is registered, and when an interior
+  key starts or stops being found (`def.cc:672-709`).
 - **Must fail without the change:** none; T1 changes no code. Every assertion should pass on master. One that fails
   is a defect, fixed in T1, with a `docs/debugging.md` entry.
 
 ### T2 tests
 
-A new `tests/graph/test_graph_problems.cc`.
+A new `tests/graph/test_graph_check.cc`: `graphCycles`, and the example of §3 copied in.
 
-- **Clean:** the compiled def of T1, and an evaluated one, give an empty list.
-- **UnknownType:** a node inserted with `late.unknown`, in a compiled def and in an evaluated one. Then register
-  `late.unknown` with the compiled kind: the compiled def's entry is gone, and the evaluated def's becomes
-  `OtherKind`.
-- **OtherKind:** `restoreNode` of `math.float` into a compiled def, and of `shader.mix` into an evaluated one; a
-  `graph.foreach` restored into a compiled def is `OtherKind`.
-- **Groups**, on the graphs of `test_graph_flat_errors`'s `testGroupErrors` (`tests/graph/test_graph_flat_errors.cc:
-  76-146`): no def, a deleted def, a def of another kind by `restoreRef`, and A ↔ B by `restoreRef`. Each in its own
-  def's list, with the status `flattenGraph` gives. A's and B's lists both have recursion; `net`'s has none for
-  `rec`. A → A, and A → B → B (only B's list). A group nobody reads, with a missing def: reported, and
-  `flattenGraph` from every root has no error for it.
+- **Clean:** the compiled def of T1, and an evaluated one: no cycles, and the example finds nothing.
 - **Cycles:**
-  - Two kernel nodes linked both ways with `insertLink`: two Cycle entries, one `cycle` number, each with its link.
-  - A cycle made by an ordinary `link` inside a group's def, in the def that uses it: reported there, and
+  - Two kernel nodes linked both ways with `insertLink`: two entries, one `cycle` number, each with its link.
+  - A cycle made by an ordinary `link` inside a group's def, in the def that uses it: listed there, and
     `flattenGraph` reports it too.
   - A cycle of one through a group's interior output (`@<input node>.#a` into `#a`).
-  - A cycle through a node of unknown type: reported; `flattenGraph` reports none (the documented difference).
-  - Two separate cycles, numbered 0 and 1 in node order.
-- **Order:** one graph built twice with other ids gives the same kinds and sockets in the same order.
-- **Deep:** a chain of 2,000 nested defs with a recursion at the bottom: the walk finishes and reports it (no native
-  recursion).
-- **Must fail without the change:** all of them (the API is new). Mutations, run by hand and recorded in the results:
-  `Dependencies` skipping groups (the group cycle test fails); recursion found only for a def's own groups (A → B → A);
-  GroupKind given as GroupMissing; cycles numbered in id order (the order test); `components()` not marking a vertex
-  with an edge to itself (the cycle of one). Existing tests must still pass unchanged, `test_graph_links` and
-  `test_graph_interior_random` included, which shows that moving `Dependencies` changed nothing for `linkAll`.
-- **Docs:** `graph/check.h`'s doc comment; "Checking a graph without evaluating it" in `docs/embedding.md`, with the
-  loop over reachable defs; `docs/modules.md`; a pointer from `def.h`'s class comment and `def_io.h`.
-
-### T3 tests
-
-- **`test_graph_flat_random`:** relations 1 to 5 of §2 on every view `compare` makes, with counts printed beside the
-  existing totals. It must fail if, by mutation, `graphProblems` ignores groups in cycles, or ignores unknown types.
-- **`test_graph_interior_random`:** after every edit, a Cycle problem in some def reachable from the edited one exactly
-  when `Naive(d).hasCycle()`. It must fail if interior keys are ignored in `Dependencies`.
-- **`test_graph_growth`:** `graphProblems` on a chain and on a wide def grows linearly, as the `linkAll` cases do.
-- **Must fail without the change:** the relations are new; the mutations above must each make one fail.
+  - Two separate cycles, numbered 0 and 1 in id order.
+  - **Order:** two cyclic interior inputs on one group; unlink the first and link it again. The list is the same.
+  - **Each difference of §2, as a test that states it:**
+    - the cut cycle (T and R above): `graphCycles(T)` has two entries, `graphCycles(R)` none, `flattenGraph(R)`
+      no error;
+    - a cycle through a node of unknown type: listed; `flattenGraph` reports none;
+    - a cycle through 66 nested defs: listed; `flattenGraph` gives GroupTooDeep and no Cycle;
+    - a cycle nothing reads, in a def with a `graph.output` fed by something else: listed; `flattenGraph` from the
+      output has no error.
+  - `linkAll` of a link is refused exactly when `graphCycles` lists its input after `insertLink` forces it in, on
+    each graph above (one code path, so this pins the refactor of `cyclic()`).
+- **The example's five checks,** on the graphs of `test_graph_flat_errors`'s `testGroupErrors`
+  (`tests/graph/test_graph_flat_errors.cc:76-146`) and a few more:
+  - a node of `late.unknown` in a compiled def and in an evaluated one; then `late.unknown` registered with the
+    compiled kind: the compiled def is clean, and the evaluated def's node is "another kind";
+  - `restoreNode` of `math.float` into a compiled def, of `shader.mix` into an evaluated one, and of
+    `graph.foreach` into a compiled def: "another kind";
+  - a group with no def, with a deleted def, and with a block that isn't a graph (by `restoreRef`): missing. This
+    also settles what `groupTarget` gives for a block that isn't Live, which the pressure test didn't read;
+  - a def of another kind by `restoreRef`; A ↔ B by `restoreRef` (both lists); A → A; A → B → B (only B's list);
+    A → B (another kind) → A: "another kind", not recursion;
+  - a group nobody reads, with a missing def: found, and `flattenGraph` from every root has no error for it;
+  - a chain of 2,000 nested defs with a recursion at the bottom: the walk finishes and finds it.
+- **`test_graph_flat_random`:** on every view `compare` makes, a `Cycle` error whose `at` is a node of the root def
+  names an input `graphCycles(root)` lists, and a root-level node with `cycle >= 0` has a listed input. It counts
+  how often each was met and fails on zero.
+- **`test_graph_interior_random`:** after every edit, if `Naive(d).hasCycle()`, then `graphCycles` isn't empty for
+  `d` or for a def it reaches. One direction only (§2).
+- **`test_graph_growth`:** `graphCycles` on a chain and on a wide def grows linearly, as the `linkAll` cases do.
+- **Must fail without the change:** the API is new. Mutations, run by hand and recorded in the results:
+  `Dependencies` skipping groups (the group cycle test); `components()` not marking a vertex with an edge to itself
+  (the cycle of one); the list in topology order (the order test); the example's recursion looking only at a def's
+  own groups (A → B → A); the example checking recursion before kind (A → B (another kind) → A). Existing tests must
+  pass unchanged, `test_graph_links` and `test_graph_interior_random` included.
+- **Docs:** `graph/cycles.h`'s doc comment, with §2's differences; the section in `docs/embedding.md`;
+  `docs/modules.md`; a pointer from `def.h`'s class comment (beside "insertLink, which checks nothing") and from
+  `def_io.h`.
 
 ## What hosts change
 
 - **forgedcc:** nothing. Its compiler gets what it needs from `flattenGraph`, scoped to the drawn output.
-- **UberTopo:** nothing now. When the bridge is built, it calls `graphProblems` on each def it translates and refuses
-  on any entry; it still refuses interior links itself, if it wants to, and picks its own nesting limit.
+- **UberTopo:** nothing now. When the bridge is built, it starts from the example in `docs/embedding.md`.
 
 ## Claims this plan depends on
+
+Numbered as in the first draft, which the pressure test's verdicts refer to. Claims 11 to 13 supported the draft's
+comparison with `flattenGraph` in both directions; the plan no longer needs them, and they are kept for the record.
 
 1. `insertLink` doesn't check sockets, types or cycles (`def_edit.cc:701-727`), and `readGraphDef` doesn't check
    cycles, recursion or kinds (`def_io.h:26-36`).
 2. `restoreNode` and `restoreRef` check neither kinds nor recursion.
 3. An ordinary `link` inside def T can make a cycle in a def that uses T, with no refusal.
 4. `Dependencies` (`cycles.cc:229-370`) needs only public reads of the def (`topology()`, `groupTarget`,
-   `interfaceSockets`, `graphReach`), so it can move to a header without friendship.
+   `interfaceSockets`, `graphReach`). (The draft moved it to a header; it now stays where it is.)
 5. `cyclic()` marks exactly the vertices in a strongly connected component of more than one, or with an edge to
    itself; replacing it with component numbers changes no answer of `findCycle`.
-6. In `Dependencies`, an input vertex has edges only from its own working link, so a cyclic input always has a link
-   (`linkInto(key)` non-null).
+6. In `Dependencies`, an input vertex has edges only from its own working link, so a cyclic input always has a link.
 7. `Dependencies` gives a node of unknown type edges to all its inputs, while the evaluator and `flattenGraph` don't
    follow them (`flat.cc:543`).
 8. `Dependencies` goes through a group whose def is of another kind; the evaluator and `flattenGraph` fail it as
    GroupKind instead.
-9. On a world with no unknown types, kinds or recursion, the cycles `Dependencies` finds in each reachable def are
-   exactly the cycles of the expanded graph (what `test_graph_interior_random` already checks for `linkAll`).
+9. (Narrowed.) `test_graph_interior_random` holds `link` and `linkAll` to the expanded graph for links made from a
+   state with no cycle. It doesn't show that every cycle `Dependencies` finds is one of the expanded graph, and that
+   isn't true (§2).
 10. Every cycle `flattenGraph` reports is found by `Dependencies` in some def the root reaches: in the root def if it
     has a root-level member.
 11. `flattenGraph` from every node that can be a root has every kernel and foreach node of the root def in its view,
@@ -367,31 +360,91 @@ A new `tests/graph/test_graph_problems.cc`.
 13. `flattenGraph`'s GroupKind compares with the root's kind, and every def on a frame chain without an earlier
     GroupKind has the root's kind, so the per-def comparison gives the same answer.
 14. `GraphTopology::build` reads no kind; a node type with no outputs gives `outCount` 0 and breaks no index.
-15. `topology()` keeps its object through `setParam` and `setLiteral`, and rebuilds after `link` or a change of a
-    group def's interface (`def.cc:672-709`).
+15. `topology()` keeps its object through `setParam` and `setLiteral`, and rebuilds after `link`, a change of a
+    group def's interface, a node type registered, and an interior key starting or ceasing to be found
+    (`def.cc:672-709`).
 16. `graph.foreach` belongs to the evaluated kind only, and the evaluator applies `checkGroup` to a foreach's def
     (`foreach.cc:155`).
-17. `test_graph_flat_random`'s worlds produce root-level cycles, missing groups and unknown nodes often enough for
-    the counts of §2 (A6 G4 reports 405 cycles, 332 group errors and 866 unknown nodes in the default run).
+17. `test_graph_flat_random`'s worlds produce root-level cycles often enough for T2's counts (A6 G4 reports 405
+    cycles in the default run). They have no kinds and no recursion, so they say nothing about the example's group
+    checks; the directed tests do.
 18. The walk over reachable defs can be done without native recursion and without a `Library` beyond what
     `groupTarget` uses.
+19. (New.) Sorting by node id and key gives an order that doesn't change when a link is removed and made again with
+    the same id, nor after undo or a save and load.
+20. (New.) `groupTarget` is null for a group node with no def, with a def that was deleted, and with a block that
+    isn't a graph. T2 tests each.
 
 ## Open questions for the owner
 
-1. **When to build T2 and T3.** No host has asked. *Recommendation:* build T1 now (cheap, and the bridge depends on
-   it); build T2 and T3 when UberTopo schedules the bridge spike or an editor wants to mark problems, so that the
-   first user shapes the details.
+1. **Whether to build the full list (`graphProblems`) now.** The pressure test recommended against it, and so did
+   the draft's author. *Recommendation, which the plan now follows:* build T1 and T2 as above, and leave the list
+   until the bridge or an editor exists to shape it.
 2. **Interior links in compiled kinds.** They are valid in every kind today, and the bridge would have to refuse
-   them. *Recommendation:* leave them valid and out of `graphProblems`. Refusing them in compiled kinds would be a
-   change of what `link` accepts, for a reader that doesn't exist yet.
+   them. *Recommendation:* leave them valid. Refusing them in compiled kinds would change what `link` accepts, for
+   a reader that doesn't exist yet.
 
 ## Not checked
 
-- Nothing was built or run. The line numbers are from master at `06025b3`.
-- That relation 5 of §2 holds on every random world: claims 9 and 10 are argued from the code, not run.
-- How often `test_graph_flat_random`'s worlds meet a cyclic graph whose only problems are cycles (relation 5 needs
-  some).
-- The cost of `graphProblems` on large defs; only that it is linear by construction.
-- `evaluator.cc`'s walk itself (its unknown-type rule is taken from the A6 results and `flat.cc`'s twin).
-- UberTopo's design documents beyond the boundary report; whether its evaluator has a nesting limit.
-- Whether an editor host (faberforge, forgedcc's UI) would rather have the list cached on the def.
+- The line numbers are from master at `06025b3`.
+- The cost of `graphCycles` on large defs; only that it is linear by construction where no def recurses.
+- `evaluator.cc`'s walk beyond `computeKernel`; `GraphKindRegistry::describe`; how `Library::get` treats a block
+  that isn't Live (claim 20 is a test in T2 for that reason).
+- The rule for calling `topology()` and `graphReach` while a graph evaluates. T2 reads it and states it.
+- UberTopo's design documents beyond the boundary report; whether its evaluator has a nesting limit or finds cycles
+  itself when it sorts, in which case the bridge needs none of this.
+- Whether an editor host (faberforge, forgedcc's UI) would rather have a list cached on the def.
+
+## Pressure test
+
+A fresh agent got the first draft and the code, not the author's reasoning (2026-12-16). The first draft is in git
+at `7c7d367`. The agent read the cited code and ran a temporary test for two scenarios (the cut cycle, and the cycle
+through 66 nested defs), then removed it. The planner checked the findings on order, reach tables and the
+evaluator's message in the code before changing the plan.
+
+### Survived
+
+- Claims 1 to 8, 10 to 14 and 16, as worded. Notes:
+  - 2: `restoreRef` doesn't check that the block is a graph either.
+  - 4: true, but a class in an anonymous namespace can't move to a header as it is.
+  - 15: true, with two more causes of a rebuild (now in the claim).
+- T1's assertions other than the one below: `fromInterface`, the interior output's index, an interior link in a
+  compiled def (`checkLink` checks no kinds), InvalidArgument for a cycle, and a standalone def with a Library
+  holding a group.
+
+### Broke, and what changed
+
+- **"Its cycles are the evaluator's where nothing else is wrong"** (the draft's relation 5, and the "exactly when"
+  against the naive evaluator). Four counterexamples, two of them run:
+  - a def that uses a cyclic def and cuts the cycle with an interior link evaluates with no error;
+  - a cycle through more than 64 nested defs is GroupTooDeep to `flattenGraph`, not a cycle;
+  - a cycle nothing reads isn't in any view;
+  - `TooManyGroups` hides everything.
+
+  The plan now claims one direction only, states each difference (§2), and tests each (T2).
+- **"The order depends on the def alone."** A group's interior inputs follow `linksIn()`, which a removed link
+  reorders. The list is now sorted by node id and key (§1, claim 19).
+- **T1's `setParam` assertion** couldn't be written on the fixture: `shader.mix` has no param. T1 adds a type that
+  has one.
+- **The scope.** Five of the six problem kinds are a few lines over public API. Only cycles need new code. The plan
+  dropped `graphProblems`, the header for `Dependencies`, the shared group messages and the third stage, and kept
+  `graphCycles`, a tested example of the rest, and T1.
+
+### Bent
+
+- **Claim 9:** `test_graph_interior_random` checks only links made from a state with no cycle. Narrowed.
+- **Claim 17:** the "332 group errors" of the A6 results are every error that isn't a cycle, and the random worlds
+  have no kinds or recursion. So the draft's relations for group problems would have met only missing groups. The
+  plan's random checks are now about cycles only.
+- **Claim 18:** nothing recurses natively, but reach tables aren't cached in a world with a recursion, so the loop
+  over N defs is O(N²) there. The example checks recursion first (§3).
+- **The message for a node of another kind:** the draft named `checkKind`'s words with the evaluator's status code.
+  They are two messages (What exists). The example gives no status at all; a host words its own.
+
+### Added from its omissions
+
+- One problem per node, in the evaluator's order (§3): A → B (another kind) → A is "another kind".
+- A foreach in a compiled def is "another kind" and nothing more.
+- Main thread, and the caches a const call builds (§1).
+- The cut cycle stated in the docs, since the bridge would otherwise refuse a parent because of a child (§2).
+- The growth test covers `graphCycles`; the loop's cost with a recursion is documented, not tested.
