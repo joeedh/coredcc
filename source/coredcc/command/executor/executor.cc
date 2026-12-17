@@ -649,6 +649,13 @@ Status CommandExecutor::rerunHead(Context &ctx,
                           "' was run from an instance, so its inputs can't re-run it")
                              .c_str());
   }
+  if (head->folded()) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         ("rerunHead: '" + id +
+                          "' folded several runs into one step: re-running it would undo "
+                          "them all and run once")
+                             .c_str());
+  }
   Result<PropertyBag> fresh = conformInputs(rt_, def, newInputs);
   if (!fresh.ok()) {
     return fresh.status();

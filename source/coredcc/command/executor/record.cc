@@ -509,6 +509,7 @@ void CommandRecord::adoptBags(CommandRecord &from)
    * neither run's reads are a redo's: the next exec sets those later ones compare with.
    * The scenes are equal (tryFold). */
   ranOnce_ = false;
+  folded_ = true;
 }
 
 bool CommandRecord::tryFold(CommandRecord &next)

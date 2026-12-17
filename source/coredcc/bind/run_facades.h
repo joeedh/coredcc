@@ -100,10 +100,13 @@ Status writeInteractive(Context &ctx, const string &path, const PropValue &value
 Status commitInteractive(Context &ctx);
 Status cancelInteractive(Context &ctx);
 
-/** The id of the last command in the history, if it can be run again
- * (CommandExecutor::rerunHead);
- * "" for none. */
+/** The id of the last command in the history, if it can be run again with other inputs
+ * (made from its def, not interactive); "" for none. rerunLast still refuses it when it
+ * folded (lastCommandFolded). */
 StringResult lastCommandId(Context &ctx);
+/** Whether the last command folded other runs into its step (CommandRecord::folded), so
+ * rerunLast refuses it. FailedPrecondition if there is none. */
+BoolResult lastCommandFolded(Context &ctx);
 /** Its inputs. FailedPrecondition if there is none. */
 BagResult lastCommandInputs(Context &ctx);
 /** The names of the last command's inputs that were captured from the context

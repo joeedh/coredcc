@@ -160,10 +160,12 @@ ValueResult parseValue(Context &ctx, const string &path, const string &text);
  * a script command (undo, discard...): use writeValue there.
  */
 Status setValue(Context &ctx, const string &path, const PropValue &value);
-/** A new gesture, for setValueGesture. Not from a kernel. */
+/** A new gesture, for setValueGesture and for a run's gesture (runInputsGesture,
+ * run_facades.h). Not from a kernel. */
 IntResult beginGesture(Context &ctx);
-/** Takes back what the gesture's sets did, as far as they are the last commands. Not from
- * a slot. */
+/** Takes back what the gesture's sets and runs did, folded or not, as far as they are the
+ * last commands. A run of a NoUndo or UndoBarrier command leaves no record to take back,
+ * and a rerunLast has no gesture. Not from a slot. */
 Status cancelGesture(Context &ctx, int64_t gesture);
 /** As setValue; calls with one `gesture`, from beginGesture, on one member fold into one
  * undo step. */

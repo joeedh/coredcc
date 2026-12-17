@@ -286,6 +286,7 @@ static void test_last()
   const int64_t before = count(ctx);
   test_assert(w.s.runAdd(3).ok() && id() == "test.add");
   test_assert(*sc::lastCommandInputs(ctx).value.get("amount") == PropValue::ofInt(3));
+  test_assert(sc::lastCommandFolded(ctx).status.ok() && !sc::lastCommandFolded(ctx).value);
   test_assert(sc::rerunLast(ctx, inputs({{"amount", sc::makeInt(10)}})).ok() &&
               count(ctx) == before + 10);
   test_assert(w.s.history.size() == 1 && sc::rerunLast(ctx, inputs({})).ok() &&
@@ -295,6 +296,11 @@ static void test_last()
   test_assert(!sc::rerunLast(ctx, inputs({{"amount", sc::makeInt(-1)}})).ok() &&
               count(ctx) == before + 10);
   test_assert(id() == "test.add");
+  /* A folded step is the last command, but rerunLast refuses it. */
+  test_assert(w.s.runFold(7).ok() && w.s.runFold(7).ok() && id() == "test.fold");
+  test_assert(sc::lastCommandFolded(ctx).value);
+  const Status folded = sc::rerunLast(ctx, inputs({}));
+  test_assert(folded.code() == StatusCode::FailedPrecondition && hasMsg(folded, "folded"));
   /* A set isn't one, nor is there one after an undo. */
   test_assert(sc::setValue(ctx, "tool.count", sc::makeInt(1)).ok() && id() == "");
   test_assert(sc::undo(ctx).ok() && id() == "");

@@ -283,9 +283,16 @@ public:
   {
     return prefix_ ? &*prefix_ : nullptr;
   }
-  /** After a fold: the head shows the folded run's inputs and outputs. Its next re-run
-   * sets the reads that later ones compare with. */
+  /** After a fold: the head shows the folded run's inputs and outputs, and is marked
+   * folded. Its next re-run sets the reads that later ones compare with. Every history
+   * that folds calls it (LinearHistory through tryFold, the Unreal spike's own). */
   void adoptBags(CommandRecord &from);
+  /** Another run was folded into it (adoptBags). CommandExecutor::rerunHead refuses it:
+   * undoing the step and running the last inputs once would undo all its runs but one. */
+  bool folded() const
+  {
+    return folded_;
+  }
   /** The warnings of this record's re-runs and its sub-commands', oldest first, joined
    * with "; ", and clears them; empty for none (rerun-determinism plan §4.3). */
   std::string takeWarnings();
@@ -332,6 +339,7 @@ private:
   /** The executor's. */
   Runtime *rt_ = nullptr;
   bool fromFactory_ = false;
+  bool folded_ = false;
   /** It was started as another command's sub-command. */
   bool sub_ = false;
   uint64_t gesture_ = 0;

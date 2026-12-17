@@ -123,7 +123,8 @@ public:
    *
    * Refused before anything is undone for Interactive commands (their values come from
    * the drag), for commands made by runInstance (setValueUndo: their state isn't in
-   * the inputs), when `newInputs` lacks a required input or field (as `run` would refuse
+   * the inputs), for a record that folded other runs (CommandRecord::folded: undoing the
+   * step and running once would undo all its runs but one), when `newInputs` lacks a required input or field (as `run` would refuse
    * it), and when the old run's undo preflight refuses (a HistoryLost answer is
    * returned as an error, with no barrier set).
    *

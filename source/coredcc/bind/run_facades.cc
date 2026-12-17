@@ -372,6 +372,15 @@ BagResult lastCommandInputs(Context &ctx)
   return ok<BagResult>(PropertyBag((*head)->inputs()));
 }
 
+BoolResult lastCommandFolded(Context &ctx)
+{
+  Result<CommandRecord *> head = last(ctx, "lastCommand");
+  if (!head.ok() || !*head) {
+    return failed<BoolResult>(head.ok() ? noLast() : head.status());
+  }
+  return ok<BoolResult>((*head)->folded());
+}
+
 StringResult lastCommandCaptured(Context &ctx)
 {
   Result<CommandRecord *> head = last(ctx, "lastCommand");

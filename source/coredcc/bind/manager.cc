@@ -316,6 +316,7 @@ void addLayoutFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::lastCommandInputs", script::lastCommandInputs, MARGS("ctx"));
   BIND_FACADE(
       mgr, "coredcc::lastCommandCaptured", script::lastCommandCaptured, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::lastCommandFolded", script::lastCommandFolded, MARGS("ctx"));
   BIND_FACADE(mgr,
               "coredcc::runInputsRecapture",
               script::runInputsRecapture,

@@ -1,6 +1,6 @@
 /* Records of different run gestures never fold, also for a command that folds by an
- * input of its own: core.object.applyDelta and its `gesture`
- * (docs/plans/2026-12-17-script-command-folding.md §3.1). */
+ * input of its own: core.object.applyDelta and its `gesture`; and rerunHead refuses a
+ * folded record (docs/plans/2026-12-17-script-command-folding.md §3.1, §3.6). */
 #include "../scene/command_doc.h"
 
 #include "coredcc/command/set_property.h"
@@ -63,10 +63,49 @@ void testRunGestures()
   must(d.history->validate());
 }
 
+/* A refused rerunHead leaves the folded step as it was, and the gesture folds on. */
+void testFoldedRerun()
+{
+  Nudges d;
+  const int64_t g = int64_t(beginGesture(d.rt));
+  for (int i = 0; i < 3; i++) {
+    must(d.nudge(g, 0, 1));
+  }
+  test_assert(d.history->size() == 1 && d.x() == 4 && d.history->head()->folded());
+  const HistoryState before = d.history->state();
+  const Status s = d.ex->rerunHead(*d.ctx, PropertyBag(d.history->head()->inputs()));
+  test_assert(isError(s, StatusCode::FailedPrecondition, "folded"));
+  const HistoryState after = d.history->state();
+  test_assert(after.serial == before.serial && after.undoId == before.undoId &&
+              d.history->size() == 1 && d.x() == 4);
+  must(d.nudge(g, 0, 1));
+  test_assert(d.history->size() == 1 && d.x() == 5);
+  d.undo();
+  test_assert(d.x() == 1);
+}
+
+/* A failed rerunHead of an unfolded run that had a gesture puts the run back, with its
+ * gesture: cancelGesture still takes it back. */
+void testRerunFallback()
+{
+  Nudges d;
+  const uint64_t r = beginGesture(d.rt);
+  must(d.nudge(0, r, 1));
+  test_assert(d.history->size() == 1 && !d.history->head()->folded());
+  PropertyBag in(d.history->head()->inputs());
+  must(in.set("objects", d.refsTo(Vector<BlockHandle>())));
+  test_assert(!d.ex->rerunHead(*d.ctx, std::move(in)).ok());
+  test_assert(d.history->size() == 1 && d.x() == 2 && d.history->head()->gesture() == r);
+  must(cancelGesture(*d.ctx, r));
+  test_assert(d.history->size() == 0 && d.x() == 1);
+}
+
 } // namespace
 
 int main()
 {
   testRunGestures();
+  testFoldedRerun();
+  testRerunFallback();
   return test_end();
 }
