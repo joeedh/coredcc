@@ -47,15 +47,15 @@ struct GraphCycleInput {
  *   of 64,** is followed here. The evaluator and flattenGraph fail it (GroupKind,
  *   GroupTooDeep) and report no cycle through it.
  * - **A cycle that nothing reads** is listed. flattenGraph sees only what its roots
- * reach.
+ *   reach.
  * - **A group whose def contains itself** adds what its reach table gives, which depends
  *   on where the table's walk started. Check for recursion first (docs/embedding.md,
  *   "Checking a graph without evaluating or flattening it", has the code).
  *
  * Main thread only, as `GraphDef::topology` and graphReach are. It takes a const def but
  * fills caches: the topology of `def`, and the topologies and reach tables of the defs
- * its groups reach. It edits nothing, so it may run while a graph evaluates (from a
- * kernel): the evaluator calls topology() then too, and reads no reach tables.
+ * its groups reach. Call it between evaluations: it edits nothing, and the evaluator
+ * reads no reach tables, but a call from a kernel while a graph evaluates isn't tested.
  */
 litestl::util::Vector<GraphCycleInput> graphCycles(const GraphDef &def);
 

@@ -491,8 +491,9 @@ Built 2026-12-16 on branch `graph-cycles`.
   - Pointers from `def.h`'s class comment and `readGraphDef`'s doc comment; an entry in `docs/modules.md`.
 - **Threading, as the builder found it:** the evaluator calls `topology()` while a graph evaluates
   (`Evaluator::sync`, `frame.cc`), and nothing but `link`, `linkAll` and `graphCycles` reads reach tables. So
-  `graphCycles` is main thread only, and may run while a graph evaluates, since it edits nothing. That is stated in
-  its doc comment; no test calls it from a kernel.
+  `graphCycles` is main thread only. By that reading it could run while a graph evaluates, since it edits nothing,
+  but no test calls it from a kernel. The planner's review changed the doc comment to say "call it between
+  evaluations" and that the other case isn't tested.
 - **Where it differs from the plan:**
   - **The example stops before cycles if any reachable def has a recursion,** rather than per def: `check` first
     lists node problems in every def `root` reaches, and calls `graphCycles` only if none is GroupRecursive.
