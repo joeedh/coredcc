@@ -20,11 +20,13 @@
  */
 
 #include "coredcc/command/command.h"
+#include "coredcc/command/history_block.h"
 #include "coredcc/lib/block_list.h"
 #include "coredcc/lib/pin.h"
 #include "coredcc/scene/pending_writes.h"
 #include "coredcc/scene/scene.h"
 
+#include <map>
 #include <span>
 
 namespace coredcc {
@@ -112,6 +114,9 @@ Status registerSceneCommands(Runtime &rt);
  * An object that isn't Live any more when it is written again (its host took it away)
  * isn't an error: it gets the value when it is Live again, or the last one, if there are
  * several by then.
+ *
+ * The parents it writes are pinned (PinKind::History) until `release` or its end, so that
+ * a purge doesn't free one that undo or redo writes again.
  */
 class ObjectChanges {
 public:
@@ -151,6 +156,11 @@ public:
     return changes_[i].after.channels;
   }
   uint64_t byteSize() const;
+  /** Lets go of the parents it pinned: for a command's discard. */
+  void release()
+  {
+    parents_.clear();
+  }
 
 private:
   struct Change {
@@ -162,7 +172,11 @@ private:
   static Status apply(Context &ctx, const Change &c, const StoredObject &values);
   Status takeBack(Context &ctx);
 
+  /* Pins a parent some change names, once: undo or redo writes it again. */
+  void pinParent(Library &lib, const BlockId &parent);
+
   litestl::util::Vector<Change> changes_;
+  std::map<BlockId, HistoryBlock> parents_;
   LibraryRef lib_;
 };
 

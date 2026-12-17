@@ -244,13 +244,11 @@ Status ElementsDelta::exec(Context &ctx)
       skipped_++;
       continue;
     }
-    b.block = data;
-    b.elements = s.lib->query<TransformableElements>(data);
-    b.access = access;
+    b.block = HistoryBlock(*s.lib, data);
     b.world = st->world;
     b.topoStamp = access.topoStamp();
     ElementSet set;
-    CDCC_TRY(b.elements.gather(domain, set));
+    CDCC_TRY(s.lib->query<TransformableElements>(data).gather(domain, set));
     CDCC_TRY(ctx.runtime().takeStickyError());
     if (set.size() == 0) {
       skipped_++;
@@ -382,13 +380,28 @@ Status ElementsDelta::writeAll(Context &ctx, Vector<double> Block::*now, To to)
 
 Status ElementsDelta::write(Context &ctx, Block &b, const Vector<double> &positions)
 {
-  if (b.access.topoStamp() != b.topoStamp) {
+  Result<Library *> lib = detail::libraryOf(ctx, b.block.library());
+  CDCC_TRY(lib.status());
+  const BlockHandle h = b.block.get();
+  const Datablock *block = (*lib)->get(h);
+  /* Asked again each time: the pin keeps the record, not a host's data. */
+  TransformableElements elements =
+      block && block->state() == BlockState::Live
+          ? (*lib)->query<TransformableElements>(h)
+          : TransformableElements();
+  const ElementAccess access =
+      elements ? (*lib)->query<ElementAccess>(h) : ElementAccess();
+  if (!access) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         "the block whose elements moved isn't there, or has none now");
+  }
+  if (access.topoStamp() != b.topoStamp) {
     return Status::error(StatusCode::FailedPrecondition,
                          "the block's elements changed: its topoStamp is another");
   }
-  CDCC_TRY(b.elements.setPositions(b.written, positions));
+  CDCC_TRY(elements.setPositions(b.written, positions));
   CDCC_TRY(ctx.runtime().takeStickyError());
-  return invalidateData(ctx, b.block, InvalidateKinds::Positions);
+  return invalidateData(ctx, h, InvalidateKinds::Positions);
 }
 
 bool ElementsDelta::changed() const

@@ -303,10 +303,35 @@ void testFailedWrite()
   test_assert(d.ex->cancel(*d.ctx).ok() && at(1, 2));
 }
 
+/* The data block of a record stays while the record does, though nothing else holds it. */
+void testPurgeKeepsData()
+{
+  ElementsDoc d;
+  const BlockHandle o = d.pointsObject("o", {{1, 0, 0}});
+  const BlockId id = d.idOf(d.blocks[0]);
+  d.pointsOf(0).selected = {1};
+  d.select({o});
+  d.evaluate();
+  d.history->clear();
+  d.apply({{"vector", PropValue::ofVec3(0, 0, 2)}});
+  d.setData(o, BlockHandle());
+  test_assert(d.lib->collect().ok() && d.lib->find(id));
+  if (d.lib->find(id)) {
+    must(d.ex->undo(*d.ctx));
+    test_assert(near(d.pointsOf(0).pos[0], double3(1, 0, 0)));
+    test_assert(d.lib->collect().ok() && d.lib->find(id));
+    must(d.ex->redo(*d.ctx));
+    test_assert(near(d.pointsOf(0).pos[0], double3(1, 0, 2)));
+  }
+  d.history->clear();
+  test_assert(d.lib->collect().ok() && !d.lib->find(id));
+}
+
 } // namespace
 
 int main()
 {
+  testPurgeKeepsData();
   testWeightsAndUndo();
   testObjectMatrix();
   testSymmetry();

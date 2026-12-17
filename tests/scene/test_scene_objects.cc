@@ -306,6 +306,53 @@ void testOthers()
   test_assert(selected(d).empty());
 }
 
+/* The parent a record names, before or after, stays while the record does, though nothing
+ * else holds it: the next purge would otherwise free it, and the undo or the redo would
+ * write a parent that doesn't exist. */
+void testPurgeKeepsParent()
+{
+  const auto leaveScene = [](CommandDoc &d, BlockHandle h) {
+    must(d.sc().remove(*d.lib, d.scene, d.idOf(h)).status());
+  };
+  const auto parentOf = [](CommandDoc &d, BlockHandle h) {
+    return d.lib->resolveRef(d.obj(h).parent.cell());
+  };
+  for (const bool redo : {false, true}) {
+    CommandDoc d;
+    const BlockHandle p = d.object("p"), c = d.object("c");
+    const BlockId id = d.idOf(p);
+    /* Undo needs the parent it had; redo the one it gets. */
+    if (!redo) {
+      d.setParent(c, p);
+    }
+    d.ok(kSetObjectParentCommand,
+         {{"parent", redo ? d.ptr(p) : PropValue()}, {"objects", d.refsTo({c})}});
+    if (redo) {
+      d.undo();
+    }
+    test_assert(!parentOf(d, c));
+    leaveScene(d, p);
+    test_assert(d.lib->collect().ok() && d.lib->find(id));
+    must(redo ? d.ex->redo(*d.ctx) : d.ex->undo(*d.ctx));
+    test_assert(d.lib->find(id) && parentOf(d, c) == d.lib->find(id));
+    /* And no longer. */
+    d.setParent(c, BlockHandle());
+    d.history->clear();
+    test_assert(d.lib->collect().ok() && !d.lib->find(id));
+  }
+  /* The same with nothing done outside the history: the unlink held the parent, until
+   * the budget dropped it. */
+  CommandDoc d;
+  const BlockHandle p = d.object("p"), c = d.object("c");
+  const BlockId id = d.idOf(p);
+  d.setParent(c, p);
+  d.ok(kUnlinkSceneCommand, {{"objects", d.refsTo({p})}});
+  d.ok(kSetObjectParentCommand, {{"objects", d.refsTo({c})}});
+  d.history->setMemoryBudget(1);
+  d.ok(kPurgeBlockCommand);
+  test_assert(d.lib->find(id));
+}
+
 } // namespace
 
 int main()
@@ -314,5 +361,6 @@ int main()
   testRefusals();
   testSelect();
   testOthers();
+  testPurgeKeepsParent();
   return test_end();
 }

@@ -62,6 +62,10 @@ Status ObjectChanges::write(Context &ctx, BlockHandle object, const Values &valu
     }
     s = apply(ctx, c, c.after);
     if (s.ok()) {
+      if (c.fields.parent) {
+        pinParent(*ctx.library(), c.before.parent);
+        pinParent(*ctx.library(), c.after.parent);
+      }
       changes_.append(std::move(c));
       return s;
     }
@@ -69,7 +73,16 @@ Status ObjectChanges::write(Context &ctx, BlockHandle object, const Values &valu
   }
   takeBack(ctx).ignore();
   changes_.clear();
+  parents_.clear();
   return detail::about(*ctx.library(), object, s);
+}
+
+void ObjectChanges::pinParent(Library &lib, const BlockId &parent)
+{
+  const BlockHandle h = parents_.count(parent) ? BlockHandle() : lib.find(parent);
+  if (h) {
+    parents_.emplace(parent, HistoryBlock(lib, h));
+  }
 }
 
 Status ObjectChanges::rewrite(Context &ctx, int i, const ChannelBlock &channels)
@@ -148,6 +161,9 @@ bool ObjectChanges::foldFrom(const ObjectChanges &next)
   }
   for (int i = 0; same && i < int(changes_.size()); i++) {
     changes_[i].after = next.changes_[i].after;
+    if (changes_[i].fields.parent) {
+      pinParent(*lib_.get(), changes_[i].after.parent);
+    }
   }
   return same;
 }
@@ -164,7 +180,8 @@ bool ObjectChanges::channelsChanged() const
 
 uint64_t ObjectChanges::byteSize() const
 {
-  uint64_t n = uint64_t(changes_.size()) * sizeof(Change);
+  uint64_t n = uint64_t(changes_.size()) * sizeof(Change) +
+               uint64_t(parents_.size()) * (sizeof(BlockId) + sizeof(HistoryBlock));
   for (const Change &c : changes_) {
     n += uint64_t(c.before.channels.size() + c.after.channels.size()) * sizeof(double);
   }

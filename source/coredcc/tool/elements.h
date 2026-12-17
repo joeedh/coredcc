@@ -8,6 +8,7 @@
 
 #include "coredcc/base/iface/iface.h"
 #include "coredcc/command/command.h"
+#include "coredcc/command/history_block.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/transform.h"
@@ -128,13 +129,13 @@ public:
   uint64_t byteSize() const;
   void discard()
   {
+    blocks_.clear();
   }
   static litestl::binding::types::Struct<ElementsDelta> *defineBindings();
 
   struct Block {
-    BlockHandle block;
-    TransformableElements elements;
-    ElementAccess access;
+    /* Pinned: a purge mustn't free what undo and redo write to. */
+    HistoryBlock block;
     double topoStamp = 0.0;
     mat4d world, inverse;
     /* The moved points: handles, start positions, weights, and the mirror planes each

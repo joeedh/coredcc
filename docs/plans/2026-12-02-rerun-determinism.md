@@ -584,7 +584,7 @@ Each is about a run that was undone, discarded, then made again.
     see that. A frame changed without undo gives another result with no warning. `core.object.applyDelta` does the
     same.
   - **No pin on the data block.** `ElementsDelta` keeps a handle to each data block without pinning it, with or
-    without a re-run.
+    without a re-run. *Fixed 2026-12-17: §13.*
   - **The order of attachments.** Undoing a detach puts the attachment last on its block.
 
 ### Results (2026-12-15)
@@ -639,10 +639,11 @@ Each is about a run that was undone, discarded, then made again.
   5. **A failed re-run leaves the record as it was:** undone, with its old sub-records.
 - **Left as it is:** a purge in a re-run can still free a block that one of the holders above held in the first
   run, if no sub-record pins it.
-  - The purge's `count` then differs from the first run's.
+  - The purge's `count` then differs from the first run's. This stays, as documented behaviour (§13).
   - Only weak rows outside the record can be left without a target, as a purge run by hand at that point would
     leave them. This assumes every record pins what its undo restores. Two don't, with or without this change:
-    `ElementsDelta` (§11) and `ObjectChanges`, which keeps the parent as a plain `BlockId`.
+    `ElementsDelta` (§11) and `ObjectChanges`, which keeps the parent as a plain `BlockId`. *Both do since
+    2026-12-17: §13.*
 - **Tests:**
   - `test_rerun_keeps_old_pins` in `tests/command/test_command_rerun.cc` is the case above. Before the change it
     failed: the purge counted 1, the mesh was gone, and the undo put back a row to nothing.
@@ -667,3 +668,26 @@ Each is about a run that was undone, discarded, then made again.
 - **Records that don't pin what their undo restores:** `ObjectChanges` joins `ElementsDelta` (both predate this
   change).
 - **No leak or double free:** on every path, the old sub-records are either put back or deleted.
+
+## 13. The two records without pins, and a purge's count (2026-12-17)
+
+- **Both missing pins lost data,** without a re-run. Tests confirmed it on master `6c0dcb6`:
+  - **`ElementsDelta`:** points of a mesh are moved, the mesh becomes garbage outside the history, and a purge frees
+    it. The undo of the move then had a handle to nothing.
+  - **`ObjectChanges`:** an object is unparented, its old parent is unlinked from the scene, and the purge frees the
+    parent. The undo of `setParent` then put back a parent that doesn't exist. This needs nothing outside the
+    history: when the memory budget drops the older step that pinned the parent, a purge is enough.
+- **The change:** both keep a `HistoryBlock` (a History pin, and the id).
+  - `ElementsDelta` has one per data block. It asks for the block's `TransformableElements` and `ElementAccess` again
+    each time it writes, instead of keeping the pointers. A block that isn't Live then, or has none, fails the undo
+    with FailedPrecondition.
+  - `ObjectChanges` has one per parent that its changes name, before and after, and `byteSize` counts them. A
+    command's `discard` lets go of them.
+- **Tests:** `testPurgeKeepsData` in `tests/tool/test_tool_elements.cc` and `testPurgeKeepsParent` in
+  `tests/scene/test_scene_objects.cc`. Both failed before the change.
+- **A purge in a re-run can still return another count,** and that stays as documented behaviour:
+  - A purge frees what nothing holds at that moment. What held a block in the first run (a Host pin, a record the
+    budget dropped) can be gone by the redo, and the re-run can't bring it back.
+  - To repeat the count, the record would have to pin every garbage block that its purge spared, which would keep
+    those blocks from any later purge for as long as the step is in the history.
+  - No record loses a block it needs, since every record pins what its undo restores.
