@@ -518,12 +518,19 @@ void removeAt(SetParts &parts, int i)
 void renameAt(SetParts &parts, int i, std::string_view to)
 {
   parts.defs[i] = renamedDef(parts.defs[i], to);
-  /* A rename doesn't change what the definition means: a newer build's parts stay, with
-   * the name part rewritten (a derived UI name is no part, so it follows as the def's). */
-  if (i < int(parts.data.size()) && !parts.data[i].isUndefined() &&
-      !fieldedit::setField(parts.data[i], "name", PropValue::ofString(std::string(to).c_str())).ok())
-  {
-    parts.data[i] = PropValue();
+  if (i >= int(parts.data.size()) || parts.data[i].isUndefined()) {
+    return;
+  }
+  /* A rename doesn't change what the definition means: a newer build's parts stay, with the
+   * name rewritten, and the UI name as the def's (a missing one means the name itself). */
+  PropValue &data = parts.data[i];
+  const litestl::util::string &ui = parts.defs[i].uiName();
+  Status s = fieldedit::setField(data, "name", PropValue::ofString(std::string(to).c_str()));
+  if (s.ok() && (data.field("uiName") || std::string_view(ui.c_str()) != to)) {
+    s = fieldedit::setField(data, "uiName", PropValue::ofString(ui.c_str()));
+  }
+  if (!s.ok()) {
+    data = PropValue();
   }
 }
 

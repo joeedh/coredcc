@@ -12,8 +12,8 @@
  * - The definitions are PropertyDefs, kept in shared sets that never change: blocks with
  * the same definitions hold one set. An edit of the definitions makes another set.
  * - Each property's value is written with `core.property.set`, as any member's.
- * - The definitions change through `core.customProperty.add`, `.remove` and `.rename`,
- * with undo; or through CustomProperties::add and the like, without.
+ * - The definitions change through `core.customProperty.add`, `.edit`, `.remove` and
+ * `.rename`, with undo; or through CustomProperties::add and the like, without.
  */
 
 #include "coredcc/base/status.h"
@@ -40,13 +40,23 @@ inline constexpr const char *kCustomPropertyStruct = "coredcc.CustomProperty";
  * `block`, `name`, `kind`, and for a list `itemKind`; for a `POINTER`, or a list of them,
  * `target`, the struct it points to (`coredcc.Object`), which must be registered. Optional:
  * `uiName`, `description`, `subtype`, `optional`, `hardMin`, `hardMax`, `softMin`, `softMax`,
- * `step`, `unit`,
+ * `step`, `precision`, `unit`, `displayUnit`,
  * `items` (the keys of an Enum or Flags, valued by their order: 0, 1, 2 or 1, 2, 4) and
  * `default` (a literal of the definition, as text: `0.5`, `(1, 0, 0)`, `A`, `"A|B"`; none
  * for pointers). None is remembered between runs. Attaches the attachment for the block's
  * first definition.
  */
 inline constexpr const char *kAddCustomPropertyCommand = "core.customProperty.add";
+/**
+ * `block`, `name`, and the parts of the definition to change; those not given stay. The
+ * inputs are add's optional ones, without `target`, and `clear`, which takes parts away:
+ * HARD_MIN, HARD_MAX, SOFT_MIN, SOFT_MAX, DEFAULT. A `uiName` of "" gives the one the name
+ * gives. `items` is the whole new list of keys: an item whose key stays keeps its number.
+ * The property keeps its place and its value, clamped to a new range; an edit is refused
+ * when it removes an item that the value or the default uses, and when it changes nothing.
+ * The kind and a pointer's target can't change.
+ */
+inline constexpr const char *kEditCustomPropertyCommand = "core.customProperty.edit";
 /** `block`, `name`. Removes the definition and its value, and the attachment with the
  * last definition. */
 inline constexpr const char *kRemoveCustomPropertyCommand = "core.customProperty.remove";
@@ -82,6 +92,14 @@ struct CustomProperties {
    * which `lib`'s Runtime registers (NotFound otherwise).
    */
   static Status add(Library &lib, BlockHandle block, const PropertyDef &def);
+  /**
+   * Replaces the definition of the property that `def` names, in its place, with the rules
+   * of `add` (but not for a pointer's target, which can't change; nor can the kind). What a
+   * newer build wrote in the old definition goes. The value is kept: numbers are clamped to
+   * the range, an Enum's and Flags' items found by key, and a value `def` doesn't take
+   * refuses the edit. NotFound for no such property.
+   */
+  static Status edit(Library &lib, BlockHandle block, const PropertyDef &def);
   /** Removes a definition and its value. NotFound for no such property. */
   static Status remove(Library &lib, BlockHandle block, std::string_view name);
   /** Renames a property, keeping its value. Its UI name follows when it was the one the
@@ -111,7 +129,7 @@ struct CustomProperties {
 
 /** Registers the attachment type and the structs. registerSceneTypes calls it. */
 Status registerCustomProperties(Runtime &rt);
-/** Registers the three commands. registerSceneCommands calls it. */
+/** Registers the four commands. registerSceneCommands calls it. */
 Status registerCustomPropertyCommands(Runtime &rt);
 
 } // namespace coredcc

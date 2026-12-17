@@ -16,6 +16,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 
 ## Entries
 
+### CI: `spike_ts`, `spike_napi` or `wasm-st-debug` hangs while it bundles a suite
+- **Symptom:** (2026-12-11) a script suite's run was stopped after 120 s, or ran until ctest's limit, at the step
+  that bundles the suites.
+- **Cause:** an `esbuild-wasm` process that never exited. Why isn't known. 600 bundles on a developer's machine,
+  4 at a time (Node 24.22.1), had no hang.
+- **Fix:** `tests/wasm/run.mjs` calls the native `esbuild`, the version `apps/testapp` has, through its API. No
+  record says why `esbuild-wasm` was chosen. The retry that hid the hang is gone: a bundle that takes 120 s fails
+  the run with "esbuild timed out after 120 s".
+- **How to spot it next time:** that message. Search for it only in failed runs: ctest prints the output of failed
+  tests only, so nothing a passing test says, such as "attempt 2 of 3", is in a CI log.
+
 ### Tests: `core.block.delete` of one object deletes another that only points to it
 - **Symptom:** after `core.block.delete` of T, `scene.objects["O"]` is "no such item in 'objects'": O is
   InHistory too, though only an attachment of O pointed to T.
@@ -874,7 +885,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   type the chunk names ([schemas.md](schemas.md), "In a file").
 
 ### Custom properties: A custom property's undo fails: "definitions aren't those this step was made for"
-- **Symptom:** undo or redo of `core.customProperty.add`, `.remove` or `.rename` leaves a sticky error that
+- **Symptom:** undo or redo of `core.customProperty.add`, `.edit`, `.remove` or `.rename` leaves a sticky error that
   says the block's definitions aren't those the step was made for, and the block is unchanged.
 - **Cause:** something changed the block's custom properties outside the history after the step ran:
   `CustomProperties::add` and the other C++ calls, which aren't undoable. Each step keeps the set of
@@ -885,7 +896,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   record holds `before` and `after` (`scene/custom/commands.cc`).
 
 ### Custom properties: A block's custom properties can't be edited after a load: "can't be read"
-- **Symptom:** after a load, `CustomProperties::add`, `remove` or `rename`, or the three commands, refuse a
+- **Symptom:** after a load, `CustomProperties::add`, `edit`, `remove` or `rename`, or the four commands, refuse a
   block with "custom properties ... can't be read", and `custom` is empty, though the file had properties.
 - **Cause:** the attachment stayed opaque. Its payload was of a later version, had no schema, didn't fit
   its schema, passed the load's limit, or had no field at all; or this build registers the type Transient

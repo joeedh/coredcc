@@ -1,5 +1,5 @@
 /**
- * Custom properties from a script (source/coredcc/scene/custom_properties.h, A5 plan stage U1): the three
+ * Custom properties from a script (source/coredcc/scene/custom_properties.h, A5 plan stage U1): the four
  * commands, `custom["x"].value` read and written, undo and redo, and a script-defined object type's
  * `custom`. run.mjs builds and runs it, on both backends.
  */
@@ -140,6 +140,25 @@ test('rename and remove, undone, keep the values', () => {
   /* By invocation, too. */
   cdcc.invoke(ctx, `core.customProperty.rename(block='scene.objects["o"]' name="x" to="z")`)
   assert.equal(cdcc.get(ctx, at('z')), 0)
+})
+
+test('edit changes a definition in place and clamps the value; undo brings both back', () => {
+  add('size', 'FLOAT', {hardMin: 0, hardMax: 10, default: '1'})
+  cdcc.set(ctx, at('size'), 8)
+  cdcc.run(ctx, 'core.customProperty.edit', {block: cube, name: 'size', hardMax: 5, uiName: 'How big', default: '2'})
+  assert.equal(cdcc.get(ctx, at('size')), 5)
+  const meta = cdcc.meta(ctx, at('size'))
+  assert.equal(meta.uiName, 'How big')
+  assert.equal(meta.hardMax, 5)
+  cdcc.undo(ctx)
+  assert.equal(cdcc.get(ctx, at('size')), 8)
+  assert.equal(cdcc.meta(ctx, at('size')).hardMax, 10)
+  cdcc.invoke(ctx, `core.customProperty.edit(block='scene.objects["o"]' name="size" clear="HARD_MIN|HARD_MAX")`)
+  assert.equal(cdcc.meta(ctx, at('size')).hardMax, undefined)
+  assert.throws(
+    () => cdcc.run(ctx, 'core.customProperty.edit', {block: cube, name: 'size', hardMax: 0.5}),
+    fails(StatusCode.InvalidArgument, /give another default/)
+  )
 })
 
 test('a list of pointers (stage U3): {$ref} both ways, undo, a target deleted, a save and a load', () => {

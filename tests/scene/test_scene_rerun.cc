@@ -73,6 +73,7 @@ const Decision kDecisions[] = {
     {"core.graph.edit", false, "its edits are the caller's, and may make ids"},
     {"core.attribute.setActive", true, ""},
     {"core.customProperty.add", true, ""},
+    {"core.customProperty.edit", true, ""},
     {"core.customProperty.remove", true, ""},
     {"core.customProperty.rename", true, ""},
     {"core.scene.new", false, "makes a block"},
@@ -561,6 +562,14 @@ std::vector<Case> sceneCases()
          must(setValue(*d.ctx, "scene.objects[\"a\"].custom[\"count\"].value",
                        PropValue::ofInt(3)));
          return In{{"block", d.ptr(a)}, {"name", text("count")}};
+       }},
+      /* One that clamps the value. */
+      {"core.customProperty.edit",
+       [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle, BlockHandle) {
+         must(CustomProperties::add(*d.lib, a, PropertyDef::intProp("count")));
+         must(setValue(*d.ctx, "scene.objects[\"a\"].custom[\"count\"].value",
+                       PropValue::ofInt(3)));
+         return In{{"block", d.ptr(a)}, {"name", text("count")}, {"hardMax", PropValue::ofFloat(2)}};
        }},
       {"core.customProperty.rename",
        [](AllDoc &d, BlockHandle a, BlockHandle, BlockHandle, BlockHandle) {

@@ -1,7 +1,7 @@
-/* core.customProperty.add, .remove and .rename (plan §4.9). Their undo keeps the sets of
- * definitions before and after, by pointer, and the one slot a removal took out; undo and
- * redo put those back in place (install), so the other properties' values stay as they
- * are, a write made outside the history included. */
+/* core.customProperty.add, .edit, .remove and .rename (plan §4.9). Their undo keeps the sets
+ * of definitions before and after, by pointer, the one slot a removal took out, and the one
+ * value an edit changed; undo and redo put those back in place (install), so the other
+ * properties' values stay as they are, a write made outside the history included. */
 #include "coredcc/scene/custom/internal.h"
 
 #include "coredcc/api/struct.h"
@@ -26,12 +26,13 @@ namespace lbt = litestl::binding::types;
 
 namespace {
 
-enum class Op : uint8_t { Add, Remove, Rename };
+enum class Op : uint8_t { Add, Remove, Rename, Edit };
 
 const char *commandOf(Op op)
 {
   return op == Op::Add      ? kAddCustomPropertyCommand
          : op == Op::Remove ? kRemoveCustomPropertyCommand
+         : op == Op::Edit   ? kEditCustomPropertyCommand
                             : kRenameCustomPropertyCommand;
 }
 
@@ -73,7 +74,8 @@ Status checkHas(const DefSet *set, std::string_view name)
       ("name: the block has no custom property '" + std::string(name) + "'").c_str());
 }
 
-constexpr const char *kNumericInputs[] = {"hardMin", "hardMax", "softMin", "softMax", "step", "unit"};
+constexpr const char *kNumericInputs[] = {"hardMin", "hardMax", "softMin", "softMax",
+                                           "step", "precision", "unit", "displayUnit"};
 
 double floatInput(Context &ctx, const char *name, double absent)
 {
@@ -126,8 +128,7 @@ Result<PropertyDef> definitionOf(Context &ctx)
                              : PropertyDef(info.prop, name);
   for (const char *input : kNumericInputs) {
     if (given(ctx, input) && !inner.numeric()) {
-      return inputError(input, "only for a numeric kind (INT, FLOAT, a vector, QUAT, MAT4, "
-                               "or a list of them)");
+      return inputError(input, kNumericOnly);
     }
   }
   if (inner.numeric()) {
@@ -141,8 +142,13 @@ Result<PropertyDef> definitionOf(Context &ctx)
     if (given(ctx, "step")) {
       inner.step(ctx.inputs()->get("step")->asFloat());
     }
-    if (given(ctx, "unit")) {
-      inner.unit(UnitFamily(ctx.inputs()->get("unit")->asEnum()));
+    if (given(ctx, "precision")) {
+      inner.precision(int(ctx.inputs()->get("precision")->asInt()));
+    }
+    if (given(ctx, "unit") || given(ctx, "displayUnit")) {
+      inner.unit(given(ctx, "unit") ? UnitFamily(ctx.inputs()->get("unit")->asEnum())
+                                    : UnitFamily::None,
+                 stringInput(ctx, "displayUnit"));
     }
   }
   if (given(ctx, "subtype")) {
@@ -155,7 +161,7 @@ Result<PropertyDef> definitionOf(Context &ctx)
   }
   if (items) {
     const PropValue &keys = *ctx.inputs()->get("items");
-    if (info.prop == PropKind::Flags && keys.listSize() > 63) {
+    if (info.prop == PropKind::Flags && keys.listSize() > size_t(kMaxFlagsItems)) {
       return inputError("items", "FLAGS have at most 63 items");
     }
     for (int i = 0; i < int(keys.listSize()); i++) {
@@ -198,6 +204,54 @@ Result<PropertyDef> definitionOf(Context &ctx)
   return def;
 }
 
+/* What edit's inputs give. */
+DefEdit editOf(Context &ctx)
+{
+  DefEdit e;
+  const auto text = [&](const char *name, std::optional<std::string> &out) {
+    if (given(ctx, name)) {
+      out = std::string(stringInput(ctx, name));
+    }
+  };
+  const auto number = [&](const char *name, std::optional<double> &out) {
+    if (given(ctx, name)) {
+      out = ctx.inputs()->get(name)->asFloat();
+    }
+  };
+  text("uiName", e.uiName);
+  text("description", e.description);
+  text("displayUnit", e.displayUnit);
+  text("default", e.defaultText);
+  number("hardMin", e.hardMin);
+  number("hardMax", e.hardMax);
+  number("softMin", e.softMin);
+  number("softMax", e.softMax);
+  number("step", e.step);
+  if (given(ctx, "precision")) {
+    e.precision = ctx.inputs()->get("precision")->asInt();
+  }
+  if (given(ctx, "subtype")) {
+    e.subtype = PropSubtype(ctx.inputs()->get("subtype")->asEnum());
+  }
+  if (given(ctx, "unit")) {
+    e.unit = UnitFamily(ctx.inputs()->get("unit")->asEnum());
+  }
+  if (given(ctx, "optional")) {
+    e.optional = ctx.inputs()->get("optional")->asBool();
+  }
+  if (given(ctx, "items")) {
+    const PropValue &keys = *ctx.inputs()->get("items");
+    e.items.emplace();
+    for (size_t i = 0; i < keys.listSize(); i++) {
+      e.items->push_back(keys.listItem(i).asString().c_str());
+    }
+  }
+  if (given(ctx, "clear")) {
+    e.clear = uint32_t(ctx.inputs()->get("clear")->asFlags());
+  }
+  return e;
+}
+
 /* What a run found, for canRun and exec: the sets before and after. Making `after` checks
  * that a save can write it (FieldLayout takes the definitions), once for both. */
 struct Plan {
@@ -236,6 +290,17 @@ Result<Plan> plan(Context &ctx, Op op)
     CDCC_TRY(checkHas(p.before.get(), name));
     removeAt(parts, p.before->indexOf(name));
     break;
+  case Op::Edit: {
+    CDCC_TRY(checkHas(p.before.get(), name));
+    CDCC_TRY(checkUnreadName(lib, *h, name, kEditCustomPropertyCommand));
+    const int i = p.before->indexOf(name);
+    Result<EditedDef> edited = editDef(ctx.runtime(), parts, i, editOf(ctx));
+    CDCC_TRY(edited.status());
+    const Slot *slot = dataOf(lib, *h)->find(name);
+    CDCC_TRY(carriedValue(*slot->def, edited->def, slot->value).status());
+    replaceAt(parts, i, std::move(edited).value());
+    break;
+  }
   case Op::Rename: {
     CDCC_TRY(checkHas(p.before.get(), name));
     const std::string_view to = stringInput(ctx, "to");
@@ -258,17 +323,25 @@ Result<Plan> plan(Context &ctx, Op op)
     return after.status();
   }
   p.after = std::move(after).value();
+  if (op == Op::Edit && p.after == p.before) {
+    return Status::error(StatusCode::InvalidArgument,
+                         (std::string(kEditCustomPropertyCommand) + ": '" + std::string(name) +
+                          "' is as asked already: the edit changes nothing")
+                             .c_str());
+  }
   return p;
 }
 
-/* One command of the three. */
+/* One command of the four. */
 template <Op op> struct DefsCommand {
   HistoryBlock block;
   DefSetPtr before, after;
-  /* Remove's property, or rename's old name; and rename's new one. */
+  /* Remove's or edit's property, or rename's old name; and rename's new one. */
   litestl::util::string name, to;
   /* Remove's slot, while the property isn't on the block. */
   std::optional<KeptSlot> kept;
+  /* The value edit changed. */
+  std::optional<EditedValue> edited;
   /* The blocks the kept slot's pointers name, pinned (history pins) until the discard, so
    * that a target deleted while the property is gone comes back with the undo. */
   litestl::util::Vector<HistoryBlock> pins;
@@ -305,6 +378,11 @@ template <Op op> struct DefsCommand {
       m.keptName = name.c_str();
       m.kept = &kept;
     }
+    if (op == Op::Edit) {
+      m.editedName = name.c_str();
+      m.edited = &edited;
+      m.forward = forward;
+    }
     return m;
   }
   Status canRun(Context &ctx) const
@@ -325,7 +403,9 @@ template <Op op> struct DefsCommand {
     if (op == Op::Rename) {
       to = litestl::util::string(std::string(stringInput(ctx, "to")).c_str());
     }
-    CDCC_TRY(install(lib, p->block, before, after, moves(true)));
+    Moves m = moves(true);
+    m.strict = true;
+    CDCC_TRY(install(lib, p->block, before, after, m));
     pinKept(lib);
     return Status();
   }
@@ -381,6 +461,9 @@ template <Op op> struct DefsCommand {
         n += sizeof(RefCells) + uint64_t(kept->cells->size()) * sizeof(RefCell);
       }
     }
+    if (edited) {
+      n += uint64_t(edited->was.deepBytes() + edited->now.deepBytes());
+    }
     return n;
   }
   /* Destroys no attachment data: the sets are shared, and a kept slot is the record's. */
@@ -390,6 +473,7 @@ template <Op op> struct DefsCommand {
     before.reset();
     after.reset();
     kept.reset();
+    edited.reset();
     pins.clear();
   }
   static lbt::Struct<DefsCommand> *defineBindings()
@@ -399,7 +483,8 @@ template <Op op> struct DefsCommand {
       litestl::alloc::PermanentGuard guard;
       const char *names[] = {"coredcc::AddCustomPropertyCommand",
                              "coredcc::RemoveCustomPropertyCommand",
-                             "coredcc::RenameCustomPropertyCommand"};
+                             "coredcc::RenameCustomPropertyCommand",
+                             "coredcc::EditCustomPropertyCommand"};
       st = new lbt::Struct<DefsCommand>(names[int(op)], sizeof(DefsCommand));
       BIND_STRUCT_METHOD(st, canRun, MARGS("ctx"));
       BIND_STRUCT_METHOD(st, exec, MARGS("ctx"));
@@ -464,6 +549,36 @@ PropertyDef unitInput()
   return d.description("The unit family of a numeric kind, by its def-data key").access(kFlat);
 }
 
+/* The inputs of add and edit that say what a definition holds. */
+void defInputs(CommandDef &def)
+{
+  def.input(PropertyDef::stringProp("uiName").uiName("UI Name").access(kFlat))
+      .input(PropertyDef::stringProp("description").access(kFlat))
+      .input(subtypeInput())
+      .input(PropertyDef::boolProp("optional")
+                 .description("Whether it may have no value; then it has no default")
+                 .access(kFlat))
+      .input(PropertyDef::floatProp("hardMin").description("The hard range").access(kFlat))
+      .input(PropertyDef::floatProp("hardMax").access(kFlat))
+      .input(PropertyDef::floatProp("softMin").description("A UI's range").access(kFlat))
+      .input(PropertyDef::floatProp("softMax").access(kFlat))
+      .input(PropertyDef::floatProp("step").access(kFlat))
+      .input(PropertyDef::intProp("precision")
+                 .description("Decimals a UI shows")
+                 .range(0, 15)
+                 .access(kFlat))
+      .input(unitInput())
+      .input(PropertyDef::stringProp("displayUnit")
+                 .description("The unit of the family that a UI shows: cm")
+                 .access(kFlat))
+      .input(PropertyDef::listProp("items", PropertyDef::stringProp("item"))
+                 .description("The keys of an ENUM or FLAGS, in order")
+                 .access(kFlat))
+      .input(PropertyDef::stringProp("default")
+                 .description("A literal of the property: 0.5, (1, 0, 0), A, \"A|B\"")
+                 .access(kFlat));
+}
+
 PropertyDef blockInput()
 {
   return PropertyDef::pointerProp("block", StructId())
@@ -489,29 +604,30 @@ Status registerCustomPropertyCommands(Runtime &rt)
       .input(nameInput("name", "An identifier"))
       .input(kindInput())
       .input(itemKindInput())
-      .input(PropertyDef::stringProp("uiName").uiName("UI Name").access(kFlat))
-      .input(PropertyDef::stringProp("description").access(kFlat))
-      .input(subtypeInput())
-      .input(PropertyDef::boolProp("optional")
-                 .description("Whether it may have no value; then it has no default")
-                 .access(kFlat))
-      .input(PropertyDef::floatProp("hardMin").description("The hard range").access(kFlat))
-      .input(PropertyDef::floatProp("hardMax").access(kFlat))
-      .input(PropertyDef::floatProp("softMin").description("A UI's range").access(kFlat))
-      .input(PropertyDef::floatProp("softMax").access(kFlat))
-      .input(PropertyDef::floatProp("step").access(kFlat))
-      .input(unitInput())
-      .input(PropertyDef::listProp("items", PropertyDef::stringProp("item"))
-                 .description("The keys of an ENUM or FLAGS, in order")
-                 .access(kFlat))
       .input(PropertyDef::stringProp("target")
                  .description("The struct a POINTER, or a LIST of them, points to: "
                               "coredcc.Object")
-                 .access(kFlat))
-      .input(PropertyDef::stringProp("default")
-                 .description("A literal of the property: 0.5, (1, 0, 0), A, \"A|B\"")
                  .access(kFlat));
+  defInputs(add);
   CDCC_TRY(detail::addCommandOnce<DefsCommand<Op::Add>>(rt, std::move(add)));
+
+  CommandDef edit(kEditCustomPropertyCommand);
+  edit.uiName("Edit Custom Property")
+      .description("Changes parts of a property a user defined on a block; those not given "
+                   "stay, and so does its value")
+      .flags(CommandFlags::RerunSafe)
+      .input(blockInput())
+      .input(nameInput("name", "The property's name"))
+      .input(PropertyDef::flagsProp("clear")
+                 .item("HARD_MIN", kClearHardMin)
+                 .item("HARD_MAX", kClearHardMax)
+                 .item("SOFT_MIN", kClearSoftMin)
+                 .item("SOFT_MAX", kClearSoftMax)
+                 .item("DEFAULT", kClearDefault)
+                 .description("Parts to take away")
+                 .access(kFlat));
+  defInputs(edit);
+  CDCC_TRY(detail::addCommandOnce<DefsCommand<Op::Edit>>(rt, std::move(edit)));
 
   CommandDef remove(kRemoveCustomPropertyCommand);
   remove.uiName("Remove Custom Property")

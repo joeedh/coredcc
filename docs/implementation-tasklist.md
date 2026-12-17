@@ -147,15 +147,9 @@ then.
   written, so later reads of `xs[0]` or `xs.length` are fast, but 100,000 items cost about 6 ms once per
   change. A read of one item alone would need an item accessor on `ValueAccessor`. A path also can't go
   on past a pointer inside a list (`value[0].name`), which is the datapath's rule for any list.
-- **`esbuild-wasm` now and then never exits in CI** (2026-12-11). The script suites' runner
-  (`tests/wasm/run.mjs`) bundled each suite in its own `esbuild-wasm` process, and in `native-clang-debug`
-  of `0be226d` one of them, on a suite that takes 4 s, was stopped after 120 s. Two earlier stalls that day
-  (`wasm-st-debug` of `c777b20` for two hours, `spike_napi` of `358cd9f` for 590 s) left no evidence but
-  fit. Node and the runner image hadn't changed, and it never happened locally. The runner now bundles all
-  suites in one process and tries a bundle that times out again, up to three times, saying so in the log;
-  a hung suite is still stopped and named. Why the bundler hangs isn't known. `testapp` and `testapp_napi`
-  also fail now and then with "timed out waiting for the CDP port" when two NW.js runs overlap on one
-  machine.
+- **`testapp` and `testapp_napi` fail now and then** with "timed out waiting for the CDP port" when two NW.js runs
+  overlap on one machine. (The entry about `esbuild-wasm` hanging in CI that stood here is closed, 2026-12-17: the
+  script suites use the native `esbuild`; [debugging.md](debugging.md), "CI: `spike_ts`".)
 - **`canRun` of the custom-property commands builds a definition set on every call** (A5's U2). A UI that
   polls it pays more than the old check of one def; not measured.
 - **A pointer target with no name is written to a schema by its id** (A5's F4, 2026-12-11; "F4 results").
@@ -173,8 +167,11 @@ then.
   be renamed by a migrator, which doesn't see nulls: it is written back under the old name for good.
 - **Left by A5's feature review** (2026-12-11; the plan's "Feature review fixes"). Each was out of scope or
   needs a design decision:
-  - **Editing a definition in place.** A custom property's definition changes only by remove and add, or
-    rename; there is no command or call that changes its range, UI name or default.
+  - **Editing a definition in place: built** (2026-12-17; [the plan](plans/2026-12-17-edit-custom-property.md)):
+    `core.customProperty.edit` and `CustomProperties::edit`.
+  - **A range can't exclude 0 for an Optional number or a list of numbers** (found 2026-12-17).
+    `PropertyDef::validate` checks the default that the kind implies, also where nothing reads it, so `add` and
+    `edit` refuse such a range.
   - **No C++ setter of a custom property other than by path.** C++ reads with `CustomProperties::stored`
     but writes through `setValue` on a datapath, which needs a `Context`.
   - **No warning when one type writes many schemas.** A default that differs per block gives each block a
@@ -182,8 +179,8 @@ then.
   - **A newer-version `CustomProperties` attachment is invisible to `listPlaceholders`.** It stays opaque
     with an issue, but the type is registered, so the listing skips it and `readFields` isn't offered.
   - **Scripts get the propertyMeta form of a definition; the add command is narrower than def data; Flags
-    are capped at 63.** A script reads `meta(path)`, not def data; `core.customProperty.add` can't set every
-    part def data holds (`precision`, `displayUnit`, an item's description); a custom Flags has at most 63
+    are capped at 63.** A script reads `meta(path)`, not def data; `core.customProperty.add` and
+    `.edit` can't set every part def data holds (an item's UI name and description, length and count limits); a custom Flags has at most 63
     items where a field allows 64.
   - **A schema's identity includes UI text.** Two sets of definitions that differ only in a UI name or a
     description are two schemas, so a file holds both and a read goes through `matchFields`.

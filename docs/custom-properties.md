@@ -30,21 +30,22 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 
 ## Defining them
 
-- **Commands** (all three undoable and `RerunSafe`, so a script command may run them):
+- **Commands** (all four undoable and `RerunSafe`, so a script command may run them):
   - `core.customProperty.add(block, name, kind, …)`. `kind` is `BOOL` … `BYTES`, `LIST` with `itemKind`, or
     `POINTER`. A `POINTER`, or a `LIST` whose `itemKind` is `POINTER`, needs `target`, the name of a
     registered struct that a block type's data struct is or inherits from (`"coredcc.Object"`,
     `"coredcc.SceneObject"`), and takes no `default`.
     The rest is optional: `uiName`, `description`, `subtype`, `optional`, `hardMin`, `hardMax`, `softMin`, `softMax`,
-    `step`, `unit`, `items` (the keys of an ENUM or FLAGS, valued 0, 1, 2 … or 1, 2, 4 …) and `default`, a
+    `step`, `precision`, `unit`, `displayUnit`, `items` (the keys of an ENUM or FLAGS, valued 0, 1, 2 … or 1, 2, 4 …) and `default`, a
     literal of the property as text (`0.5`, `(1, 0, 0)`, `HIGH`, `"A|B"`, `[1, 2]`). None of these inputs is
     remembered between runs. Of a list, the numeric inputs and the subtype are its items'.
+  - `core.customProperty.edit(block, name, …)` changes parts of a definition in place ("Editing a definition").
   - `core.customProperty.remove(block, name)`.
   - `core.customProperty.rename(block, name, to)`. The UI name follows the name unless it was set. A rename
     to the same name is refused.
   - A default outside the hard range (`hardMax=1 default="5"`, or a component or list item past it) is refused,
     not clamped.
-- **From C++:** `CustomProperties::add(lib, block, def)`, `remove`, `rename`, and readers (`propertyCount`,
+- **From C++:** `CustomProperties::add(lib, block, def)`, `edit(lib, block, def)`, `remove`, `rename`, and readers (`propertyCount`,
   `def`, `find`, `stored`). `def` and `find` return a `std::shared_ptr<const PropertyDef>` that shares the
   block's set of definitions, so the definition stays valid after the property is removed or the block
   changes. The calls aren't undoable. Use them only on a block for which the history holds no steps (a
@@ -54,6 +55,32 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 - **Names** are identifiers. A definition can't be read-only, can't have a hook, and can't be Optional with a
   default.
 
+## Editing a definition
+
+`core.customProperty.edit` changes the parts it is given and leaves the rest. The property keeps its place and
+its value. The design is [the plan](plans/2026-12-17-edit-custom-property.md).
+
+- **Inputs:** `add`'s optional ones, without `target`. The kind, the item kind and the target can't change: that
+  takes a remove and an add.
+- **Taking a part away:** `clear` takes `HARD_MIN`, `HARD_MAX`, `SOFT_MIN`, `SOFT_MAX` and `DEFAULT`. `description=""`
+  clears the description, `uiName=""` gives back the one derived from the name, and `subtype`, `unit` and
+  `displayUnit` have their own "none". Another `unit` drops the `displayUnit`.
+- **The stored value** is clamped to a new range, each component and list item by itself. Undo brings the old
+  value back.
+- **The default** isn't clamped. An edit whose range or items the default doesn't fit is refused until it gives
+  another one or clears it. The same goes for making a property with a default Optional.
+- **A range has to hold 0** (a QUAT's and a MAT4's also 1) when the property has no default of its own, when it is
+  Optional and when it is a list's, as for `add`. For a list whose item has its own default, made from C++, it is
+  that default.
+- **Soft bounds** that the edit doesn't give are cut to the new hard range, and cleared when nothing is left.
+- **`items`** is the whole new list of keys. An item whose key stays keeps its number, UI name and description, so
+  moving or adding items changes no value. A new one gets the lowest number that is free and that this edit didn't
+  free. Removing an item that the value or the default uses is refused.
+- **An edit that changes nothing is refused.**
+- **Other blocks** that shared the set keep the old definition. An edit is per block.
+- **From C++,** `CustomProperties::edit` takes a whole definition, which replaces the one of its name. The value is
+  carried over in the same way, an Enum's and Flags' items by key.
+
 ## Undo
 
 - **A write** is `core.property.set` of that one value, with its own undo step, gestures and folds. `value`
@@ -61,9 +88,11 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 - **Its check allows a missing property** (`SetPropertyFlags::MemberMayBeMissing` on `runSetProperty`). A
   record checks all its steps before any acts, so in a group that adds `x` and then sets it, the write's redo
   is checked before `x` is back. The step still fails when it acts if `x` isn't there by then.
-- **The three commands keep only what they change:** the sets of definitions before and after, by pointer,
-  and a removed property's value. Undo and redo put those back in place and leave the other values alone, so
+- **The four commands keep only what they change:** the sets of definitions before and after, by pointer,
+  a removed property's value, and one that an edit changed. Undo and redo put those back in place and leave the other values alone, so
   a write made outside the history survives. They need no `assign` on the block type or its attachments.
+- **An edited property written outside the history** keeps that write through undo and redo, clamped to the
+  definition that is put back. One that this definition can't take, such as a removed item, is unset.
 - **Their checks ask only for the library.** A step that finds other definitions than it expects fails when it
   acts, with a sticky error.
 
@@ -105,16 +134,17 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
   offered to the property, in order: one whose value the definition takes sets it (the last such stands)
   and is gone; one whose value it can't take stays unread. With no field that gives a definition, all
   stay unread (`test_scene_custom_newer`, "test_two_fields_one_name").
-- **A name an unread field holds is refused** by `add` and `rename` (calls and commands, AlreadyExists,
+- **A name an unread field holds is refused** by `add`, `edit` and `rename` (calls and commands, AlreadyExists,
   naming the newer build), since a property of it would take that field's value at the next load and
   drop the field.
 - **The whole attachment stays opaque**, with an issue in the load report, when its payload is of a later
   version, it has no schema, its bytes don't fit the schema, it would pass the load's limit, or it has no
-  field at all. An opaque attachment is written back as it was read. The calls and the three commands refuse
+  field at all. An opaque attachment is written back as it was read. The calls and the four commands refuse
   the block ("can't be read"), and `custom` reads as empty.
 - **A definition's data from a later build** (parts this build doesn't know) is kept beside the definition in
   the set, with the names it uses, and written back as read. A rename keeps them, with the name part
-  rewritten; adding or removing another definition keeps them too.
+  rewritten, and an edit by the command keeps those it doesn't change; adding or removing another definition
+  keeps them too. The C++ `edit` drops them.
 - **An attachment with only unread fields** stays on the block when its last property is removed.
 - **Undo** records hold sets by pointer, so they work across a save and a load in the same Runtime: a load
   finds the same set. A BlockSnapshot restores the attachment through `assign`, under whatever set its

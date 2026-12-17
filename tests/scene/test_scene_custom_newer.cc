@@ -285,6 +285,7 @@ static void test_newer_def_data()
   must(CustomProperties::rename(again.lib, o2, "size", "sz"));
   PropValue renamedData = newer;
   must(fieldedit::setField(renamedData, "name", text("sz")));
+  must(fieldedit::setField(renamedData, "uiName", text("Sz"))); /* was derived: "Size" */
   test_assert(custom::setOf(again.lib, o2)->data[0] == renamedData);
   Loaded afterRename(d, save(again.lib));
   const custom::DefSetPtr kept = custom::setOf(afterRename.lib, afterRename.byName("O"));

@@ -109,6 +109,9 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   lists the inputs of a def that are on a cycle, for readers of compiled graphs that don't flatten; a tested example
   of the other checks such a reader makes; and tests of `topology()` on compiled kinds. Pressure-tested once and
   made smaller (2026-12-16). Both stages built (2026-12-16).
+- [Editing a custom property's definition in place](plans/2026-12-17-edit-custom-property.md):
+  `core.customProperty.edit` and `CustomProperties::edit` change a range, UI name, default or items and keep the
+  value, with undo. Pressure-tested and built (2026-12-17).
 
 ## Feature reports
 A fresh review of each feature's API, and what became of each finding.

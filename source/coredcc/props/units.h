@@ -32,7 +32,7 @@ namespace coredcc {
  *   property sheet that the number is an exposure, and stores it as given.
  *
  * A family that gains an enumerator also needs: its name in unitFamilyName, its key in
- * defdata::unitKey and in core.customProperty.add's `unit` input, a TS name in
+ * defdata::unitKey and in the `unit` input of core.customProperty.add and .edit, a TS name in
  * bind/ts/index.ts, and, if it has more than one unit, a scene field (scene_io.cc) and a
  * member of coredcc.UnitSettings (api/format.cc). tests/scene/test_unit_families.cc
  * walks every family and fails for a list that misses one.

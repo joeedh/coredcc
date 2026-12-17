@@ -17,6 +17,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -304,6 +305,11 @@ struct KeptSlot {
   SlotCells cells;
 };
 
+/** The value an edit of its definition changed, before and after. */
+struct EditedValue {
+  PropValue was, now;
+};
+
 /** What install does with slots, beyond keeping each one whose name stays. */
 struct Moves {
   /** The property that `renamedFrom` names in the current set is `renamedTo` in the
@@ -314,6 +320,16 @@ struct Moves {
   /** A slot that comes in (when the target has its name and the current set doesn't) and
    * goes out (when the current set has its name and the target doesn't). */
   std::optional<KeptSlot> *kept = nullptr;
+  /** The property whose definition another replaces in the target, in its place, and whose
+   * value is carried over to it (carriedValue). One that can't be is unset, or with
+   * `strict` fails the install with nothing changed. */
+  std::string_view editedName;
+  bool strict = false;
+  /** Null, or for the record of an edit. Forward, it is set to the value before and after,
+   * or to none when the edit leaves it alone. Backward, a value that is still `now` becomes
+   * `was`. */
+  std::optional<EditedValue> *edited = nullptr;
+  bool forward = true;
 };
 
 const TypeId &attachmentType();
@@ -366,6 +382,58 @@ PropertyDef renamedDef(const PropertyDef &def, std::string_view to);
 void appendDef(SetParts &parts, const PropertyDef &def);
 void removeAt(SetParts &parts, int i);
 void renameAt(SetParts &parts, int i, std::string_view to);
+
+/* An edit of a definition in place (edit.cc). */
+
+/** Why a numeric input is refused for another kind. */
+inline constexpr const char *kNumericOnly =
+    "only for a numeric kind (INT, FLOAT, a vector, QUAT, MAT4, or a list of them)";
+/** The most items `add` and `edit` give FLAGS: a script's number has no bit 63. */
+inline constexpr int kMaxFlagsItems = 63;
+
+/** DefEdit::clear, and the `clear` input of core.customProperty.edit. */
+enum : uint32_t {
+  kClearHardMin = 1,
+  kClearHardMax = 2,
+  kClearSoftMin = 4,
+  kClearSoftMax = 8,
+  kClearDefault = 16,
+};
+
+/** The parts an edit gives; those it doesn't stay. The numeric ones and the subtype are of
+ * a list's items, as add's inputs. */
+struct DefEdit {
+  /** "" for the one its name gives. */
+  std::optional<std::string> uiName;
+  std::optional<std::string> description;
+  std::optional<PropSubtype> subtype;
+  std::optional<bool> optional;
+  std::optional<double> hardMin, hardMax, softMin, softMax, step;
+  std::optional<int64_t> precision;
+  std::optional<UnitFamily> unit;
+  std::optional<std::string> displayUnit;
+  /** All keys, in order. An item whose key stays is the same item. */
+  std::optional<std::vector<std::string>> items;
+  /** A literal. */
+  std::optional<std::string> defaultText;
+  /** kClear bits. */
+  uint32_t clear = 0;
+};
+
+/** A definition edited, and the def data to keep beside it as SetParts does: Undefined and
+ * null when it has no part of a newer build's. */
+struct EditedDef {
+  PropertyDef def;
+  PropValue data;
+  std::shared_ptr<const NameTable> names;
+};
+/** The `i`-th definition of `parts` with `e` made to it. InvalidArgument, mostly
+ * naming the command's input, for an edit that gives no valid definition. */
+Result<EditedDef> editDef(Runtime &rt, const SetParts &parts, int i, const DefEdit &e);
+void replaceAt(SetParts &parts, int i, EditedDef edited);
+/** A value of `from` as one of `to`, of the same kind: numbers clamped to the range, and
+ * Enum and Flags by key. An error for one `to` doesn't take. */
+Result<PropValue> carriedValue(const PropertyDef &from, const PropertyDef &to, const PropValue &v);
 
 /** The structs and the attachment type (api.cc, data.cc). */
 Status registerStructs(Runtime &rt);

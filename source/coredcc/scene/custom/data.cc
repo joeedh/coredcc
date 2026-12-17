@@ -376,6 +376,7 @@ Status install(Library &lib,
   bool keptIn = false;
   /* Whether cells come or go, which the Library's relations must hear of. */
   bool refs = false;
+  std::optional<EditedValue> edited;
   for (int i = 0; target && i < target->size(); i++) {
     const PropertyDef &def = target->def(i);
     const std::string_view name = nameOf(def);
@@ -388,6 +389,20 @@ Status install(Library &lib,
     const Slot *old = cur ? cur->find(source) : nullptr;
     if (old && kindOf(*old->def) == kind) {
       s.value = old->value;
+      if (!moves.editedName.empty() && name == moves.editedName) {
+        if (!moves.forward && moves.edited && *moves.edited && (*moves.edited)->now == old->value) {
+          s.value = (*moves.edited)->was;
+        } else {
+          Result<PropValue> carried = carriedValue(*old->def, def, old->value);
+          if (!carried.ok() && moves.strict) {
+            return carried.status();
+          }
+          s.value = carried.ok() ? std::move(carried).value() : PropValue();
+        }
+        if (s.value != old->value) {
+          edited = EditedValue{old->value, s.value};
+        }
+      }
       if (const RefCells *c = cur->cellsOf(*old)) {
         cells = std::make_unique<RefCells>(*c);
       }
@@ -458,6 +473,9 @@ Status install(Library &lib,
     cur->slots = std::move(next);
     cur->cells = std::move(nextCells);
     cur->forgetLiveViews();
+  }
+  if (moves.edited && moves.forward) {
+    *moves.edited = std::move(edited);
   }
   if (keptIn) {
     moves.kept->reset();
@@ -569,6 +587,38 @@ Status CustomProperties::rename(Library &lib,
   Moves moves;
   moves.renamedFrom = name;
   moves.renamedTo = to;
+  Result<DefSetPtr> next = internSet(lib, std::move(parts));
+  return next.ok() ? install(lib, block, cur, *next, moves) : next.status();
+}
+
+Status CustomProperties::edit(Library &lib, BlockHandle block, const PropertyDef &def)
+{
+  constexpr const char *kWho = "CustomProperties::edit";
+  CDCC_TRY(checkBlock(lib, block, kWho));
+  const std::string name = def.apiName().c_str();
+  const DefSetPtr cur = setOf(lib, block);
+  const int i = cur ? cur->indexOf(name) : -1;
+  if (i < 0) {
+    return Status::error(StatusCode::NotFound,
+                         (std::string(kWho) + ": no custom property '" + name + "'").c_str());
+  }
+  CDCC_TRY(checkNewDef(nullptr, def, kWho));
+  if (kindOf(def) != kindOf(cur->def(i)) || pointerTarget(def) != pointerTarget(cur->def(i))) {
+    return Status::error(StatusCode::InvalidArgument,
+                         (std::string(kWho) + ": '" + name +
+                          "': an edit can't change the kind, or a pointer's target")
+                             .c_str());
+  }
+  CDCC_TRY(checkUnreadName(lib, block, name, kWho));
+  SetParts parts = cur->parts();
+  const bool newer = i < int(parts.data.size()) && !parts.data[i].isUndefined();
+  if (cur->def(i).sameAs(def) && !newer) {
+    return Status();
+  }
+  replaceAt(parts, i, EditedDef{def, PropValue(), nullptr});
+  Moves moves;
+  moves.editedName = name;
+  moves.strict = true;
   Result<DefSetPtr> next = internSet(lib, std::move(parts));
   return next.ok() ? install(lib, block, cur, *next, moves) : next.status();
 }
