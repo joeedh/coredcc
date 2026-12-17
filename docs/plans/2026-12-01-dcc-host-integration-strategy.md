@@ -508,8 +508,15 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
   it didn't happen.
 
 ### Framebuffer effects
-What the owner asked for on 2026-12-17. It is a requirement, not a design: the design is a forgedcc plan, and
-none is written.
+What the owner asked for on 2026-12-17. It is a requirement, not a design: the design is a forgedcc plan.
+- **One plan covers this section and the next** (owner, 2026-12-17): the pipeline, point light shadows, area
+  lights and a frame accumulator. forgedcc-1 was asked for it the same day. Its steps:
+  1. a high-level plan;
+  2. a pressure test against two goals, basic PBR workflows and the rendering a CAD LLM agent might need;
+  3. the results folded back in;
+  4. the owner's review.
+- **After the owner approves it,** an implementation plan is written and pressure-tested. Nothing is built
+  before that.
 - **The renderer needs a pipeline of passes that can be configured,** in place of the one fixed post pass.
 - **At the least it serves:**
   - screen-space ambient occlusion, with its low-resolution pass, upsampling and denoising;
@@ -530,7 +537,7 @@ none is written.
   and filtered by 3×3 taps. No cascades, and no shadows from point lights.
 
 ### Shadows and accumulated frames
-Also the owner's, on 2026-12-17, and also a requirement with no forgedcc plan yet.
+Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" covers it.
 - **Point lights cast shadows,** from shadow maps of their own.
 - **A picture can be accumulated from many samples when the user wants it,** as Blender's EEVEE does: each
   sample changes something at random and the frames are averaged.
