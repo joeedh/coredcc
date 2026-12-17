@@ -570,9 +570,9 @@ several kinds. No plan is written, and it has no place in the order of work yet;
   - **An overlay's author chooses whether it takes part in the material system.** A field over a surface,
     such as a strain map, can be drawn over the picture or can shade the object itself.
   - **Users and agents choose which overlays are rendered,** offscreen and in a window alike.
-  - **Overlays can be saved independently.** forge-planner reads this as: an overlay can be written as a
-    picture of its own, apart from the shaded picture. The owner hasn't confirmed that reading; the other
-    is that the choice of overlays is saved on its own.
+  - **One overlay can be rendered on its own,** through the API. An agent either combines overlays in an
+    ordinary render or renders them one at a time, as it wants. Nothing about overlays is saved separately:
+    this replaced "save them independently" when forge-planner asked what that meant.
 - **For its plan to decide** (forge-planner's question, not the owner's): which repository owns the API,
   coredcc for what any host draws or forgedcc for what needs its renderer.
 
