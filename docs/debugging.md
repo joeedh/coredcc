@@ -557,8 +557,12 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   then "reset()", and passed when run again. The machine was busy with other builds.
   - The minidump showed the same thing: exception 0x80000003 in `nw.dll`, with 1,048 KB of the crashed
     thread's stack in use.
+  - It happened again on 2026-12-19, in the same suite at coredcc `994f78e`: the same two cases, and a dump
+    with the same code, the same address in `nw.dll` and the same 1,048 KB. Two failures in three days of
+    forgedcc's runs.
   - Why one run crashes and the next doesn't isn't known. A guess, not checked: how much stack a JS frame
-    takes depends on whether V8 has optimized the function yet, and that depends on timing.
+    takes depends on whether V8 has optimized the function yet, and that depends on timing. Against the
+    guess: both dumps stopped with the stack pointer at the same offset from the top of the stack.
   - To read a dump without a debugger: the exception stream (type 6) holds the code and address, and the
     thread list (type 3) holds each thread's captured stack, whose size is the stack in use.
   - So a failure of A1 followed by every later case in the file is this, if `ta1-*/crash-reports` holds a
