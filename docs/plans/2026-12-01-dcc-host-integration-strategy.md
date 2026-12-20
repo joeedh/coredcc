@@ -480,6 +480,15 @@ Three pieces are missing, and each was checked in code on 2026-12-20:
      say.
    - It has no plan yet. The plan has to fit UberTopo's placement record (its tasklist's plan 4), which isn't
      written either.
+   - **What forgedcc's renderer session said** (2026-12-20, from reading its code; nothing measured):
+     - Nothing in the renderer's design blocks instances. Objects already share meshes, and the shaders read
+       each object's record from one buffer by instance index.
+     - It takes a transform's mirroring from the determinant's sign, so it doesn't depend on a mirrored flag.
+     - Large numbers need work there: each object has its own CPU record, id, draw item and shadow-caster
+       entry. The cut view works object by object.
+     - It asks three things of the capability's plan: say whether each instance can be picked by itself; keep
+       the order of instances stable between evaluations, or give them keys, so a small change doesn't upload
+       everything again; say which attributes a material may read per instance.
 
 **What else follows**
 - **An agent authors a generator as it does a shading network** (milestone 3): it edits a `GraphDef` from a
