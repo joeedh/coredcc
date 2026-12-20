@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {after, before, test} from 'node:test'
 import {root} from './checkout.mjs'
-import {GATES, childEnv, judge, labelFilter, matrix} from './gate.mjs'
+import {GATES, childEnv, judge, labelFilter, matrix, phases} from './gate.mjs'
 
 const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'coredcc-gate-test-')))
 let all = ''
@@ -114,4 +114,9 @@ test("the gate's commands get the caller's SCCACHE_ variables only under GitHub 
   const env = {PATH: 'p', SCCACHE_DIR: 'd', sccache_log: 'l'}
   assert.deepEqual(childEnv(env), {PATH: 'p'})
   assert.deepEqual(childEnv({...env, GITHUB_ACTIONS: 'true'}), {...env, GITHUB_ACTIONS: 'true'})
+})
+
+test('the phase times are in whole seconds, in the order they ran', () => {
+  assert.equal(phases({configure: 13_800, build: 700_400, test: 117_499}), 'configure 14 s, build 700 s, test 117 s')
+  assert.equal(phases({build: 2_000}), 'build 2 s')
 })
