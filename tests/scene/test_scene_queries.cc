@@ -328,6 +328,14 @@ void testNearRounding()
     second.add(1, local);
     expect(second.radius() < wide.radius() && reach <= second.radius(),
            "a smaller radius");
+    const NearQuery unbounded(
+        from, std::numeric_limits<double>::infinity(), o, world);
+    NearSink third(unbounded);
+    expect(third.radius() == unbounded.radius() && !bvh::finite(third.radius()),
+           "an infinite radius");
+    third.add(1, local);
+    expect(bvh::finite(third.radius()) && reach <= third.radius(),
+           "a finite radius once the sink is full");
   }
   test_assert(beyond > 100);
 }

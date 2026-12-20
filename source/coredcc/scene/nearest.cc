@@ -64,7 +64,8 @@ NearQuery::NearQuery(const double3 &point,
                      std::fabs(point[i]) +
                          std::fabs(static_cast<const double *>(world)[12 + i]));
   }
-  radius_ = (radius + size * 1e-12) * stretch_;
+  room_ = size * 1e-12 * stretch_;
+  radius_ = radius * stretch_ + room_;
   if (!finite(point_) || !bvh::finite(stretch_)) {
     point_ = double3();
     radius_ = stretch_ = kInfinite;
@@ -113,11 +114,8 @@ double NearSink::radius() const
   if (int(hits_.size()) < limit || !bvh::finite(query_.stretch_)) {
     return query_.radius_;
   }
-  /* The query's radius has room for rounding. */
-  const double room = query_.radius_ - query_.worldRadius_ * query_.stretch_;
   const double less = hits_[limit - 1].distance * query_.stretch_ * (1.0 + 1e-12);
-  return std::fmin(query_.radius_,
-                   bvh::finite(room) ? less + std::fmax(room, 0.0) : query_.radius_);
+  return std::fmin(query_.radius_, less + query_.room_);
 }
 
 Status nearestInScene(Context &ctx,

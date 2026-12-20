@@ -79,6 +79,8 @@ private:
   double worldRadius_ = 0.0;
   /* How much longer than in the world a distance can be in the object. */
   double stretch_ = 0.0;
+  /* The part of radius_ that is there for rounding: finite when the radius isn't. */
+  double room_ = 0.0;
 };
 
 struct NearHit {
