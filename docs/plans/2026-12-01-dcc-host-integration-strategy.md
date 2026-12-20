@@ -169,7 +169,8 @@ From its documentation and issue tracker, not tested here.
 | Procedural authoring | UberTopo, with its own graph evaluator; graphs edited as coredcc `GraphDef`s (decisions 10, 11) | designed (§7, "Procedural generators"); no plan, no code |
 | Patch surfaces, trimming, intersection edges | UberTopo | draft design, not approved (§7, "Patch surfaces") |
 | Reading STEP and IGES | UberTopo, with its own readers; forgedcc's import commands call them | last step of the patch-surface work |
-| Instances: in a scene, drawn and picked | not decided (open decision 8) | nothing exists |
+| Instances: the list of them, for any renderer | coredcc's render-geometry capability (decision 15) | nothing exists; to plan |
+| Drawing instances | each host's renderer | nothing exists |
 | Renderer on webgpu.h, PBR, the page's player | forgedcc | to build (§8) |
 | Shading networks: node types, compiler | forgedcc | built without images (C4, 2026-12-14); images and UVs are C4b, to build |
 | Project file: the library, large data, host sections | forgedcc | to build |
@@ -473,10 +474,12 @@ Three pieces are missing, and each was checked in code on 2026-12-20:
    - coredcc's render-geometry capability describes one mesh per block. Only a pick result carries an instance
      number (`scene/pick.h`).
    - forgedcc's renderer plan of 2026-12-17 doesn't mention instances.
-   - **Recommended, not decided** (open decision 8): instances reach a renderer through coredcc's capability, as
-     a list of transforms over a prototype's mesh. By §3's rule this belongs below the host, since Unreal draws
+   - **Decided** (decision 15): instances reach a renderer through coredcc's capability, as a list of
+     transforms over a prototype's mesh. By §3's rule this belongs below the host, since Unreal draws
      instances too and would read the same list. A mirrored instance reverses winding, which the list has to
      say.
+   - It has no plan yet. The plan has to fit UberTopo's placement record (its tasklist's plan 4), which isn't
+     written either.
 
 **What else follows**
 - **An agent authors a generator as it does a shading network** (milestone 3): it edits a `GraphDef` from a
@@ -1077,7 +1080,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 From UberTopo's designs of 2026-12-20 (§7). None is scheduled, and each gets a plan when its first user is near:
 - Whatever the bridge spike finds missing in `graph/`.
 - A group instance on a pinned version of its definition.
-- Instances in the render-geometry capability, if open decision 8 goes that way. G2 is its first user.
+- Instances in the render-geometry capability (decision 15). G2 is its first user.
 - The skeletal system (decision 14), designed with milestone 6.
 
 Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
@@ -1148,8 +1151,8 @@ From UberTopo's designs of 2026-12-20 (§7). None is scheduled:
 7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
 
 **Kernel milestones** (added 2026-12-20 from UberTopo's designs, §7). They are Track B's, run beside the
-numbered ones and wait on none of 4 to 7. The wording and the split are this session's, and the owner hasn't
-confirmed them:
+numbered ones and wait on none of 4 to 7. The wording and the split are this session's, and the owner accepted
+them on 2026-12-20 (decision 16):
 - **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
   with an equal result, and shows in a forgedcc render.
   - Needs UberTopo's bridge spike, evaluator core, placement record and G1 plan.
@@ -1191,7 +1194,8 @@ vocabulary. That is the honest size of "agents build models".
   UberTopo's results without failing a build (§5). Only forgedcc's check guards it.
 - **Crashes.** An abort in the kernel takes the window's document with it.
 - **A generator's output can't be seen until three unplanned pieces exist** (§7): a block for a `Lattice`
-  complex, render tessellation, and instances. They are in three repositories, and no session owns the last.
+  complex, render tessellation, and instances. The first two are UberTopo's. Instances need a plan in coredcc
+  and drawing code in forgedcc.
 - **The bridge from `GraphDef` to UberTopo's IR is a design on paper** until its spike runs (decision 11).
 - **A general surface intersector reverses UberTopo's own earlier research advice,** and what certifying an
   edge costs is not measured (its OI-NS-1). The parametric face changes what every reader of a face's
@@ -1234,7 +1238,12 @@ vocabulary. That is the honest size of "agents build models".
     few procedural generators are built.
 14. **The skeletal system lives in coredcc, and the code that deforms geometry in UberTopo** (§6). Owner,
     2026-12-20, in UberTopo's session, which recorded it as PD-001 with the owner's words: "we'll design the
-    exact system later." Read there; the owner hasn't said it to this session.
+    exact system later." Read there, and the owner accepted this strategy's record of it on 2026-12-20.
+15. **Instances live in coredcc's render-geometry capability,** as a list of transforms over a prototype's
+    mesh, which forgedcc's renderer and Unreal both read (§7, "What it takes to see a generator's output").
+    Owner, 2026-12-20, accepting this session's recommendation. This was open decision 8.
+16. **The kernel milestones K1 to K4 run beside milestones 4 to 7** (§14). Owner, 2026-12-20, the same way.
+    This was open decision 9.
 
 ### Open
 Each has a recommendation, and the strategy above assumes it. The numbers stay as they were, so that
@@ -1247,10 +1256,8 @@ references from other documents still point at the right one.
 5. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
 6. **Is animation after the window acceptable?** Recommended: yes (§6).
 7. Decided: see 8 above.
-8. **Where do instances live?** Recommended: in coredcc's render-geometry capability, as a list of transforms
-   over a prototype's mesh, which forgedcc's renderer and Unreal both read (§7, "What it takes to see a
-   generator's output"). The other way is a mesh and a transform list that only forgedcc knows.
-9. **Do the kernel milestones K1 to K4 run beside milestones 4 to 7, as §14 now says?** Recommended: yes.
+8. Decided: see 15 above.
+9. Decided: see 16 above.
 
 ## Pressure test record
 One test, 2026-12-01, by a fresh agent that had the first draft and the five repositories, and not the

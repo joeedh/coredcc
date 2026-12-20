@@ -137,7 +137,7 @@ then.
   None is scheduled, and none is asked for yet:
   - whatever UberTopo's bridge spike finds missing in `graph/`;
   - a group instance on a pinned version of its definition;
-  - instances in the render-geometry capability, which waits on the strategy's open decision 8;
+  - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own
