@@ -46,6 +46,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   `UnrealHistory`, with what coredcc needs for them; [risks and research](plans/2026-11-29-p6b-integration-spikes-risks.md).
 - [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md): a C++ host for agents (forgedcc),
   with UberTopo, a renderer and kits, and what of it belongs in coredcc. Strategy only; each step gets a plan.
+  Since 2026-12-20 it also places UberTopo's procedural generators and patch surfaces (§7), and what they need
+  of coredcc: instances in render geometry, pinned group versions, the skeletal system.
 - [A1: kits](plans/2026-12-01-a1-kits.md): the first step of the host strategy's Track A. Which kit registered
   what, a kit's manifest, and loading one.
 - [A3: the render-geometry capability](plans/2026-12-03-a3-render-geometry.md): Track A's step 3. An interface a

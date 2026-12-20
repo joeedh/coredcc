@@ -3,6 +3,9 @@
 - Status: draft 3. Draft 2 was revised after one pressure test (see "Pressure test record" at the end), and
   draft 3 applies the owner's decisions of 2026-12-01 (§16). Neither revision has been tested again.
   - Spike S3 has run (2026-12-01) and passed. What it found is in §5, §13 and §14.
+  - UberTopo's two designs of 2026-12-20, procedural generators and patch surfaces, are fitted in (§7, §14,
+    §15, §16). That revision is not pressure-tested either; §7 says which of its statements were checked in
+    code.
 - Date: 2026-12-01.
 - Scope: strategy only. It says what is built where and in what order. Every step below gets its own plan,
   pressure-tested, in the repository that owns it.
@@ -78,6 +81,8 @@ Surveyed 2026-12-01. Each line was read in code unless it says otherwise.
 - **Its root CMake file adds its own litestl** unconditionally. In the P6b spike UberTopo supplied litestl
   and coredcc was added after it.
 - **Procedural authoring is research only.** The core data model design is still marked a draft.
+  - **Since** (2026-12-20, UberTopo `a94828c`): designs exist for the procedural generators and for patch
+    surfaces (§7). No plan is written and nothing is built.
 
 ### litestl
 - **The schema serializer is `io/binfile.h`, and it is a prototype.** It writes the schema at the end of the
@@ -150,6 +155,8 @@ From its documentation and issue tracker, not tested here.
 | Render geometry as a capability (`Triangles`) | coredcc `scene/` | deferred there; to build (§8) |
 | Drivers | coredcc `drive/` | exists, object channels only |
 | Animation | coredcc, a new optional module | to build, later (§6) |
+| Skeletons, poses and their animation curves | coredcc (decision 14) | to design, later (§6) |
+| Deforming geometry by a pose | UberTopo, which takes the pose as plain data (decision 14) | to design, later |
 | Tools, gizmos, overlay DrawList | coredcc `tool/`, `draw/` | exists |
 | Property-sheet layouts | coredcc `layout/` | exists |
 | Menus, keymaps, editor ids | coredcc `layout/` or the host (§11) | don't exist |
@@ -159,7 +166,10 @@ From its documentation and issue tracker, not tested here.
 | Kernel as blocks and commands | UberTopo `dcc/` | on a branch, `double` only |
 | Modeling operators and queries | UberTopo | mostly to build (§7) |
 | Render tessellation of a complex | UberTopo | to build (§7) |
-| Procedural authoring | UberTopo, with its own graph evaluator; graphs edited as coredcc `GraphDef`s (decisions 10, 11) | research only |
+| Procedural authoring | UberTopo, with its own graph evaluator; graphs edited as coredcc `GraphDef`s (decisions 10, 11) | designed (§7, "Procedural generators"); no plan, no code |
+| Patch surfaces, trimming, intersection edges | UberTopo | draft design, not approved (§7, "Patch surfaces") |
+| Reading STEP and IGES | UberTopo, with its own readers; forgedcc's import commands call them | last step of the patch-surface work |
+| Instances: in a scene, drawn and picked | not decided (open decision 8) | nothing exists |
 | Renderer on webgpu.h, PBR, the page's player | forgedcc | to build (§8) |
 | Shading networks: node types, compiler | forgedcc | built without images (C4, 2026-12-14); images and UVs are C4b, to build |
 | Project file: the library, large data, host sections | forgedcc | to build |
@@ -362,6 +372,15 @@ making a schema a table of property definitions, which would have kept the seria
   - The real design work is driving any property by datapath, not only object channels. Materials and lights
     need that, and so do drivers.
   - It is not in the first priority and nothing in the first slice waits for it.
+- **The skeletal system** is coredcc's too, and the code that deforms geometry is UberTopo's (decision 14). The
+  owner said the exact system is designed later.
+  - UberTopo reads "skeletal system" as skeletons, poses, animation curves and their editing. That is its
+    reading, not the owner's words.
+  - UberTopo's deformation code can't link coredcc (decision 12), so a pose reaches it as plain data: joint
+    transforms and weights, say.
+  - A procedural assembly takes its joint motion as an input of a run (§7). The skeletal system is one thing
+    that supplies it, and a simulation is another.
+  - This strategy places it with milestone 6, since it needs animation curves. The owner hasn't said when.
 
 ### Undo
 UberTopo's `datapath-undo` plan asks coredcc for undo modes per member, undo groups, preflight slots,
@@ -399,10 +418,111 @@ tasks from that, not from what a general modeler offers.
    - People edit its graphs as coredcc `GraphDef`s, and no second graph editor is built (decision 11). They are
      of a compiled kind, as shading networks are, and a bridge translates them for UberTopo's evaluator.
    - Running a generator works without coredcc: only authoring links it (decision 12).
-   - It follows UberTopo's own research and is not in the first slice.
+   - It is not in the first slice. Its design is summarized under "Procedural generators" below.
+6. **Patch surfaces:** B-spline and analytic surfaces, trimmed faces, and edges that are the intersection of
+   two surfaces. See "Patch surfaces" below.
 
 UberTopo gets no bindings of its own. Scripts reach it through commands and datapaths, the same surface the
 UI uses.
+
+### Procedural generators (UberTopo's design of 2026-12-20)
+Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design/procedural-core.md`,
+`docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`.
+
+- **Status:** a draft. The owner accepted the set of generators and their order. The lists of nodes are
+  proposals. None of the tasklist's eleven plans is written.
+- **The system is general.** Outdoor environments are its first users, and its nodes, evaluator and placement
+  record are not to assume them.
+- **Decided by the owner** (2026-12-20, as UberTopo recorded it):
+  - Five generators, in this order: a simple building (G1), barriers and power lines (G2), a terrain tile with
+    one road (G3), a vegetation stand (G4), a small fenced site (G5). Then the straight skeleton, then water.
+  - Generators build in `Lattice` coordinates, which keeps Booleans possible on what they make.
+  - A group's randomness comes from a seed input, so equal group instances can share cached results.
+  - A building's interior is empty, with one region per storey.
+  - Fastening and mating are one op.
+  - The skeletal system is coredcc's (decision 14, §6).
+- **UberTopo's order of work** (its tasklist):
+  1. Move the road builders out of `curves/`.
+  2. The bridge spike: from a `GraphDef` to IR text to a result, then the same text run without coredcc. This
+     is the first test of decisions 11 and 12.
+  3. The evaluator's core, then the placement record (instances, assemblies and joints in one structure).
+  4. G1 to G5, one plan each, then the straight skeleton and water.
+
+**What it needs from coredcc**
+- **Nothing before the bridge spike.** forgedcc's boundary report (§3, reviewed here on 2026-12-16) found the
+  bridge possible on `graph/` as it is, by reading. Whether `GraphDef::topology()` works for a compiled kind was
+  not checked, and the spike should check it.
+- **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
+  Today an instance always follows the latest one. G5 is the first generator that calls groups.
+- **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
+  op has a version, and coredcc keeps a node type's version as a number that nothing acts on. This is this
+  session's reading; UberTopo hasn't asked for the hook.
+- **Not coredcc's:** iteration over elements. `graph.foreach` doesn't belong to compiled kinds, so UberTopo has
+  a node of its own (`group.map`).
+
+**What it takes to see a generator's output**
+UberTopo's tasklist lists this as later and not approved, and wants it before G1 can be looked at in forgedcc.
+Three pieces are missing, and each was checked in code on 2026-12-20:
+1. **A block that holds a `Lattice` complex.** UberTopo's adapter registers the `double` complex only
+   (`dcc/complex_api.h`: "Only C = double"). Track B's step 2 already asks for the three coordinate types.
+   - The boundary report's design is that output is derived, stays in the evaluator's store, and shows in the
+     document through one Transient block, or one per tile. No tree or road segment is ever a block.
+2. **Render tessellation (B3).** UberTopo has no plan for it yet.
+3. **Instances.** G2 onward makes placement records: a prototype, a transform, a mirrored flag and attributes.
+   G4 makes them in large numbers.
+   - coredcc's render-geometry capability describes one mesh per block. Only a pick result carries an instance
+     number (`scene/pick.h`).
+   - forgedcc's renderer plan of 2026-12-17 doesn't mention instances.
+   - **Recommended, not decided** (open decision 8): instances reach a renderer through coredcc's capability, as
+     a list of transforms over a prototype's mesh. By §3's rule this belongs below the host, since Unreal draws
+     instances too and would read the same list. A mirrored instance reverses winding, which the list has to
+     say.
+
+**What else follows**
+- **An agent authors a generator as it does a shading network** (milestone 3): it edits a `GraphDef` from a
+  script and runs a command. No new script surface is planned.
+- **Input from the document** (a curve someone drew, a complex) goes into a run as a snapshot with its content
+  hash, not as a block id (the boundary report, §3).
+- **Parameters are inputs of a run,** not part of the IR, so dragging one translates nothing again.
+  `structureVersion` and `contentVersion` already tell the two kinds of edit apart.
+
+### Patch surfaces (UberTopo's draft of 2026-12-20)
+Read at UberTopo `a94828c`: `docs/design/nurbs-surfaces.md` (draft v0.1) and
+`docs/research/surface-intersection.md`.
+
+- **Status:** a design, not reviewed by a fresh agent and not yet approved as a whole. The owner's direction
+  and three acceptances in it are recorded there.
+- **The owner's direction** (2026-12-20, as UberTopo recorded it):
+  - An edge between two trimmed patches stores which branches and cuts of the intersection it is. Its curve is
+    evaluated on demand, to a precision the user chooses. No high-degree polynomial is stored.
+  - Importing NURBS is likely: STEP and IGES, with UberTopo's own readers, at the end.
+  - Intersection is needed for later procedural work.
+- **What the design adds:**
+  - B-spline surfaces (non-rational first), and cylinder, cone, sphere, torus and surface of revolution as
+    kinds of their own.
+  - A third class of face, "parametric", for a face that projects onto no axis. It is the largest change.
+  - The intersection edge, tolerant edges for faces that only nearly meet, and the operators intersect,
+    imprint and trim.
+  - A refusal that is data: a status with a named reason, where it happened and how close it came. Generators
+    and agents can act on it.
+- **Not in it:** curved Booleans. Booleans stay polyhedral (UberTopo's DEC-022), so the example above of a
+  tilted cylinder as a Boolean operand still can't be done.
+- **Its order of work:** analytic pairs; a plane against a heightfield; B-spline surfaces and parametric faces;
+  intersection of patches that cross cleanly, with imprint and trim; declared tangent contacts; singular cases
+  and rational surfaces; the STEP and IGES readers.
+- **Where it meets the procedural work:** water (the tasklist's plan 11) needs shorelines, which is the second
+  step here. Nothing in G1 to G5 needs it. Which generators need intersection first is open there (OI-NS-6).
+
+**What it means outside UberTopo**
+- **coredcc: nothing is asked.** All of it works without coredcc. As this session reads it, the render-geometry
+  capability already carries what a curved face needs: positions, normals, the `face` role and changed runs.
+- **§8's "coarse stand-in" needs another look** when the parametric face is planned. Its triangulation is
+  refined until a certified bound is met, so it is no longer coarse. B3 is still what gives a renderer a mesh.
+- **The agent's vocabulary** (Track B's step 1) grows by trimmed surfaces. A command returns a refusal as a
+  value, and list and struct values (A2) can carry it.
+- **forgedcc** gets import commands for STEP and IGES that call UberTopo's readers, and a setting for the
+  precision. §4 had all import in forgedcc; these two readers are UberTopo's by the owner's direction.
+- **litestl** may get interval arithmetic (UberTopo's OI-NS-3), which is a PR and pin bumps for every host.
 
 ## 8. Rendering and shading networks
 
@@ -954,6 +1074,12 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      evaluation with no write, below the plan's bar of 100 µs. The evaluator's rule and the tags (the
      plan's W2 and W3) are not built; the owner put them off until later (2026-12-13).
 
+From UberTopo's designs of 2026-12-20 (§7). None is scheduled, and each gets a plan when its first user is near:
+- Whatever the bridge spike finds missing in `graph/`.
+- A group instance on a pinned version of its definition.
+- Instances in the render-geometry capability, if open decision 8 goes that way. G2 is its first user.
+- The skeletal system (decision 14), designed with milestone 6.
+
 Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
 inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`, "Schedule of plans 13 to 16"):
 - **Step 3 was built before step 2.** Step 2 rewrites the same files in `props/` as the optional-properties
@@ -981,6 +1107,10 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    - UberTopo builds coredcc `c78209c` since its `d73ffd3`, and litestl `3e9bbb9`, one commit past coredcc's
      pin. That commit is in litestl's `attr/`, which coredcc doesn't use.
 4. The first operators and queries.
+5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
+   generators"). The bridge spike is first among the plans that touch coredcc.
+6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
+   Its second step is wanted before the tasklist's water plan.
 
 **Track C, forgedcc**
 1. The repository, the build and the one image (S3). **Done.**
@@ -991,6 +1121,10 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 4. Shading networks. **Done but for images** (2026-12-14, forgedcc's plan
    `docs/plans/2026-12-13-c4-shading-networks.md`, "Results", N1 to N7). Image textures, UV sets and the image
    block are C4b, not planned yet.
+
+From UberTopo's designs of 2026-12-20 (§7). None is scheduled:
+- Drawing instances, from G2 on.
+- Import commands for STEP and IGES, when UberTopo's readers exist.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
 1. The model hook, drag signals and unit text (§12).
@@ -1012,6 +1146,19 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    frontends and different agent catalogs. Each profile's frontend is designed as §12 says.
 6. **Animation,** and drivers for any property.
 7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
+
+**Kernel milestones** (added 2026-12-20 from UberTopo's designs, §7). They are Track B's, run beside the
+numbered ones and wait on none of 4 to 7. The wording and the split are this session's, and the owner hasn't
+confirmed them:
+- **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
+  with an equal result, and shows in a forgedcc render.
+  - Needs UberTopo's bridge spike, evaluator core, placement record and G1 plan.
+  - To be seen, it needs a block that holds a `Lattice` complex and render tessellation (B3). UberTopo's
+    tasklist also names instances. One building needs one placement, so K1 may do without them; G2 can't.
+- **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
+- **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
+  rendered. That is the first four steps of the patch-surface design, after the owner approves it.
+- **K4. An imported STEP or IGES file,** which is that design's last step.
 
 **Not scheduled** (owner, 2026-12-17; each gets a plan later):
 - an API for custom overlays, in forgedcc (§8, "Custom overlays");
@@ -1043,6 +1190,12 @@ vocabulary. That is the honest size of "agents build models".
 - **The floating-point rule is easy to break by accident:** one `/arch:` flag on the wrong target changes
   UberTopo's results without failing a build (§5). Only forgedcc's check guards it.
 - **Crashes.** An abort in the kernel takes the window's document with it.
+- **A generator's output can't be seen until three unplanned pieces exist** (§7): a block for a `Lattice`
+  complex, render tessellation, and instances. They are in three repositories, and no session owns the last.
+- **The bridge from `GraphDef` to UberTopo's IR is a design on paper** until its spike runs (decision 11).
+- **A general surface intersector reverses UberTopo's own earlier research advice,** and what certifying an
+  edge costs is not measured (its OI-NS-1). The parametric face changes what every reader of a face's
+  triangulation sees.
 
 ## 16. Decisions
 
@@ -1079,6 +1232,9 @@ vocabulary. That is the honest size of "agents build models".
     procedural system has a run part, on litestl and UberTopo only, and an author part that links coredcc.
 13. **UberTopo stays one repository for now.** Owner, 2026-12-16, the same way: to be looked at again after a
     few procedural generators are built.
+14. **The skeletal system lives in coredcc, and the code that deforms geometry in UberTopo** (§6). Owner,
+    2026-12-20, in UberTopo's session, which recorded it as PD-001 with the owner's words: "we'll design the
+    exact system later." Read there; the owner hasn't said it to this session.
 
 ### Open
 Each has a recommendation, and the strategy above assumes it. The numbers stay as they were, so that
@@ -1091,6 +1247,10 @@ references from other documents still point at the right one.
 5. **Menus and keymaps: portable in coredcc, or each host's?** Recommended: each host's for now (§11).
 6. **Is animation after the window acceptable?** Recommended: yes (§6).
 7. Decided: see 8 above.
+8. **Where do instances live?** Recommended: in coredcc's render-geometry capability, as a list of transforms
+   over a prototype's mesh, which forgedcc's renderer and Unreal both read (§7, "What it takes to see a
+   generator's output"). The other way is a mesh and a transform list that only forgedcc knows.
+9. **Do the kernel milestones K1 to K4 run beside milestones 4 to 7, as §14 now says?** Recommended: yes.
 
 ## Pressure test record
 One test, 2026-12-01, by a fresh agent that had the first draft and the five repositories, and not the

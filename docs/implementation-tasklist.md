@@ -133,6 +133,12 @@ then.
   `SCCACHE_SERVER_PIPE`.
 
 ## Tracked, without a plan yet
+- **What UberTopo's procedural generators may need of coredcc** (the host strategy's §7 and §14, 2026-12-20).
+  None is scheduled, and none is asked for yet:
+  - whatever UberTopo's bridge spike finds missing in `graph/`;
+  - a group instance on a pinned version of its definition;
+  - instances in the render-geometry capability, which waits on the strategy's open decision 8;
+  - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own
   field of that name, a read by name gives it to the own field, and an upgrade doesn't see it; master showed it
