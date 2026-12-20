@@ -14,6 +14,7 @@
 // - A test that is skipped or couldn't run fails the gate, and so does a script test that isn't
 //   there: both mean missing dependencies (docs/debugging.md, "spike_ts missing").
 // - After a failure the other presets still run. Exits 0 if everything passed.
+// - Each preset prints its total time and how it split: configure, build, benchmarks, test.
 // - Logs: build/gate/<preset>.log.
 
 import {spawnSync} from 'node:child_process'
@@ -104,23 +105,40 @@ function sh(log, args) {
   return r.status === 0 ? null : `exit code ${r.status ?? r.signal}`
 }
 
-/** Null, or what went wrong. `result.count` becomes the number of tests. */
+/** How long each phase took, as `configure 14 s, build 700 s, test 117 s`; phases not run are left out. */
+export function phases(times) {
+  return Object.entries(times)
+    .map(([phase, ms]) => `${phase} ${Math.round(ms / 1000)} s`)
+    .join(', ')
+}
+
+/**
+ * Null, or what went wrong. `result.count` becomes the number of tests, and `result.times` the
+ * milliseconds each phase took (configure, build, benchmarks, test).
+ */
 function runPreset(step, log, opts, configured, result) {
+  const times = (result.times = {})
+  const timed = (phase, args) => {
+    const start = Date.now()
+    const failed = sh(log, args)
+    times[phase] = Date.now() - start
+    return failed
+  }
   const configure = step.preset.replace(/-(debug|release)$/, '')
   if (!configured.has(configure)) {
-    const failed = sh(log, ['cmake', ...(opts.fresh ? ['--fresh'] : []), '--preset', configure])
+    const failed = timed('configure', ['cmake', ...(opts.fresh ? ['--fresh'] : []), '--preset', configure])
     if (failed) return `configuring failed (${failed})`
     configured.add(configure)
   }
   const build = ['cmake', '--build', '--preset', step.preset, '-j', String(opts.jobs)]
-  let failed = sh(log, build)
+  let failed = timed('build', build)
   if (failed) return `the build failed (${failed})`
-  failed = step.benchmarks ? sh(log, [...build, '--target', 'benchmarks']) : null
+  failed = step.benchmarks ? timed('benchmarks', [...build, '--target', 'benchmarks']) : null
   if (failed) return `building the benchmarks failed (${failed})`
 
   const junit = path.join(path.dirname(log), `${step.preset}.xml`)
   fs.rmSync(junit, {force: true})
-  failed = sh(log, ['ctest', '--preset', step.preset, ...labelFilter(step), '--output-junit', junit])
+  failed = timed('test', ['ctest', '--preset', step.preset, ...labelFilter(step), '--output-junit', junit])
   if (!fs.existsSync(junit)) return `ctest wrote no results (${failed ?? 'exit code 0'})`
   const {count, problems} = judge(fs.readFileSync(junit, 'utf8'), step.tests)
   result.count = count
@@ -181,7 +199,8 @@ function main() {
     const problem = runPreset(step, log, {fresh: values.fresh, jobs}, configured, result)
     const seconds = Math.round((Date.now() - start) / 1000)
     const tests = result.count === undefined ? '' : `, ${result.count} tests`
-    console.log(`${problem ? 'FAILED' : 'passed'}  ${step.preset}${tests}, ${seconds} s`)
+    const split = result.times && Object.keys(result.times).length ? ` (${phases(result.times)})` : ''
+    console.log(`${problem ? 'FAILED' : 'passed'}  ${step.preset}${tests}, ${seconds} s${split}`)
     if (problem) {
       bad++
       console.log(`    ${problem}\n    the end of ${log}:`)
