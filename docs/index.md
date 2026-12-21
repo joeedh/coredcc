@@ -88,7 +88,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
 - [A stack guard for calls into scripts](plans/2026-12-20-script-call-stack-guard.md): under N-API, coredcc
   refuses to call a script when too little stack is left, in place of V8 aborting the process now and then;
   and smaller frames on the command path. The floor it checks against is measured in litestl's N-API host.
-  Draft 2 after a pressure test, not built.
+  Stages 1 (smaller frames) and 2 (litestl's floor) are built; the guard of stage 3 is not.
 - [Optional properties](plans/2026-12-02-optional-props.md): one absence value, `Undefined`, in place of `None`
   and the null pointer; any property can be Optional, and an input without a default that isn't Optional is
   required; an audit of the Pointer defs and of value inputs without a default.

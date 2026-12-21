@@ -80,8 +80,9 @@ And the pressure test found calls into V8 that coredcc's own code never sees (se
     frames. If it gets within 64 KB of the real end with no RangeError, it stops, and that address is the
     floor.
   - **No way to find the real stack on a platform:** no measuring, no floor, and the guards are off.
-  - **Too little stack to measure** (an addon loaded deep in a call stack returns with no native call): the
-    floor is the address at install.
+  - **Too little stack to measure** (an addon loaded deep in a call stack): the first call into the script
+    throws, its outer catch records a floor about 2 KB below the measuring frame. Where nothing was
+    recorded there is no floor. (Changed after a review, section 9; the draft said "the address at install".)
 - **Side effect:** the thread's committed stack grows from about 90 KB to about 988 KB for good.
 - `foreign::stackFloor()` in `binding/foreign.h` returns it, or null where the host has none (WASM, no host).
   A host can also set it, which is how tests drive the guards.
@@ -224,3 +225,47 @@ guard on, 42 with it off.
   expected error.
 - Whether a later NW.js removes the abort by itself. V8's main branch bounds the central stack by the
   thread's real size; which release ships that isn't known.
+
+## 9. What was built
+
+### Stage 1, on master 2026-12-21 (`d9fefbc`, `2f62870`)
+- `PropertyBag` is 824 bytes, from 3,200.
+- Stack per nesting level, in bytes. "C++" is a C++ command that runs itself with `runSub`; "script" is a
+  script command that runs itself through `cdcc.invoke` (test app, N-API).
+
+  | Build | C++ before | C++ after | Script before | Script after |
+  |---|---|---|---|---|
+  | clang Debug | 21,920 | 7,648 | 48,864 | 20,336 |
+  | clang RelWithDebInfo | 20,832 | 6,560 | 42,928 | 16,784 |
+  | MSVC Debug | not measured | 7,856 | not measured | 21,072 |
+  | MSVC RelWithDebInfo | not measured | 5,936 | not measured | 15,344 |
+  | WASM single-threaded, Debug | not measured | 5,648 | | |
+
+- The script path is under 24 KB in RelWithDebInfo, so nothing else was changed.
+- A1 ended at the nesting cap ("nested deeper than 32") in every run made: three each in clang RelWithDebInfo
+  and Debug, one each in the two MSVC builds. V8's error did not appear.
+- Tests: `tests/command/test_command_stack_frames.cc`, and the step "a script command that runs itself takes
+  little stack a level" in `apps/testapp/tests/ta1.test.ts` (native backend only).
+- **The benchmarks did not answer the 5% question.**
+  - `tools/bench.mjs --against` reads only benchmarks that print "best" times, which `scene_commands` and
+    `tool_drag` don't, and it waits for a quiet machine, which this one was not.
+  - Old and new programs, both built by the tool, were run in turns and compared by the best time of each
+    row, twelve runs each. `scene_commands`: median change of its 62 rows +1.7%, sum of bests +1.5%, single
+    rows from -36% to +75%. `tool_drag`: sum of bests -0.2%.
+  - The old `tool_drag` against itself, six runs each, differed by up to 18% on a row. So no slowdown was
+    found, and none under about 20% could have been.
+- `test_layout_validate` failed in the local MSVC Debug gate, a 20-second timing bound that took 50 seconds.
+  It fails the same way with the bag change reverted, and passes on GitHub.
+
+### Stage 2, in litestl master 2026-12-21 (PR 55, then PR 56; `818e036`)
+- PR 55 is section 4 as planned.
+- An independent review after it merged found no defect on Windows or glibc. PR 56 fixed what it did find:
+  - musl reports only the mapped part of the main thread's stack, which would put the floor far too high.
+    The Linux bounds apply only under glibc; other libcs get no floor.
+  - A measuring that failed for a reason other than the stack left a floor at the install frame, which
+    refused ordinary calls a little deeper. There is now no floor unless one was recorded.
+  - A sloppy-mode accessor on `Error.stackTraceLimit` could keep the two native callbacks. The script is
+    strict now.
+- Left alone: `ForeignHost`'s constructor doesn't check the result of creating its `WeakMap`. Older than
+  this work.
+- The measuring takes a median of 0.2 to 0.6 ms.
