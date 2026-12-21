@@ -13,6 +13,7 @@ import * as ta from 'coredcc-gen/testapp/functions'
 import type {IBindingBackend} from '@litestl/typescript-runtime'
 import type {GpuHooks} from '../overlay/renderer.ts'
 import {installPanelMethods} from './panel_methods.ts'
+import {installStackMethods} from './stack_methods.ts'
 import {installToolMethods} from './tool_methods.ts'
 
 export type Register = (name: string, fn: (...args: any[]) => unknown) => void
@@ -234,6 +235,7 @@ export function installMethods(
     return true
   })
   method('watched', () => ta.watched(current().host))
+  installStackMethods(method, ctx)
   const closePanel = installPanelMethods(method, ctx)
   const closeTools = installToolMethods(method, ctx, gpu)
   /* Kills the module, for tests of how a dead backend is reported. */

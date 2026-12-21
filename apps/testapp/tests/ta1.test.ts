@@ -284,12 +284,8 @@ describe('TA1: the backend over CDP', () => {
     await value('defineCommand', 'ta1.recurse', {}, `class { exec(ctx) { cdcc.invoke(ctx, 'ta1.recurse') } undo() {} }`)
     const e = await scriptError('exec', 'ta1.recurse')
     console.log(`A1 ends with ${e.code}: ${e.message}`)
-    if (NATIVE && e.code === 'Internal') {
-      /* V8's own stack limit, if it falls inside a level. All 32 levels should fit natively
-       * (script-call-stack-guard plan, section 3); stage 3 of the plan replaces this with
-       * coredcc's own error. */
-      assert.match(e.message, /Maximum call stack size exceeded/)
-    } else {
+    /* Natively the stack guard's error is also an end: the stack may be low (ta1_stack_guard.test.ts). */
+    if (!(NATIVE && e.code === 'OutOfRange' && /too little stack left/.test(e.message))) {
       assert.equal(e.code, 'OutOfRange', e.message)
       assert.match(e.message, /nested deeper than 32/)
     }

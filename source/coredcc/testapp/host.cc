@@ -37,6 +37,7 @@
 #include "litestl/binding/foreign.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #if defined(_MSC_VER)
@@ -688,6 +689,22 @@ double stackAddress()
 #endif
 }
 
+/** How many bytes of stack lie between this call's frame and litestl's stack floor, which is
+ * where the script engine stops running JS; negative below it; NaN with no floor. */
+double stackGap()
+{
+  const void *floor = litestl::binding::foreign::stackFloor();
+  if (!floor) {
+    return std::nan("");
+  }
+#if defined(_MSC_VER)
+  const uintptr_t here = uintptr_t(_AddressOfReturnAddress());
+#else
+  const uintptr_t here = uintptr_t(__builtin_frame_address(0));
+#endif
+  return double(intptr_t(here) - intptr_t(uintptr_t(floor)));
+}
+
 /** The compiler and optimisation this build has ("clang-debug", "msvc-optimized"): the stack
  * a test measures depends on both. */
 litestl::util::string buildFlavor()
@@ -725,6 +742,7 @@ litestl::binding::BindingManager *manager()
     BIND_FUNCTION(mgr, "testapp::validate", testapp::validate, MARGS("h"));
     BIND_FUNCTION(mgr, "testapp::abortForTest", testapp::abortForTest, MARGS());
     BIND_FUNCTION(mgr, "testapp::stackAddress", testapp::stackAddress, MARGS());
+    BIND_FUNCTION(mgr, "testapp::stackGap", testapp::stackGap, MARGS());
     BIND_FUNCTION(mgr, "testapp::buildFlavor", testapp::buildFlavor, MARGS());
     BIND_FUNCTION(mgr, "testapp::addBox", testapp::addBox, MARGS("h", "half"));
     BIND_FUNCTION(
