@@ -43,7 +43,8 @@ A skipped test is a failure in both.
   pull request, unless only documentation changed. Don't run it all locally.
   - Builds and tests the four native presets (msvc/clang x debug/release), `wasm-st-debug` and
     `wasm-mt-debug`, and builds the benchmarks.
-  - After a push, watch its run (`gh run watch`). If it fails, fix that before other work.
+  - After a push, don't wait on its run: carry on with other work. The session `forgedcc-ci-monitor`
+    watches CI and fixes failing tests.
   - To reproduce a failure: `node tools/gate.mjs ci --only <preset>`. WASM needs the emsdk
     (`node tools/install-emsdk.mjs`), and `wasm-st-debug` also `npm ci` in `tests/wasm` and `pnpm install` in
     `apps/testapp`.
