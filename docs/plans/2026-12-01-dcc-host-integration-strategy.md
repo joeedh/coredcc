@@ -1128,7 +1128,7 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 
 Asked by forgedcc, ahead of step 5. The owner agreed to both on 2026-12-20 in forgedcc's session, as its C4b
 plan records (forgedcc branch `image-textures-4-plan`, `e396175`, `docs/plans/2026-12-20-c4b-image-textures.md`,
-§6). Read there; the owner hasn't said it to this session. forgedcc sent both to ubertopo-1:
+§6). The owner confirmed this record to this session the same day. forgedcc sent both to ubertopo-1:
 - **Commands for UV layouts:** one that unwraps a complex into a named layout as one undo step, and ones that
   list, delete and rename layouts. forgedcc's materials can't read a mesh's own UVs until the first exists.
   - Until the complex carries render geometry, forgedcc reads layouts itself, for straight-edged faces, and a
