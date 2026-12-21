@@ -548,7 +548,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **The margin is thin (Debug, NW.js).** On A5's U1 branch, 8 more bytes in `PropertyDef` (a `bool` in
   `EnumMeta`: `PropertyBag` 3,200 to 3,232 bytes) turned A1's clean RangeError into a renderer crash:
   `testapp_napi` lost its CDP socket. The minidump (`apps/testapp/test-artifacts/ta1-*/crash-reports`) showed
-  a breakpoint exception (0x80000003, V8 giving up) with about 1,029 KB of the main thread's stack in use,
+  a breakpoint exception (0x80000003, V8's failed check, see below) with about 1,029 KB of the main thread's stack in use,
   just past V8's limit of about 984 KB. Keep frames on the command path from growing: check
   `sizeof(PropertyDef)` and `sizeof(PropertyBag)` (a `template <int> struct S; S<sizeof(X)> s;` compile
   error prints them) when adding members to defs, and run `testapp_napi` in Debug.
@@ -560,13 +560,34 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   - It happened again on 2026-12-19, in the same suite at coredcc `994f78e`: the same two cases, and a dump
     with the same code, the same address in `nw.dll` and the same 1,048 KB. Two failures in three days of
     forgedcc's runs.
-  - Why one run crashes and the next doesn't isn't known. A guess, not checked: how much stack a JS frame
-    takes depends on whether V8 has optimized the function yet, and that depends on timing. Against the
-    guess: both dumps stopped with the stack pointer at the same offset from the top of the stack.
+  - **The cause, found 2026-12-20** by an agent's investigation (dumps, disassembly, V8's source, and a
+    probe build in a worktree). The crash is a check in V8, not a real overflow:
+    - Every dump holds V8's message on the crashed thread's stack: `Check failed: IsOnCentralStack().` The
+      address in `nw.dll` is the trap in V8's abort. The message follows a `0xdecade10` marker a little above
+      the stack pointer.
+    - V8 (14.9, in NW.js 0.112) throws only while the stack pointer is within 1,048,576 bytes of the stack's
+      top: its limit of 984 KB plus 40 KB of margin. It checks the limit only on entry to a JS function.
+    - One nesting level of commands takes 42,928 bytes of stack, and the stretch of C++ between two JS
+      checks (`runCommand`, `subRun`, `start`, `makeInstance`, then the JS constructor) is about 42.4 KB,
+      more than the margin. `PropertyBag` (about 3.2 KB) held by value and in `Result<PropertyBag>` makes
+      `subRun` and `start` about 10 KB and 7.7 KB each.
+    - So when the limit falls inside that stretch, the constructor's entry notices the overflow below the
+      1,048,576 line, and the throw aborts. Otherwise JS notices it within the margin and throws cleanly.
+    - Which of the two happens is decided at the thread's start: its outermost frame sits 264 to 2,024
+      bytes below the stack's top, differently in each run, and every frame below shifts with it. Over 30
+      probe runs the first level's depth varied by about 1.9 KB, and the band that crashes is a few hundred
+      bytes wide. That the shift is Windows placing the stack is inferred, not checked.
+    - V8's optimization timing is ruled out: the spacing between levels was the same in every run.
+  - **How often:** 3 crashes in 80 runs of the unchanged `native-clang-release` build (about 4%), one run
+    at a time on a loaded machine. forgedcc's checkout had four such dumps by 2026-12-20.
+  - **It is not only a test's problem.** A script that nests commands deeply under N-API can abort the
+    renderer the same way, where it should get a RangeError.
   - To read a dump without a debugger: the exception stream (type 6) holds the code and address, and the
     thread list (type 3) holds each thread's captured stack, whose size is the stack in use.
   - So a failure of A1 followed by every later case in the file is this, if `ta1-*/crash-reports` holds a
-    dump with that code. No fix yet: the case runs off the stack on purpose.
+    dump with that code and that message. No fix yet (2026-12-20): the candidates are a check of the
+    stack's depth on the N-API command path that returns a Status, smaller frames between JS checks, or a
+    test that stops at a depth that fits.
 
 ### Test app: An addon loads in Node but the NW.js page dies at its `require`
 - **Symptom:** in NW.js, the page stops at `require('...node')` with no error and no log line, and nw.exe exits 0.
