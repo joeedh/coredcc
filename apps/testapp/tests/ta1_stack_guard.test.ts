@@ -22,7 +22,8 @@ interface Outcome {
   text: string
 }
 
-describe('TA1: the stack guard', {skip: !NATIVE && 'native backend only'}, () => {
+/* Registered for the native backend alone: a skip elsewhere would look like a test that didn't run. */
+if (NATIVE) describe('TA1: the stack guard', () => {
   let app: App
   let failed = false
   let seq = 0

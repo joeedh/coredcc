@@ -60,10 +60,14 @@ StackVerdict checkScriptStack(const void *frame,
   }
   const auto at = reinterpret_cast<uintptr_t>(frame);
   const auto low = reinterpret_cast<uintptr_t>(floor);
+  /* The usual case first: no slot name is compared while there is stack to spare. */
+  if (at >= low + kScriptStackReserve) {
+    return StackVerdict::Call;
+  }
   if (isCleanupSlot(iface, m)) {
     return at < low ? StackVerdict::Skip : StackVerdict::Call;
   }
-  return at < low + kScriptStackReserve ? StackVerdict::Refuse : StackVerdict::Call;
+  return StackVerdict::Refuse;
 }
 
 Status stackRefusal(int depth)
