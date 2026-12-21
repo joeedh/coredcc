@@ -87,7 +87,8 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
     gesture, such as key repeat, are one undo step. v3, built on its branch, not merged.
 - [A stack guard for calls into scripts](plans/2026-12-20-script-call-stack-guard.md): under N-API, coredcc
   refuses to call a script when too little stack is left, in place of V8 aborting the process now and then;
-  and smaller frames on the command path. Draft 1, not built.
+  and smaller frames on the command path. The floor it checks against is measured in litestl's N-API host.
+  Draft 2 after a pressure test, not built.
 - [Optional properties](plans/2026-12-02-optional-props.md): one absence value, `Undefined`, in place of `None`
   and the null pointer; any property can be Optional, and an input without a default that isn't Optional is
   required; an audit of the Pointer defs and of value inputs without a default.
