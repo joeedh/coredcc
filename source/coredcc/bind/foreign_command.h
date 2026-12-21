@@ -61,7 +61,13 @@ public:
 
   ForeignDispatcher *dispatcher();
   /** foreign::call with method `m` of `iface` on the slot stack; Internal with the host's
-   * message on failure. */
+   * message on failure.
+   *
+   * With a stack floor (litestl's foreign::stackFloor(); none under WASM), a call from a
+   * frame less than kScriptStackReserve above it is refused with OutOfRange, without calling
+   * (stack_guard.h). A cleanup slot (isCleanupSlot: `discard`, `byteSize`, ...) is called
+   * down to the floor, and below it is skipped with ok and a neutral result, so that a
+   * command that worked doesn't report failure. */
   Status call(litestl::binding::foreign::Handle h,
               const lbt::_StructBase *iface,
               const lbt::Method *m,

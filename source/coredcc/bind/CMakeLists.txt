@@ -23,6 +23,7 @@ coredcc_library(coredcc_bind
     scene_facades.cc
     script_table.cc
     snapshot_command.cc
+    stack_guard.cc
     tool_facades.cc
   DEPS
     coredcc_drive

@@ -2,6 +2,7 @@
 
 #include "coredcc/bind/detail.h"
 #include "coredcc/bind/snapshot_command.h"
+#include "coredcc/bind/stack_guard.h"
 
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/base/iface/registry.h"
@@ -104,6 +105,16 @@ Status ForeignBindings::call(lf::Handle h,
                              void **args,
                              void *ret)
 {
+  /* Not a local: a sanitizer may move one off the stack. */
+  switch (checkScriptStack(LSTL_FRAME_ADDRESS(), lf::stackFloor(), iface, m)) {
+  case StackVerdict::Refuse:
+    return stackRefusal(callDepth());
+  case StackVerdict::Skip:
+    cleanupResult(m, ret);
+    return Status();
+  case StackVerdict::Call:
+    break;
+  }
   string err;
   frames_.append(Frame{iface, m});
   const bool ok = lf::call(h, m, args, ret, &err);
