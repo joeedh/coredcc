@@ -305,7 +305,7 @@ guard on, 42 with it off.
   | clang Debug, cleanup | ok 407, V8 193 | ok 406, V8 194 |
   | clang Debug, transform | ok 410, guard 100, V8 90 | ok 473, V8 127 |
   | MSVC Debug, nesting | guard 574, cap 26 | litestl 408, cap 28, V8 164 |
-  | MSVC Debug, cleanup | ok 407, V8 193 | ok 407, V8 193 |
+  | MSVC Debug, cleanup | ok 408, V8 192 | ok 407, V8 193 |
   | MSVC Debug, transform | ok 406, guard 105, V8 89 | ok 468, V8 132 |
 
   - The V8 endings with the guard on are the page's own padding or the test's call running out of JS stack
