@@ -138,7 +138,7 @@ private:
   void clear(Entry &e);
   Status notFound(std::string_view name) const;
 
-  litestl::util::Vector<Entry> entries_;
+  litestl::util::Vector<Entry, 1> entries_;
   Status refused_;
 };
 
