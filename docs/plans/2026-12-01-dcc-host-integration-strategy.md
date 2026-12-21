@@ -469,6 +469,8 @@ Three pieces are missing, and each was checked in code on 2026-12-20:
    - The boundary report's design is that output is derived, stays in the evaluator's store, and shows in the
      document through one Transient block, or one per tile. No tree or road segment is ever a block.
 2. **Render tessellation (B3).** UberTopo has no plan for it yet.
+   - Its first half is enough for a building with straight edges, and UberTopo has been asked to plan it
+     (§14, Track B, "Asked by forgedcc").
 3. **Instances.** G2 onward makes placement records: a prototype, a transform, a mirrored flag and attributes.
    G4 makes them in large numbers.
    - coredcc's render-geometry capability describes one mesh per block. Only a pick result carries an instance
@@ -1123,6 +1125,22 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    generators"). The bridge spike is first among the plans that touch coredcc.
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
    Its second step is wanted before the tasklist's water plan.
+
+Asked by forgedcc, ahead of step 5. The owner agreed to both on 2026-12-20 in forgedcc's session, as its C4b
+plan records (forgedcc branch `image-textures-4-plan`, `e396175`, `docs/plans/2026-12-20-c4b-image-textures.md`,
+§6). Read there; the owner hasn't said it to this session. forgedcc sent both to ubertopo-1:
+- **Commands for UV layouts:** one that unwraps a complex into a named layout as one undo step, and ones that
+  list, delete and rename layouts. forgedcc's materials can't read a mesh's own UVs until the first exists.
+  - Until the complex carries render geometry, forgedcc reads layouts itself, for straight-edged faces, and a
+    material names its UV set. coredcc's active set refuses a block with no render geometry, and stays so.
+  - A layout is named `uv:<layout name>` on both sides.
+- **Then a plan for the first half of B3:** the complex as a source of coredcc's render geometry over its face
+  triangulation, with layouts as `uv:<name>` and face numbers as `face`. Tessellating curved faces is the second
+  half, and is not asked for.
+  - Four things wait on the first half: a bare `uv` on a complex, face numbers through coredcc (UberTopo's
+    accepted host request), K1, and removing forgedcc's temporary extractor.
+- **Not asked:** a UV for points inside a curved face. It belongs in the patch-surface design.
+- coredcc is asked for nothing.
 
 **Track C, forgedcc**
 1. The repository, the build and the one image (S3). **Done.**
