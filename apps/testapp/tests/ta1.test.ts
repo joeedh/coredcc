@@ -26,6 +26,15 @@ interface Reply {
 /** The backend the page should report: TA4 runs these against 'native' too. */
 const EXPECTED_BACKEND = process.env.COREDCC_TESTAPP_BACKEND ?? 'wasm-st'
 const NATIVE = EXPECTED_BACKEND === 'native'
+/** Bytes of stack one nesting level of a script command may take, by the addon's build: the value
+ * measured on 2026-12-21 plus a quarter (clang Debug 20,336; clang RelWithDebInfo 16,784; MSVC Debug
+ * 21,072; MSVC RelWithDebInfo 15,344). */
+const STACK_PER_LEVEL_BOUND: Record<string, number> = {
+  'clang-debug': 25420,
+  'clang-optimized': 20980,
+  'msvc-debug': 26340,
+  'msvc-optimized': 19180,
+}
 /** The file the page loaded: the addon (native), or the web module. */
 const MODULE = (NATIVE ? process.env.COREDCC_TESTAPP_ADDON : undefined) ?? process.env.COREDCC_TESTAPP_MODULE ?? DEBUG_MODULE
 
@@ -274,9 +283,11 @@ describe('TA1: the backend over CDP', () => {
   step('A1: a command that runs itself fails at the nesting cap, and the document is fine', async () => {
     await value('defineCommand', 'ta1.recurse', {}, `class { exec(ctx) { cdcc.invoke(ctx, 'ta1.recurse') } undo() {} }`)
     const e = await scriptError('exec', 'ta1.recurse')
+    console.log(`A1 ends with ${e.code}: ${e.message}`)
     if (NATIVE && e.code === 'Internal') {
-      /* Natively, each level's C++ frames share V8's stack: about 22 levels fit in a Debug
-       * build, 25 in RelWithDebInfo (P6a "Outcome", step 4). The failure is still clean. */
+      /* V8's own stack limit, if it falls inside a level. All 32 levels should fit natively
+       * (script-call-stack-guard plan, section 3); stage 3 of the plan replaces this with
+       * coredcc's own error. */
       assert.match(e.message, /Maximum call stack size exceeded/)
     } else {
       assert.equal(e.code, 'OutOfRange', e.message)
@@ -286,6 +297,31 @@ describe('TA1: the backend over CDP', () => {
     assert.deepEqual(await value('exec', 'testapp.addCount(amount=2)'), {result: 2})
     assert.equal((await value('check')).liveInstances, 1)
   })
+
+  /* Natively only: under WASM the C++ frames are in linear memory, not on V8's stack. */
+  if (NATIVE) {
+    step('a script command that runs itself takes little stack a level', async () => {
+      await value(
+        'defineCommand',
+        'ta1.stack',
+        {},
+        `class { exec(ctx) { if (stackProbe() < 5) cdcc.invoke(ctx, 'ta1.stack') } undo() {} }`
+      )
+      await value('exec', 'ta1.stack')
+      const {flavor, at}: {flavor: string; at: number[]} = await value('stackLog')
+      const bound = STACK_PER_LEVEL_BOUND[flavor]
+      assert.ok(bound, `no bound for build ${flavor}`)
+      assert.equal(at.length, 5)
+      const spacing = Math.max(...at.slice(1).map((a, i) => at[i] - a))
+      console.log(`stack per level of a script command, ${flavor}: ${spacing} bytes`)
+      assert.ok(
+        spacing < bound,
+        `one nesting level of a script command takes ${spacing} bytes of stack in ${flavor}, the bound is ` +
+          `${bound}. See docs/plans/2026-12-20-script-call-stack-guard.md section 3: ` +
+          `look at sizeof(PropertyBag) and the frames from script::invoke to the command's exec.`
+      )
+    })
+  }
 
   step('reset() gives a fresh document', async () => {
     await value('exec', 'testapp.addCount(amount=3)')

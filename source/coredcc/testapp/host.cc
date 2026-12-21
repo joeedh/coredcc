@@ -37,7 +37,11 @@
 #include "litestl/binding/foreign.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #include <functional>
 #include <memory>
 #include <string>
@@ -672,6 +676,34 @@ void abortForTest()
   CDCC_CHECK(false, "testapp::abortForTest");
 }
 
+/** The frame address of this call, as a number: a test-only way for a script to read how deep
+ * the stack is (docs/plans/2026-12-20-script-call-stack-guard.md, section 3.3). The stack grows
+ * down, so a deeper call gives a smaller number. Under WASM it is an address in linear memory. */
+double stackAddress()
+{
+#if defined(_MSC_VER)
+  return double(uintptr_t(_AddressOfReturnAddress()));
+#else
+  return double(uintptr_t(__builtin_frame_address(0)));
+#endif
+}
+
+/** The compiler and optimisation this build has ("clang-debug", "msvc-optimized"): the stack
+ * a test measures depends on both. */
+litestl::util::string buildFlavor()
+{
+#if defined(__clang__)
+  const char *compiler = "clang";
+#else
+  const char *compiler = "msvc";
+#endif
+#ifdef NDEBUG
+  return litestl::util::string(compiler) + "-optimized";
+#else
+  return litestl::util::string(compiler) + "-debug";
+#endif
+}
+
 litestl::binding::BindingManager *manager()
 {
   static litestl::binding::BindingManager *mgr = nullptr;
@@ -692,6 +724,8 @@ litestl::binding::BindingManager *manager()
     BIND_FUNCTION(mgr, "testapp::liveBytes", testapp::liveBytes, MARGS());
     BIND_FUNCTION(mgr, "testapp::validate", testapp::validate, MARGS("h"));
     BIND_FUNCTION(mgr, "testapp::abortForTest", testapp::abortForTest, MARGS());
+    BIND_FUNCTION(mgr, "testapp::stackAddress", testapp::stackAddress, MARGS());
+    BIND_FUNCTION(mgr, "testapp::buildFlavor", testapp::buildFlavor, MARGS());
     BIND_FUNCTION(mgr, "testapp::addBox", testapp::addBox, MARGS("h", "half"));
     BIND_FUNCTION(
         mgr, "testapp::addFieldsBlock", testapp::addFieldsBlock, MARGS("h", "label", "size"));

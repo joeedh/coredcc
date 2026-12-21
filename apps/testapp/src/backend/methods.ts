@@ -62,6 +62,9 @@ class Weigh implements ScriptCommand {
   }
 }
 
+/** What a test command's `stackProbe()` recorded (see `defineCommand`). */
+const stackLog: number[] = []
+
 /** A document: the host and the Session over its context. */
 interface Doc {
   host: Host
@@ -213,7 +216,9 @@ export function installMethods(
   /* Registers a TS command from source text: `classSource` evaluates to a class, with
    * `cdcc` (coredcc's TS layer) in scope. `{$float: n}` in inputs or outputs is a Float. */
   method('defineCommand', (id: string, spec: Omit<cdcc.CommandSpec, 'id'>, classSource: string) => {
-    const Cls = new Function('cdcc', `return (${classSource})`)(cdcc) as new () => ScriptCommand
+    /* `stackProbe()` records the native stack address, and returns how many it holds. */
+    const stackProbe = () => stackLog.push(ta.stackAddress())
+    const Cls = new Function('cdcc', 'stackProbe', `return (${classSource})`)(cdcc, stackProbe) as new () => ScriptCommand
     cdcc.defineCommand(
       ctx(),
       {...spec, id, inputs: specValues(spec.inputs), outputs: specValues(spec.outputs)},
@@ -221,6 +226,8 @@ export function installMethods(
     )
     return true
   })
+  /* The addresses `stackProbe()` recorded since the last call, in order, and the build. */
+  method('stackLog', () => ({flavor: ta.buildFlavor(), at: stackLog.splice(0)}))
   /* Changes `strength` in C++, behind the page's back. */
   method('nudge', () => {
     ta.nudge(current().host)
