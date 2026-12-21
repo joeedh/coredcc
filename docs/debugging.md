@@ -541,8 +541,9 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Cause:** under N-API each level's C++ frames (executor, binding dispatch, foreign call) are on the thread's
   stack, which V8 counts against its own limit; under WASM they are in linear memory. About 22 levels fit in a
   Debug build and 25 in RelWithDebInfo, with Node's default `--stack-size`.
-- **Fix:** none yet; A1 accepts the stack error on native (P6a plan, "Outcome", step 4). `node --stack-size=4000`
-  lets all 32 levels run, which confirms the cause.
+- **Fix (2026-12-21):** a level now takes about 17 KB, so all 32 fit and A1 meets the cap's error; and a call
+  into a script with too little stack left is refused with coredcc's own error (the last bullets of this
+  entry; `docs/script-hosts.md`, "The stack guard"). Before that A1 accepted V8's error on native.
 - **How to spot it next time:** a JS RangeError text inside a coredcc Status means the stack, not coredcc, ran
   out. Count the levels with a command that stops at a given depth.
 - **The margin is thin (Debug, NW.js).** On A5's U1 branch, 8 more bytes in `PropertyDef` (a `bool` in
@@ -585,9 +586,21 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   - To read a dump without a debugger: the exception stream (type 6) holds the code and address, and the
     thread list (type 3) holds each thread's captured stack, whose size is the stack in use.
   - So a failure of A1 followed by every later case in the file is this, if `ta1-*/crash-reports` holds a
-    dump with that code and that message. No fix yet (2026-12-20): the candidates are a check of the
-    stack's depth on the N-API command path that returns a Status, smaller frames between JS checks, or a
-    test that stops at a depth that fits.
+    dump with that code and that message.
+- **Fixed 2026-12-21** (`docs/plans/2026-12-20-script-call-stack-guard.md`), in three parts:
+  - **Smaller frames.** `PropertyBag` keeps one entry inline, not four (824 bytes, from 3,200). A level of
+    script commands fell from 42,928 to 16,784 bytes in clang RelWithDebInfo. Two tests bound it, and their
+    failure message says what to look at.
+  - **litestl refuses below V8's floor.** Its N-API host measures the lowest address at which V8 runs JS,
+    and `foreign::call` fails below it without entering V8. This is what ends the abort.
+  - **coredcc refuses 64 KB above the floor**, with `OutOfRange` "too little stack left to call into a
+    script", so that a script sees that error and not V8's.
+  - Sweeps of 600 runs each, placing a nesting command at depths around the limit, lost no process in clang
+    RelWithDebInfo, clang Debug or MSVC Debug.
+- **How to spot a regression:** `test_command_stack_frames` or A1's "takes little stack a level" step fails
+  when a frame grows. `Internal` with "too little stack left" means a call reached litestl without passing
+  coredcc's guard. A dump with `Check failed: IsOnCentralStack().` means something enters V8 from deep C++
+  by a path that neither guard covers.
 
 ### Test app: An addon loads in Node but the NW.js page dies at its `require`
 - **Symptom:** in NW.js, the page stops at `require('...node')` with no error and no log line, and nw.exe exits 0.

@@ -217,15 +217,11 @@ then.
 - **litestl's record serializer was never built with a WASI sysroot or a sanitizer** (A5's L1 and L3).
   Both PRs say so; coredcc's WASM presets build and test it through coredcc only. One size check (a block
   against a 32-bit `size_t`) has no test, since a 64-bit build can't reach it.
-- **The nested-command test has almost no stack to spare in a Debug build** (found 2026-12-11 building A5's
-  U1). `testapp_napi`'s "a command that runs itself fails at the nesting cap" relies on V8 reporting
-  "Maximum call stack size exceeded" before the C++ frames between script levels overflow the stack. Eight
-  bytes more in `PropertyDef` (680 bytes; a `PropertyBag` is 3,200) made the renderer crash instead. So any
-  growth of `PropertyDef`, `PropertyBag` or a frame on the invoke path can break that test, and nothing warns
-  before it does. `docs/debugging.md`, "Nested script commands", has the measurements. Not fixed: the
-  frames on that path want to hold less on the stack, or the cap wants to be reached before V8's limit. No test checks
-  those frames' sizes: A5's U3 measured them by hand (`docs/debugging.md`, "Measuring a function's stack
-  frame"), and its first version had grown five of them.
+- **The nested-command test had almost no stack to spare** (found 2026-12-11 building A5's U1). Closed
+  2026-12-21 by the [stack guard plan](plans/2026-12-20-script-call-stack-guard.md): a level takes 17 KB
+  where it took 43, two tests bound it, and a call into a script with too little stack left is refused.
+  Still open from it: whether the smaller `PropertyBag` costs speed was not measurable on a busy machine
+  (the plan's section 9).
 - **A record that changes whether something exists and also writes to it loses its history** (found
   2026-12-11 by the A5 plan's third pressure test, by reading; no test shows it yet). A record checks every
   step before any acts, and `core.property.set`'s check answers `HistoryLost` for a path that doesn't

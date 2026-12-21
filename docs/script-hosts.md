@@ -41,9 +41,28 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
   CDP socket closes, and nw.exe still exits 0. Its stderr reaches no one, so a host that wants the message must
   send stderr to a file (the test app's `testapp::redirectStderr`, which with the shared CRT redirects the
   whole process's stderr).
-- **Nesting:** each level of a script command that runs another uses about 40 KB of V8's stack, so 22 levels fit
-  in a Debug build and 25 in RelWithDebInfo, short of the executor's 32. Beyond that the call fails cleanly with
-  "Maximum call stack size exceeded". Node's `--stack-size` raises the limit.
+- **Nesting:** each level of a script command that runs another uses about 17 KB of the thread's stack in
+  RelWithDebInfo and 21 KB in Debug, which V8 counts against its own limit of about 984 KB. The executor's 32
+  levels fit, so a command that nests too deep gets the cap's error. Two tests keep a level that small
+  (`tests/command/test_command_stack_frames.cc`, and a step of the test app's `ta1.test.ts`).
+- **The stack guard:** a call into a script is refused when too little stack is left for it.
+  - **The floor** is the lowest stack address at which V8 still runs JS on the thread. litestl's N-API host
+    measures it when it is installed, by recursing in JS until V8 refuses (0.2 to 0.6 ms). It follows Node's
+    `--stack-size`, and each thread has its own. There is none under WASM, and none on Linux without glibc.
+  - **coredcc refuses a call from less than 64 KB above the floor** (`kScriptStackReserve`,
+    `bind/stack_guard.h`), without calling: `OutOfRange`, "too little stack left to call into a script (N
+    calls deep)". The reserve is there so that this error, and not V8's "Maximum call stack size exceeded",
+    is the one a script sees; a script can still get V8's when its own JS runs out first.
+  - **Cleanup slots get no reserve:** a command's `discard` and `byteSize`, a tool's `deactivate`, a modal's
+    `end`, a stroke brush's `byteSize` and an object model's `release`. What they follow has already taken
+    effect, so a refusal would make a command that worked report failure. They are called down to the
+    floor. Below it they are skipped and count as done (`byteSize` gives 0), so a script's `discard` is not
+    told at that depth.
+  - **litestl refuses below the floor by itself**, with `Internal` and the same words. That is what keeps
+    V8 from aborting the process there (`docs/debugging.md`, "Nested script commands"). Seeing it means a
+    call reached litestl without passing coredcc's guard.
+  - **Measuring commits the stack:** the thread's committed stack grows from about 90 KB to about 1 MB, for
+    good.
 
 ## A document of coredcc's own
 A host with only scripts has no C++ of its own to make a Runtime, a Library and a history. `openDocument()`

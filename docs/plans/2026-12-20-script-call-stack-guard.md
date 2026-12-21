@@ -269,3 +269,54 @@ guard on, 42 with it off.
 - Left alone: `ForeignHost`'s constructor doesn't check the result of creating its `WeakMap`. Older than
   this work.
 - The measuring takes a median of 0.2 to 0.6 ms.
+
+### Stage 3, on master 2026-12-21 (`153dd88` to `5bbe04d`)
+- The pin is litestl `818e036`. No litestl change was needed.
+- **The guard** is `checkScriptStack` in `bind/stack_guard.h`, called from `ForeignBindings::call`. It reads
+  litestl's floor each time; coredcc keeps nothing of its own.
+- **Cleanup slots** (no reserve): a command's `discard` and `byteSize`, a tool's `deactivate`, a modal's
+  `end`, a stroke brush's `byteSize`, an object model's `release`. Every other slot of every foreign
+  interface was read and is ordinary: its caller acts on the failure, or refuses before anything changes.
+- **Below the floor a cleanup slot is skipped** and returns ok (`byteSize` gives 0). litestl would refuse it
+  there, and the refusal would put an error on a command that worked. The cost: a script's `discard` is not
+  told at that depth.
+- **What section 5.4 expected and what happened:**
+  - "With the guard off this scenario crashed": no longer. litestl's floor alone prevents the abort, so with
+    coredcc's guard off the sweeps lose no process either. What differs is the error a script sees:
+    `Internal` from litestl in place of coredcc's `OutOfRange`. The tests assert on that.
+  - The A1 nesting sweep and the deep-JS sweep are one sweep: a command that nests, run from a chosen
+    distance above the floor.
+  - Padding by a fixed number of JS frames flaked, since V8 compiles the recursion differently from run to
+    run. The sweeps pad until the native stack has a chosen number of bytes left.
+- **Tests:** `tests/bind/test_bind_stack_guard.cc` (a fake host and litestl's floor setter; also passes under
+  WASM), and `apps/testapp/tests/ta1_stack_guard.test.ts` (native only, three sweeps of 100 runs, 9 to 22
+  seconds by build). A1 no longer accepts V8's error.
+- **Mutation checks:** with the floor withheld from the check, the unit test, the nesting sweep and the
+  transform sweep fail. With no slot counted as cleanup, the unit test and the cleanup sweep fail.
+- **Sweeps for the record,** 600 runs each, guard on and off. No process was lost in any row. "litestl" is
+  its `Internal` refusal reaching the caller.
+
+  | Build, sweep | Guard on | Guard off |
+  |---|---|---|
+  | clang RelWithDebInfo, nesting | guard 576, cap 23, V8 1 | litestl 395, cap 36, V8 169 |
+  | clang RelWithDebInfo, cleanup | ok 400, V8 200 | ok 401, V8 199 |
+  | clang RelWithDebInfo, transform | ok 416, guard 90, V8 94 | ok 480, V8 120 |
+  | clang Debug, nesting | guard 580, cap 20 | litestl 422, cap 21, V8 157 |
+  | clang Debug, cleanup | ok 407, V8 193 | ok 406, V8 194 |
+  | clang Debug, transform | ok 410, guard 100, V8 90 | ok 473, V8 127 |
+  | MSVC Debug, nesting | guard 574, cap 26 | litestl 408, cap 28, V8 164 |
+  | MSVC Debug, cleanup | ok 407, V8 193 | ok 407, V8 193 |
+  | MSVC Debug, transform | ok 406, guard 105, V8 89 | ok 468, V8 132 |
+
+  - The V8 endings with the guard on are the page's own padding or the test's call running out of JS stack
+    before a script slot is reached.
+  - A1 by itself, with no padding, ended at the cap or the guard in 600 of 600 runs in each build.
+
+### Stage 4, 2026-12-21
+- `docs/script-hosts.md` ("Nesting", "The stack guard"), the entry in `docs/debugging.md`, and the task
+  list's entry, which is closed.
+
+### Left open
+- Whether the smaller `PropertyBag` costs speed (stage 1 above): to be measured on a quiet machine.
+- The test app's `pnpm run typecheck` failed in the builder's worktree for want of generated modules; it was
+  not compared with master.
