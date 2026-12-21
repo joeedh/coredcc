@@ -19,6 +19,12 @@ test_init;
 using sc::ForeignBindings;
 namespace lf = litestl::binding::foreign;
 
+#if defined(_MSC_VER)
+#define NOINLINE __declspec(noinline)
+#else
+#define NOINLINE __attribute__((noinline))
+#endif
+
 constexpr uintptr_t KB = 1024;
 constexpr intptr_t kNoFloor = INTPTR_MIN;
 
@@ -150,7 +156,7 @@ static void test_verdicts()
 }
 
 /* Not inlined: the floor is set from this function's frame, and what it runs is below. */
-[[gnu::noinline]] static Status invokeLow(Setup &s, intptr_t room)
+NOINLINE static Status invokeLow(Setup &s, intptr_t room)
 {
   lf::setStackFloor(below(LSTL_FRAME_ADDRESS(), room));
   return sc::invoke(s.ctx, "js.add()").status;
@@ -172,7 +178,7 @@ static void test_command_refused_when_low()
   test_assert(sc::invoke(s.ctx, "js.add()").status.ok() && k.makes == 1);
 }
 
-[[gnu::noinline]] static bool runAddLow(Setup &s, intptr_t room)
+NOINLINE static bool runAddLow(Setup &s, intptr_t room)
 {
   lf::setStackFloor(below(LSTL_FRAME_ADDRESS(), room));
   return s.runAdd(1).ok();
