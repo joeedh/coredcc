@@ -36,6 +36,8 @@ Ninja Multi-Config with `-debug` and `-release` (RelWithDebInfo) build/test pres
 
 ### Gates
 A skipped test is a failure in both.
+- **Time limit:** at most 10 minutes of local test runs in any hour, and the time to build them counts. Prefer
+  single tests (`ctest -R`) while working, and leave room for the pre-commit gate.
 - **Pre-commit:** `node tools/gate.mjs pre-commit`, before committing anything but documentation. Run it
   by hand; it is not a git hook. Builds and tests clang RelWithDebInfo (`native-clang-release`), with 5
   compile jobs or `--jobs N`. Logs are in `build/gate/`.
