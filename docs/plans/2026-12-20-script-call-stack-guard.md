@@ -318,5 +318,5 @@ guard on, 42 with it off.
 
 ### Left open
 - Whether the smaller `PropertyBag` costs speed (stage 1 above): to be measured on a quiet machine.
-- The test app's `pnpm run typecheck` failed in the builder's worktree for want of generated modules; it was
-  not compared with master.
+- The test app's `pnpm run typecheck` could not check the new page code locally: it fails for want of the
+  generated `coredcc-gen` modules, in the builder's worktree and in the master checkout alike.
