@@ -744,9 +744,9 @@ item of its own, with no plan and no place in the order of work yet.
 - **When:** not before forgedcc's renderer plan is approved, since that plan decides the names of the outputs
   and several of its proposals (readable data, named views, comparing two renders) are requests of this kind.
 
-### Geometry from script objects (unscheduled)
+### Geometry from script objects
 Set aside by forgedcc on 2026-12-21 (its `docs/plans/2026-12-21-render-geometry-source.md`, "Not in it"), and
-handed to this session and forgedcc-1 on 2026-12-22 (§14, "Open forgedcc items"). No plan is written.
+handed out on 2026-12-22 (§14, "Open forgedcc items"). coredcc's half is being planned; no plan is written yet.
 - **What it is:** forgedcc draws any data block that gives render geometry, and skips objects that carry
   their own, which are a script's object types (`defineObjectType`).
 - **What exists:** a script object type already gives render geometry through coredcc (A3,
@@ -756,8 +756,15 @@ handed to this session and forgedcc-1 on 2026-12-22 (§14, "Open forgedcc items"
 - **What coredcc lacks:** a script can define an object type but not a data block type, and a script data
   block type couldn't implement an interface (A3's plan, "Not done"). So script geometry can't be shared
   between objects as a native block's is.
-- **The split:** coredcc's half is this session's, and the drawing half is forgedcc-1's. The plan decides
-  whether coredcc's half is needed at all, or whether reading the geometry before the render is enough.
+- **The split:** coredcc's half is coredcc-1's (the owner, 2026-12-22, later the same day; it was this
+  session's at first), and the drawing half is forgedcc-1's.
+- **What forgedcc asks of coredcc's plan** (forgedcc-1, 2026-12-22, at coredcc `868c6cf`):
+  - Data block types defined by a script, which can give render geometry.
+  - Whether a host can tell that a script's `fill` or `version` is running, so that it can refuse a render
+    or a command started from inside one. Only the script layer knows today (`inSlot`, `bind/ts/core.ts`).
+  - What a throw in `fill` gives the host: a status for that object, so the rest of the frame draws, and
+    whether the object is asked again on the next frame or only after its version changes.
+- forgedcc's drawing half can start on object types without any of this, when the owner says so.
 
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
@@ -1202,7 +1209,7 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 | # | Item | Session | When |
 |---|---|---|---|
 | 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
-| 2 | Geometry from script objects (§8) | forge-planner (coredcc's half), forgedcc-1 (drawing) | Unscheduled; needs a plan |
+| 2 | Geometry from script objects (§8) | coredcc-1 (coredcc's half), forgedcc-1 (drawing) | coredcc's half is being planned; the drawing half waits for the owner |
 | 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
 | 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
 | 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
@@ -1252,8 +1259,9 @@ them on 2026-12-20 (decision 16):
 - an API for custom overlays, in forgedcc (§8, "Custom overlays");
 - a render request any host answers, in coredcc (§8, "A render request any host answers").
 
-**Not scheduled** (2026-12-22, from forgedcc's open items):
-- geometry from script objects, in coredcc and forgedcc (§8, "Geometry from script objects").
+**From forgedcc's open items** (2026-12-22):
+- geometry from script objects (§8, "Geometry from script objects"). coredcc's half went to coredcc-1 for a
+  plan the same day; forgedcc's drawing half is not scheduled.
 
 Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
