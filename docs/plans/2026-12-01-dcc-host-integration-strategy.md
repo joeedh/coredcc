@@ -747,7 +747,7 @@ item of its own, with no plan and no place in the order of work yet.
 ### Geometry from script objects
 Set aside by forgedcc on 2026-12-21 (its `docs/plans/2026-12-21-render-geometry-source.md`, "Not in it"), and
 handed out on 2026-12-22 (§14, "Open forgedcc items"). coredcc's half has a plan,
-`2026-12-22-script-data-types.md` (draft 2, pressure-tested once), which waits for the owner; nothing is built.
+`2026-12-22-script-data-types.md` (draft 3; draft 2 was pressure-tested once), which waits for the owner; nothing is built.
 - **What it is:** forgedcc draws any data block that gives render geometry, and skips objects that carry
   their own, which are a script's object types (`defineObjectType`).
 - **What exists:** a script object type already gives render geometry through coredcc (A3,
@@ -769,8 +769,12 @@ handed out on 2026-12-22 (§14, "Open forgedcc items"). coredcc's half has a pla
 - **What the plan answers:** a `DataModel` interface and `defineDataType`, with native objects sharing a
   script's data block; `script::hostGate`, a native check that a script slot is running; a Status for each
   block when `fill` throws. Its §9 lists three changes forgedcc's extractor needs.
-- **Its open question on saving:** coredcc can't save a document while it holds a script data block. forgedcc
-  has no save command of its own, but its scripts and tests save through coredcc today (`tests/node/smoke.test.ts`).
+- **Saving, in draft 3:** script data types are Transient. A save leaves their blocks out and saves the rest;
+  after a load the host makes each block again under its old id, and until then its objects have no
+  geometry. Draft 2 would have failed every save of such a document, and forgedcc saves through coredcc
+  today (`tests/node/smoke.test.ts`).
+- **Its open question for the owner:** whether that is enough, or coredcc should save the data itself through
+  `save` and `load` slots, as a plan of their own.
 
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
