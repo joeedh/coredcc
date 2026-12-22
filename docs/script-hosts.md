@@ -294,6 +294,25 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   `evaluateScene` 0.26 ms against 0.14 ms for C++ boxes; all moved 149 ms against 7.7 ms, which is
   `writeChannels` and `read` per object; a pick 0.05 ms against 0.06 ms.
 
+## A host's own facades
+A host such as forgedcc gives scripts facades of its own: a render, or its commands. coredcc's facades refuse
+calls from slots where they would break an evaluation or a read in progress. A host's facades need the same, so
+they call `script::hostGate(ctx, what, kind)` first (`bind/foreign_command.h`).
+- **It looks at every script call in progress, not only the innermost.** For example, `fill` calls an ungated
+  facade, which runs a tool's slot, which calls the render. The gate still sees `fill` under the tool's slot.
+- **`HostGate::Read`** (a render, a query) is Busy while any slot of `ObjectModel`, `TransformModel` or
+  `GraphKernel` is running. These run in the middle of an evaluation or a read. It passes in every other slot.
+- **`HostGate::Write`** (a host's command) is Busy in the same slots. It is also Busy under a `StrokeBrush` slot,
+  or under a `Command` slot other than `exec`, however deep.
+  - Otherwise it passes outside every slot, in a tool's event slots, and in a command's `exec`. In `exec` it runs
+    as a sub-command.
+- **The message** is `<what>: not from inside a script's <Interface>.<slot>`, naming the outermost frame that
+  refused.
+- **It is per Runtime.** A render that starts during another render through another document isn't seen. A host
+  that has several documents counts its renders itself.
+- A render that reads script geometry also needs the rules for failures in
+  [render-geometry.md](render-geometry.md), "From a script".
+
 ## Script commands without `redo`
 A script command without a `redo` method is redone by running its `exec` again, which makes its sub-commands
 anew. The old ones are discarded after that `exec`, so what they pin lasts through it. So its `exec` may run only

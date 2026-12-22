@@ -134,6 +134,27 @@ defineObjectType(ctx, {
 - **A script's failure is the update's failure:** a throw in any of the three, a write that coredcc refuses
   (even when the script catches the error), a version that isn't a whole number from 1 to 2^53. The update
   returns the script's message, and no sticky error is left.
+- **When a script fails, and when it is asked again:**
+
+  | What fails | What `update` returns | When the script is asked again |
+  |---|---|---|
+  | `fill` throws | The script's message. A `ScriptError`'s code is kept; any other throw is Internal | When `version` gives another value or fails, after `retarget`, or when the buffers are given another block |
+  | A write that coredcc refuses, even if the script catches it | That write's error | The same |
+  | `changes` throws | Internal, with the script's message | The same |
+  | Too little stack left to call the script | OutOfRange | The same |
+  | `version` throws, or gives a value that isn't a whole number from 1 to 2^53 | The error | On the next update: `version` is asked every time |
+
+  - Each block has its own buffers, so its own Status: one block's failure doesn't stop the others. After a
+    failure the buffers are empty, and `changed()` says so once.
+  - While the version stays the same after a failed fill, `update` returns the same stored error. A host warns
+    once for each block and version, not once a frame.
+  - A `localBounds` throw is the scene evaluator's: the object gets an empty box and is asked again next time,
+    and `evaluateScene` returns the error. A host that draws on after it names those objects.
+- **A host that asks the version itself** uses `geometryVersion(rt, geometry)` (`scene/render_geometry.h`), not
+  `geometry.version()`: a script's throw leaves a sticky error, which it takes and returns. It is
+  FailedPrecondition while a sticky error is already pending, and leaves that one alone, as `update` does.
+- **A host's own render, or command, started from inside a slot** is refused by `script::hostGate`
+  ([script-hosts.md](script-hosts.md), "A host's own facades").
 - **A host without the TS layer** registers the `ObjectModel` slots `geometryVersion`, `geometryFill` and
   `geometryChanges` (`bind/foreign_object.h`), and writes with the facades of `bind/geometry_facades.h`.
 - **Only object types.** A script can't yet implement a data block type, so two script objects can't share one

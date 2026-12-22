@@ -445,6 +445,32 @@ test('inside fill, coredcc is Busy: the script keeps its geometry itself', () =>
   assert.ok(seen.every((e) => e instanceof ScriptError && e.code === StatusCode.Busy), String(seen))
 })
 
+test('a host\'s render is refused from inside a script\'s slot (script::hostGate)', () => {
+  const o = make('host.mesh', 1)
+  const other = make('host.mesh', 2)
+  const gated = (object: Ref) => JSON.parse(app.geometryUpdateGated(host, object.text)) as {code: number; message: string}
+  /* Outside every slot it is a render like any other. */
+  assert.equal(gated(other).code, StatusCode.Ok)
+
+  const seen: {code: number; message: string}[] = []
+  inFill = (key, sink) => {
+    seen.push(gated(other))
+    fillFrom(meshes.get(key)!, sink)
+  }
+  meshes.get(1)!.version = 2
+  assert.equal(update(o).valid, true)
+  inFill = undefined
+  inVersion = (key) => (seen.push(gated(other)), meshes.get(key)!.version)
+  meshes.get(1)!.version = 3
+  assert.equal(update(o).valid, true)
+  inVersion = undefined
+
+  assert.equal(seen.length, 2)
+  assert.deepEqual(seen.map((r) => StatusCode[r.code]), ['Busy', 'Busy'])
+  assert.match(seen[0].message, /testapp::geometryUpdateGated: not from inside a script's coredcc::ObjectModel\.geometryFill/)
+  assert.match(seen[1].message, /coredcc::ObjectModel\.geometryVersion/)
+})
+
 test('measure: a fill from a script, and a frame over 1,000 unchanged script objects', () => {
   /* With the module every write copies value by value, so it gets a smaller mesh. */
   const side = isNapi ? 707 : 100

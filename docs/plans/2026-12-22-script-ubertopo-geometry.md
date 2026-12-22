@@ -676,3 +676,18 @@ One pressure test, by a fresh subagent that had the plan and the code, and read 
   - a no-op `redo` in script commands that run `new` or `edit`;
   - the cost of reading `rows`.
 - **The stored kind of an untyped `Float64Array`,** and `BigInt64Array` (§4.2).
+
+## 11. What building it found
+- **Stage 1a** (2026-12-22):
+  - **`hostGate` is in `bind/facades.cc`,** beside `slotGate`, whose helpers for tool event slots it shares. It is
+    declared in `bind/foreign_command.h`, as planned.
+  - **The C++ test pushes frames through `ForeignBindings::call` directly,** with a fake host whose every slot
+    calls the next in a chain (`tests/bind/test_bind_host_gate.cc`). So no real tool, command or kernel is
+    needed to build a chain of any depth.
+    - It passed on its first run. A gate that looked only at the innermost frame failed it, as it should.
+  - **`geometryVersion` and `update` share one function,** `detail::askGeometryVersion`, which puts its caller's
+    name in front of its own messages. So `update`'s messages are unchanged.
+  - **The `geometryVersion` tests are in `test_bind_geometry.cc`,** not `test_scene_geometry.cc`. The fake host's
+    script object covers a throw, every refused value, and a pending error from someone else.
+  - **The TS test covers the direct cases,** `geometryFill` and `geometryVersion`. Nested chains are the C++
+    test's, as §4.1 says.

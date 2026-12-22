@@ -12,12 +12,6 @@ namespace coredcc {
 
 namespace {
 
-/* A whole number in 1..2^53: what a script's number holds exactly. */
-bool isVersion(double v)
-{
-  return v >= 1.0 && v <= 9007199254740992.0 && v == std::floor(v);
-}
-
 bool allFinite(const float *values, size_t count)
 {
   /* A sum is finite only if every value is; one pass that vectorizes. */
@@ -291,17 +285,12 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
   }
 
   const bool same = sameLibrary && block == block_ && geometry.table() == table_;
-  const double version = geometry.version();
-  if (rt.hasStickyError()) {
-    return fail(rt.takeStickyError(), block, geometry.table(), 0.0);
+  /* The pending-error check above stays first, so this never meets one. */
+  Result<double> asked = detail::askGeometryVersion(rt, geometry, "GeometryBuffers: ");
+  if (!asked.ok()) {
+    return fail(asked.status(), block, geometry.table(), 0.0);
   }
-  if (!isVersion(version)) {
-    return fail(bufferError(StatusCode::InvalidArgument,
-                      "a version must be a whole number from 1 to 2^53"),
-                block,
-                geometry.table(),
-                0.0);
-  }
+  const double version = *asked;
   /* After a retarget none of the three short ways will do: whether the block has the
    * attribute under its new name is only known from a fill of everything. */
   if (!refillNext_ && same && valid_ && version == version_) {

@@ -582,6 +582,23 @@ litestl::util::string geometryUpdate(Host &h, const litestl::util::string &objec
   return litestl::util::string(w.take().c_str());
 }
 
+/** geometryUpdate behind script::hostGate(Read), as a host's render is: from inside a
+ * script's model slot it updates nothing, and gives only `code` and `message`. */
+litestl::util::string geometryUpdateGated(Host &h, const litestl::util::string &object)
+{
+  const Status s =
+      script::hostGate(h.context(), "testapp::geometryUpdateGated", script::HostGate::Read);
+  if (s.ok()) {
+    return geometryUpdate(h, object);
+  }
+  JsonWriter w;
+  w.beginObject();
+  w.key("code").integer(int64_t(s.code()));
+  w.key("message").string(s.message());
+  w.endObject();
+  return litestl::util::string(w.take().c_str());
+}
+
 /** A renderer's frame over every object geometryUpdate was called for: each buffer is
  * brought up to date, and nothing is reported but how many failed. For timing the poll. */
 int32_t geometryUpdateAll(Host &h)
@@ -749,6 +766,10 @@ litestl::binding::BindingManager *manager()
         mgr, "testapp::addFieldsBlock", testapp::addFieldsBlock, MARGS("h", "label", "size"));
     BIND_FUNCTION(
         mgr, "testapp::geometryUpdate", testapp::geometryUpdate, MARGS("h", "object"));
+    BIND_FUNCTION(mgr,
+                  "testapp::geometryUpdateGated",
+                  testapp::geometryUpdateGated,
+                  MARGS("h", "object"));
     BIND_FUNCTION(
         mgr, "testapp::geometryUpdateAll", testapp::geometryUpdateAll, MARGS("h"));
     BIND_FUNCTION(mgr,

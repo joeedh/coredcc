@@ -266,6 +266,7 @@ coredcc_test(test_bind_made_blocks SOURCES bind/test_bind_made_blocks.cc DEPS co
 coredcc_test(test_bind_snapshot_command SOURCES bind/test_bind_snapshot_command.cc DEPS coredcc_bind)
 coredcc_test(test_bind_review SOURCES bind/test_bind_review.cc DEPS coredcc_bind)
 coredcc_test(test_bind_stack_guard SOURCES bind/test_bind_stack_guard.cc DEPS coredcc_bind)
+coredcc_test(test_bind_host_gate SOURCES bind/test_bind_host_gate.cc DEPS coredcc_bind)
 # Natively only: it reads its golden file, and builds the test app's host in, as its N-API
 # addon does.
 if(NOT EMSCRIPTEN)

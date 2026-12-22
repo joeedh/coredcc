@@ -286,4 +286,20 @@ struct GeometryOwner {
  * else nothing. Either way the geometry is in the data's space (ObjectEval::dataWorld). */
 GeometryOwner geometryOwner(const Library &lib, BlockHandle object);
 
+/**
+ * Asks `geometry` for its version, as GeometryBuffers::update does, for a host that probes
+ * versions itself (a script's `version` can throw).
+ * - **FailedPrecondition while a sticky error is pending,** without calling the block or
+ *   taking the error: it isn't this block's.
+ * - **The block's own failure** (a script's throw, which leaves a sticky error) is taken and
+ *   returned, so none is left behind.
+ * - **InvalidArgument** for a value that isn't a whole number from 1 to 2^53.
+ */
+Result<double> geometryVersion(Runtime &rt, const RenderGeometry &geometry);
+
+namespace detail {
+/** geometryVersion, with `who` in front of its own messages ("GeometryBuffers: "). */
+Result<double> askGeometryVersion(Runtime &rt, const RenderGeometry &geometry, const char *who);
+} // namespace detail
+
 } // namespace coredcc

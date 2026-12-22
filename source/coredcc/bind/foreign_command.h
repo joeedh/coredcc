@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 
 namespace coredcc::script {
 
@@ -84,6 +85,11 @@ public:
     const lbt::_StructBase *iface = nullptr;
     const lbt::Method *method = nullptr;
   };
+  /** Every foreign call in progress, the outermost first. */
+  std::span<const Frame> frames() const
+  {
+    return std::span<const Frame>(frames_.data(), size_t(frames_.size()));
+  }
   /** The innermost foreign call; null when none is in progress. */
   const Frame *currentFrame() const
   {
@@ -123,6 +129,32 @@ bool inForeignCall(const Runtime &rt);
 bool inForeignSlot(const Runtime &rt,
                    const lbt::_StructBase *iface,
                    std::initializer_list<const char *> slots = {});
+
+/** What a host's facade does, for hostGate. */
+enum class HostGate {
+  /** Reads: a render, a query. It may call into scripts (a fill), and changes nothing. */
+  Read,
+  /** Runs a command or changes the document. */
+  Write
+};
+
+/**
+ * The gate for a host's own facades that a script can call: a render, or a command of the
+ * host's. It looks at every script call in progress, not only the innermost, so that a
+ * chain such as `fill` -> an ungated facade -> a tool's slot -> this facade is caught.
+ * - **Busy, for both kinds, while any frame is a model slot:** any slot of ObjectModel,
+ *   TransformModel or GraphKernel. They run in the middle of an evaluation or a read.
+ * - **Read passes otherwise,** in any other slot. A render from a slot that runs during
+ *   another render is not caught here: the host counts its renders for that.
+ * - **Write is Busy also while any frame is a StrokeBrush slot, or a Command slot other
+ *   than `exec`;** otherwise it passes outside every slot, in a tool's event slots
+ *   (Tool.activate, onEvent and settingsChanged, Modal.onEvent, Gizmo.beginDrag) and in a
+ *   command's `exec`, where a command runs as a sub-command.
+ * - **The message** starts with `what`, and names the frame that refused as
+ *   `Interface.slot`: the outermost such frame.
+ * - **Per Runtime:** calls into scripts on behalf of another Runtime are not seen.
+ */
+Status hostGate(Context &ctx, const char *what, HostGate kind);
 
 /**
  * Ok if every slot of `iface` can be implemented by a script. Else Unsupported, naming

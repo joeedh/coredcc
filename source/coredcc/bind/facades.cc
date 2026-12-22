@@ -150,6 +150,53 @@ Status detail::slotGate(Context &ctx,
                                   : " (only from a command's " + where + ")"));
 }
 
+namespace {
+
+/* The slots that run in the middle of an evaluation or a read. */
+bool modelSlot(const ForeignBindings::Frame &f)
+{
+  const char *iface = f.iface->name.c_str();
+  return strcmp(iface, "coredcc::ObjectModel") == 0 ||
+         strcmp(iface, "coredcc::TransformModel") == 0 ||
+         strcmp(iface, "coredcc::GraphKernel") == 0;
+}
+
+/* Under these a host's write is refused, however many frames lie between. */
+bool noWriteUnder(const ForeignBindings::Frame &f)
+{
+  const char *iface = f.iface->name.c_str();
+  return strcmp(iface, "coredcc::StrokeBrush") == 0 ||
+         (strcmp(iface, "coredcc::Command") == 0 && strcmp(f.method->name.c_str(), "exec") != 0);
+}
+
+Status hostRefusal(const char *what, const ForeignBindings::Frame &f)
+{
+  return error(StatusCode::Busy,
+               std::string(what) + ": not from inside a script's " + f.iface->name.c_str() +
+                   "." + f.method->name.c_str());
+}
+
+} // namespace
+
+Status hostGate(Context &ctx, const char *what, HostGate kind)
+{
+  const ForeignBindings *fb = ctx.runtime().findExt<ForeignBindings>();
+  if (!fb || fb->callDepth() == 0) {
+    return Status();
+  }
+  const std::span<const ForeignBindings::Frame> frames = fb->frames();
+  for (const ForeignBindings::Frame &f : frames) {
+    if (modelSlot(f) || (kind == HostGate::Write && noWriteUnder(f))) {
+      return hostRefusal(what, f);
+    }
+  }
+  const ForeignBindings::Frame &top = frames.back();
+  if (kind == HostGate::Read || toolEventSlot(top) || frameIs(top, "coredcc::Command", "exec")) {
+    return Status();
+  }
+  return hostRefusal(what, top);
+}
+
 Result<PropertyBag>
 detail::runCommand(Context &ctx, const CommandDef &def, PropertyBag inputs)
 {

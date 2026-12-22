@@ -11,6 +11,7 @@
 #include "coredcc/scene/geometry_buffers.h"
 #include "coredcc/scene/render_geometry.h"
 
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <new>
@@ -352,6 +353,46 @@ static void test_failures()
   test_assert(o.g.valid() && same(o.g.positions(), model.positions));
 }
 
+/* geometryVersion, for a host that probes versions itself (forgedcc's read_mesh). */
+static void test_version_probe()
+{
+  fakehost::Host host;
+  Model model;
+  GeometryDoc o(host, model, kFills);
+  const RenderGeometry geometry = geometryOwner(*o.d.lib, o.object).geometry;
+  test_assert(bool(geometry));
+  Runtime &rt = o.d.rt;
+
+  Result<double> v = geometryVersion(rt, geometry);
+  test_assert(v.ok() && *v == 1);
+
+  /* A throw is the block's: returned, and no sticky error is left. */
+  model.throwIn = "geometryVersion";
+  v = geometryVersion(rt, geometry);
+  test_assert(!v.ok() && strstr(v.status().message(), "geometryVersion boom"));
+  test_assert(!rt.hasStickyError());
+  model.throwIn = nullptr;
+
+  for (double bad : {0.0, -1.0, 2.5, 9007199254740994.0, std::nan("")}) {
+    model.version = bad;
+    v = geometryVersion(rt, geometry);
+    test_assert(v.status().code() == StatusCode::InvalidArgument &&
+                strstr(v.status().message(), "geometryVersion: a version must be"));
+  }
+  model.version = 9007199254740992.0;
+  test_assert(geometryVersion(rt, geometry).ok());
+
+  /* An error already pending isn't this block's: refused, the block not asked, and the
+   * error left for its owner. */
+  rt.setStickyError(Status::error(StatusCode::Internal, "someone else's"));
+  const int versions = model.versions;
+  v = geometryVersion(rt, geometry);
+  test_assert(v.status().code() == StatusCode::FailedPrecondition);
+  test_assert(model.versions == versions);
+  test_assert(rt.hasStickyError() &&
+              strstr(rt.takeStickyError().message(), "someone else's"));
+}
+
 static void test_changes()
 {
   fakehost::Host host;
@@ -402,6 +443,7 @@ int main()
   test_without();
   test_fill();
   test_failures();
+  test_version_probe();
   test_changes();
   return test_end();
 }

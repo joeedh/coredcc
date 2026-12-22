@@ -3,8 +3,11 @@
 #include "coredcc/scene/capabilities.h"
 #include "coredcc/scene/geometry_buffers.h"
 
+#include "coredcc/base/runtime.h"
+
 #include "litestl/util/alloc.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
@@ -427,6 +430,31 @@ GeometryOwner geometryOwner(const Library &lib, BlockHandle object)
     return {object, found};
   }
   return {};
+}
+
+Result<double>
+detail::askGeometryVersion(Runtime &rt, const RenderGeometry &geometry, const char *who)
+{
+  if (rt.hasStickyError()) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         (std::string(who) + "a sticky error is pending; take it first").c_str());
+  }
+  const double version = geometry.version();
+  if (rt.hasStickyError()) {
+    return rt.takeStickyError();
+  }
+  /* A whole number in 1..2^53: what a script's number holds exactly. */
+  if (!(version >= 1.0 && version <= 9007199254740992.0 && version == std::floor(version))) {
+    return Status::error(
+        StatusCode::InvalidArgument,
+        (std::string(who) + "a version must be a whole number from 1 to 2^53").c_str());
+  }
+  return version;
+}
+
+Result<double> geometryVersion(Runtime &rt, const RenderGeometry &geometry)
+{
+  return detail::askGeometryVersion(rt, geometry, "geometryVersion: ");
 }
 
 } // namespace coredcc
