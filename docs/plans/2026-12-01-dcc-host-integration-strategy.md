@@ -744,6 +744,21 @@ item of its own, with no plan and no place in the order of work yet.
 - **When:** not before forgedcc's renderer plan is approved, since that plan decides the names of the outputs
   and several of its proposals (readable data, named views, comparing two renders) are requests of this kind.
 
+### Geometry from script objects (unscheduled)
+Set aside by forgedcc on 2026-12-21 (its `docs/plans/2026-12-21-render-geometry-source.md`, "Not in it"), and
+handed to this session and forgedcc-1 on 2026-12-22 (§14, "Open forgedcc items"). No plan is written.
+- **What it is:** forgedcc draws any data block that gives render geometry, and skips objects that carry
+  their own, which are a script's object types (`defineObjectType`).
+- **What exists:** a script object type already gives render geometry through coredcc (A3,
+  `docs/render-geometry.md`), so the reading side is built.
+- **Why forgedcc skips them:** reading one calls a script in the middle of a render, where it can throw or
+  start another render.
+- **What coredcc lacks:** a script can define an object type but not a data block type, and a script data
+  block type couldn't implement an interface (A3's plan, "Not done"). So script geometry can't be shared
+  between objects as a native block's is.
+- **The split:** coredcc's half is this session's, and the drawing half is forgedcc-1's. The plan decides
+  whether coredcc's half is needed at all, or whether reading the geometry before the render is enough.
+
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
   pointer parameters as references, canonical bytes to hash, and the TS graph API.
@@ -1156,6 +1171,24 @@ From UberTopo's designs of 2026-12-20 (§7). None is scheduled:
 - Drawing instances, from G2 on.
 - Import commands for STEP and IGES, when UberTopo's readers exist.
 
+**Open forgedcc items** (handed out 2026-12-22). forgedcc-1 set eight items aside while building C5 and
+scattering, and listed them in forgedcc's `docs/plans/2026-12-22-open-items.md` (PR #57). The owner approved
+this split in this session on 2026-12-22. forgedcc-1 asks the owner before starting each of its own.
+
+| # | Item | Session | When |
+|---|---|---|---|
+| 1 | The active UV set: `uv` with no name | forgedcc-1 | Now |
+| 2 | Geometry from script objects (§8) | forge-planner (coredcc's half), forgedcc-1 (drawing) | Unscheduled; needs a plan |
+| 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
+| 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
+| 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
+| 6 | The overlay API's plan (§8, "Custom overlays") | forgedcc-1 | Unscheduled; when the owner says |
+| 7 | Clearance, overlap and wall thickness queries | ubertopo-1 | A proposal to UberTopo, with no plan yet |
+| 8 | Fewer draws per cube face, and faster cube reference tests | forgedcc-2 | Now |
+
+- Item 8's session was this session's guess, since it didn't know what forgedcc-2 was working on. If
+  forgedcc-2 can't take it, it is forgedcc-1's.
+
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
 1. The model hook, drag signals and unit text (§12).
 
@@ -1193,6 +1226,9 @@ them on 2026-12-20 (decision 16):
 **Not scheduled** (owner, 2026-12-17; each gets a plan later):
 - an API for custom overlays, in forgedcc (§8, "Custom overlays");
 - a render request any host answers, in coredcc (§8, "A render request any host answers").
+
+**Not scheduled** (2026-12-22, from forgedcc's open items):
+- geometry from script objects, in coredcc and forgedcc (§8, "Geometry from script objects").
 
 Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
