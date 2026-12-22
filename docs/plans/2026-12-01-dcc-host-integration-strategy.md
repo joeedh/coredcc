@@ -960,6 +960,30 @@ it at these points, and not at others:
 - The skill is written for web pages. Its advice on a page's opening section doesn't apply to an
   application window; its process, its restraint and its writing section do.
 
+### Checking behaviour
+The owner's, on 2026-12-22, relayed by path.ux's session and confirmed to this session: the frontend is
+described in path.ux's UX model and checked by its checker. It applies when milestone 4 starts, and the
+session that builds the window does it.
+- **What it is:** an app's commands, the controls and keys that reach them, the state they read and write,
+  and its pointer gestures, held as data. A checker reports which rules hold.
+  - From the model alone: for example, that every command can be reached, and every gesture cancelled.
+  - From snapshots of the running app: that what the model declares is true.
+  - From recorded traces: behaviour over time, such as a refused command changing nothing.
+- **Where to start:** path.ux's `documentation/uxmodel/index.md` (master `3390154b`), a guide in five pages.
+  Its paint app (`paint/`) uses all of it and is the example.
+- **For the window:**
+  - Each editor is described in the model and checked from the first one on, not added afterwards.
+  - forgedcc gets a gate of its own for it. The guide's `running.md` gives paint's as the pattern: findings
+    are written as a text view and compared with a committed copy.
+  - The guide's rule run over traces takes about 17 minutes for paint. forgedcc's plan has to fit its own
+    inside the owner's limit of 10 minutes of local tests an hour (2026-12-21), or leave it to CI.
+- **What the adapter can't read is declared by hand:** it reads tool buttons, bound widgets, menus and
+  keymaps. Anything built from raw listeners is invisible until it is declared, and the viewport is likely to
+  be that.
+- **What it doesn't check:** what the app draws (colour, layout, clipped text). That stays with "Visual
+  design" above and with screenshots.
+- **Gaps in the system go to path.ux as PRs** (the owner, the same day), under Track D.
+
 ## 13. Repositories
 - **forgedcc is its own repository,** `C:\dev\forgedcc` (github.com/joeedh/forgedcc), not a branch of
   faberforge (owner, 2026-12-01).
