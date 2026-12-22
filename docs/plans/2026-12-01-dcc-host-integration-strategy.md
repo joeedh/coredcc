@@ -1186,8 +1186,7 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 | 7 | Clearance, overlap and wall thickness queries | ubertopo-1 | A proposal to UberTopo, with no plan yet |
 | 8 | Fewer draws per cube face, and faster cube reference tests | forgedcc-2 | Now |
 
-- Item 8's session was this session's guess, since it didn't know what forgedcc-2 was working on. If
-  forgedcc-2 can't take it, it is forgedcc-1's.
+- forgedcc-2 took item 8 the same day. It starts on the plan once the owner confirms it in that session.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
 1. The model hook, drag signals and unit text (§12).
