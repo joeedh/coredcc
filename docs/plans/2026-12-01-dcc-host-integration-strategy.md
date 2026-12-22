@@ -1187,7 +1187,8 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 | 8 | Fewer draws per cube face, and faster cube reference tests | forgedcc-2 | Now |
 
 - forgedcc-2 took item 8 the same day. Its plan, forgedcc's `docs/plans/2026-12-22-cube-shadow-speed.md`
-  (PR #58, draft 2, pressure-tested), waits for the owner's review.
+  (PR #58), is merged. Both parts are built and wait for the owner as forgedcc PRs: #62, the cube tests 4 to 7
+  times faster with the same results, and #63, a cube face drawing only the casters it sees.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
 1. The model hook, drag signals and unit text (§12).
