@@ -91,7 +91,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   Built 2026-12-21; its section 9 has the results.
 - [Data block types defined by a script](plans/2026-12-22-script-data-types.md): a script defines a data block
   type that gives render geometry, and native objects share it through `data`. Also a gate for a host's render
-  or command, and what a failed read gives the host. Draft 2, pressure-tested once, waiting for the owner.
+  or command, and what a failed read gives the host. Draft 3, pressure-tested once, waiting for the owner.
 - [Optional properties](plans/2026-12-02-optional-props.md): one absence value, `Undefined`, in place of `None`
   and the null pointer; any property can be Optional, and an input without a default that isn't Optional is
   required; an audit of the Pointer defs and of value inputs without a default.

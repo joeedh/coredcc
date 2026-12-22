@@ -1,8 +1,8 @@
 # Data block types defined by a script (2026-12-22)
 
-Draft 2. This is coredcc's half of the strategy's §8 item "Geometry from script objects" (§14, "Open forgedcc
+Draft 3. This is coredcc's half of the strategy's §8 item "Geometry from script objects" (§14, "Open forgedcc
 items", item 2).
-- It was revised after one pressure test (§10).
+- It was revised after one pressure test, and again after forge-planner's review of §3.9 (§10).
 - It is a plan only. Nothing is built until the owner has read it.
 
 ## 1. Problem
@@ -82,14 +82,14 @@ refuses in the same ways:
 What it registers:
 - **A block type.** Its data is a small C++ record, `ForeignData`, holding the type and the key. It has no
   Library pointer, since it has no parent to describe.
-  - Its storage is `Unspecified`, so the host saves it (§3.9).
+  - Its storage is `Transient`: a save leaves it out, and the host makes it again after a load (§3.9).
   - `askOnEpoch` is true, as for objects.
 - **A struct of the type's name, whose parent is `coredcc.ObjectData`.** A native object can then take it as
   `data`, by path and by `core.object.new`.
   - The struct inherits `activeAttributes`, custom properties and attachments, as every `ObjectData` does.
   - The active attributes can be written only on a type with geometry slots. On any other type a write
     fails, as it does for a camera's data.
-  - `setActiveAttribute` accepts the block, since coredcc doesn't save it.
+  - They are saved with the block's record (§3.9), so the host doesn't need `setActiveAttribute` for them.
 - **A `BlockProvider` of its own C++ type, `ForeignDataProvider`,** distinct from `ForeignObjectProvider`.
   - `foreignType` and `foreignObjectKey` tell the kinds apart by that type. With one shared type,
     `foreignObjectKey` would accept a data block, and a parent write would cast it to `ForeignObject`.
@@ -214,20 +214,32 @@ For objects these are the rules today. This plan keeps them, makes them hold for
   - This is a change in forgedcc (§9).
 
 ### 3.9 Saving
-- **Storage is `Unspecified`,** as for script objects: the host saves its data blocks.
-- **The cost is a whole document.** A coredcc save fails with FailedPrecondition, naming the type, for any
-  document that holds a script data block. The block is Root, so it is always kept, whether or not an object
-  uses it.
-  - The native objects that use it are coredcc's to save, so the host can't save them either.
-  - Script objects never had this problem, because the host saved the objects too.
+Revised in draft 3. forgedcc saves through coredcc today (`saveLibrary` in its `tests/node/smoke.test.ts:327` and
+its native tests), so `Unspecified` storage would break a save as soon as a script makes one block.
+- **Storage is `Transient`.** A save leaves the script's blocks out, and the rest of the document saves.
+  - `SaveReport.transient` lists them, and `throughTransient` lists what only they lead to.
+  - The native objects that point at one are saved. Their `data` loads as a MissingBlock record with the
+    block's id (`docs/embedding.md`, "Transient blocks").
+  - The active attributes and custom properties of a script data block are kept in the file, in a record
+    without data, until the block is made again.
+- **The host saves the data and makes the blocks again after a load.**
+  - `newForeignData(ctx, type, key, name, id)` takes an optional block id.
+  - With an id it fills the MissingBlock record of that id (`Library::createWithId`). The objects that point
+    at it then draw it again.
+  - The host keeps each block's id with its own data: `foreignDataId(ctx, block)` gives it.
+  - The fill is made with no undo, as a new block is. A load needs a library without records anyway.
+- **Until a block is made again,** its objects have a MissingBlock as `data`, which has no `RenderGeometry`.
+  forgedcc then draws nothing for them, as for any other data it can't read.
 - **Duplicates:** `core.object.duplicate` shares the data by default, and works. With `linkData=false` it
-  copies the data through its saved form, and fails with Unsupported.
-- **forgedcc has no save path yet**, so nothing breaks today. It breaks once forgedcc saves.
-- **The other way** would be two optional slots, `save(key) → Uint8Array` and `load(bytes) → key`, with storage
-  `Payload`. That needs a plan of its own, covering:
+  copies the data through its saved form, so it fails with Unsupported, since a Transient type has no
+  payload.
+- **A later step, if wanted:** two optional slots, `save(key) → Uint8Array` and `load(bytes) → key`, with
+  storage `Payload`, would let coredcc save the data itself, and would make `linkData=false` work. That
+  needs a plan of its own, covering:
   - a file loaded before its type is registered;
   - versions;
   - what `load` may do, since it runs inside a load.
+- **Script object types stay `Unspecified`.** This plan doesn't change them.
 
 ## 4. Edge cases
 - **An object type and a data type with one name:** refused, since the registry of block types holds both.
@@ -246,7 +258,7 @@ For objects these are the rules today. This plan keeps them, makes them hold for
 - **The active UV set** on a script data block is kept by coredcc, and it is the host's to save, as for script
   objects (`render-geometry.md`, "Active attributes").
 - **Custom properties and attachments** on a script data block are inherited from `ObjectData`. Their undo works
-  in memory, as for script objects, and they can't be saved through coredcc (§3.9).
+  in memory, and they are saved in the block's record (§3.9).
 
 ## 5. Stages
 - Each stage is one commit, and runs the pre-commit gate once.
@@ -255,6 +267,7 @@ For objects these are the rules today. This plan keeps them, makes them hold for
 1. **Native.**
    - Write `foreign_keyed.{h,cc}`, and move into it what `foreign_object.cc` shares (§3.4).
    - Write `foreign_data.{h,cc}`, `hostGate`, and `geometryVersion(rt, g)`.
+   - Make `newForeignData` take an optional id, and write `foreignDataId`.
    - Add `DataModel` to `kernelGate`, `isCleanupSlot` and `bind/manager.cc`. Add the facades.
    - Change the test app to key its buffers by owner block.
    - Add a gated facade to the test app's host, `geometryUpdateGated`, bound in both the WASM and N-API
@@ -269,7 +282,9 @@ For objects these are the rules today. This plan keeps them, makes them hold for
      - `geometryVersion(rt, g)` after a throw, leaving no sticky error;
      - a `localBounds` throw;
      - `hostGate` inside each kind of slot, with a tool's slot or a command between;
-     - `release` on a delete whose record leaves the history.
+     - `release` on a delete whose record leaves the history;
+     - a save and a load, with the block made again under its id. Its objects draw it, and its active
+       attributes are back.
 2. **TS.**
    - Write `data.ts`, and move the bounds and geometry adapters into one shared class (§3.6).
    - Tests: `tests/wasm/data.test.ts`, under WASM and N-API:
@@ -299,6 +314,9 @@ After one pressure test: 1 to 8 hold, by reading the code; 9 was broken, and §3
 8. forgedcc can call `bind/`'s C++ API: it links `coredcc_bind`.
 9. ~~`core.object.duplicate` copies an object's data block.~~ It shares it by default. It copies it only with
    `linkData=false`.
+10. (Draft 3, not yet tested.) A `Transient` block that is `Root` is left out of a save. A native object's `data`
+    pointing at it loads as a MissingBlock record of the same id, and `createWithId` can fill that record with
+    a block of a script's type. Stage 1's save-and-load test checks this first.
 
 ## 7. Not in this plan
 - **Script object types with a data block.** That would need `Transformable` to gain a `setDataId` slot, and
@@ -308,10 +326,9 @@ After one pressure test: 1 to 8 hold, by reading the code; 9 was broken, and §3
 - **A heap view for WASM fills** (A3 §3.7). They still copy one value at a time.
 
 ## 8. Questions for the owner
-1. **Saving** (§3.9): while a script data block is in a document, coredcc can't save that document, not even its
-   native objects.
-   - Is that acceptable until forgedcc saves documents?
-   - Or do the `save`/`load` slots come first, as a plan of their own?
+1. **Saving** (§3.9): the plan makes script data `Transient`.
+   - The rest of a document saves, and the host saves the data and makes the blocks again after a load.
+   - Is that enough, or should coredcc save the data itself through `save`/`load` slots, as a plan of its own?
 2. **Script objects with data** (§7) are left out. Is that right?
 
 ## 9. For forgedcc
@@ -323,7 +340,8 @@ After one pressure test: 1 to 8 hold, by reading the code; 9 was broken, and §3
   - draw on after a script's error from `evaluateScene` (`extract.cc:251`).
 - **Guarding a render or a command:** call `script::hostGate(ctx, "forge.render", script::HostGate::Read)`
   first, or `Write` for a command. It returns Busy inside the slots of §3.7, however deep.
-- **Saving:** see §3.9 before forgedcc saves documents.
+- **Saving:** a document with script data saves. The data itself is the script's to save and to make again
+  after a load, under the same block ids (§3.9).
 - **The pin:** the commit that lands stage 3 is named here, and sent to forgedcc-1 once it is pushed.
 
 ## 10. Pressure test record
@@ -368,3 +386,9 @@ One pressure test, by a fresh subagent that had the plan and the code, and read 
   - active attributes on a type without geometry (§3.2);
   - custom properties (§4).
 - **`hostGate(Write)` follows `invoke`'s rule,** so a script command's `exec` may run a host's command.
+
+### After the pressure test: §3.9 (forge-planner, 2026-12-22)
+- **Broke:** "forgedcc has no save path yet". forgedcc saves through coredcc in its smoke test and native tests.
+  `Unspecified` storage would have failed those saves as soon as a script made one block.
+- **Change:** the storage is `Transient`, and the host makes the blocks again by id after a load. This is the
+  route `docs/embedding.md` gives for a host's own blocks. Owner question 1 now asks whether that is enough.
