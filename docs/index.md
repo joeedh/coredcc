@@ -89,9 +89,10 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   refuses to call a script when too little stack is left, in place of V8 aborting the process now and then;
   and smaller frames on the command path. The floor it checks against is measured in litestl's N-API host.
   Built 2026-12-21; its section 9 has the results.
-- [Data block types defined by a script](plans/2026-12-22-script-data-types.md): a script defines a data block
-  type that gives render geometry, and native objects share it through `data`. Also a gate for a host's render
-  or command, and what a failed read gives the host. Draft 3, pressure-tested once, waiting for the owner.
+- [Script geometry through UberTopo complexes](plans/2026-12-22-script-ubertopo-geometry.md): scripts make, edit,
+  share, save and draw UberTopo complexes. coredcc's stage gives hosts `hostGate` and `geometryVersion` and scripts
+  `readGeometry`; UberTopo's add `ubertopo.complex.new` and edits. Draft 2, pressure-tested once.
+  - [Data block types defined by a script](plans/2026-12-22-script-data-types.md): superseded by the above.
 - [Optional properties](plans/2026-12-02-optional-props.md): one absence value, `Undefined`, in place of `None`
   and the null pointer; any property can be Optional, and an input without a default that isn't Optional is
   required; an audit of the Pointer defs and of value inputs without a default.

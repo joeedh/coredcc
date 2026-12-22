@@ -1,5 +1,9 @@
 # Data block types defined by a script (2026-12-22)
 
+**Superseded** (2026-12-22): the owner chose UberTopo complexes for script geometry instead. The plan that replaces
+this one is [Script geometry through UberTopo complexes](2026-12-22-script-ubertopo-geometry.md). It keeps this plan's
+`hostGate`, `geometryVersion` and failure table.
+
 Draft 3. This is coredcc's half of the strategy's §8 item "Geometry from script objects" (§14, "Open forgedcc
 items", item 2).
 - It was revised after one pressure test, and again after forge-planner's review of §3.9 (§10).
