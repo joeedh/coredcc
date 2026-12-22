@@ -746,7 +746,8 @@ item of its own, with no plan and no place in the order of work yet.
 
 ### Geometry from script objects
 Set aside by forgedcc on 2026-12-21 (its `docs/plans/2026-12-21-render-geometry-source.md`, "Not in it"), and
-handed out on 2026-12-22 (§14, "Open forgedcc items"). coredcc's half is being planned; no plan is written yet.
+handed out on 2026-12-22 (§14, "Open forgedcc items"). coredcc's half has a plan,
+`2026-12-22-script-data-types.md` (draft 2, pressure-tested once), which waits for the owner; nothing is built.
 - **What it is:** forgedcc draws any data block that gives render geometry, and skips objects that carry
   their own, which are a script's object types (`defineObjectType`).
 - **What exists:** a script object type already gives render geometry through coredcc (A3,
@@ -765,6 +766,11 @@ handed out on 2026-12-22 (§14, "Open forgedcc items"). coredcc's half is being 
   - What a throw in `fill` gives the host: a status for that object, so the rest of the frame draws, and
     whether the object is asked again on the next frame or only after its version changes.
 - forgedcc's drawing half can start on object types without any of this, when the owner says so.
+- **What the plan answers:** a `DataModel` interface and `defineDataType`, with native objects sharing a
+  script's data block; `script::hostGate`, a native check that a script slot is running; a Status for each
+  block when `fill` throws. Its §9 lists three changes forgedcc's extractor needs.
+- **Its open question on saving:** coredcc can't save a document while it holds a script data block. forgedcc
+  has no save command of its own, but its scripts and tests save through coredcc today (`tests/node/smoke.test.ts`).
 
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
@@ -1209,7 +1215,7 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 | # | Item | Session | When |
 |---|---|---|---|
 | 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
-| 2 | Geometry from script objects (§8) | coredcc-1 (coredcc's half), forgedcc-1 (drawing) | coredcc's half is being planned; the drawing half waits for the owner |
+| 2 | Geometry from script objects (§8) | coredcc-1 (coredcc's half), forgedcc-1 (drawing) | coredcc's half has a plan (`2026-12-22-script-data-types.md`) that waits for the owner; so does the drawing half |
 | 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
 | 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
 | 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
