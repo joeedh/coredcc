@@ -1177,18 +1177,18 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 
 | # | Item | Session | When |
 |---|---|---|---|
-| 1 | The active UV set: `uv` with no name | forgedcc-1 | Now |
+| 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
 | 2 | Geometry from script objects (§8) | forge-planner (coredcc's half), forgedcc-1 (drawing) | Unscheduled; needs a plan |
 | 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
 | 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
 | 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
 | 6 | The overlay API's plan (§8, "Custom overlays") | forgedcc-1 | Unscheduled; when the owner says |
 | 7 | Clearance, overlap and wall thickness queries | ubertopo-1 | A proposal to UberTopo, with no plan yet |
-| 8 | Fewer draws per cube face, and faster cube reference tests | forgedcc-2 | Now |
+| 8 | Fewer draws per cube face, and faster cube reference tests | forgedcc-2 | **Built** (2026-12-22, forgedcc PRs #62 and #63) |
 
 - forgedcc-2 took item 8 the same day. Its plan, forgedcc's `docs/plans/2026-12-22-cube-shadow-speed.md`
-  (PR #58), is merged. Both parts are built and wait for the owner as forgedcc PRs: #62, the cube tests 4 to 7
-  times faster with the same results, and #63, a cube face drawing only the casters it sees.
+  (PR #58), and both parts are merged: #62, the cube tests 4 to 7 times faster with the same results, and
+  #63, a cube face drawing only the casters it sees.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
 1. The model hook, drag signals and unit text (§12).
