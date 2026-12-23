@@ -48,6 +48,8 @@ struct NoteHost {
   bool failForeach = false;
   /** serialize: the reference isn't written. */
   bool skipRef = false;
+  /** serialize: what BlockWriter::repeated was, last. */
+  bool repeated = false;
   litestl::util::function<void()> onSerialize;
   litestl::util::function<void()> onCopy;
   ~NoteHost()
@@ -82,6 +84,7 @@ struct NoteProvider {
   }
   Status serialize(const Datablock &, const void *data, BlockWriter &out) const
   {
+    host->repeated = out.repeated();
     if (host->onSerialize) {
       host->onSerialize();
     }

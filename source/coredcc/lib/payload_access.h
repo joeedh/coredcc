@@ -56,14 +56,16 @@ struct PayloadAccess {
     return copy.data_;
   }
   /** writePayload while the library is busy with a save: inside a LibraryFiller::Scope.
-   */
-  static Result<BlockPayload> write(const Library &lib, BlockHandle h);
+   * `repeated` is BlockWriter::repeated. */
+  static Result<BlockPayload>
+  write(const Library &lib, BlockHandle h, bool repeated = false);
   /** An attachment's payload, its references checked if the library audits. `type`
    * serializes. */
   static Result<BlockPayload> writeAttachment(const Library &lib,
                                               BlockHandle h,
                                               const AttachmentTypeRegistry::Entry &type,
-                                              const void *data);
+                                              const void *data,
+                                              bool repeated = false);
   /** checkPayloadRefs in a Scope, and its form for an attachment. */
   static Status checkRefs(const Library &lib, BlockHandle h, const BlockPayload &payload);
   static Status checkRefs(const Library &lib,

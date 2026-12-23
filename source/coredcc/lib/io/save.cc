@@ -117,10 +117,10 @@ struct Item {
 
 class Saver {
 public:
-  Saver(const Library &lib, SaveReport &report)
+  Saver(const Library &lib, SaveReport &report, const SaveOptions &options)
       : lib_(lib), rt_(lib.runtime()), clients_(rt_.ext<ClientRegistry>()),
         types_(rt_.ext<BlockTypeRegistry>()),
-        attachments_(rt_.ext<AttachmentTypeRegistry>()), report_(report), names_(lib)
+        attachments_(rt_.ext<AttachmentTypeRegistry>()), report_(report), options_(options), names_(lib)
   {
   }
 
@@ -146,15 +146,19 @@ public:
       kits_.write(kits);
       CDCC_TRY(kits.status());
     }
-    const Stored packedNames = pack(view(names.data())),
-                 packedBlocks = pack(view(blocks.data())),
-                 packedSchemas = schemas_.size() > 0 ? pack(view(schemas.data())) : Stored();
-    packedKits_ = kits_.empty() ? Stored() : pack(view(kits.data()));
+    const Stored packedNames = packed(names.data()),
+                 packedBlocks = packed(blocks.data()),
+                 packedSchemas = schemas_.size() > 0 ? packed(schemas.data()) : Stored();
+    packedKits_ = kits_.empty() ? Stored() : packed(kits.data());
     countLoad(packedNames, packedBlocks, packedSchemas);
     return assemble(packedNames, packedBlocks, packedSchemas);
   }
 
 private:
+  Stored packed(const Vector<uint8_t> &bytes) const
+  {
+    return pack(view(bytes), options_.repeated);
+  }
   static Status named(const Status &s, const Datablock &b)
   {
     return Status::error(
@@ -378,7 +382,7 @@ private:
       return Status::error(StatusCode::OutOfRange, "the payload is too large");
     }
     report_.loadBytes += kBlobCost + unpackCost(uint64_t(bytes.size()));
-    blobs_.append(pack(view(bytes)));
+    blobs_.append(packed(bytes));
     return uint32_t(blobs_.size());
   }
 
@@ -436,7 +440,7 @@ private:
       BlockPayload own;
       if (a.type) {
         Result<BlockPayload> p =
-            PayloadAccess::writeAttachment(lib_, item.h, *a.type, a.data);
+            PayloadAccess::writeAttachment(lib_, item.h, *a.type, a.data, options_.repeated);
         if (!p.ok()) {
           return Status::error(
               p.status().code(),
@@ -485,7 +489,7 @@ private:
     const BlockPayload *payload = &own;
     if (b.state() == BlockState::Live && !isTransient(b)) {
       as = StoredAs::Payload;
-      Result<BlockPayload> p = PayloadAccess::write(lib_, item.h);
+      Result<BlockPayload> p = PayloadAccess::write(lib_, item.h, options_.repeated);
       if (!p.ok()) {
         return p.status();
       }
@@ -664,6 +668,7 @@ private:
   const BlockTypeRegistry &types_;
   const AttachmentTypeRegistry &attachments_;
   SaveReport &report_;
+  const SaveOptions options_;
   Names names_;
   Vector<Item> items_;
   Vector<Stored> blobs_;
@@ -677,7 +682,8 @@ private:
 
 } // namespace detail::libio
 
-Result<Vector<uint8_t>> saveLibrary(const Library &lib, SaveReport *report)
+Result<Vector<uint8_t>>
+saveLibrary(const Library &lib, SaveReport *report, const SaveOptions &options)
 {
   if (lib.busy()) {
     return Status::error(StatusCode::Busy, "saveLibrary: the library is busy");
@@ -690,7 +696,7 @@ Result<Vector<uint8_t>> saveLibrary(const Library &lib, SaveReport *report)
   SaveReport &to = report ? *report : own;
   to = SaveReport();
   detail::LibraryFiller::Scope scope(lib);
-  return detail::libio::Saver(lib, to).run();
+  return detail::libio::Saver(lib, to, options).run();
 }
 
 } // namespace coredcc

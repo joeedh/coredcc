@@ -52,6 +52,8 @@ struct DocHost {
   /** What byteSize answers. */
   uint64_t dataSize = 0;
   litestl::util::function<void()> onSerialize;
+  /** serialize: what BlockWriter::repeated was, last. */
+  bool repeated = false;
   litestl::util::function<void()> onDuplicate;
 };
 
@@ -166,6 +168,7 @@ template <bool Extras> struct DocProviderT {
   Status serialize(const Datablock &b, BlockWriter &out) const
   {
     const Doc *d = static_cast<const Doc *>(b.clientData());
+    host->repeated = out.repeated();
     if (host->onSerialize) {
       host->onSerialize();
     }

@@ -349,6 +349,7 @@ describe('coredcc wasm-st spike', () => {
     assert.equal(cdcc.get(empty.ctx, 'items["Cube"].other.name'), 'Ball')
     assert.equal(cdcc.get(empty.ctx, 'items["Cube"].weight'), 7)
     assert.deepEqual(cdcc.saveLibrary(empty.ctx).bytes, bytes)
+    assert.equal(cdcc.saveLibrary(empty.ctx, {repeated: true}).report.blocks, 2)
     assert.throws(() => cdcc.loadLibrary(empty.ctx, bytes), fails(StatusCode.FailedPrecondition, /records/))
 
     /* Under new ids, as one step. */

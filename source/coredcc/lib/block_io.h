@@ -238,6 +238,16 @@ public:
               const FieldView &view,
               const UnreadFields &unread = UnreadFields());
 
+  /**
+   * Whether another save of the library follows soon (SaveOptions::repeated). A provider
+   * whose payload is costly to make may keep what it wrote, and write it again while its
+   * data is the same. The payload must be the one it would write otherwise.
+   */
+  bool repeated() const
+  {
+    return repeated_;
+  }
+
 private:
   friend struct detail::PayloadAccess;
   /**
@@ -282,6 +292,7 @@ private:
   PayloadKind subjectKind_ = PayloadKind::Block;
   uint32_t subjectVersion_ = 0;
   TypeId subjectType_;
+  bool repeated_ = false;
 };
 
 /** What BlockProvider::deserialize and AttachmentProvider::deserialize read from. */

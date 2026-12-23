@@ -127,6 +127,9 @@ coredcc adds one global of its own, in N-API addons only:
   it writes whose owner isn't `core`. A load without that kit keeps its blocks as placeholders whose
   messages name it; their fields can be read without the kit (`lib/read_fields.h`), and adding the kit and
   calling `resolvePlaceholders` reads them for real ([schemas.md](schemas.md)).
+- **Copies in memory after each change:** save them with `SaveOptions::repeated` (`{repeated: true}` in TypeScript). It
+  compresses several times faster, for somewhat more bytes, and providers may keep what they wrote for the next such save
+  (`BlockWriter::repeated`).
 - **From TypeScript:** `saveLibrary`, `loadLibrary` and `appendLibrary` (`bind/ts/library.ts`). Block and
   attachment providers can't be written in TS. `listPlaceholders`, `readFields` and `fieldDefs` list and
   read placeholders ([schemas.md](schemas.md), "Reading without the kit").

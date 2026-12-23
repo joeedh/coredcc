@@ -540,6 +540,32 @@ static void test_transient()
               report.throughTransient.size() == 0);
 }
 
+/* SaveOptions::repeated: other bytes for the same library, which providers are told of. */
+static void test_repeated()
+{
+  IoWorld w;
+  buildGolden(w);
+  for (int i = 0; i < 300; i++) { /* enough to be compressed */
+    w.root(w.doc(uint64_t(i) + 100, "one of many"));
+  }
+  const Bytes before = w.save();
+  test_assert(!w.docs.repeated && !w.notes.repeated);
+  SaveOptions options;
+  options.repeated = true;
+  SaveReport plain, report;
+  w.save(&plain);
+  const Result<Bytes> once = saveLibrary(w.lib, &report, options);
+  test_assert(w.docs.repeated && w.notes.repeated);
+  const Result<Bytes> twice = saveLibrary(w.lib, nullptr, options);
+  test_assert(once.ok() && twice.ok() && sameBytes(*once, *twice));
+  test_assert(!sameBytes(*once, before) && report.blocks == plain.blocks);
+  test_assert(sameBytes(w.save(), before) && !w.docs.repeated && !w.notes.repeated);
+  /* Compared with a load of the plain save: the golden library has a record no save writes. */
+  IoWorld r, p;
+  test_assert(r.load(*once).ok() && p.load(before).ok() && sameLibraries(p.lib, r.lib));
+  test_assert(sameBytes(r.save(), before));
+}
+
 static void test_save_fails()
 {
   IoWorld w;
@@ -765,6 +791,7 @@ int main()
   test_deleted_targets();
   test_what_is_saved();
   test_transient();
+  test_repeated();
   test_save_fails();
   test_random();
   test_scale();

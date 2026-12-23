@@ -97,7 +97,8 @@ static void test_save()
   test_assert(r.status.ok() && sc::bytesByteSize(r.value) == int64_t(c.w.save().size()));
   SaveReport report;
   c.w.save(&report);
-  test_assert(shows(r.report, "\"blocks\":3,"));
+  test_assert(shows(r.report, "\"blocks\":3,") && !c.w.docs.repeated);
+  test_assert(sc::saveLibrary(c.ctx, true).status.ok() && c.w.docs.repeated);
   test_assert(
       shows(r.report, ("\"loadBytes\":" + std::to_string(report.loadBytes)).c_str()));
   test_assert(
