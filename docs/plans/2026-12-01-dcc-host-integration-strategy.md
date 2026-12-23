@@ -746,13 +746,14 @@ item of its own, with no plan and no place in the order of work yet.
 
 ### Geometry from script objects
 Set aside by forgedcc on 2026-12-21 (its `docs/plans/2026-12-21-render-geometry-source.md`, "Not in it"), and
-handed out on 2026-12-22 (§14, "Open forgedcc items"). **It is forgedcc's work now**, in its own repository and
-submodules. coredcc's part is built, and coredcc has no plan open for it.
+handed out on 2026-12-22 (§14, "Open forgedcc items"). **It is forgedcc-2's task now** (the owner, to this session,
+2026-12-22): that session works on it across forgedcc, UberTopo and coredcc as one piece of work. coredcc's
+first part is built, and coredcc has no plan open for it.
 - **What it is:** forgedcc drew any data block that gives render geometry, and skipped objects that carry
   their own, which are a script's object types (`defineObjectType`). Reading one calls a script in the middle
   of a render, where it can throw or start another render.
-- **How it went on 2026-12-22,** all in coredcc-1's session, as coredcc-1 reported and coredcc's history
-  shows. The owner has not said these to this session:
+- **How it went on 2026-12-22,** in coredcc-1's session, as coredcc-1 reported and coredcc's history shows.
+  The owner then told this session where the task ends up, which is the line above:
   - First a coredcc plan for data block types defined by a script (`2026-12-22-script-data-types.md`, now
     marked superseded). It would have left such blocks out of a saved document.
   - Then the owner chose UberTopo complexes for script geometry that is shared and saved, since a complex is
@@ -767,7 +768,7 @@ submodules. coredcc's part is built, and coredcc has no plan open for it.
   - a table of what a failed read gives a host.
 - **Not done in coredcc:** generic geometry reads for scripts (`readGeometry`, typed arrays as lists).
 - **The owner's answers that the deleted plan recorded** (`eb3656f`, its §9). They are for whoever builds the
-  UberTopo side, which forgedcc now arranges:
+  UberTopo side, which is forgedcc-2 now:
   - UberTopo owns primitive commands such as box and cylinder.
   - No snapping of faces to a plane. `projectable` and the script's own rounding are enough.
   - A complex made by a script is kept with `FakeUser`, not `Root`.
@@ -1029,6 +1030,8 @@ session that builds the window does it.
 ### Sessions
 The owner's working arrangement, 2026-12-01:
 - **One session per repository:** coredcc (Track A), UberTopo (Track B), forgedcc (Tracks C and D).
+  - **One task crosses all three** (the owner, 2026-12-22): forgedcc-2 has script geometry (§8, "Geometry
+    from script objects") and works on it in forgedcc, UberTopo and coredcc as one piece of work.
 - **No litestl session.** A session that needs a litestl change makes it in its own repository's litestl
   submodule checkout, or a worktree of it, and opens the PR against `joeedh/litestl` itself. The same goes
   for path.ux.
@@ -1222,7 +1225,7 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 | # | Item | Session | When |
 |---|---|---|---|
 | 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
-| 2 | Geometry from script objects (§8) | forgedcc, all of it; coredcc-1 built coredcc's part | coredcc's part is built (`ccb1696`); the drawing half is forgedcc PR #64, open; script geometry through complexes is forgedcc's to plan |
+| 2 | Geometry from script objects (§8) | forgedcc-2, across the three repositories; coredcc-1 built coredcc's first part; forgedcc-1 has the drawing half | coredcc's first part is built (`ccb1696`); the drawing half is forgedcc PR #64, open; script geometry through complexes is forgedcc-2's to plan |
 | 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
 | 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
 | 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
