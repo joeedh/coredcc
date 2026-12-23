@@ -423,8 +423,10 @@ tasks from that, not from what a general modeler offers.
 6. **Patch surfaces:** B-spline and analytic surfaces, trimmed faces, and edges that are the intersection of
    two surfaces. See "Patch surfaces" below.
 
-UberTopo gets no bindings of its own. Scripts reach it through commands and datapaths, the same surface the
-UI uses.
+UberTopo needs no bindings of its own so far. Scripts reach it through commands and datapaths, the same surface
+the UI uses. It may get a TS binding API if one becomes necessary (the owner, 2026-12-22). forgedcc found that
+scripts' batch edits and bulk reads of complexes need none (forgedcc
+`docs/research/2026-12-22-script-geometry-api-gaps.md`, §10).
 
 ### Procedural generators (UberTopo's design of 2026-12-20)
 Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design/procedural-core.md`,
