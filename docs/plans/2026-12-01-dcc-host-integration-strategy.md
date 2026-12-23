@@ -746,35 +746,38 @@ item of its own, with no plan and no place in the order of work yet.
 
 ### Geometry from script objects
 Set aside by forgedcc on 2026-12-21 (its `docs/plans/2026-12-21-render-geometry-source.md`, "Not in it"), and
-handed out on 2026-12-22 (§14, "Open forgedcc items"). coredcc's half has a plan,
-`2026-12-22-script-data-types.md` (draft 3; draft 2 was pressure-tested once), which waits for the owner; nothing is built.
-- **What it is:** forgedcc draws any data block that gives render geometry, and skips objects that carry
-  their own, which are a script's object types (`defineObjectType`).
-- **What exists:** a script object type already gives render geometry through coredcc (A3,
-  `docs/render-geometry.md`), so the reading side is built.
-- **Why forgedcc skips them:** reading one calls a script in the middle of a render, where it can throw or
-  start another render.
-- **What coredcc lacks:** a script can define an object type but not a data block type, and a script data
-  block type couldn't implement an interface (A3's plan, "Not done"). So script geometry can't be shared
-  between objects as a native block's is.
-- **The split:** coredcc's half is coredcc-1's (the owner, 2026-12-22, later the same day; it was this
-  session's at first), and the drawing half is forgedcc-1's.
-- **What forgedcc asks of coredcc's plan** (forgedcc-1, 2026-12-22, at coredcc `868c6cf`):
-  - Data block types defined by a script, which can give render geometry.
-  - Whether a host can tell that a script's `fill` or `version` is running, so that it can refuse a render
-    or a command started from inside one. Only the script layer knows today (`inSlot`, `bind/ts/core.ts`).
-  - What a throw in `fill` gives the host: a status for that object, so the rest of the frame draws, and
-    whether the object is asked again on the next frame or only after its version changes.
-- forgedcc's drawing half can start on object types without any of this, when the owner says so.
-- **What the plan answers:** a `DataModel` interface and `defineDataType`, with native objects sharing a
-  script's data block; `script::hostGate`, a native check that a script slot is running; a Status for each
-  block when `fill` throws. Its §9 lists three changes forgedcc's extractor needs.
-- **Saving, in draft 3:** script data types are Transient. A save leaves their blocks out and saves the rest;
-  after a load the host makes each block again under its old id, and until then its objects have no
-  geometry. Draft 2 would have failed every save of such a document, and forgedcc saves through coredcc
-  today (`tests/node/smoke.test.ts`).
-- **Its open question for the owner:** whether that is enough, or coredcc should save the data itself through
-  `save` and `load` slots, as a plan of their own.
+handed out on 2026-12-22 (§14, "Open forgedcc items"). **It is forgedcc's work now**, in its own repository and
+submodules. coredcc's part is built, and coredcc has no plan open for it.
+- **What it is:** forgedcc drew any data block that gives render geometry, and skipped objects that carry
+  their own, which are a script's object types (`defineObjectType`). Reading one calls a script in the middle
+  of a render, where it can throw or start another render.
+- **How it went on 2026-12-22,** all in coredcc-1's session, as coredcc-1 reported and coredcc's history
+  shows. The owner has not said these to this session:
+  - First a coredcc plan for data block types defined by a script (`2026-12-22-script-data-types.md`, now
+    marked superseded). It would have left such blocks out of a saved document.
+  - Then the owner chose UberTopo complexes for script geometry that is shared and saved, since a complex is
+    a data block that coredcc already saves. A second coredcc plan covered it in four stages across the three
+    repositories.
+  - Then the owner moved all of that work to forgedcc. The second plan was deleted from coredcc (`5784a66`);
+    its text is in coredcc's history at `eb3656f`,
+    `docs/plans/2026-12-22-script-ubertopo-geometry.md`.
+- **What coredcc built** (`ccb1696`; `docs/script-hosts.md`, `docs/render-geometry.md`):
+  - `script::hostGate`, by which a host refuses a render or a command started from inside a script's slot;
+  - `geometryVersion(rt, g)`, which gives a script's failure as a Status;
+  - a table of what a failed read gives a host.
+- **Not done in coredcc:** generic geometry reads for scripts (`readGeometry`, typed arrays as lists).
+- **The owner's answers that the deleted plan recorded** (`eb3656f`, its §9). They are for whoever builds the
+  UberTopo side, which forgedcc now arranges:
+  - UberTopo owns primitive commands such as box and cylinder.
+  - No snapping of faces to a plane. `projectable` and the script's own rounding are enough.
+  - A complex made by a script is kept with `FakeUser`, not `Root`.
+  - A batch edit's default seed is the complex's content hash and the op's index.
+  - UberTopo's half is tested under N-API only.
+- **Still open with the owner:**
+  - Whether a pick is turned into an element's path by a forgedcc helper or by a new slot on coredcc's
+    `Spatial`.
+  - Saving a document that holds a script object type. Their storage is `Unspecified`, so a coredcc save
+    refuses the whole document, and forgedcc saves through coredcc. forgedcc's PR #64 draws such objects.
 
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
@@ -1219,7 +1222,7 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 | # | Item | Session | When |
 |---|---|---|---|
 | 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
-| 2 | Geometry from script objects (§8) | coredcc-1 (coredcc's half), forgedcc-1 (drawing) | coredcc's half has a plan (`2026-12-22-script-data-types.md`) that waits for the owner; so does the drawing half |
+| 2 | Geometry from script objects (§8) | forgedcc, all of it; coredcc-1 built coredcc's part | coredcc's part is built (`ccb1696`); the drawing half is forgedcc PR #64, open; script geometry through complexes is forgedcc's to plan |
 | 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
 | 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
 | 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
@@ -1270,8 +1273,8 @@ them on 2026-12-20 (decision 16):
 - a render request any host answers, in coredcc (§8, "A render request any host answers").
 
 **From forgedcc's open items** (2026-12-22):
-- geometry from script objects (§8, "Geometry from script objects"). coredcc's half went to coredcc-1 for a
-  plan the same day; forgedcc's drawing half is not scheduled.
+- geometry from script objects (§8, "Geometry from script objects"). coredcc's part is built, and the rest is
+  forgedcc's.
 
 Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
