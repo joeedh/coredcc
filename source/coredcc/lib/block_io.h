@@ -241,7 +241,9 @@ public:
   /**
    * Whether another save of the library follows soon (SaveOptions::repeated). A provider
    * whose payload is costly to make may keep what it wrote, and write it again while its
-   * data is the same. The payload must be the one it would write otherwise.
+   * data is the same. The payload must be the one it would write otherwise: while the
+   * library audits (Library::setAuditRelations), it is written both ways, and a
+   * difference fails the save with Internal.
    */
   bool repeated() const
   {

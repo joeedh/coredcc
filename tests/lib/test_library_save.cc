@@ -540,7 +540,7 @@ static void test_transient()
               report.throughTransient.size() == 0);
 }
 
-/* SaveOptions::repeated: other bytes for the same library, which providers are told of. */
+/* SaveOptions::repeated: other bytes for the same library. Providers are told of it. */
 static void test_repeated()
 {
   IoWorld w;
@@ -560,10 +560,35 @@ static void test_repeated()
   test_assert(once.ok() && twice.ok() && sameBytes(*once, *twice));
   test_assert(!sameBytes(*once, before) && report.blocks == plain.blocks);
   test_assert(sameBytes(w.save(), before) && !w.docs.repeated && !w.notes.repeated);
-  /* Compared with a load of the plain save: the golden library has a record no save writes. */
+  /* Compared with a load of the plain save: no save writes one of the golden records. */
   IoWorld r, p;
   test_assert(r.load(*once).ok() && p.load(before).ok() && sameLibraries(p.lib, r.lib));
   test_assert(sameBytes(r.save(), before));
+}
+
+/* A provider that writes an older state in a repeated save: the audit finds it. */
+static void test_stale()
+{
+  IoWorld w;
+  const BlockHandle a = w.doc(1, "a");
+  w.root(a);
+  w.note(a, 1, BlockId());
+  SaveOptions options;
+  options.repeated = true;
+  test_assert(saveLibrary(w.lib, nullptr, options).ok());
+  w.docs.fault = DocFault::Stale;
+  test_assert(saveLibrary(w.lib).ok());
+  Result<Bytes> r = saveLibrary(w.lib, nullptr, options);
+  test_assert(r.status().code() == StatusCode::Internal &&
+              hasMsg(r.status(), "'a': serialize wrote something else"));
+  w.docs.fault = DocFault::None;
+  w.notes.fault = DocFault::Stale;
+  test_assert(saveLibrary(w.lib).ok());
+  r = saveLibrary(w.lib, nullptr, options);
+  test_assert(r.status().code() == StatusCode::Internal &&
+              hasMsg(r.status(), "attachment 'test.Note': serialize wrote"));
+  w.lib.setAuditRelations(false);
+  test_assert(saveLibrary(w.lib, nullptr, options).ok());
 }
 
 static void test_save_fails()
@@ -792,6 +817,7 @@ int main()
   test_what_is_saved();
   test_transient();
   test_repeated();
+  test_stale();
   test_save_fails();
   test_random();
   test_scale();

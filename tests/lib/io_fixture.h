@@ -92,7 +92,8 @@ struct NoteProvider {
       return Status::error(StatusCode::Unsupported, "no notes today");
     }
     const Note *n = static_cast<const Note *>(data);
-    out.bytes().u32(uint32_t(n->value));
+    const bool stale = host->fault == DocFault::Stale && out.repeated();
+    out.bytes().u32(uint32_t(n->value - (stale ? 1 : 0)));
     out.ref(host->skipRef ? RefCell(RefKind::Strong) : n->about);
     return Status();
   }

@@ -120,7 +120,8 @@ public:
   Saver(const Library &lib, SaveReport &report, const SaveOptions &options)
       : lib_(lib), rt_(lib.runtime()), clients_(rt_.ext<ClientRegistry>()),
         types_(rt_.ext<BlockTypeRegistry>()),
-        attachments_(rt_.ext<AttachmentTypeRegistry>()), report_(report), options_(options), names_(lib)
+        attachments_(rt_.ext<AttachmentTypeRegistry>()), report_(report),
+        options_(options), names_(lib)
   {
   }
 
@@ -439,8 +440,8 @@ private:
     for (const Att &a : all) {
       BlockPayload own;
       if (a.type) {
-        Result<BlockPayload> p =
-            PayloadAccess::writeAttachment(lib_, item.h, *a.type, a.data, options_.repeated);
+        Result<BlockPayload> p = PayloadAccess::writeAttachment(
+            lib_, item.h, *a.type, a.data, options_.repeated);
         if (!p.ok()) {
           return Status::error(
               p.status().code(),

@@ -30,6 +30,7 @@ enum class DocFault {
   SkipRef,       /* serialize: a reference forEachRef reports isn't written */
   ExtraRef,      /* serialize: one more than forEachRef reports */
   WrongStrength, /* serialize: a strong ref written as weak */
+  Stale,         /* serialize: a repeated save gets an older state */
   LeaveBytes,    /* deserialize: stops early */
   NoData,        /* deserialize: forgets setData */
   LateSticky,    /* duplicate: a sticky error after setData */
@@ -179,7 +180,8 @@ template <bool Extras> struct DocProviderT {
       host->rt->setStickyError(Status::error(StatusCode::Internal, "serialize threw"));
       return Status();
     }
-    out.bytes().i64(d->number);
+    const bool stale = host->fault == DocFault::Stale && out.repeated();
+    out.bytes().i64(d->number - (stale ? 1 : 0));
     RefCell parent = d->parent, mesh = d->mesh;
     if (host->fault == DocFault::SkipRef) {
       parent.target = BlockId();
