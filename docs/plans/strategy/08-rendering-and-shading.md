@@ -12,10 +12,10 @@
   - local bounds;
   - a version per block, and the ranges that changed since a given version, or "all";
   - callable on the JavaScript thread. The renderer copies what it needs.
-- **Until A3 and B3 exist, the renderer does not use it.** C2 triangulates UberTopo's complex itself, with
-  `FaceTess`, behind a source that has the capability's shape, so the swap stays local to it.
+- **The renderer uses it** since 2026-12-21 (forgedcc `docs/plans/2026-12-21-render-geometry-source.md`): it draws
+  any data block that gives render geometry. C2's own triangulation of UberTopo's complex is gone.
 - **UberTopo plans one shared cache of face triangulations** (`topo::TessCache`; its UV plan,
-  `docs/plans/2026-12-02-uv-generation.md` §4.3 and §14, at UberTopo `3b6b760`; a plan, not built).
+  `docs/plans/2026-12-02-uv-generation.md` §4.3 and §14, at UberTopo `3b6b760`; built since, as `topo/tess_cache.h`).
   UberTopo's implementation of the capability reads it. This is the plan after A3's requests of 2026-12-02
   and a review in UberTopo:
   - **One cache, one owner** (the owner decided UberTopo's OI-UV-5, 2026-12-02). In `dcc/` the block owns it
@@ -103,10 +103,14 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
 
 ### Framebuffer effects
 What the owner asked for on 2026-12-17. It is a requirement, not a design: the design is a forgedcc plan.
+
+**Built** (by 2026-12-22): every stage of that plan, the cut view and subsurface scattering, as forgedcc's
+`docs/tasklist.md` records under C5. forgedcc's `docs/rendering.md` is the guide for scripts. The voxel radiance
+field is still for later. The rest of this section and the next is the record from before the work.
 - **One plan covers this section and the next** (owner, 2026-12-17): the pipeline, point light shadows, area
   lights and a frame accumulator. forgedcc-1 was asked for it the same day.
-  - **The plan:** forgedcc `docs/plans/2026-12-17-renderer-pipeline.md`, draft 2, on the branch
-    `renderer-plan` (forgedcc PR 13). Steps 1 to 3 below are done (2026-12-17); it waits for step 4.
+  - **The plan:** forgedcc `docs/plans/2026-12-17-renderer-pipeline.md`, which the owner approved on
+    2026-12-17.
   - It adds ten proposals the owner didn't ask for, mostly for what a CAD agent needs of a render, and five
     open questions.
   - **The owner's answers, as forgedcc-1 reported them** (2026-12-17; given in forgedcc's session, not this
@@ -136,7 +140,7 @@ What the owner asked for on 2026-12-17. It is a requirement, not a design: the d
   - the passes subsurface scattering needs;
   - for CAD work, a cavity pass and a sharpening filter.
 - **Later:** a system that computes a voxel radiance field.
-- **What exists** (read in forgedcc at `70679c1`, 2026-12-17):
+- **What existed before the work** (read in forgedcc at `70679c1`, 2026-12-17):
   - One post pass: exposure, a tone map and sRGB encoding (`render/shaders/post.slang`). It is one pipeline
     that reads the resolved radiance, with no chain and no intermediate targets.
   - A prepass that writes linear view depth, world normals and object ids. Nothing on the GPU reads them: they
@@ -146,19 +150,19 @@ What the owner asked for on 2026-12-17. It is a requirement, not a design: the d
   - The frame's order: the sun's shadow map, the prepass, the main pass with the background drawn at its end,
     then post. forgedcc-1 confirmed this list on 2026-12-17.
   - §11 says a kit's forgedcc part can bring render passes. Nothing registers one yet.
-- **Shadows are one sun's,** from one orthographic map (2048 square by default) fitted to the receivers in view
+- **Shadows were one sun's,** from one orthographic map (2048 square by default) fitted to the receivers in view
   and filtered by 3×3 taps. No cascades, and no shadows from point lights.
 
 ### Shadows and accumulated frames
 Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" covers it.
 - **Point lights cast shadows,** from shadow maps of their own. A point light already has `castShadows`, on
-  by default, which the renderer ignores today.
+  by default, which the renderer ignored until then.
 - **A picture can be accumulated from many samples when the user wants it,** as Blender's EEVEE does: each
   sample changes something at random and the frames are averaged.
   - The owner's example: on an area light, each sample moves the shadow map's origin to a random point of the
     light, so the average is a soft shadow of the right width.
   - It is optional. A single frame stays a complete picture.
-- **What that needs that doesn't exist** (forgedcc at `70679c1`):
+- **What that needed that didn't exist** (forgedcc at `70679c1`; all of it is built since):
   - Area lights. The `render` kit's `LightKind` is sun, point or environment, and a light has no size.
   - A target that keeps the running average, and a count of samples that resets when anything the picture
     depends on changes. forgedcc's plan keeps the average inside one render call until there is a window,
@@ -205,46 +209,43 @@ item of its own, with no plan and no place in the order of work yet.
   and several of its proposals (readable data, named views, comparing two renders) are requests of this kind.
 
 ### Geometry from script objects
-Set aside by forgedcc on 2026-12-21 (its `docs/plans/2026-12-21-render-geometry-source.md`, "Not in it"), and
-handed out on 2026-12-22 (§14, "Open forgedcc items"). **It is forgedcc-2's task now** (the owner, to this session,
-2026-12-22): that session works on it across forgedcc, UberTopo and coredcc as one piece of work. coredcc's
-first part is built, and coredcc has no plan open for it.
-- **What it is:** forgedcc drew any data block that gives render geometry, and skipped objects that carry
-  their own, which are a script's object types (`defineObjectType`). Reading one calls a script in the middle
-  of a render, where it can throw or start another render.
-- **How it went on 2026-12-22,** in coredcc-1's session, as coredcc-1 reported and coredcc's history shows.
-  The owner then told this session where the task ends up, which is the line above:
-  - First a coredcc plan for data block types defined by a script (`retired plan 2026-12-22-script-data-types`, now
-    marked superseded). It would have left such blocks out of a saved document.
-  - Then the owner chose UberTopo complexes for script geometry that is shared and saved, since a complex is
-    a data block that coredcc already saves. A second coredcc plan covered it in four stages across the three
-    repositories.
-  - Then the owner moved all of that work to forgedcc. The second plan was deleted from coredcc (`5784a66`);
-    its text is in coredcc's history at `eb3656f`,
-    `docs/plans/2026-12-22-script-ubertopo-geometry.md`.
-- **What coredcc built** (`ccb1696`; `docs/script-hosts.md`, `docs/render-geometry.md`):
-  - `script::hostGate`, by which a host refuses a render or a command started from inside a script's slot;
-  - `geometryVersion(rt, g)`, which gives a script's failure as a Status;
-  - a table of what a failed read gives a host.
-- **Not done in coredcc:** generic geometry reads for scripts (`readGeometry`, typed arrays as lists).
-- **The owner's answers that the deleted plan recorded** (`eb3656f`, its §9). They are for whoever builds the
-  UberTopo side, which is forgedcc-2 now:
-  - UberTopo owns primitive commands such as box and cylinder.
-  - No snapping of faces to a plane. `projectable` and the script's own rounding are enough.
-  - A complex made by a script is kept with `FakeUser`, not `Root`.
-  - A batch edit's default seed is the complex's content hash and the op's index.
-  - UberTopo's half is tested under N-API only.
-- **Still open with the owner:**
-  - Whether a pick is turned into an element's path by a forgedcc helper or by a new slot on coredcc's
-    `Spatial`.
-  - Saving a document that holds a script object type. Their storage is `Unspecified`, so a coredcc save
-    refuses the whole document, and forgedcc saves through coredcc. forgedcc's PR #64 draws such objects.
+**Done** (2026-12-23). It was set aside by forgedcc on 2026-12-21 and handed out on 2026-12-22 (§14, "Open forgedcc
+items"). A script can put geometry in a document in two ways:
+- **UberTopo complexes, for geometry that is shared and saved.** forgedcc-2 built this across forgedcc, UberTopo and
+  coredcc as one task. Its plan is forgedcc's `docs/plans/2026-12-22-script-geometry.md`, and the guide is forgedcc's
+  `docs/scripting-geometry.md`.
+  - Scripts make a complex from arrays, move its vertices, read and write its columns, walk its topology, and use the
+    first operators: `box`, `prism`, `extrude` and `cutHole`.
+  - It is merged as UberTopo `943f5e7` and coredcc `ee1aa47`.
+- **A script's own object types** (`defineObjectType`) that carry render geometry. forgedcc draws them (forgedcc PR
+  #64). A script's error skips only its own object, and a render or an edit started from inside its slots is
+  refused.
+
+**What coredcc built for it** (`docs/script-hosts.md`, `docs/render-geometry.md`):
+- `script::hostGate`, by which a host refuses a render or a command started from inside a script's slot (`ccb1696`);
+- `geometryVersion(rt, g)`, which gives a script's failure as a Status, and a table of what a failed read gives a
+  host (`ccb1696`);
+- saving and loading a script's object types (`a336552`). A type needs `save` and `load` slots; without them a save
+  still refuses the document;
+- undo groups for scripts, `cdcc.undoGroup` (`1004d87`).
+
+**Not built, by choice:**
+- Data block types defined by a script. The owner chose complexes for shared, saved geometry instead.
+- Generic geometry reads for scripts (`readGeometry`, typed arrays as lists).
+
+**Settled on the way:**
+- A pick is turned into an element's key by a forgedcc helper, `pickKey`, and not by a new slot on coredcc's
+  `Spatial`.
+- Fine-grained topology editing is left to C++ plugins (§10).
+- The owner's answers from coredcc's deleted plan are in coredcc's history, at `eb3656f`,
+  `docs/plans/2026-12-22-script-ubertopo-geometry.md`, §9.
 
 ### Shading networks
 - A network is a coredcc `GraphDef` block. That gives it serialization, groups and instancing, undoable edits,
   pointer parameters as references, canonical bytes to hash, and the TS graph API.
 - forgedcc registers shader node types and a compiler that walks the definition and emits shader code.
-- **`graph/` refuses several things a shading network needs.** These are coredcc changes, on Track A:
+- **`graph/` refused several things a shading network needs.** These were coredcc changes on Track A, and all but
+  the upgrade hook are built (§14, step 6):
   - a node type with no outputs (a material output);
   - a node type with no kernel, since these are compiled and never evaluated;
   - list-valued parameters (a color ramp), which the list values of §6 allow;

@@ -75,14 +75,15 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
 
 **What it takes to see a generator's output**
 UberTopo's tasklist lists this as later and not approved, and wants it before G1 can be looked at in forgedcc.
-Three pieces are missing, and each was checked in code on 2026-12-20:
+Three pieces were missing when each was checked in code on 2026-12-20. The second has been built since, as far
+as straight edges need:
 1. **A block that holds a `Lattice` complex.** UberTopo's adapter registers the `double` complex only
    (`dcc/complex_api.h`: "Only C = double"). Track B's step 2 already asks for the three coordinate types.
    - The boundary report's design is that output is derived, stays in the evaluator's store, and shows in the
      document through one Transient block, or one per tile. No tree or road segment is ever a block.
-2. **Render tessellation (B3).** UberTopo has no plan for it yet.
-   - Its first half is enough for a building with straight edges, and UberTopo has been asked to plan it
-     (§14, Track B, "Asked by forgedcc").
+2. **Render tessellation (B3).** Its first half is built (UberTopo `0ae8701`, its plan
+   `2026-12-20-b3-render-geometry.md`), and is enough for a building with straight edges.
+   - The second half, a finer tessellation of curved faces, has no plan.
 3. **Instances.** G2 onward makes placement records: a prototype, a transform, a mirrored flag and attributes.
    G4 makes them in large numbers.
    - coredcc's render-geometry capability describes one mesh per block. Only a pick result carries an instance

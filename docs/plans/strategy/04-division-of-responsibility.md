@@ -4,14 +4,14 @@
 |---|---|---|
 | Containers, bindings, attribute columns, byte IO | litestl | exists |
 | Blocks, references, files, placeholders | coredcc `lib/` | exists |
-| List, struct and bytes values | coredcc `props/` | to build (§6) |
+| List, struct and bytes values | coredcc `props/` | exists (step A2) |
 | Schema serializer: field types, encoding, migration | litestl `io/record.h` | exists (step A5) |
 | Schemas in library files: references, chunks, placeholders | coredcc `lib/io` | exists (step A5) |
 | Custom properties on any block | coredcc | exists (step A5) |
 | Properties, datapaths, commands, undo | coredcc | exists |
-| Dependency graph, graph definitions | coredcc `graph/` | exists; gaps for shading (§8) |
+| Dependency graph, graph definitions | coredcc `graph/` | exists, with compiled kinds for shading (step A6); no upgrade hook |
 | Objects, transforms, scenes, picking | coredcc `scene/` | exists |
-| Render geometry as a capability (`Triangles`) | coredcc `scene/` | deferred there; to build (§8) |
+| Render geometry as a capability | coredcc `scene/` | exists (step A3) |
 | Drivers | coredcc `drive/` | exists, object channels only |
 | Animation | coredcc, a new optional module | to build, later (§6) |
 | Skeletons, poses and their animation curves | coredcc (decision 14) | to design, later (§6) |
@@ -19,19 +19,19 @@
 | Tools, gizmos, overlay DrawList | coredcc `tool/`, `draw/` | exists |
 | Property-sheet layouts | coredcc `layout/` | exists |
 | Menus, keymaps, editor ids | coredcc `layout/` or the host (§11) | don't exist |
-| Kit registry, manifests, profiles | coredcc, a new module | to build (§11) |
-| Materials, lights, cameras as neutral blocks | a portable kit | to build (§6) |
+| Kit registry, manifests, profiles | coredcc | registry and manifests exist (step A1); profiles to build (§11) |
+| Materials, lights, cameras as neutral blocks | a portable kit, `render` in forgedcc's `kits/renderkit` | exists (step C3) |
 | Modeling kernel, exact Booleans | UberTopo | exists |
-| Kernel as blocks and commands | UberTopo `dcc/` | on a branch, `double` only |
-| Modeling operators and queries | UberTopo | mostly to build (§7) |
-| Render tessellation of a complex | UberTopo | to build (§7) |
+| Kernel as blocks and commands | UberTopo `dcc/` | exists on master, `double` only |
+| Modeling operators and queries | UberTopo | first ones exist (§14, Track B step 4); most to build (§7) |
+| Render tessellation of a complex | UberTopo | exists over its face triangulation; finer curved faces to build (§7) |
 | Procedural authoring | UberTopo, with its own graph evaluator; graphs edited as coredcc `GraphDef`s (decisions 10, 11) | designed (§7, "Procedural generators"); no plan, no code |
 | Patch surfaces, trimming, intersection edges | UberTopo | draft design, not approved (§7, "Patch surfaces") |
 | Reading STEP and IGES | UberTopo, with its own readers; forgedcc's import commands call them | last step of the patch-surface work |
 | Instances: the list of them, for any renderer | coredcc's render-geometry capability (decision 15) | nothing exists; to plan |
 | Drawing instances | each host's renderer | nothing exists |
-| Renderer on webgpu.h, PBR, the page's player | forgedcc | to build (§8) |
-| Shading networks: node types, compiler | forgedcc | built without images (C4, 2026-12-14); images and UVs are C4b, to build |
+| Renderer on webgpu.h, PBR, the page's player | forgedcc | renderer exists, headless (§8); the player to build |
+| Shading networks: node types, compiler | forgedcc | exists, with images and UV sets (C4, C4b) |
 | Project file: the library, large data, host sections | forgedcc | to build |
 | Import and export (glTF and others) | forgedcc | to build |
 | Window, panels, editors | forgedcc, in TS on path.ux | to build (§12) |

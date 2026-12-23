@@ -116,7 +116,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 
 **Track B, UberTopo**
 1. The vocabulary: what an agent can build today, and the first tasks.
-2. The adapter on master, in three coordinate types, with block types for CSG.
+2. The adapter on master, in three coordinate types, with block types for CSG. **Partly done:** it is on master
+   (`source/ubertopo/dcc/`) for `double` complexes only.
 3. `serialize`, `Spatial`, render tessellation.
    - `serialize` on the complex is what milestone 1's "saves it" waited for: forgedcc reported, after
      building C3, that no document with geometry could be saved, since coredcc's save refuses a block type
@@ -128,7 +129,10 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
      tessellation are as UberTopo's task list says.
    - UberTopo builds coredcc `c78209c` since its `d73ffd3`, and litestl `3e9bbb9`, one commit past coredcc's
      pin. That commit is in litestl's `attr/`, which coredcc doesn't use.
-4. The first operators and queries.
+4. The first operators and queries. **Started:** commands to make a complex from arrays, set positions and edit
+   columns; `box`, `prism`, `extrude` and `cutHole` (2026-12-23, UberTopo `10dd070`); clearance and wall thickness
+   (2026-12-22). Overlap between solids is an outline in UberTopo's
+   `docs/plans/2026-12-22-clearance-overlap-thickness.md`, and needs a review of its own first.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
    generators"). The bridge spike is first among the plans that touch coredcc.
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
@@ -136,7 +140,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
 
 Asked by forgedcc, ahead of step 5. The owner agreed to both on 2026-12-20 in forgedcc's session, as its C4b
 plan records (forgedcc branch `image-textures-4-plan`, `e396175`, `docs/plans/2026-12-20-c4b-image-textures.md`,
-§6). The owner confirmed this record to this session the same day. forgedcc sent both to ubertopo-1:
+§6). The owner confirmed this record to this session the same day. forgedcc sent both to ubertopo-1. **Both are
+built** (2026-12-21): the layout commands, and the first half of B3 (UberTopo `0ae8701`). What was asked:
 - **Commands for UV layouts:** one that unwraps a complex into a named layout as one undo step, and ones that
   list, delete and rename layouts. forgedcc's materials can't read a mesh's own UVs until the first exists.
   - Until the complex carries render geometry, forgedcc reads layouts itself, for straight-edged faces, and a
@@ -156,9 +161,11 @@ plan records (forgedcc branch `image-textures-4-plan`, `e396175`, `docs/plans/20
 3. The neutral material, light and camera blocks, as a portable kit. Their UI names and descriptions follow
    §12, "Visual design". **Done** (2026-12-04, forgedcc `1537b7d`; its plan
    `docs/plans/2026-12-03-c3-neutral-blocks.md`, "Outcome").
-4. Shading networks. **Done but for images** (2026-12-14, forgedcc's plan
-   `docs/plans/2026-12-13-c4-shading-networks.md`, "Results", N1 to N7). Image textures, UV sets and the image
-   block are C4b, not planned yet.
+4. Shading networks. **Done** (2026-12-14, forgedcc's plan `docs/plans/2026-12-13-c4-shading-networks.md`,
+   "Results", N1 to N7). Image textures, UV sets and the image block are C4b, **done** too (2026-12-21,
+   `docs/plans/2026-12-20-c4b-image-textures.md`).
+5. The renderer's pipeline, which forgedcc calls C5: passes, effects, lights, accumulated frames, the cut view and
+   subsurface scattering (§8, "Framebuffer effects"). **Done** (2026-12-22).
 
 From UberTopo's designs of 2026-12-20 (§7). None is scheduled:
 - Drawing instances, from G2 on.
@@ -171,30 +178,37 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 | # | Item | Session | When |
 |---|---|---|---|
 | 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
-| 2 | Geometry from script objects (§8) | forgedcc-2, across the three repositories; coredcc-1 built coredcc's first part; forgedcc-1 has the drawing half | coredcc's first part is built (`ccb1696`); the drawing half is forgedcc PR #64, open; script geometry through complexes is forgedcc-2's to plan |
+| 2 | Geometry from script objects (§8) | forgedcc-2, across the three repositories; forgedcc-1 for the drawing half | **Built** (2026-12-23, forgedcc PR #64 and the script geometry plan) |
 | 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
 | 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
-| 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
+| 5 | C3's items for the next coredcc pin | forgedcc-1 | Due: the pin has moved. Two are left (below) |
 | 6 | The overlay API's plan (§8, "Custom overlays") | forgedcc-1 | Unscheduled; when the owner says |
-| 7 | Clearance, overlap and wall thickness queries | ubertopo-1 | A proposal to UberTopo, with no plan yet |
+| 7 | Clearance, overlap and wall thickness queries | ubertopo-1 | Clearance and thickness **built** (2026-12-22); overlap is an outline (Track B, step 4) |
 | 8 | Fewer draws per cube face, and faster cube reference tests | forgedcc-2 | **Built** (2026-12-22, forgedcc PRs #62 and #63) |
 
 - forgedcc-2 took item 8 the same day. Its plan, forgedcc's `docs/plans/2026-12-22-cube-shadow-speed.md`
   (PR #58), and both parts are merged: #62, the cube tests 4 to 7 times faster with the same results, and
   #63, a cube face drawing only the casters it sees.
+- **What is left of item 5** (read in forgedcc at `8310f37`, 2026-12-23; its `docs/tasklist.md`, "For the next coredcc
+  pin", has the details):
+  - The property setters of the material slot and of a material's network call `writeRef` without the owner
+    (`kits/renderkit/src/slot.cc:224`, `material.cc:310`), so each such write rebuilds the relations index.
+  - The camera's exposure and the material's emission strength have no unit family.
 
 **Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
-1. The model hook, drag signals and unit text (§12).
+1. The model hook, drag signals and unit text (§12). **Done** (2026-12-16, forgedcc's D1).
 
 ### Milestones
 1. **Headless agent slice.** A script under Node builds a model with commands, queries it, renders it and
    saves it; the harness runs a first set of tasks. Needs A1 to A4, B1 to B4, C1 to C3, with one fixed
    material. No window, no path.ux, no shading network.
+   - **Where it stands** (2026-12-23): a script under Node builds a house with commands, renders it, and saves and
+     loads documents. The harness and its tasks are left, and have no plan.
 2. **Durable files.** A5 lands, and files carry schemas. Files saved in milestone 1 are test data, not
    documents to keep.
 3. **Shading networks.** A6 and C4, edited from scripts. **Reached** (2026-12-14): a script under Node builds a
-   network, assigns it to a material and renders it; a value edit compiles nothing. A6's upgrade hook and
-   C4b's images are left.
+   network, assigns it to a material and renders it; a value edit compiles nothing. C4b's images are done
+   too. A6's upgrade hook is left.
 4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
    picture), the first editors, coredcc's tools and gizmos. It starts with the application's design plan
    (§12, "Visual design"). **Put off by the owner** (2026-12-17): not started, and not to be started until
@@ -211,8 +225,9 @@ them on 2026-12-20 (decision 16):
 - **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
   with an equal result, and shows in a forgedcc render.
   - Needs UberTopo's bridge spike, evaluator core, placement record and G1 plan.
-  - To be seen, it needs a block that holds a `Lattice` complex and render tessellation (B3). UberTopo's
-    tasklist also names instances. One building needs one placement, so K1 may do without them; G2 can't.
+  - To be seen, it needs a block that holds a `Lattice` complex. The render tessellation it needs is built (B3's
+    first half). UberTopo's tasklist also names instances. One building needs one placement, so K1 may do without
+    them; G2 can't.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
   rendered. That is the first four steps of the patch-surface design, after the owner approves it.
@@ -222,11 +237,7 @@ them on 2026-12-20 (decision 16):
 - an API for custom overlays, in forgedcc (§8, "Custom overlays");
 - a render request any host answers, in coredcc (§8, "A render request any host answers").
 
-**From forgedcc's open items** (2026-12-22):
-- geometry from script objects (§8, "Geometry from script objects"). coredcc's part is built, and the rest is
-  forgedcc's.
-
-Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
+Milestone 1 is larger than in the first draft: it came to wait on four coredcc steps and on UberTopo's
 vocabulary. That is the honest size of "agents build models".
 - **The four coredcc steps, A1 to A4, are done** (2026-12-10). What milestone 1 still waits on is outside
-  coredcc.
+  coredcc: the harness, above all.

@@ -16,6 +16,8 @@
 - custom properties and node parameters that are lists (a color ramp's stops);
 - schema fields that are arrays, nested structs or blobs.
 
+**Built** (§14, Track A step 2). The rest of this section is the reasoning from before.
+
 So an early coredcc step is to give `props/` list, struct and bytes values, through `coerce`, the wire tags
 and the TS conversion. It is a change to the core. Until it lands, a command works on the current selection,
 and a query returns text.
@@ -92,5 +94,4 @@ making a schema a table of property definitions, which would have kept the seria
 
 ### Undo
 UberTopo's `datapath-undo` plan asks coredcc for undo modes per member, undo groups, preflight slots,
-roll-forward and an interactive write slot. That is coredcc work that the adapter waits on, and it is on
-Track A.
+roll-forward and an interactive write slot. That was coredcc work on Track A, and it is done (§14, step 4).

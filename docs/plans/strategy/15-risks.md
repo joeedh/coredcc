@@ -1,6 +1,6 @@
 ## 15. Risks
 - **Two young kernels.** UberTopo's data model is a draft, its Boolean model is narrower than a general
-  modeler's, and the agent slice depends on operators that don't exist yet.
+  modeler's, and an agent has only the first few operators (§14, Track B step 4).
 - **coredcc's core changes.** List values and the `graph/` changes touch reviewed code with many users.
 - **Exact coordinates have a range,** and conversions between coordinate types are per point only.
 - **Schema design can drift from use.** A5 should be tested against the block types of tracks B and C.

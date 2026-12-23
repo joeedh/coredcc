@@ -8,11 +8,11 @@
   - screens saved through nstructjs, which stays the format of UI state.
 - What P6b step 11 showed: a property sheet from a coredcc layout, drawn with path.ux widgets, editing and
   undoing through coredcc. It wrapped four methods of `DataAPI` and covered four kinds of widget.
-- **Changes path.ux needs,** which no track owned in the first draft and Track D now does:
+- **Changes path.ux needed,** which no track owned in the first draft and Track D did. All three are built
+  (2026-12-16, forgedcc's D1 plan, `docs/plans/2026-12-15-d1-pathux-model-hook.md`):
   - a way to plug in a model;
-  - a signal for the start and end of a drag, so one drag is one undo record. Sliders have had it since
-    path.ux `cf153444` (2026-12-02). Still missing: the same for a vector's components (location, rotation,
-    scale), and routing the signals to a plugged-in model (forgedcc's D1 plan, 2026-12-15);
+  - a signal for the start and end of a drag, so one drag is one undo record. It covers a
+    vector's components (location, rotation, scale) and reaches a plugged-in model;
   - unit text parsed by the model.
 - Its node editor already has a seam for a host's commands (`editors/nodeeditor/delegate.ts`), which the
   shading network editor would use.

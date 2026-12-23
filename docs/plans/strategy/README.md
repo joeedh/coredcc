@@ -9,6 +9,8 @@ refer to the numbered headings.
   - UberTopo's two designs of 2026-12-20, procedural generators and patch surfaces, are fitted in (§7, §14,
     §15, §16). That revision is not pressure-tested either; §7 says which of its statements were checked in
     code.
+  - On 2026-12-23 the status of what has been built was brought up to date in §4, §6 to §8 and §12 to §15. No
+    decision or order of work changed.
 - Date: 2026-12-01.
 - Scope: strategy only. It says what is built where and in what order. Every step below gets its own plan,
   pressure-tested, in the repository that owns it.

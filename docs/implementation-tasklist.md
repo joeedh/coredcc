@@ -28,7 +28,7 @@ deleted. Read one with `git log --diff-filter=D -- docs/plans/<name>.md`, then `
 | 10b | Naming pass (audit: [naming](reports/naming-audit-2026-11-26.md)) | before P6 | 8, 10 | reviewed | [naming pass](reports/feature-report-naming-2026-11-26.md) |
 | 11 | P6a N-API addon (risks: appendix) | P6a, TA4 | 8, 10, 10b | reviewed | [N-API addon](reports/feature-report-napi-2026-11-28.md) |
 | 11b | [P6b integration spikes: faberforge, UberTopo, UnrealHistory](plans/2026-11-29-p6b-integration-spikes.md) (risks: [appendix](plans/2026-11-29-p6b-integration-spikes-risks.md)) | P6b | 11 | steps 1 to 11 done (2026-11-30); steps 1 to 5 reviewed; the UberTopo spike (steps 6 and 7) was retired on 2026-12-06, replaced by UberTopo's own `source/ubertopo/dcc/` | [API for script hosts](reports/feature-report-p6b-2026-11-30.md); integration |
-| 12 | [DCC host integration strategy](plans/strategy/README.md) | after P6 | 11b | planned | — |
+| 12 | [DCC host integration strategy](plans/strategy/README.md) | after P6 | 11b | in progress; its §14 has the state of each track | — |
 | 12a | A1: kits | Track A, step 1 | 12 | done | 2026-12-01 |
 | 12b | A3: the render-geometry capability | Track A, step 3 (G1–G5) | 12 | reviewed (2026-12-03): G1 `973b2e0`, G2 `a765d18`, G3 `baa564b`, G5 `a30a48f`, G4 `423f82d`, the review's fixes `260977d` | [render geometry](reports/feature-report-render-geometry-2026-12-03.md) |
 | 12d | A3b: active attributes | Track A, with step 3 (B1–B3) | 12b | reviewed (2026-12-04): B1 `2cd8c8c`, B2 `3fd8864`, B3 `89a26ad`, the review's fixes `a816a98` | [active attributes](reports/feature-report-active-attributes-2026-12-04.md) |
@@ -45,7 +45,7 @@ deleted. Read one with `git log --diff-filter=D -- docs/plans/<name>.md`, then `
 | 18 | Evaluator: structural changes without a full lookup | S0–S6 (S4 optional) | 17 | v3 after two pressure tests; OQ1-OQ3, OQ13-OQ15 settled (2026-12-13). S0 done (`a71e164`, 2026-12-13; counters and bench cases; the plan's §11 has the numbers and the time targets). S1 done (`ed86dbb`, 2026-12-14; the change log, 1024 entries by the owner's choice; §11). S2 done (`f89289b`, 2026-12-14; lookups patched for named changes: a click 0.86 to 0.032 ms and a reparent 1.85 to 0.057 ms at 6400; a debug audit against full lookups; §11). S3 done (`fdd16c8`, 2026-12-15; stable places: deletes, undo and adds patch, an evaluated delete 1.44 to 0.084 ms at 6400; §11). S4 skipped by the owner (2026-12-15). S5 done (`eb443be`, 2026-12-16; child lists, depths and a dirty-driven walk: a patched delete, undo, reparent or click no longer grows with the scene; §11). S6 done (`42e8fae`, 2026-12-16; timed growth cases for an evaluated delete and reparent, docs, the bench beside S0). **The plan is finished** | — |
 | 19 | Attachments on the datapath, and unit families for light | A1–A3, U1, U2 | — | plan (2026-12-16), written by an Opus agent, pressure-tested once and revised (its "Pressure test": two breaks, in the undo of a write grouped with an attach or detach and in a unit's name). The owner answered its six open questions as recommended (2026-12-16). A1 to A3, U1 and U2 are built and on master (2026-12-16; the plan's results sections) | — |
 | 20 | What is wrong in a graph, without evaluating it | T1, T2 | — | plan (2026-12-16), written by an Opus agent; the planner's own suggestion, which no host asked for. Pressure-tested once and made smaller: `graphCycles`, a tested example of the other checks, and tests of `topology()` on compiled kinds, in place of a `graphProblems` list, which waits for its first reader. T1 and T2 are built and on master (2026-12-16; the plan's results sections) | — |
-| 21 | [Script commands that fold](plans/2026-12-17-script-command-folding.md) | F1–F3 | 16 | v3 (2026-12-17): pressure-tested twice and revised; the owner chose the proposals of its §8. F1 to F3 built on branch `script-command-folding` (2026-12-17), not merged; the plan's §10 has the planted faults | — |
+| 21 | [Script commands that fold](plans/2026-12-17-script-command-folding.md) | F1–F3 | 16 | v3 (2026-12-17): pressure-tested twice and revised; the owner chose the proposals of its §8. F1 to F3 built (2026-12-17) and on master; the plan's §10 has the planted faults | — |
 
 ## Schedule of plans 13 to 16
 Scheduled 2026-12-02 by the session that owns Track A, at the owner's request through the session that wrote
@@ -318,7 +318,7 @@ then.
   `docs/reports/feature-report-tools-overlay-2026-11-26.md`; what it deferred is in the plan, "After the review".
   - Open from P4's review, not built (its plan's "After the review" lists them): a text input event (IME, composed characters) beside KeyDown; unregistering or replacing a tool, brush or gizmo kind, for hot reload; a redraw-needed signal and a cursor signal from the ToolManager to the host.
   - Deferred by decision 2 of P4's plan: element selection tools, keyboard-driven transforms (G, R, S), snapping to elements, proportional falloff.
-- Follow-ups from the attachments plan, for forgedcc (not coredcc's to build): its slot setter should write `material` through `attachments` (the owner-less `writeRef` rebuilds the relations index on each write); `render.Camera.exposure` and `render.Material.emissionStrength` get unit families; `render.Light.intensity` splits into one member per kind; a `render.Material` that should list attachments calls `addAttachments`. Unchecked: whether forgedcc's renderer listens for member names or aspects when a slot is written by path.
+- Follow-ups from the attachments plan, for forgedcc (not coredcc's to build): its slot setter should write `material` through `attachments` (the owner-less `writeRef` rebuilds the relations index on each write); `render.Camera.exposure` and `render.Material.emissionStrength` get unit families; `render.Light.intensity` splits into one member per kind (done, 2026-12-19); a `render.Material` that should list attachments calls `addAttachments`. Unchecked: whether forgedcc's renderer listens for member names or aspects when a slot is written by path.
 - P5's benchmarks are recorded in its plan (step 11). Edits that the journal follows are within the target;
   verifying everything and structural edits are not.
 - Open after P3:
@@ -334,7 +334,6 @@ then.
 ## Open items carried over from retired plans (2026-12-23)
 - **P5c scene evaluator:** no test yet for a Scene made from a placeholder, for the foreach diagnostic, or for the
   list-command placeholder refusal; the wasm suites were not run with part B; a script cannot set an inner provider.
-- **A1 kits:** forgedcc and UberTopo still have to adopt `rt.kits().add` (cross-repo handoff).
 - **P3 objects and BVH:** the timings are still to be confirmed on an idle machine.
 - **P2 library IO:** the plan says joined paths are limited to 1,024 bytes; the code has `kMaxJoinedBytes` = 2 MiB.
   Neither is documented; settle which is intended.
