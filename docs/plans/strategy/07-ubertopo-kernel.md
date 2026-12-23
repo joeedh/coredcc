@@ -65,6 +65,10 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
 - **Nothing before the bridge spike.** forgedcc's boundary report (§3, reviewed here on 2026-12-16) found the
   bridge possible on `graph/` as it is, by reading. `GraphDef::topology()` works for a
   compiled kind, which the report hadn't checked (coredcc `docs/embedding.md`, tested since 2026-12-16).
+- **From the bridge spike so far** (stage 2 of 6, 2026-12-23): a `GraphDef` translates to IR text, and equal graphs give
+  equal bytes, with number operations only. Feedback pairs need nothing from coredcc.
+  - It noted two things coredcc lacks and asked for neither: commands to copy, paste and group nodes, and enum sockets.
+    coredcc's task list has them ("Tracked, without a plan yet").
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
