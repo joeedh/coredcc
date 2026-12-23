@@ -101,6 +101,9 @@ struct BlockTypeInfo {
   /** The payload version serialize writes; deserialize reads it and older ones. */
   uint32_t payloadVersion = 1;
   BlockStorage storage = BlockStorage::Unspecified;
+  /** Optional, for Unspecified storage: what a save that refuses the type says after its
+   * name, in parentheses, so the refusal says how to make it savable. */
+  litestl::util::string saveHint;
   /** Optional: how `setValueUndo` undoes writes to members under blocks of this type, at
    * any depth of nested structs. A member's own handler or NoUndo flag wins over it. It
    * isn't asked for a path through the block's `attachments` (api/attachments.h). */

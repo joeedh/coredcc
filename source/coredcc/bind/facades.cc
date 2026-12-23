@@ -630,6 +630,38 @@ Status redo(Context &ctx)
   }
   return ctx.executor()->redo(ctx);
 }
+/* The executor's group calls, gated as undo is. */
+static Status withGroups(Context &ctx,
+                         const char *what,
+                         Status (CommandExecutor::*fn)(Context &))
+{
+  CDCC_TRY(slotGate(ctx, what, {}));
+  if (!ctx.executor()) {
+    return error(StatusCode::FailedPrecondition,
+                 std::string(what) + ": the context has no executor");
+  }
+  return (ctx.executor()->*fn)(ctx);
+}
+Status beginGroup(Context &ctx, const string &label)
+{
+  CDCC_TRY(slotGate(ctx, "beginGroup", {}));
+  if (!ctx.executor()) {
+    return error(StatusCode::FailedPrecondition, "beginGroup: the context has no executor");
+  }
+  return ctx.executor()->beginGroup(ctx, view(label));
+}
+Status endGroup(Context &ctx)
+{
+  return withGroups(ctx, "endGroup", &CommandExecutor::endGroup);
+}
+Status rewindGroup(Context &ctx)
+{
+  return withGroups(ctx, "rewindGroup", &CommandExecutor::rewindGroup);
+}
+int32_t groupDepth(Context &ctx)
+{
+  return ctx.executor() ? int32_t(ctx.executor()->groupDepth()) : 0;
+}
 static BoolResult historyCan(Context &ctx, const char *what, bool undo)
 {
   if (Status s = detail::kernelGate(ctx, what); !s.ok()) {

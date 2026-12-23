@@ -3,6 +3,7 @@
 #include "coredcc/command/executor/internal.h"
 
 #include "coredcc/base/assert.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/command/block_commands.h"
 
 #include <cstdio>
@@ -73,6 +74,7 @@ Result<const CommandDef *> groupDef(Runtime &rt)
   def.uiName("Group")
       .flags(CommandFlags::Private)
       .input(PropertyDef::stringProp("label"));
+  CoreKitScope scope(rt); /* registered by the first group, in whatever scope that is */
   return addNativeCommand<GroupCommand>(rt, std::move(def));
 }
 

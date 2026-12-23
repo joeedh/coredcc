@@ -164,6 +164,70 @@ export function cancelInteractive(ctx: Context) {
   check(cd.cancelInteractive(ctx))
 }
 
+/* ---- undo groups ---- */
+
+/* A failed Status as a ScriptError, or undefined; disposes of it. */
+const failure = (s: Status) => {
+  try {
+    return s.ok() ? undefined : ScriptError.from(s)
+  } finally {
+    s[Symbol.dispose]()
+  }
+}
+
+/**
+ * Runs `body` with every command it runs recorded as one undo step under `label` (coredcc's undo
+ * groups, `CommandExecutor::beginGroup`). Groups nest: only the outermost records, under its label.
+ * A group of no commands records nothing, and one of one command records that command alone.
+ *
+ * - **A throw** rewinds what the body did: its commands are undone and dropped, so nothing is left to
+ *   redo, and the throw goes on. An interactive command the body left open is cancelled first. If the
+ *   rewind fails, the throw is a SuppressedError: `error` is the rewind's, `suppressed` the body's.
+ * - **Top-level script code only.** Inside a command's exec that command is one step already, and
+ *   coredcc refuses: Busy, "beginGroup: not from a script's coredcc::Command.exec", as in any slot.
+ * - While the group is open, `undo` and `redo` are refused. `body` is synchronous: commands run after
+ *   an `await` would land outside the group, so a body that returns a promise is rewound and refused.
+ */
+export function undoGroup<T>(ctx: Context, label: string, body: () => T): T {
+  checkCtx(ctx)
+  check(cd.beginGroup(ctx, label))
+  let result: T
+  try {
+    result = body()
+    const then = (result as {then?: unknown} | null)?.then
+    if (typeof then === 'function') throw new TypeError(`undoGroup: ${label}: the body returned a promise`)
+  } catch (e) {
+    const open = take(cd.interactiveId(ctx), (id) => id)
+    const cancelled = open ? failure(cd.cancelInteractive(ctx)) : undefined
+    const rewound = cancelled ?? failure(cd.rewindGroup(ctx))
+    const ended = failure(cd.endGroup(ctx))
+    const why = rewound ?? ended
+    if (why) throw new SuppressedError(why, e, `undoGroup: ${label}: the body threw, and the rewind failed: ${why.message}`)
+    throw e
+  }
+  check(cd.endGroup(ctx))
+  return result
+}
+/** How many undo groups are open, nested: 0 outside every `undoGroup`. */
+export function groupDepth(ctx: Context): number {
+  return cd.groupDepth(ctx)
+}
+/**
+ * Rewinds and closes every open undo group, innermost first: what they ran is undone and can't be redone, and what
+ * ran before them stays. `undoGroup` never leaves a group open but when its own `endGroup` fails (a body that
+ * returned with an interactive command open: cancel that first). Returns how many it closed. A rewind that fails
+ * throws, with the groups it hadn't reached still open.
+ */
+export function closeGroups(ctx: Context): number {
+  checkCtx(ctx)
+  let closed = 0
+  for (; cd.groupDepth(ctx) > 0; closed++) {
+    check(cd.rewindGroup(ctx))
+    check(cd.endGroup(ctx))
+  }
+  return closed
+}
+
 /* ---- the last command ---- */
 
 /** What `lastCommand` gives. */

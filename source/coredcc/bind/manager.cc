@@ -89,6 +89,7 @@ void addTypes(litestl::binding::BindingManager *mgr)
   mgr->add(Bind<TransformDelta>());
   mgr->add(Bind<SetWorldMode>());
   mgr->add(Bind<TransformModel>());
+  mgr->add(Bind<ObjectBytesSink>());
   mgr->add(Bind<ObjectModel>());
   mgr->add(Bind<TransformTypeInfo>());
   mgr->add(Bind<EvalStatus>());
@@ -182,6 +183,10 @@ void addFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::invoke", script::invoke, MARGS("ctx", "invocation"));
   BIND_FACADE(mgr, "coredcc::undo", script::undo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::redo", script::redo, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::beginGroup", script::beginGroup, MARGS("ctx", "label"));
+  BIND_FACADE(mgr, "coredcc::endGroup", script::endGroup, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::rewindGroup", script::rewindGroup, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::groupDepth", script::groupDepth, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canUndo", script::canUndo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canRedo", script::canRedo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::historyState", script::historyState, MARGS("ctx"));
@@ -624,7 +629,9 @@ void addSceneFacades(litestl::binding::BindingManager *mgr)
                      "coredcc::registerForeignObjectType",
                      script::registerForeignObjectType,
                      4,
-                     MARGS("ctx", "name", "transformType", "model", "slots"));
+                     MARGS("ctx", "name", "transformType", "model", "slots", "version"));
+  BIND_FACADE(
+      mgr, "coredcc::objectBytesWrite", script::objectBytesWrite, MARGS("sink", "bytes"));
   BIND_FACADE(mgr,
               "coredcc::newForeignObject",
               script::newForeignObject,

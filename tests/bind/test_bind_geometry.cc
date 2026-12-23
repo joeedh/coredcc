@@ -177,7 +177,7 @@ struct GeometryDoc {
 
   GeometryDoc(fakehost::Host &host, Model &m, const char *slots) : model(m)
   {
-    must(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, host.add(m.make()), slots));
+    must(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, host.add(m.make()), slots, 1));
     sc::ValueResult made = sc::newForeignObject(*d.ctx, "js.o", 1, "o");
     must(made.status);
     object = d.lib->find(made.value.tryPointer()->owner.block);
@@ -230,14 +230,14 @@ static void test_registration()
                               "read writeChannels geometryVersion geometryChanges"})
     {
       const fakehost::lf::Handle h = host.add(model.make());
-      const Status s = sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, h, slots);
+      const Status s = sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, h, slots, 1);
       test_assert(s.code() == StatusCode::InvalidArgument && host.releasesOf(h) == 1);
       test_assert(strstr(s.message(), "registerForeignObjectType: ") == s.message() &&
                   strstr(s.message(), "geometryFill"));
     }
     /* The refusals left nothing of the type's. */
     must(sc::registerForeignObjectType(
-        *d.ctx, "js.o", kTrsTransform, host.add(model.make()), kChanges));
+        *d.ctx, "js.o", kTrsTransform, host.add(model.make()), kChanges, 1));
     must(d.rt.validateAll());
   }
   test_assert(host.live() == 0);

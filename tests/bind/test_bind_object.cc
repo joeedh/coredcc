@@ -143,7 +143,7 @@ struct ObjectDoc {
   ObjectDoc(fakehost::Host &host, Model &m) : model(m)
   {
     const fakehost::lf::Handle h = host.add(model.make());
-    must(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, h, kSlots));
+    must(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, h, kSlots, 1));
     model.fill(*d.trs, 1);
     model.fill(*d.trs, 2);
     model.channels[1][trs::kLocation] = 10;
@@ -182,18 +182,18 @@ static void test_registration()
     };
     for (const Case &c : cases) {
       const fakehost::lf::Handle h = host.add(model.make());
-      const Status s = sc::registerForeignObjectType(*d.ctx, c.id, c.transform, h, c.slots);
+      const Status s = sc::registerForeignObjectType(*d.ctx, c.id, c.transform, h, c.slots, 1);
       if (s.code() != c.code) {
         fprintf(stderr, "%s: %s\n", c.id, s.message());
       }
       test_assert(s.code() == c.code && host.releasesOf(h) == 1);
       test_assert(strncmp(s.message(), "registerForeignObjectType: ", 27) == 0);
     }
-    test_assert(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, 0, kSlots)
+    test_assert(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, 0, kSlots, 1)
                     .code() == StatusCode::InvalidArgument);
     /* The refusals left nothing of js.o's: it registers now. */
     const fakehost::lf::Handle h = host.add(model.make());
-    test_assert(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, h, kSlots).ok());
+    test_assert(sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, h, kSlots, 1).ok());
     test_assert(sc::newForeignObject(*d.ctx, "js.nope", 1, "o").status.code() ==
                 StatusCode::NotFound);
     test_assert(sc::newForeignObject(*d.ctx, "js.o", 0.5, "o").status.code() ==

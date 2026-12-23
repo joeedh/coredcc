@@ -241,7 +241,8 @@ A script host whose objects are its own (faberforge's `SceneObject`s) gives core
 with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`; P6b step 5).
 - **The type:** `id` (dotted, not `core.`), `transformType` (which may be a script's, `defineTransformType`),
   and the slots `read(key)` and `writeChannels(key, channels)`. Optional: `localBounds(key)`, `release(key)`,
-  `setParent(key, parent, parentKey)`, `setFlags(key, flags)` and `setLocks(key, locks)`.
+  `setParent(key, parent, parentKey)`, `setFlags(key, flags)`, `setLocks(key, locks)`, and `save(key)` with
+  `load(bytes, version)` and `version` (below, "Saving").
 - **Keys:** the host's whole numbers, one per object. A key names one object of its type in a Runtime, across all
   of its Libraries, because the slots get only the key. `newForeignObject` refuses a key that has an object
   (AlreadyExists); the key is free again after that object's `release`.
@@ -250,7 +251,7 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   gives the key back, for a pick.
 - **Bounds are local,** the data's own box untransformed: coredcc applies the world matrix. The scene evaluator
   keeps them, as for any type with Invalidation, until one of these asks again:
-  - `notifyChanged` on the object, or `invalidateData`;
+  - `notifyChanged` on the object;
   - a coredcc change of the object, such as a command that moves it: its notice covers every aspect;
   - a notice of everything, or a move of the Library's epoch (a block made or deleted). Script object types
     keep this (`BlockTypeInfo::askOnEpoch`); for coredcc's and a C++ host's types, only a move that names the
@@ -270,10 +271,23 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   ([render-geometry.md](render-geometry.md), "Active attributes").
 - **Inside a slot,** every coredcc call that takes a Context is Busy. A host whose own change listeners call
   coredcc must keep `writeChannels` from reaching them.
-- **Saving:** the type has no serialize slot and says nothing about storage, so a save of a document holding one
-  fails with FailedPrecondition and names the type. `core.object.duplicate` of one, which copies a block through
-  its saved form, fails with Unsupported: "duplicating 'o1': writePayload: the type of 'o1' (host.object) has no
-  serialize and deserialize". The host saves and duplicates its objects.
+- **Saving:** a type with `save` and `load` (both or neither) is saved with the document:
+  - `save(key)` gives the object's own state as a Uint8Array. coredcc saves the rest: the parent, flags, locks
+    and channels (read through `read`).
+  - `load(bytes, version)` makes an object from those bytes alone, and returns its key, a whole number no object
+    of the type has. `version` is the one the file was written with: the spec's `version` (1 by default) or an
+    older one. A file of a newer version than the spec's doesn't load its objects: they stay placeholders.
+  - A load and a duplicate (`core.object.duplicate`, which copies a block through its saved form) call `load`,
+    then write the channels back with `writeChannels`. The parent, flags and locks are coredcc's: `setParent`
+    and the like aren't called, so a host that needs them saves them too. A duplicate is `load(save(key))`.
+  - Both run as slots, so coredcc calls are Busy inside them. A throw in `load`, or a key that an object has,
+    fails a duplicate; in a load the object stays a placeholder, which a save writes back as it was.
+  - A document loaded before the kit that defines its types has placeholders for their objects.
+    `resolvePlaceholders` makes them objects once the type is defined, while the history is empty
+    (`clearHistory`).
+  - A type without the slots says nothing about storage: a save of a document holding one fails with
+    FailedPrecondition, naming the type and "(its spec has no save and load)", and a duplicate fails with
+    Unsupported. The host saves and duplicates those objects.
 - **When the host removes an object** with its own undo (faberforge's delete), it calls
   `markHostDestroyed(ctx, ref)`, and on its undo `markHostRestored(ctx, ref)` (the facades `blockHostDestroyed`
   and `blockHostRestored`, Library::onHostDestroyed and onHostRestored). coredcc pushes no undo for either. The
@@ -313,14 +327,34 @@ they call `script::hostGate(ctx, what, kind)` first (`bind/foreign_command.h`).
 - A render that reads script geometry also needs the rules for failures in
   [render-geometry.md](render-geometry.md), "From a script".
 
+## One undo step for several commands
+`cdcc.undoGroup(ctx, label, body)` runs `body` with every command it runs recorded as one undo step under `label`
+(`bind/ts/run.ts`; the facades `beginGroup`, `endGroup`, `rewindGroup` and `groupDepth`, over
+`CommandExecutor::beginGroup`).
+- Groups nest; only the outermost records, under its label. A group of no commands records nothing, and a group of
+  one records that command alone.
+- **A throw in the body rewinds it:** its commands are undone and dropped, so nothing is left to redo, and the throw
+  goes on. An interactive command the body left open is cancelled first. If the rewind fails, the throw is a
+  `SuppressedError` whose `error` is the rewind's and whose `suppressed` is the body's.
+- **Top-level script code only.** Inside a command's exec that command is one step already, and coredcc refuses it
+  as it refuses any call from a slot: Busy, "beginGroup: not from a script's coredcc::Command.exec (only outside
+  script slots)". A native command's exec gets the executor's FailedPrecondition, "beginGroup inside a command".
+- While a group is open, `undo` and `redo` are refused. The body is synchronous; one that returns a promise is
+  rewound and refused, since what runs after an `await` would land outside the group.
+
 ## Script commands without `redo`
 A script command without a `redo` method is redone by running its `exec` again, which makes its sub-commands
 anew. The old ones are discarded after that `exec`, so what they pin lasts through it. So its `exec` may run only
 commands without `redo` and those flagged `CommandFlags.RerunSafe` (architecture §6, "Redo"); any other is refused,
 naming both commands.
-- `cdcc.set` runs `core.property.set`, which is RerunSafe. So are the built-ins that only change or remove what
-  exists: scene, object and element edits, graph removals, `core.block.detach`, `core.driver.remove`
-  (`tests/scene/test_scene_rerun.cc` lists every built-in's decision).
+- `cdcc.set` runs the member's set command. For coredcc's members that is `core.property.set`, which is
+  RerunSafe, but a block type may give its own (`BlockTypeInfo::setUndo`): an UberTopo complex's members run
+  `ubertopo.complex.set`, which isn't. So a command without `redo` may `cdcc.set` only members whose set command
+  is RerunSafe; a `redo` that does nothing lifts the limit. To make several commands one step from top-level
+  script code, no script command is needed: `cdcc.undoGroup` ("One undo step for several commands").
+- The built-ins that only change or remove what exists are RerunSafe: scene, object and element edits, graph
+  removals, `core.block.detach`, `core.driver.remove` (`tests/scene/test_scene_rerun.cc` lists every built-in's
+  decision).
 - Commands that make blocks or ids (`core.object.new`, `core.block.duplicate`, graph edits that add nodes) need a
   parent with `redo`. A no-op `redo` is enough when the sub-commands hold all of the work.
 - **A script may flag its own command RerunSafe** (`flags: CommandFlags.RerunSafe`). It then promises what
@@ -362,7 +396,8 @@ cdcc.defineCommand(ctx, {id: 'my.jitter', snapshotUndo: true, inputs: {amount: 1
 - **Interactive:** name the blocks in `exec`. The drag then changes them with `write` or `cdcc.writeInteractive`, and
   commit and cancel need no code.
 - **In a command without `redo`,** it can run only with `CommandFlags.RerunSafe`, since it has a redo of its own.
-- The blocks' types need an `assign` slot; coredcc's all have one.
+- The blocks' types need an `assign` slot. coredcc's own types have one; script object types and UberTopo's
+  complexes don't, so a snapshot command can't name them.
 
 ## Script commands that fold
 A command defined with `folds: true` makes runs of one gesture one undo step: a nudge repeated by a held key, say
@@ -490,7 +525,7 @@ Every transition, what `historyState` shows after it, and what the host does:
 | Eviction (a push past the memory budget, or a smaller budget) | `oldestId` moves up; nothing else changes | drops the entries below `oldestId` |
 | A barrier (an `UndoBarrier` command) | `undoId` and `oldestId` 0, the redo side dropped | drops every entry |
 | `clearHistory` | all 0 but the serial | drops every entry |
-| Commands recorded while an undo group is open (`CommandExecutor::beginGroup`, native only) | nothing: the history sees them at the outermost `endGroup` | nothing |
-| `rewindGroup` (native only): the open group's newest level is undone and dropped | nothing: those commands never reached the history | nothing |
+| Commands recorded while an undo group is open (`cdcc.undoGroup`, `CommandExecutor::beginGroup`) | nothing: the history sees them at the outermost `endGroup` | nothing |
+| `rewindGroup` (a throw in `undoGroup`'s body): the open group's newest level is undone and dropped | nothing: those commands never reached the history | nothing |
 | The outermost `endGroup` | as one push for all its commands (a group of one is pushed alone, and may fold); a group of none changes nothing | as for a push |
 | A coredcc command run behind the host's back (a script, a coredcc hotkey) | a new `undoId` the host didn't add | the next entry's undo finds another `undoId` and refuses; the host may add an entry when it notices |

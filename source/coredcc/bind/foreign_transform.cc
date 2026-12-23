@@ -1,5 +1,7 @@
 #include "coredcc/bind/foreign_transform.h"
 
+#include "coredcc/base/kit.h"
+
 #include "coredcc/base/iface/registry.h"
 #include "coredcc/bind/detail.h"
 #include "coredcc/bind/foreign_command.h"
@@ -221,6 +223,10 @@ static Status registerWith(Runtime &rt,
   if (!isDotted(view(type.name))) {
     return error(StatusCode::InvalidArgument,
                  where + "the name must be dotted identifiers");
+  }
+  /* Strict kits: refused before the model is registered, so nothing is left (G30). */
+  if (Status s = rt.kits().checkOwner(TransformRegistry::kExtName, name); !s.ok()) {
+    return error(s.code(), where + s.message());
   }
   TransformRegistry &types = rt.ext<TransformRegistry>();
   if (Status s = types.checkInfo(type); !s.ok()) {
