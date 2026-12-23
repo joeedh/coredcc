@@ -11,8 +11,8 @@
   - query commands, which need list values (§6);
   - renders from chosen views, with depth, normal and id images;
   - undo, to back out of a bad step;
-  - UberTopo's validation, and its content hash to compare results exactly. No command gives an agent either of them
-    yet (checked at UberTopo `9690290`).
+  - UberTopo's validation, and its content hash to compare results exactly. No command on UberTopo's
+    master gives an agent either of them yet; UberTopo PR #5 adds both (open, 2026-12-23).
 - **Reproducible in content, not in bytes.** UberTopo's content hash is deterministic. Block ids are random, so
   two runs save different files. The harness compares hashes and queries.
 - **One process per session.** UberTopo aborts on a broken invariant, which ends the process and the document.
@@ -22,8 +22,8 @@
 - **First, a headless mode driven by a remote protocol** (the owner, 2026-12-23): a simple mode in which forgedcc runs
   without a window and another process drives it. The protocol will eventually become an MCP server. The session
   forgedcc-agent-harness plans and builds it (§13, "Sessions").
-  - The plan is forgedcc's `docs/plans/2026-12-23-headless-mode.md`, on the branch `agent-harness`. It waits for the
-    owner's approval.
+  - The plan is forgedcc's `docs/plans/2026-12-23-headless-mode.md`, on the branch `agent-harness`. The owner
+    approved it on 2026-12-23, and it is being built.
   - Clients can run scripts through the protocol (the owner, 2026-12-23, in that session).
   - Clients will also be able to invoke C++ plugins once that system exists (the owner, the same day, there).
 - **The full harness is put off for now** (the owner, the same day). It is a set of modeling tasks with geometric
