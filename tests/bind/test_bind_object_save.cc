@@ -40,7 +40,7 @@ struct Model {
   std::vector<uint32_t> versions;
   double nextKey = 100;
   enum class Load { Ok, Throw, Key } mode = Load::Ok;
-  double key = 0; /* what Load::Key returns */
+  double given = 0; /* the key Load::Key returns */
 
   Obj make()
   {
@@ -83,7 +83,7 @@ struct Model {
         *err = string("no room");
         return false;
       }
-      const double k = mode == Load::Key ? key : nextKey++;
+      const double k = mode == Load::Key ? given : nextKey++;
       const std::span<const uint8_t> b = bytes.bytes();
       state[k] = std::string(reinterpret_cast<const char *>(b.data()), b.size());
       *static_cast<double *>(ret) = k;
@@ -257,11 +257,11 @@ static void test_duplicate()
     Result<IdMap> refused = duplicateBlocks(*d.lib, hs);
     test_assert(!refused.ok() && strstr(refused.status().message(), "load: no room"));
     model.mode = Model::Load::Key;
-    model.key = 1;
+    model.given = 1;
     refused = duplicateBlocks(*d.lib, hs);
     test_assert(!refused.ok() &&
                 strstr(refused.status().message(), "the key 1, which an object has"));
-    model.key = 0.5;
+    model.given = 0.5;
     refused = duplicateBlocks(*d.lib, hs);
     test_assert(!refused.ok() && strstr(refused.status().message(), "isn't a whole number"));
     test_assert(model.released.empty());
