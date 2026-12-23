@@ -6,7 +6,7 @@
   **Done and reviewed.** The feature review's fixes are in ("Feature review fixes"), and its report is [here](../reports/feature-report-schemas-custom-props-2026-12-11.md). F5 measured every row of §8 again and reported on `coredcc.Object` with a
   schema: see "F5 results" at the end. What was built differs from §4 in places, listed in "What was built
   differs from §4 here", before the results.
-- **Part of:** the [DCC host integration strategy](2026-12-01-dcc-host-integration-strategy.md), Track A step 5
+- **Part of:** the [DCC host integration strategy](strategy/README.md), Track A step 5
   (§6, "Schemas in files" and "Custom data"; §14). It gates milestone 2, "durable files".
 - **Depends on:** the optional-properties plan's O3 and block snapshot undo's S1, which are on master. List,
   struct and bytes values (A2) and pointers a block keeps (P1b) are on master too, and this plan builds on both.

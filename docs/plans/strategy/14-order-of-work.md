@@ -1,0 +1,232 @@
+## 14. Order of work
+
+### Spikes first
+Each is short, and each can change this strategy.
+
+| # | Question | Decides |
+|---|---|---|
+| S1 | NW.js or Electron? Can a native picture be shown in the page, and is it worth it over the page path? | §5 |
+| S2 | Does Slang produce WGSL that Dawn accepts, for a PBR shader and a generated network module? How long does a compile take? | §9 |
+| S3 | Does one image with all of coredcc, UberTopo and one litestl build as a `.node`, load under Node, and pass coredcc's suite under UberTopo's flags? | §5 |
+| S4 | What of sculptcore's `gpu/` interface is worth keeping? | §8 |
+
+S1 no longer blocks anything: the window has the page path to fall back on.
+
+**S2 is answered: yes** (2026-12-01; §9 has the result). Track C's step 2 needs no further spike. The owner
+accepted its times, which settled the use of Slang and Dawn from the first day (§16, decided 7).
+
+**S4 is answered, and the owner accepted its recommendation** (2026-12-01; forgedcc,
+`docs/plans/2026-12-01-s4-sculptcore-gpu.md`, pressure-tested; §8 has the finding, §16 the decision). Track
+C's step 2 needs only Dawn, and the page's recording layer is milestone 4's.
+
+**S3 is answered: yes** (2026-12-01; §5 has the result and the rules it found). It changed neither the order of
+work nor a decision in §16. It found a coupling between the pins, since loosened (§13).
+
+### Four tracks
+They run in parallel, in their own repositories, one session each (§13, "Sessions").
+
+**Track A, coredcc**
+1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
+2. List, struct and bytes values. **Done** (reviewed 2026-12-04; pointers inside values since,
+   `docs/values.md`, `2026-12-04-a2-list-struct-bytes-values.md`): the three types and their defs, the text
+   and file forms, scripts, struct members, paths into a value, and commands that edit a list.
+   - **Left, both after the optional-properties plan's O2:** a pointer inside a list or struct (its stage
+     P1), and with it the change of the inputs that take block ids as text into lists of blocks (P2). The
+     owner agreed to P2's break of C++ callers on 2026-12-04.
+   - **P1 and P2 are pushed in one window with the optional-properties plan's O3** (the owner, 2026-12-05,
+     that plan's OQ-O13), so the hosts change once. The hosts were told on 2026-12-06, when O2 landed:
+     UberTopo has nothing to change, and forgedcc has one call in its render kit and three test invocations.
+   - **P1 is split after its pressure test** (2026-12-06, the A2 plan's §13). P1a, a list of pointers as a
+     command's input or output or a computed member, is what P2 needs and is being built. P1b, a list of
+     pointers that a block keeps (cells, files, undo), is where the test's breaks were.
+   - **P1b is built** (2026-12-08, `2026-12-07-a2-p1b-kept-pointers.md`, after a pressure test of its own).
+     It breaks no host. A block type keeps such a list in a bag with a `BagRefs`: `docs/values.md`,
+     "Pointers a block keeps", and `docs/embedding.md`, "Lists of pointers that a block keeps".
+3. The render-geometry capability (§8 lists what the renderer needs of it). **Done and reviewed**
+   (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
+   and timings (`2026-12-03-a3-render-geometry.md`). Active attributes, which say what a bare `uv` means
+   for a block, are done and reviewed beside it (2026-12-04, `2026-12-03-a3b-active-attributes.md`).
+4. What UberTopo's `datapath-undo` plan needs. **Done** (2026-12-10). Its stages D0 to D5b are merged, and
+   so is the re-run plan (`2026-12-02-rerun-determinism.md`): C1 `3ba5424`, C2 `58321d2`, C3 `e8fbb5a`.
+   - **What a host sees:** a redo runs in the scene it was recorded in. When the context a command read has
+     changed since its first run, the redo proceeds in the new context and warns.
+   - **Where the warning goes:** `Runtime::warn`, which a host redirects with `setWarningHandler` (stderr by
+     default), and the history's `lastNotice()` and the script `historyNotice`.
+   - **Since:** the nine built-ins that plan's §10 left as candidates are `RerunSafe` and tested under a
+     re-run parent (2026-12-15, its §11). A redo now discards the old run's sub-commands after its exec, so a
+     purge inside the exec spares what the first run's did (2026-12-16, its §12).
+5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
+   the custom-properties attachment.
+   **Done and reviewed** (2026-12-11, `2026-12-11-a5-schemas-and-custom-props.md`; the feature report is
+   `docs/reports/feature-report-schemas-custom-props-2026-12-11.md`).
+   - **Where a host starts:** `docs/schemas.md` (fields, migrators, reading without the kit, with seven
+     walkthroughs that are tests), `docs/file-format.md` (the file byte by byte), and
+     `docs/custom-properties.md`.
+   - **What a kit does:** a provider that writes with `bag()` keeps working and gets no schema. Moving to
+     `fields()` with a `FieldLayout` is two calls, and makes the payload about half the size (the plan's
+     "F5 results"). A rename is `formerly()` for a type without migrators, and a migrator for a type with
+     them. A missing kit's fields can be read and listed (`readFields`, `fieldDefs`).
+   - **What differs from §6 above:** a provider changes two calls to get a schema, where §6 said none; a
+     field holds at most 64 MiB, so a UTCX complex stays free bytes; custom properties are a collection of
+     the block's struct (`custom["name"].value`), not members of the attachment.
+   - **What a host changes to build against it:** listed in the feature report. Neither forgedcc nor
+     UberTopo used a changed name on 2026-12-11.
+   - **`coredcc.Object` has a schema too** (2026-12-12, `2026-12-12-object-schema.md`; the owner's decision
+     after the plan's "F5 results"). A file of objects is about half the size, and loads and saves no slower.
+     Objects saved before it are not read: they stay placeholders with a message, and are saved back as they
+     were. Every file with an object needs file format 2.
+   - **Left open:** `coredcc.Scene`, `coredcc.GraphDef` and `coredcc.DriverList` keep their payloads. The
+     rest is in `docs/implementation-tasklist.md`, "Tracked, without a plan yet".
+6. What shading networks need of `graph/` (§8). **Done but for the upgrade hook, which the owner put
+   off:** its plan is `2026-12-13-a6-compiled-graphs.md`, in five stages, all built (2026-12-13): kinds of graph
+   and node types that are compiled and never evaluated; kinds for commands and scripts; the `color` socket
+   type with one conversion table for every graph, where a color's luminance is a weighted mean whose
+   weights are a setting; `flattenGraph`, the view of a network with its groups expanded that a compiler
+   reads, so forgedcc's C4 can start; a view's structure key and hash, equal for two networks that compile
+   to one program, its list of values, and whether it is still current. Every graph is
+   saved at payload version 2 from the first on, which a build from before can't read.
+7. Aspects of a datapath write: a property def says which aspects a write to it posts to the ChangeBus.
+   Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and
+   graph kernels redo work (`docs/implementation-tasklist.md`, "Tracked, without a plan yet"). After the
+   optional-properties plan's stage O2, and before milestone 4.
+   - **Partly done (2026-12-12):** [its plan](../2026-12-12-a7-write-aspects.md). The mechanism is in: a
+     member says what a write to it posts (`ApiMember::posts`, `kOtherAspect`), and both write paths post
+     it. Nothing in coredcc is tagged, so nothing behaves differently.
+   - **Measured first:** a lock or custom-property write costs the scene evaluator 0 to 39 µs over an
+     evaluation with no write, below the plan's bar of 100 µs. The evaluator's rule and the tags (the
+     plan's W2 and W3) are not built; the owner put them off until later (2026-12-13).
+
+From UberTopo's designs of 2026-12-20 (§7). None is scheduled, and each gets a plan when its first user is near:
+- Whatever the bridge spike finds missing in `graph/`.
+- A group instance on a pinned version of its definition.
+- Instances in the render-geometry capability (decision 15). G2 is its first user.
+- The skeletal system (decision 14), designed with milestone 6.
+
+Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
+inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`, "Schedule of plans 13 to 16"):
+- **Step 3 was built before step 2.** Step 2 rewrites the same files in `props/` as the optional-properties
+  plan. Its stages without pointers went first, before that plan's O1 (the owner, 2026-12-04); its two
+  pointer stages follow O2. Step 3 shares no files with any of the four.
+- **Step 5 follows the optional-properties plan and the block snapshot's first stage,** and step 6 follows
+  that first stage too.
+- **The optional-properties plan's last stage, O3, breaks hosts, and so do step 2's P1 and P2.** The three
+  are pushed in one window, once forgedcc and UberTopo each have a commit ready for all three
+  (`docs/optional-audit.md`, "Hosts: known cases"). forgedcc's step C3 is written to the new rules from
+  the start.
+
+**Track B, UberTopo**
+1. The vocabulary: what an agent can build today, and the first tasks.
+2. The adapter on master, in three coordinate types, with block types for CSG.
+3. `serialize`, `Spatial`, render tessellation.
+   - `serialize` on the complex is what milestone 1's "saves it" waited for: forgedcc reported, after
+     building C3, that no document with geometry could be saved, since coredcc's save refuses a block type
+     that neither serializes nor says it is Transient.
+   - **`serialize` is done** (UberTopo `b54d580`, 2026-12-03, its plan `2026-12-03-complex-serialize.md`): the
+     complex is saved and loaded by `saveLibrary` and `loadLibrary`, and coredcc saves its active attribute
+     names with it. A load charges what it allocates to a read budget (UberTopo `c30e43b`, litestl `3e9bbb9`,
+     2026-12-04), so a crafted file can't make it allocate far more than its size. `Spatial` and render
+     tessellation are as UberTopo's task list says.
+   - UberTopo builds coredcc `c78209c` since its `d73ffd3`, and litestl `3e9bbb9`, one commit past coredcc's
+     pin. That commit is in litestl's `attr/`, which coredcc doesn't use.
+4. The first operators and queries.
+5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
+   generators"). The bridge spike is first among the plans that touch coredcc.
+6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
+   Its second step is wanted before the tasklist's water plan.
+
+Asked by forgedcc, ahead of step 5. The owner agreed to both on 2026-12-20 in forgedcc's session, as its C4b
+plan records (forgedcc branch `image-textures-4-plan`, `e396175`, `docs/plans/2026-12-20-c4b-image-textures.md`,
+§6). The owner confirmed this record to this session the same day. forgedcc sent both to ubertopo-1:
+- **Commands for UV layouts:** one that unwraps a complex into a named layout as one undo step, and ones that
+  list, delete and rename layouts. forgedcc's materials can't read a mesh's own UVs until the first exists.
+  - Until the complex carries render geometry, forgedcc reads layouts itself, for straight-edged faces, and a
+    material names its UV set. coredcc's active set refuses a block with no render geometry, and stays so.
+  - A layout is named `uv:<layout name>` on both sides.
+- **Then a plan for the first half of B3:** the complex as a source of coredcc's render geometry over its face
+  triangulation, with layouts as `uv:<name>` and face numbers as `face`. Tessellating curved faces is the second
+  half, and is not asked for.
+  - Four things wait on the first half: a bare `uv` on a complex, face numbers through coredcc (UberTopo's
+    accepted host request), K1, and removing forgedcc's temporary extractor.
+- **Not asked:** a UV for points inside a curved face. It belongs in the patch-surface design.
+- coredcc is asked for nothing.
+
+**Track C, forgedcc**
+1. The repository, the build and the one image (S3). **Done.**
+2. The offscreen PBR renderer on webgpu.h, with Dawn (S2, S4). **Done** (2026-12-02; §8, "What C2 built").
+3. The neutral material, light and camera blocks, as a portable kit. Their UI names and descriptions follow
+   §12, "Visual design". **Done** (2026-12-04, forgedcc `1537b7d`; its plan
+   `docs/plans/2026-12-03-c3-neutral-blocks.md`, "Outcome").
+4. Shading networks. **Done but for images** (2026-12-14, forgedcc's plan
+   `docs/plans/2026-12-13-c4-shading-networks.md`, "Results", N1 to N7). Image textures, UV sets and the image
+   block are C4b, not planned yet.
+
+From UberTopo's designs of 2026-12-20 (§7). None is scheduled:
+- Drawing instances, from G2 on.
+- Import commands for STEP and IGES, when UberTopo's readers exist.
+
+**Open forgedcc items** (handed out 2026-12-22). forgedcc-1 set eight items aside while building C5 and
+scattering, and listed them in forgedcc's `docs/plans/2026-12-22-open-items.md` (PR #57). The owner approved
+this split in this session on 2026-12-22. forgedcc-1 asks the owner before starting each of its own.
+
+| # | Item | Session | When |
+|---|---|---|---|
+| 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
+| 2 | Geometry from script objects (§8) | forgedcc-2, across the three repositories; coredcc-1 built coredcc's first part; forgedcc-1 has the drawing half | coredcc's first part is built (`ccb1696`); the drawing half is forgedcc PR #64, open; script geometry through complexes is forgedcc-2's to plan |
+| 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
+| 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
+| 5 | C3's items for the next coredcc pin | forgedcc-1 | When forgedcc's coredcc pin next moves |
+| 6 | The overlay API's plan (§8, "Custom overlays") | forgedcc-1 | Unscheduled; when the owner says |
+| 7 | Clearance, overlap and wall thickness queries | ubertopo-1 | A proposal to UberTopo, with no plan yet |
+| 8 | Fewer draws per cube face, and faster cube reference tests | forgedcc-2 | **Built** (2026-12-22, forgedcc PRs #62 and #63) |
+
+- forgedcc-2 took item 8 the same day. Its plan, forgedcc's `docs/plans/2026-12-22-cube-shadow-speed.md`
+  (PR #58), and both parts are merged: #62, the cube tests 4 to 7 times faster with the same results, and
+  #63, a cube face drawing only the casters it sees.
+
+**Track D, path.ux** (done by the forgedcc session, from its path.ux submodule, as PRs)
+1. The model hook, drag signals and unit text (§12).
+
+### Milestones
+1. **Headless agent slice.** A script under Node builds a model with commands, queries it, renders it and
+   saves it; the harness runs a first set of tasks. Needs A1 to A4, B1 to B4, C1 to C3, with one fixed
+   material. No window, no path.ux, no shading network.
+2. **Durable files.** A5 lands, and files carry schemas. Files saved in milestone 1 are test data, not
+   documents to keep.
+3. **Shading networks.** A6 and C4, edited from scripts. **Reached** (2026-12-14): a script under Node builds a
+   network, assigns it to a material and renders it; a value edit compiles nothing. A6's upgrade hook and
+   C4b's images are left.
+4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
+   picture), the first editors, coredcc's tools and gizmos. It starts with the application's design plan
+   (§12, "Visual design"). **Put off by the owner** (2026-12-17): not started, and not to be started until
+   the owner says so. Track D's step 1 (forgedcc's D1) is done. C++ plugins (§10) are designed and built before
+   it (the owner, 2026-12-22).
+5. **Profiles and a second workflow.** Proven by two workflows that share a library kit and show different
+   frontends and different agent catalogs. Each profile's frontend is designed as §12 says.
+6. **Animation,** and drivers for any property.
+7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
+
+**Kernel milestones** (added 2026-12-20 from UberTopo's designs, §7). They are Track B's, run beside the
+numbered ones and wait on none of 4 to 7. The wording and the split are this session's, and the owner accepted
+them on 2026-12-20 (decision 16):
+- **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
+  with an equal result, and shows in a forgedcc render.
+  - Needs UberTopo's bridge spike, evaluator core, placement record and G1 plan.
+  - To be seen, it needs a block that holds a `Lattice` complex and render tessellation (B3). UberTopo's
+    tasklist also names instances. One building needs one placement, so K1 may do without them; G2 can't.
+- **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
+- **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
+  rendered. That is the first four steps of the patch-surface design, after the owner approves it.
+- **K4. An imported STEP or IGES file,** which is that design's last step.
+
+**Not scheduled** (owner, 2026-12-17; each gets a plan later):
+- an API for custom overlays, in forgedcc (§8, "Custom overlays");
+- a render request any host answers, in coredcc (§8, "A render request any host answers").
+
+**From forgedcc's open items** (2026-12-22):
+- geometry from script objects (§8, "Geometry from script objects"). coredcc's part is built, and the rest is
+  forgedcc's.
+
+Milestone 1 is larger than in the first draft: it now waits on four coredcc steps and on UberTopo's
+vocabulary. That is the honest size of "agents build models".
+- **The four coredcc steps, A1 to A4, are done** (2026-12-10). What milestone 1 still waits on is outside
+  coredcc.

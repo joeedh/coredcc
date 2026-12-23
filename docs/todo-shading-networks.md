@@ -2,7 +2,7 @@
 
 Written 2026-12-17, from forgedcc's C4 plan (`docs/plans/2026-12-13-c4-shading-networks.md` in forgedcc, at
 `70679c1`) and coredcc's [A6 plan](plans/2026-12-13-a6-compiled-graphs.md). Milestone 3 of the
-[host strategy](plans/2026-12-01-dcc-host-integration-strategy.md), "shading networks, edited from scripts", was
+[host strategy](plans/strategy/README.md), "shading networks, edited from scripts", was
 reached on 2026-12-14. This lists what that left out. None of it is scheduled.
 
 Each item names the repository that would do the work. Tick an item when it is on that repository's master.

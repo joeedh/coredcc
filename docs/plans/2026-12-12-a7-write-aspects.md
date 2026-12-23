@@ -6,7 +6,7 @@ W1 (the mechanism, with nothing tagged). Both are done (`b980fad`, 2026-12-12, a
 "Results"). W2 and W3 are not built: no row W2 could change met W0's bar. The owner, 2026-12-13: they are put
 off until later; a workload that shows the cost is what brings them back.
 Track A, step 7 of
-[the host integration strategy](2026-12-01-dcc-host-integration-strategy.md); row 12c of
+[the host integration strategy](strategy/README.md); row 12c of
 [the task list](../implementation-tasklist.md).
 
 ## Goal and non-goals

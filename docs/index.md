@@ -44,7 +44,7 @@ Each phase has one, pressure-tested before it was implemented, with notes on wha
   backends; [risks and research](plans/2026-11-28-p6a-napi-addon-risks.md).
 - [P6b: integration spikes](plans/2026-11-29-p6b-integration-spikes.md): faberforge, UberTopo's journal undo, and
   `UnrealHistory`, with what coredcc needs for them; [risks and research](plans/2026-11-29-p6b-integration-spikes-risks.md).
-- [DCC host integration strategy](plans/2026-12-01-dcc-host-integration-strategy.md): a C++ host for agents (forgedcc),
+- [DCC host integration strategy](plans/strategy/README.md): a C++ host for agents (forgedcc),
   with UberTopo, a renderer and kits, and what of it belongs in coredcc. Strategy only; each step gets a plan.
   Since 2026-12-20 it also places UberTopo's procedural generators and patch surfaces (§7), and what they need
   of coredcc: instances in render geometry, pinned group versions, the skeletal system.

@@ -7,7 +7,7 @@ end). It covers two rows of "Tracked, without a plan yet" in
 [the task list](../implementation-tasklist.md): `attachments` on the datapath of `coredcc.Object`, `coredcc.Scene`
 and `coredcc.ObjectData`, and unit families for light. forgedcc asked for both on 2026-12-03 in its C3 plan
 (`C:\dev\forgedcc\docs\plans\2026-12-03-c3-neutral-blocks.md`, §9, lines 524-532). Neither blocks C3. Both are
-wanted before milestone 4 (the window; [the strategy](2026-12-01-dcc-host-integration-strategy.md) §14), where
+wanted before milestone 4 (the window; [the strategy](strategy/README.md) §14), where
 property editors show these values.
 
 ## Goal and non-goals

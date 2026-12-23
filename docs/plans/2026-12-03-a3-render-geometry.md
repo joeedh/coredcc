@@ -4,7 +4,7 @@
   again. The owner answered §8's questions and said to build it (2026-12-03).
 - **Built:** all five stages (§12). [render-geometry.md](../render-geometry.md) describes it, with the
   timings. The feature review is `docs/reports/feature-report-render-geometry-2026-12-03.md`.
-- **Origin:** Track A step 3 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
+- **Origin:** Track A step 3 of the [integration strategy](strategy/README.md)
   (§8, "Render geometry"). The architecture plan deferred it as the `Triangles` and `Attributes` capabilities
   "until a client needs them". forgedcc's renderer is that client.
 - **Verified against:** coredcc master `16e1958`, forgedcc master `420df0c`, UberTopo master `7871d83`, and

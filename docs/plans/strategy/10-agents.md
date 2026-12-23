@@ -1,0 +1,44 @@
+## 10. Agents
+- **Same surface as the UI.** An agent calls commands and reads datapaths. Nothing is agent-only, so everything
+  an agent does is undoable, saved and visible in the UI.
+- **Self-description.** `apiCatalog` lists every command with its inputs, outputs, ranges and descriptions.
+  Tool descriptions for a model are generated from it.
+  - It lists everything in the Runtime. It must be filtered by profile (§11), or an agent in a product with
+    several workflows is given all of their commands.
+- **A text form.** The invocation syntax (`object.add(name="x")`) is a compact way for a model to write calls.
+- **Feedback an agent can act on:**
+  - errors as `Status`, which carries suggestions;
+  - query commands, which need list values (§6);
+  - renders from chosen views, with depth, normal and id images;
+  - undo, to back out of a bad step;
+  - UberTopo's validation, and its content hash to compare results exactly.
+- **Reproducible in content, not in bytes.** UberTopo's content hash is deterministic. Block ids are random, so
+  two runs save different files. The harness compares hashes and queries.
+- **One process per session.** UberTopo aborts on a broken invariant, which ends the process and the document.
+  The harness treats that as a result, and a session saves often.
+- **A watched agent** drives the window's document from inside the page or over CDP, as faberforge's tests do.
+  A second process can't share the document.
+- **The harness** is a set of modeling tasks with geometric acceptance checks, run headless.
+- **MCP** can come later as a thin wrapper over the same TS functions.
+
+### C++ plugins (before the window)
+The owner's, on 2026-12-22. No plan is written. The system is designed and built at some point before the
+frontend shell (§14, milestone 4).
+- **What they are for:**
+  - Agents implement missing functionality quickly, when they need it. What proves useful can then be added to
+    UberTopo's API.
+  - Agents manipulate a mesh directly, at a very low level. Scripts don't do fine-grained topology editing (forgedcc
+    `docs/research/2026-12-22-script-geometry-api-gaps.md`, §7, "The owner's answers"), so plugins are where that
+    work goes.
+- **How they are built:**
+  - coredcc gets an API that takes a path to a plugin's sources and compiles them.
+  - It compiles them with the compiler that built the host. A plugin then uses the host's C++ API directly, and no
+    intermediate C API is needed.
+  - Kits register build handlers with that API, UberTopo's for example, for plugins built against them.
+- **Lifetime:** a plugin can be unloaded or replaced.
+- **Left for its design,** in the owner's example: how coredcc finds compilers, CMake and the rest. This session
+  adds one: what becomes of the commands, types and undo records a plugin registered when it is unloaded or
+  replaced.
+- **What already fits it:** an UberTopo operator is a plain C++ function with a thin command (UberTopo
+  `docs/procedural-decisions.md`, PD-005). That is also the shape a plugin adds, and the shape its work keeps when
+  it moves into UberTopo.

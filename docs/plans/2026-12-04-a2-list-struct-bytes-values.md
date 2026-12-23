@@ -8,7 +8,7 @@
   pushed in one window with the optional-properties plan's O3, so the hosts change once (the owner,
   2026-12-05, that plan's OQ-O13; §8 here). P1b, pointers that a block keeps, has a plan of its own and is
   built (2026-12-08, [its plan](2026-12-07-a2-p1b-kept-pointers.md), which replaces §3.9's P1b part).
-- **Origin:** Track A step 2 of the [integration strategy](2026-12-01-dcc-host-integration-strategy.md)
+- **Origin:** Track A step 2 of the [integration strategy](strategy/README.md)
   (§6, "Values: lists, structs and bytes"; decision 3).
 - **Verified against:** coredcc master `1345679`, by a survey that read every use of `PropValue` and `PropKind`,
   and then by the pressure test. Paths without a prefix are under `source/coredcc/`.
