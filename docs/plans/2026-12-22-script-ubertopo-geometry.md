@@ -613,6 +613,19 @@ After one pressure test, by reading the code:
 - A WASM build of UberTopo.
 
 ## 9. Questions for the owner
+
+Answers, 2026-12-22:
+1. Yes: UberTopo owns primitive commands.
+2. No snapping. `projectable` and the script's own rounding are enough.
+3. `FakeUser`.
+4. Yes.
+5. Open; explained to the owner.
+6. Recommended: `source/forgedcc/ts/`, like coredcc's `source/coredcc/bind/ts/`, tested from `tests/node`.
+   forgedcc decides.
+7. Yes: N-API only.
+8. Open; explained to the owner.
+
+The questions as asked:
 1. **Primitives:** should UberTopo own primitive commands (box, cylinder, ...), or are positions and loops from TS
    helpers enough for now?
 2. **Planarity:** should `new`, `setPositions` and `edit` snap faces to a plane within a tolerance? That is
