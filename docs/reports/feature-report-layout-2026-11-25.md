@@ -1,7 +1,7 @@
 # Feature report: UI layouts and TA2 (`layout/`, `bind/`, the test app's panel), 2026-11-25
 
 - **Reviewed:** P2b's steps B1 to B5 at `a374d5c`, against architecture §13 and the
-  [P2 plan](../plans/2026-11-24-p2-layout-library-io.md).
+  P2 plan.
 - **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning. It ran
   experiments in TS, C++ and the test app, linked against builds of that commit.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. Round 1 took the
@@ -100,7 +100,7 @@
     - *Fixed:* `LayoutBuilder` starts from a Layout, and adds at any node of it. The names `list`,
       `menu`, `include` and `slot` are reserved.
     - *Deferred:* a registry of layouts, includes and slots, list templates, menus, and localization
-      ([plan](../plans/2026-11-24-p2-layout-library-io.md), "Deferred by the review of layouts").
+      (plan, "Deferred by the review of layouts").
 16. **Gesture ids were the caller's problem, and collided.**
     - *Fixed:* `beginGesture` gives an id that the Runtime has not given before, and scripts may
       only use those. `cancelGesture` undoes the gesture's sets at the history's head and drops

@@ -196,7 +196,7 @@ enum class CommandFlags : uint32_t {
    * again, which makes its sub-commands anew, and then discards the old ones (their pins
    * last through the exec). So under such a command, at any depth, runSub allows only
    * commands without a `redo` slot and RerunSafe ones (CommandExecutor::runSub;
-   * docs/plans/2026-12-02-rerun-determinism.md §4.5).
+   * retired plan 2026-12-02-rerun-determinism §4.5).
    *
    * The contract. Undone, made again by its parent's exec from the same inputs and
    * document, then the old run discarded, a RerunSafe command gives the same state with
@@ -236,7 +236,7 @@ public:
   CommandDef &flags(CommandFlags f);
   /** Marks a command written in a script (bind/'s registerForeignCommand sets it). A
    * script can't undo a block it makes directly, so the executor fails a run of one that
-   * does (docs/plans/2026-12-02-rerun-determinism.md §4.1). */
+   * does (retired plan 2026-12-02-rerun-determinism §4.1). */
   CommandDef &script(bool on = true);
   /** Marks a script command whose undo and redo are a BlockSnapshot's
    * (bind/foreign_command.h). */

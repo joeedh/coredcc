@@ -3,7 +3,7 @@
 /** \file
  * The Library's change log: which block each move of the epoch was about, so a reader
  * that remembers where it was can patch what those blocks changed instead of redoing
- * everything (docs/plans/2026-12-13-evaluator-structural-changes.md §5.2).
+ * everything (retired plan 2026-12-13-evaluator-structural-changes §5.2).
  */
 
 #include "coredcc/base/assert.h"

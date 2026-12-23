@@ -1,5 +1,5 @@
 /* SceneSettings::auditLookups: after an evaluation that patched its lookups, a fresh lookup
- * on the side, compared by handle (docs/plans/2026-12-13-evaluator-structural-changes.md,
+ * on the side, compared by handle (retired plan 2026-12-13-evaluator-structural-changes,
  * §5.11). A difference means a block's answers changed with nothing that named it: an
  * unreported change, a cross-block answer, or a bug of the patch. docs/debugging.md says
  * how to read one. */

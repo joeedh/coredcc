@@ -1,6 +1,6 @@
 /* Script commands defined with snapshotUndo: coredcc undoes the blocks that their exec
  * names with willChange, and their own undo and redo run after it
- * (docs/plans/2026-12-02-block-snapshot-undo.md §11, stage S4). */
+ * (retired plan 2026-12-02-block-snapshot-undo §11, stage S4). */
 #include "../scene/command_doc.h"
 #include "fake_host.h"
 

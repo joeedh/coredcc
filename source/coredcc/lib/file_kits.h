@@ -2,7 +2,7 @@
 
 /** \file
  * Which kit a block or attachment type comes from, as files say (the KITS chunk,
- * lib/io/format.h; docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.3), so that a
+ * lib/io/format.h; retired plan 2026-12-11-a5-schemas-and-custom-props §4.3), so that a
  * placeholder whose type no kit here registered says which kit it needs, and a save writes
  * that again.
  */

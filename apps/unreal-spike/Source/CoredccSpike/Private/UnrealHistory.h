@@ -2,7 +2,7 @@
 
 /*
  * UnrealHistory: coredcc's UndoHistory over Unreal's transaction buffer (the P4 spike,
- * docs/plans/2026-11-25-p4-tools.md, "The Unreal spike"). Each finished coredcc command is one
+ * retired plan 2026-11-25-p4-tools, "The Unreal spike"). Each finished coredcc command is one
  * UE transaction holding an FCommandChange that owns the command's record: UE's undo reverts it,
  * UE's redo applies it again.
  */

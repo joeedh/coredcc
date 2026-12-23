@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Unreal spike (docs/plans/2026-11-25-p4-tools.md, "The Unreal spike"): builds coredcc with
+// The Unreal spike (retired plan 2026-11-25-p4-tools, "The Unreal spike"): builds coredcc with
 // Unreal's flags, builds apps/unreal-spike's Editor module with UBT, runs its automation tests in
 // a headless editor, and writes build/unreal-spike/report.txt. Outside the gates and CI.
 //

@@ -1,4 +1,4 @@
-/* Library files (docs/plans/2026-12-11-a5-schemas-and-custom-props.md, §8 and "F0
+/* Library files (retired plan 2026-12-11-a5-schemas-and-custom-props, §8 and "F0
  * results"): a library of N blocks of one type whose payload is a bag of 12 fields, saved
  * and loaded. Not a test: run it on an idle machine, with the tool, which builds it
  * first.

@@ -1,7 +1,7 @@
 # Naming
 
 How coredcc names things that scripts and hosts see. New code follows these rules. The naming pass
-(`plans/2026-11-26-naming-pass.md`) brought the existing names in line with them, the naming audit
+(`retired plan 2026-11-26-naming-pass`) brought the existing names in line with them, the naming audit
 (`reports/naming-audit-2026-11-26.md`) explains each choice, and the pass's review
 (`reports/feature-report-naming-2026-11-26.md`) settled the rules that conflicted.
 

@@ -1,5 +1,5 @@
 /* The snapshot store's chunks, and the history's budget over it
- * (docs/plans/2026-12-02-block-snapshot-undo.md §11.6, §11.7, stage S3). */
+ * (retired plan 2026-12-02-block-snapshot-undo §11.6, §11.7, stage S3). */
 #include "flex_command.h"
 
 #include "coredcc/command/snapshot_store.h"

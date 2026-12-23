@@ -1,5 +1,5 @@
 /* coredcc.Object's payload, fields of a schema with a layout per transform type
- * (docs/plans/2026-12-12-object-schema.md), against the stand-in that A5's F5 measured
+ * (retired plan 2026-12-12-object-schema), against the stand-in that A5's F5 measured
  * before the move. Not a test: run it on an idle machine, with the tool, which builds it
  * first.
  *

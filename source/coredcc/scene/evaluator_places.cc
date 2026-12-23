@@ -1,4 +1,4 @@
-/* Stable places (docs/plans/2026-12-13-evaluator-structural-changes.md, §5.5 and §5.6;
+/* Stable places (retired plan 2026-12-13-evaluator-structural-changes, §5.5 and §5.6;
  * stage S3). A block that leaves the scene leaves a vacant place, and a block that comes
  * takes back the place it left, else another vacant one, else a new one at the end. The
  * front store and the shared index keep the old layout while a pass runs; the index gets

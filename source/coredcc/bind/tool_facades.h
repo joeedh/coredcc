@@ -3,7 +3,7 @@
 /** \file
  * Facades of tools for scripts: declaring and registering script tools, driving a
  * viewport's ToolManager (the Context's), modals and gizmos from a tool's slots, and the
- * script half of drags (`updateDrag`). See docs/plans/2026-11-25-p4-tools.md, "Bindings
+ * script half of drags (`updateDrag`). See retired plan 2026-11-25-p4-tools, "Bindings
  * and TS".
  *
  * Script modals and gizmos reach C++ as foreign handles, each carrying one count that the

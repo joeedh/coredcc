@@ -1,5 +1,5 @@
 /* Block snapshots over several steps: the preflight, folding, interactive commands, and
- * sub-commands that change listed blocks (docs/plans/2026-12-02-block-snapshot-undo.md
+ * sub-commands that change listed blocks (retired plan 2026-12-02-block-snapshot-undo
  * §11, stage S2). */
 #include "flex_command.h"
 

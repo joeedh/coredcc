@@ -2,7 +2,7 @@
 
 /** \file
  * Block snapshot undo: the blocks a command changes, serialized before and after, and
- * restored in place (docs/plans/2026-12-02-block-snapshot-undo.md).
+ * restored in place (retired plan 2026-12-02-block-snapshot-undo).
  */
 
 #include "coredcc/api/context.h"

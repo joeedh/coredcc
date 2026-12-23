@@ -2,7 +2,7 @@
 
 /** \file
  * A payload's fields read without the provider that wrote it
- * (docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.7): what a placeholder of a kit
+ * (retired plan 2026-12-11-a5-schemas-and-custom-props §4.7): what a placeholder of a kit
  * that isn't loaded holds, read with the defs its schema's meta carries (props/def_data.h).
  *
  * Nothing here changes the block or its payload, the Library or the Runtime: a placeholder

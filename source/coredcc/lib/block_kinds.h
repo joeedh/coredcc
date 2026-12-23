@@ -4,7 +4,7 @@
  * The Library's records by type, and the records with overrides, kept as records are
  * made, change type or overrides, are doomed and are destroyed. For readers that must
  * look at every block of some types without walking the library (the scene's search for
- * children, docs/plans/2026-12-08-relations-index.md §4.7).
+ * children, retired plan 2026-12-08-relations-index §4.7).
  */
 
 #include "coredcc/base/status.h"

@@ -1,6 +1,6 @@
 /* A scene reports its members, its selection and its active object to the relations index
  * as deltas, naming its block, so that no change of them rebuilds the index whole or
- * enumerates the scene again (docs/plans/2026-12-08-relations-index.md, stage S2b).
+ * enumerates the scene again (retired plan 2026-12-08-relations-index, stage S2b).
  * CommandDoc checks that no command, undo or redo rebuilds it; these count the deltas. */
 #include "command_doc.h"
 

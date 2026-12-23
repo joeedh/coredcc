@@ -3,7 +3,7 @@
 A kit is a unit of code that registers things with a Runtime under one id (`base/kit.h`). coredcc records
 which kit registered each block type, attachment type, transform type, node type, socket type, graph kind,
 struct, command, tool and stroke brush, so that a product can later show one kit's things and not another's.
-The plan is [A1: kits](plans/2026-12-01-a1-kits.md).
+The plan is A1: kits.
 
 ## Loading
 - **A host loads a kit** with `rt.kits().add(def)`. The `KitDef` is the kit's manifest: an id, a version, a
@@ -89,6 +89,21 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
 - Adding the kit and calling `resolvePlaceholders` then reads them.
 - [schemas.md](schemas.md) has the chunk's rules: what a build that doesn't know it does, a damaged one,
   and why a file can't relabel a registered type.
+
+## Why it is built this way
+- **A scope, not a field on each def.** A field would be set at every call site in fourteen def types, and a forgotten
+  one is silent. Nested registrations (a transform type adds a struct) get their owner from the scope without being told.
+- **Names are not checked against the id.** coredcc's own names are not uniform (`core.`, `coredcc.`, `math.`), so a kit
+  `ubertopo` may register other prefixes.
+- **`core` is one kit, not one per module.** Hosts already choose which functions to call, and a profile picks commands
+  one by one. Splitting `core` later doesn't change the API.
+- **Derived entries pass strict mode** whatever their owner: the sites that make them can't fail (they check the
+  registration). Strict mode guards the parent's registration, so a host that turns it on after registering a
+  command outside a kit is told at that registration, not at a later last-used path.
+- **Strict mode refuses at registration,** not in `validateAll()`, which no host calls at startup. The ledger is keyed by
+  registry and name, since a node type's key can't be formed by a caller and a stroke brush has no id.
+- **Public `register*` functions may be called twice** in a strict Runtime (twelve are tested in
+  `tests/bind/test_bind_kits.cc`). `drive::registerNodeTypes` is the exception, and `registerDriveTypes` calls it once.
 
 ## Not there yet
 - A load doesn't compare a kit's version with the one a file names (KITS, above): a block of a type

@@ -1,6 +1,6 @@
 # Feature report: the render-geometry capability, 2026-12-03
 
-- **Reviewed:** all five stages of [A3](../plans/2026-12-03-a3-render-geometry.md) at `423f82d`: `RenderGeometry`
+- **Reviewed:** all five stages of A3 at `423f82d`: `RenderGeometry`
   and its sinks (`scene/render_geometry`), `GeometryBuffers` (`scene/geometry_buffers`), computed tangents
   (`scene/geometry_tangents`, `extern/mikktspace`), a script object type implementing it
   (`bind/geometry_facades`, `bind/foreign_object`, `bind/ts/geometry.ts`), and their tests.

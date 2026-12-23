@@ -1,4 +1,4 @@
-/* The relations index (docs/plans/2026-12-08-relations-index.md, stage S1): the Library's
+/* The relations index (retired plan 2026-12-08-relations-index, stage S1): the Library's
  * own changes reach it as deltas and dirty marks, without full rebuilds, and the audit
  * agrees with a fresh enumeration after each. */
 #include "coredcc/lib/duplicate.h"

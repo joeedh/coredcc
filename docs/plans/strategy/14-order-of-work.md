@@ -28,7 +28,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
 **Track A, coredcc**
 1. The kit registration function, manifest and ownership tags. **Done** (2026-12-01, `docs/kits.md`).
 2. List, struct and bytes values. **Done** (reviewed 2026-12-04; pointers inside values since,
-   `docs/values.md`, `2026-12-04-a2-list-struct-bytes-values.md`): the three types and their defs, the text
+   `docs/values.md`, `retired plan 2026-12-04-a2-list-struct-bytes-values`): the three types and their defs, the text
    and file forms, scripts, struct members, paths into a value, and commands that edit a list.
    - **Left, both after the optional-properties plan's O2:** a pointer inside a list or struct (its stage
      P1), and with it the change of the inputs that take block ids as text into lists of blocks (P2). The
@@ -39,15 +39,15 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
    - **P1 is split after its pressure test** (2026-12-06, the A2 plan's §13). P1a, a list of pointers as a
      command's input or output or a computed member, is what P2 needs and is being built. P1b, a list of
      pointers that a block keeps (cells, files, undo), is where the test's breaks were.
-   - **P1b is built** (2026-12-08, `2026-12-07-a2-p1b-kept-pointers.md`, after a pressure test of its own).
+   - **P1b is built** (2026-12-08, `retired plan 2026-12-07-a2-p1b-kept-pointers`, after a pressure test of its own).
      It breaks no host. A block type keeps such a list in a bag with a `BagRefs`: `docs/values.md`,
      "Pointers a block keeps", and `docs/embedding.md`, "Lists of pointers that a block keeps".
 3. The render-geometry capability (§8 lists what the renderer needs of it). **Done and reviewed**
    (2026-12-03, `docs/render-geometry.md`): full fills, changed runs, script object types, computed tangents
-   and timings (`2026-12-03-a3-render-geometry.md`). Active attributes, which say what a bare `uv` means
-   for a block, are done and reviewed beside it (2026-12-04, `2026-12-03-a3b-active-attributes.md`).
+   and timings (`retired plan 2026-12-03-a3-render-geometry`). Active attributes, which say what a bare `uv` means
+   for a block, are done and reviewed beside it (2026-12-04, `retired plan 2026-12-03-a3b-active-attributes`).
 4. What UberTopo's `datapath-undo` plan needs. **Done** (2026-12-10). Its stages D0 to D5b are merged, and
-   so is the re-run plan (`2026-12-02-rerun-determinism.md`): C1 `3ba5424`, C2 `58321d2`, C3 `e8fbb5a`.
+   so is the re-run plan (`retired plan 2026-12-02-rerun-determinism`): C1 `3ba5424`, C2 `58321d2`, C3 `e8fbb5a`.
    - **What a host sees:** a redo runs in the scene it was recorded in. When the context a command read has
      changed since its first run, the redo proceeds in the new context and warns.
    - **Where the warning goes:** `Runtime::warn`, which a host redirects with `setWarningHandler` (stderr by
@@ -57,7 +57,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      purge inside the exec spares what the first run's did (2026-12-16, its §12).
 5. The serializer in litestl, as a PR from coredcc's submodule checkout. Then schemas in library files, and
    the custom-properties attachment.
-   **Done and reviewed** (2026-12-11, `2026-12-11-a5-schemas-and-custom-props.md`; the feature report is
+   **Done and reviewed** (2026-12-11, `retired plan 2026-12-11-a5-schemas-and-custom-props`; the feature report is
    `docs/reports/feature-report-schemas-custom-props-2026-12-11.md`).
    - **Where a host starts:** `docs/schemas.md` (fields, migrators, reading without the kit, with seven
      walkthroughs that are tests), `docs/file-format.md` (the file byte by byte), and
@@ -71,7 +71,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      the block's struct (`custom["name"].value`), not members of the attachment.
    - **What a host changes to build against it:** listed in the feature report. Neither forgedcc nor
      UberTopo used a changed name on 2026-12-11.
-   - **`coredcc.Object` has a schema too** (2026-12-12, `2026-12-12-object-schema.md`; the owner's decision
+   - **`coredcc.Object` has a schema too** (2026-12-12, `retired plan 2026-12-12-object-schema`; the owner's decision
      after the plan's "F5 results"). A file of objects is about half the size, and loads and saves no slower.
      Objects saved before it are not read: they stay placeholders with a message, and are saved back as they
      were. Every file with an object needs file format 2.

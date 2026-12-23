@@ -1,7 +1,7 @@
 # Feature report: the scene evaluator (`drive/` and part B, P5c), 2026-11-25
 
 - **Reviewed:** `drive/`, the incremental direct pass, the commands and the script facades at `de20fe9`
-  (P5c steps 1-9), against the [P5c plan](../plans/2026-11-25-p5c-scene-evaluator.md).
+  (P5c steps 1-9), against the P5c plan.
 - **Reviewer:** a fresh agent given the code and the plan, not the author's reasoning. It wrote probes
   linked against the branch's RelWithDebInfo libraries, and says which findings it proved by running them
   and which it only reasoned out.

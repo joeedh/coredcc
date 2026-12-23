@@ -7,7 +7,7 @@ addon. They add to [embedding.md](embedding.md), whose rules hold for every host
 
 ## Node and NW.js
 coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(addon)` takes the addon's exports
-(P6a, [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md)).
+(P6a, retired plan 2026-11-28-p6a-napi-addon).
 - **Build your own addon** with `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)`
   (`cmake/CoredccNapi.cmake`), and register your types in it, so that they share coredcc's image (see
   embedding.md, "Interfaces across binary images"). It can be called from the host's own project. A host that
@@ -18,6 +18,8 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
   NW.js: `/DELAYLOAD:node.exe` and a hook (`bind/napi/delay_load.cc`) resolve the node-api calls against
   NW.js's `node.dll`, a shared-library Node's `libnode.dll`, or the host exe. An addon without the hook dies
   silently at the `require` in NW.js.
+- **N-API version 8:** the addon is built with `NAPI_VERSION=8` (litestl's `binding/napi/CMakeLists.txt`), below the
+  version that NW.js and Node both have (10). That is what lets one binary load in both.
 - **`load(module, opts)`:** `opts.getManager` names a WASM module's manager export (default `CDCC_GetManager`);
   an addon ignores it. `opts.replace` switches from the loaded module to another, and invalidates everything
   made through the first; without it, a second module is refused. `load(module, getManager, opts)` is the
@@ -37,6 +39,12 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
   Session owns is left to its finalizer, which runs after the hooks; the teardown test covers that path too.
   NW.js runs neither at a quit: the renderer is ended.
 - **DrawList bytes are copied** out of C++ by `readDrawList`, through a span. That is cheap: about 0.06 ms for 240 KB.
+  - **Zero-copy was not built.** After litestl #21 the read of a 10k-line frame is 1.7% of coredcc's frame time;
+    `decodeDrawList` (2.5 ms for 10k lines, on both backends) costs more. WASM's read is now the slower one, at
+    0.86 ms per 64 KB. `readDrawList(list, {view: true})` avoids that copy, but the bytes `drawTools` returns can't
+    keep a view valid.
+- **External ArrayBuffers** (`napi_create_external_arraybuffer`) work in NW.js 0.112 and in Node, as measured on
+  2026-11-28. Electron isn't tested.
 - **A failed `CDCC_CHECK` or `abort()` ends the process**, as it does natively. In NW.js that is the renderer: the
   CDP socket closes, and nw.exe still exits 0. Its stderr reaches no one, so a host that wants the message must
   send stderr to a file (the test app's `testapp::redirectStderr`, which with the shared CRT redirects the
@@ -102,7 +110,7 @@ A host with only scripts has no C++ of its own to make a Runtime, a Library and 
 
 ## Absent values
 coredcc has one absent value, `Undefined`: an empty pointer, an unset Optional property, a path read that has
-no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, stage O1).
+no value. There is no null pointer (plan `retired plan 2026-12-02-optional-props`, stage O1).
 - **Reads give `undefined`** for every absent value, an empty pointer included. `Value` has no `null`, and a
   typed Optional Pointer reads as `RefOf<T> | undefined`; one that isn't Optional reads as `RefOf<T>` (O3).
   tsc still accepts `x === null` on such a type, and it is never true: compare with `undefined`.
@@ -150,7 +158,7 @@ no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, s
 
 ## Inputs of script commands
 `defineCommand`'s `inputs` and `outputs` take a default, whose kind is the input's, or a spec
-(`bind/ts/inputs.ts`; plan `plans/2026-12-02-script-inputs.md`, stage O5).
+(`bind/ts/inputs.ts`; plan `retired plan 2026-12-02-script-inputs`, stage O5).
 - **Specs:**
   - `pointer('coredcc.SceneObject')`: a Pointer to that struct or one that inherits from it. A struct that
     isn't registered is NotFound when the command is defined, with suggestions.
@@ -188,7 +196,7 @@ no value. There is no null pointer (plan `plans/2026-12-02-optional-props.md`, s
 
 ## Inputs captured from the context
 `fromContext(path, {required, optional})` makes an input that a run captures from the context at `path`
-when it isn't given (plan `plans/2026-12-02-script-inputs.md` §4.2, stage O6). C++ commands declare one
+when it isn't given (plan `retired plan 2026-12-02-script-inputs` §4.2, stage O6). C++ commands declare one
 with `PropertyDef::fromContext(path)`.
 - **The def comes from the member** the path names from the context root, checked when the command is
   defined: kind, unit, range, items and Optional. An item or `.active` is a Pointer to the collection's
@@ -208,6 +216,11 @@ with `PropertyDef::fromContext(path)`.
   the command after the kit that registers it ([embedding.md](embedding.md), "Attachments on the datapath").
   Generated TS paths type `attachments` items as `unknown`.
 - **Not remembered:** LastUsedStore never keeps a `fromContext` input, so each fresh run captures again.
+- **A saved line for a command that isn't registered** (an add-on that is off) is kept as text and written back at the
+  next save, unless the store has a value of its own for that command by then (an alias counts). `unknownCommands()`
+  lists them.
+- **The catalog writes `required: true` for a required `fromContext` input,** though a run needn't give it, since it
+  captures. A host that reads the catalog reads `fromContext` beside it.
 - **`lastCommand()` gives `captured: string[]`** when some input was captured, and has no `captured` key
   otherwise. Repeat a command with `run(id, lastCommand().inputs)` and the captured ones are passed as
   given. Leave them out to capture again.
@@ -219,6 +232,9 @@ with `PropertyDef::fromContext(path)`.
   so a script that begins `core.stroke.apply` itself and leaves a setting out gets the tool's setting, not a
   default. A host root needs `ToolSettingsStore::addCollectionTo` for it; without it, the stroke fails,
   saying the root has no `toolSettings`.
+- **The transform gizmo keeps passing `domain` and `symmetry` rather than capturing them** (decision of
+  2026-12-05): its source depends on the caller, and interactive commands are never re-run, so a capture would
+  gain nothing.
 - **Don't bind an input to a member its own exec changes.** Such a command reads the member itself, for its
   undo (the test app's `AddCount` and `Weigh`, `apps/testapp/src/backend/methods.ts`), so the input adds
   nothing, and on a re-run it holds the value from before the first run, not the one the command reads.
@@ -448,7 +464,7 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 A script can't undo a block it makes directly, through a host binding that calls `Library::create`: nothing
 records it for redo. So a script command whose run makes one fails, whatever its slots: "'X' makes blocks
 directly: make them through sub-commands, and give it a redo slot that does nothing". Its sub-commands are rolled
-back, its `undo` runs, and the blocks are destroyed (`docs/plans/2026-12-02-rerun-determinism.md` §4.1).
+back, its `undo` runs, and the blocks are destroyed (`retired plan 2026-12-02-rerun-determinism` §4.1).
 - **Make blocks through sub-commands** (`core.block.duplicate`, `core.object.new`). Each one's block is that
   command's, and its undo and redo keep the block's id.
 - **Give the command a `redo` that does nothing.** Without one, redo would discard the sub-commands and run `exec`

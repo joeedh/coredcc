@@ -1,6 +1,6 @@
 /* The version 1 fixture (tests/fixtures/library_v1.cdcclib): a library file of the format
  * before schemas, checked in because builds since stage F1 write version 2 and can't make
- * it again (docs/plans/2026-12-11-a5-schemas-and-custom-props.md, stages F0 and F1).
+ * it again (retired plan 2026-12-11-a5-schemas-and-custom-props, stages F0 and F1).
  *
  * The test loads it, checks every block, saves it again and checks that the result is
  * the fixture but for its version number (2), its checksum and one scene setting that

@@ -1,5 +1,5 @@
 /* A graph's references reach the relations index as deltas and rescans of the graph's
- * block, without full rebuilds (docs/plans/2026-12-08-relations-index.md, stage S2a): its
+ * block, without full rebuilds (retired plan 2026-12-08-relations-index, stage S2a): its
  * edits, its undo and redo, and the writes undo makes without checks. */
 #include "edit_fixture.h"
 

@@ -172,7 +172,7 @@ struct GraphSource {
  * Between edits it costs almost nothing, and after an edit, what depends on what was
  * edited is looked at, not all of it. (All of it is when blocks were created, destroyed
  * or renamed or references written, an interface changed, or something called
- * Runtime::touch.) See docs/plans/2026-11-24-p5-graph.md.
+ * Runtime::touch.) See retired plan 2026-11-24-p5-graph.
  */
 class GraphInstance {
 public:

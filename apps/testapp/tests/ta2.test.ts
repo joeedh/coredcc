@@ -1,5 +1,5 @@
 /**
- * TA2 (docs/plans/2026-11-24-p2-layout-library-io.md, "Step B4"): the property panel built from a
+ * TA2 (retired plan 2026-11-24-p2-layout-library-io, "Step B4"): the property panel built from a
  * layout file. What the tests do to a widget goes through DOM events, and what they check is
  * read from the DOM and, through datapaths, from the document.
  */

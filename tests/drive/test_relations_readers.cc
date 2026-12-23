@@ -1,4 +1,4 @@
-/* The Library's readers of the relations index (docs/plans/2026-12-08-relations-index.md,
+/* The Library's readers of the relations index (retired plan 2026-12-08-relations-index,
  * stage S3): usersOf, usesOf, deletePreview, and the lifetime code's strongUserOf,
  * strongUsersOf and noticeWeakLost. Random edits on a library of objects, a scene,
  * graphs, a list of drivers and blocks of the test's own types; after each, the answers

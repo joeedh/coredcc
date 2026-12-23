@@ -1,7 +1,7 @@
 # Render geometry
 
 How a block gives a renderer its triangles, and how a renderer takes them. The plan, with the reasons, is
-[A3](plans/2026-12-03-a3-render-geometry.md). All of it is built, and reviewed
+A3. All of it is built, and reviewed
 ([report](reports/feature-report-render-geometry-2026-12-03.md)).
 
 - `RenderGeometry` is a capability, like `Spatial`: an interface that any block type may implement
@@ -159,6 +159,13 @@ defineObjectType(ctx, {
   `geometryChanges` (`bind/foreign_object.h`), and writes with the facades of `bind/geometry_facades.h`.
 - **Only object types.** A script can't yet implement a data block type, so two script objects can't share one
   mesh through coredcc.
+  - A script data block type (`defineDataType`) was designed on 2026-12-22 and not built. forgedcc draws script geometry
+    from its own repo, and coredcc keeps `hostGate` and `geometryVersion`. If it is revisited:
+    - its storage must be `Transient`: a save fails on `Unspecified` storage as soon as a script makes one block, and
+      forgedcc saves through coredcc;
+    - a reentry flag on `GeometryBuffers` was rejected, since a host that makes new buffers per read never trips it. The
+      gate is the guarantee, and it must look at the whole call stack, as `hostGate` does;
+    - a host keys its buffers by owner block to fill once per version for objects that share one block. coredcc doesn't key them for the host.
 
 ## Using it
 ```cpp
@@ -271,7 +278,7 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   `scene.activeObject.data.activeAttributes.uvSet`. It always resolves, and reads empty for none.
   - It is the names' one address. The attachment type has no data struct, so the data block's
     `attachments` doesn't list it, and `attachments["coredcc.ActiveAttributes"]` is NotFound
-    ([the attachments plan](plans/2026-12-16-attachments-on-the-datapath.md), §3).
+    (the attachments plan, §3).
   - Every struct that derives from `coredcc.ObjectData` has the member. The name `activeAttributes` is
     reserved: a data type's own struct must not have a member called that. Nothing checks this yet, and such
     a member would hide coredcc's.
@@ -342,7 +349,7 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   - `setActiveAttribute(ctx, block, role, set)` writes with no undo, for a script host that saves its own
     objects: it puts the names back when it makes or restores an object. It is refused for a block of a
     type that coredcc saves, whose names are saved with it.
-- The plan, with its two pressure tests, is [A3b](plans/2026-12-03-a3b-active-attributes.md); the review of
+- The plan, with its two pressure tests, is A3b; the review of
   what was built is [here](reports/feature-report-active-attributes-2026-12-04.md).
 
 ## What it costs
@@ -375,6 +382,32 @@ The mesh is a grid of a million triangles with shared vertices.
   edited interactively and needs tangents writes its own, for the vertices that changed.
 - **From a script the fill is not the bottleneck** with the N-API addon: typed arrays are read where they are.
   With the WASM module each value is copied on its own; the timing test fills 20,000 triangles there.
+
+## Attribute sources, hosts and rejected options
+- **`attributeSource(i)`** says where an attribute came from: `Given` (the block wrote it), `Computed` (normals from
+  the triangles, tangents from MikkTSpace) or `Default`. `attributeGiven` is true for `Given` only. With no vertices,
+  every attribute is `Default` and nothing is missing.
+- **Hosts.** forgedcc's extractor keeps one `GeometryBuffers` per carrying block and maps it to its `RenderMesh`: the
+  mesh's own version grows only when `changed()` is true, `changedAll()` means a full upload, and `clearChanged()`
+  runs after the cache syncs. A selection click changes no mesh.
+- **The contract set for UberTopo's implementation** (2026-12-03):
+  - `version()` covers everything `fill` reads. It can go down after an undo, so it is compared only for equality.
+  - `changes(since)` answers from what the block keeps for its last answered version: the cache generation, each
+    face's first vertex and index, and the stamps of the columns behind each attribute. Any other `since` answers `all()`.
+  - `uv:<layout>` reads column `uv.<layout>.coord`. A bare `uv` is resolved to a named set by the caller first. An
+    unset corner (a NaN) is written as 0, 0.
+  - `setSkipped` counts faces that don't triangulate; `setApproximated` counts stand-in curved faces.
+- **Rejected:**
+  - `registerAdaptor` for a host's complex: a second registration under an existing adaptor's name adds no slots
+    (`base/iface/registry.h:215-246`).
+  - The ChangeBus as the trigger: not every edit announces, so a renderer polls `version()` each frame.
+  - Keeping the old arrays after a failed partial update: a partial fill writes in place, so they would be half old
+    and half new. The buffers are emptied instead.
+  - One window per array: a face's vertices are far apart, so scattered edits uploaded nearly everything. Requests are runs.
+  - Averaging MikkTSpace's corners into one vertex: its header warns that this gives wrong results over a shared
+    index list. Vertices can't be split here, so conflicts are counted (`tangentConflicts`).
+  - Failing the whole update when tangents can't be computed: a large mesh would vanish on WASM. The fallback keeps the mesh.
+- **Not built:** a script data block type implementing this capability (the architecture's `rt.implement` was never built).
 
 ## Limits
 - Triangles only: no lines or points.

@@ -1,6 +1,6 @@
 /* Optional members, paths into Undefined values, the list commands, the override and cell
  * checks of ApiRegistry::add, and what the executor and LastUsedStore keep of a bag's
- * states (plan 13 O2, docs/plans/2026-12-02-optional-props.md §4.2, §4.5). */
+ * states (plan 13 O2, retired plan 2026-12-02-optional-props §4.2, §4.5). */
 #include "command_fixture.h"
 
 #include "coredcc/command/last_used.h"

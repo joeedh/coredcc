@@ -1,4 +1,4 @@
-/* The executor while a graph evaluates (docs/plans/2026-11-24-p5-graph.md): every call is
+/* The executor while a graph evaluates (retired plan 2026-11-24-p5-graph): every call is
  * Busy before any other check, and nothing changes. */
 #include "command_fixture.h"
 

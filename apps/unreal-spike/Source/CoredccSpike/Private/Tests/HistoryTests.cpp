@@ -1,5 +1,5 @@
 /*
- * The spike's history half (U-A): S1 to S7 of docs/plans/2026-11-25-p4-tools.md. Each test makes
+ * The spike's history half (U-A): S1 to S7 of retired plan 2026-11-25-p4-tools. Each test makes
  * its own document, and starts and ends with an empty transaction buffer.
  */
 #include "CoreMinimal.h"

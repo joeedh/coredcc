@@ -1,5 +1,5 @@
 /**
- * The wasm-st backend's loader (TA1, docs/plans/2026-11-20-p1-application-spine.md
+ * The wasm-st backend's loader (TA1, retired plan 2026-11-20-p1-application-spine
  * "P1f step 6"): loads the test app's web module and makes it the active binding
  * backend; `methods.ts` adds the testbus methods over it.
  *

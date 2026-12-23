@@ -1,6 +1,6 @@
 /* A re-run command (one without a redo slot) is redone by running its exec again: in the
  * scene it first ran in, and with a warning when what it read from the context differs
- * from its first run (docs/plans/2026-12-02-rerun-determinism.md §4.2-§4.4, stage C2). */
+ * from its first run (retired plan 2026-12-02-rerun-determinism §4.2-§4.4, stage C2). */
 #include "command_fixture.h"
 
 #include <string>

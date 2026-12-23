@@ -1,4 +1,4 @@
-// The inputs and outputs of script commands (plans/2026-12-02-script-inputs.md, stage O5): the spec
+// The inputs and outputs of script commands (retired plan 2026-12-02-script-inputs, stage O5): the spec
 // helpers, defaults of every kind a script writes, required and Optional inputs, and the typed
 // rerunLast. inputs.types.ts checks their types.
 //

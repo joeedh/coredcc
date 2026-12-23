@@ -93,9 +93,13 @@ Manual: `pnpm run launch`, then `node apps/testapp/cdp.mjs --port <port> call in
 ### File size
 
 - When a source file grows past 35 KB, split it into smaller files.
-- Split along real boundaries of responsibility, and give the pieces a subdirectory structure
+  Split along real boundaries of responsibility, and give the pieces a subdirectory structure
   that reflects them (for example `parser/lexer.ts`, `parser/ast.ts`), not `foo1.ts` and
   `foo2.ts`.
+- When a documentation file grows past 35KB split it into smaller files.  Try to create/use 
+  an intelligent subdirectory tree.  When splitting plan files, create a master task list file that
+  links to individual post-split files.  When spitting debugging.md create a docs/debugging/ folder
+  and put split files there.
 - Generated files, vendored code, lockfiles, and data files are exempt.
 <!-- default-rules:end -->
 

@@ -1,5 +1,5 @@
 /* A command that makes blocks in its own exec needs a redo slot: one without fails its
- * first run, cleanly (docs/plans/2026-12-02-rerun-determinism.md §4.1, stage C1). The
+ * first run, cleanly (retired plan 2026-12-02-rerun-determinism §4.1, stage C1). The
  * script side is tests/bind/test_bind_made_blocks.cc. */
 #include "command_fixture.h"
 

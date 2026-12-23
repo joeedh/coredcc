@@ -1,5 +1,5 @@
 /**
- * TA3 (P4, docs/plans/2026-11-25-p4-tools.md): the transform tool's gizmo in the page. Find
+ * TA3 (P4, retired plan 2026-11-25-p4-tools): the transform tool's gizmo in the page. Find
  * the X arrow in the DrawList by its id, drag it 100 pixels with `input`, and check the
  * object against `worldMatrix` through undo and redo; hover highlights the arrow; Escape
  * cancels; and the rendered frame, read back from the GPU, shows the arrow where it projects.

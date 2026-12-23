@@ -1,4 +1,4 @@
-/* The Library's change log (docs/plans/2026-12-13-evaluator-structural-changes.md §5.2,
+/* The Library's change log (retired plan 2026-12-13-evaluator-structural-changes §5.2,
  * stage S1): each move of the epoch names its block, or is unnamed, and a reader with a
  * cursor sees every move since, in order, or is told to look at everything. */
 #include "coredcc/lib/duplicate.h"

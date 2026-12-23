@@ -1,7 +1,7 @@
 #pragma once
 
 /** \file
- * The defs of a script command's inputs and outputs (plans/2026-12-02-script-inputs.md,
+ * The defs of a script command's inputs and outputs (retired plan 2026-12-02-script-inputs,
  * §4.1 and §4.4): what TS's `pointer`, `required`, `optional`, `listOf`, `structOf` and
  * `bytes` build, and a default of any kind a script can write.
  *
@@ -74,7 +74,7 @@ Status inputSpecAddField(const InputSpec &spec, const InputSpec &field);
 SpecResult inputSpecBytes(const string &name, int64_t maxSize, const string &format);
 /**
  * An input captured from the context at `path` when a run doesn't give it (TS's
- * `fromContext`; plans/2026-12-02-script-inputs.md §4.2). Its def is the member's that
+ * `fromContext`; retired plan 2026-12-02-script-inputs §4.2). Its def is the member's that
  * the path names from the root of `ctx`, resolved statically, without an instance:
  * - a Pointer member: a Pointer to its declared target (its one candidate, if it
  * refines);

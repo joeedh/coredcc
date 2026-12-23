@@ -1,6 +1,6 @@
 /* The RerunSafe decision of every native built-in with a redo slot (ubertopo plan
  * 2026-11-30-datapath-undo §3.2.7), against the contract in RerunSafe's doc comment
- * (command/command.h; docs/plans/2026-12-02-rerun-determinism.md §4.5, stage C3). A
+ * (command/command.h; retired plan 2026-12-02-rerun-determinism §4.5, stage C3). A
  * command without a redo slot is redone by running its exec again, which runs its
  * sub-commands again; under one, a built-in with a redo slot may run only if it is
  * RerunSafe. Each decision is tested: a RerunSafe built-in, run under such a parent,

@@ -1,6 +1,6 @@
 #pragma once
 
-/* The relations index around one operation (docs/plans/2026-12-08-relations-index.md):
+/* The relations index around one operation (retired plan 2026-12-08-relations-index):
  * that the reports reached it as deltas or rescans, without a full rebuild, and that it
  * agrees with a fresh enumeration afterwards. */
 

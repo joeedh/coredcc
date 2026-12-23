@@ -47,8 +47,12 @@ A module uses those above it, and no others.
 
 ### `props/` and `parse/`
 - `props/def.h`: `PropertyDef`, and `coerce`, the one place where values are converted.
-- `props/units.h` and `unit_text.h`: values are stored in base units, and shown in others.
-- `parse/path.h` and `parse/invocation.h`: the syntax of `a.b[0]["key"]` and `object.add(name="x")`.
+- `props/units.h` and `unit_text.h`: values are stored in base units, and shown in others. `parse` reads a bare
+  number in the display unit, and takes no expressions.
+- `parse/path.h` and `parse/invocation.h`: the syntax of `a.b[0]["key"]` and `object.add(name="x")`. A string's
+  escapes are `\\`, `\"`, `\'`, `\n` and `\t` and no others. A NUL, raw or escaped, is an error, since litestl strings
+  stop at one. `active` and `length` are plain member names to the parser; the resolver reads them as pseudo-members
+  of collections only.
 
 ### `lib/`
 - `library.h`: `Library`. `block.h`: block records and their states.
@@ -57,7 +61,7 @@ A module uses those above it, and no others.
   `forEachOverridden`).
 - `change_log.h` (internal): which block each move of the Library's epoch was about (`Library::changeLog`,
   `changesSince`), so a reader can patch what changed instead of redoing everything
-  ([the evaluator plan](plans/2026-12-13-evaluator-structural-changes.md) §5.2). Every epoch move goes through
+  (the evaluator plan §5.2). Every epoch move goes through
   `Library::changed` or `changedUnnamed`.
 - `provider.h`: `BlockProvider`, which a block type implements: its data, references and serialization.
 - `attachment.h`: data that other modules hang on blocks.
@@ -112,7 +116,7 @@ A module uses those above it, and no others.
 - `object.h` and `scene.h`: coredcc's own object and scene. `evaluateScene` computes world transforms and
   bounds.
 - `evaluator.h` (internal): `SceneEvaluator`, what `evaluateScene` runs
-  ([the evaluator plan](plans/2026-12-13-evaluator-structural-changes.md)).
+  (the evaluator plan).
   - `evaluator.cc` looks objects up, and evaluates them in a full pass.
   - `evaluator_walk.cc` is the incremental pass: it visits only the places that changed and those below them, by
     depth.

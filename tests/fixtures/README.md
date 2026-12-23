@@ -6,7 +6,7 @@ WASM presets have them too.
 ## library_v1.cdcclib
 
 A library file of format version 1 (`CDCCLIB`, `lib/io/format.h`), from before schemas
-(`docs/plans/2026-12-11-a5-schemas-and-custom-props.md`, stage F0). `tests/lib/test_library_v1.cc`
+(`retired plan 2026-12-11-a5-schemas-and-custom-props`, stage F0). `tests/lib/test_library_v1.cc`
 loads it, checks every block, saves it again and loads that.
 
 - **Made by** that test's own generator, in the commit that added this file, on master `67d8678`
@@ -15,7 +15,7 @@ loads it, checks every block, saves it again and loads that.
   random, so a new one would differ in its bytes anyway.
 - **Since F1,** the test also checks that:
   - a save of the fixture is the fixture with its version set to 2 (and its checksum fixed), and, since
-    unit stage U1 (`docs/plans/2026-12-16-attachments-on-the-datapath.md`), with the scene setting
+    unit stage U1 (`retired plan 2026-12-16-attachments-on-the-datapath`), with the scene setting
     `illuminanceUnit` ("lx") at the end of the scene's payload: a scene writes its unit settings, defaults
     too;
   - a second save gives the same bytes;

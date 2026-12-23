@@ -1,5 +1,5 @@
 /**
- * The native backend's loader (TA4, docs/plans/2026-11-28-p6a-napi-addon.md): requires the
+ * The native backend's loader (TA4, retired plan 2026-11-28-p6a-napi-addon): requires the
  * test app's N-API addon, `coredcc_testapp.node`, and makes it the active binding backend;
  * `methods.ts` adds the same testbus methods over it as over the wasm-st module.
  *

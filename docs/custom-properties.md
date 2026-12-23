@@ -1,7 +1,7 @@
 # Custom properties
 
 Properties a user or a script defines on one block, at run time: `objects["Cube"].custom["radius"].value`.
-The design is §4.8 and §4.9 of [the A5 plan](plans/2026-12-11-a5-schemas-and-custom-props.md). The API is
+The design is §4.8 and §4.9 of the A5 plan. The API is
 `source/coredcc/scene/custom_properties.h`; this document describes behaviour, not the code behind it.
 
 The attachment is saved with its block, so custom properties survive a save and a load ("In files"
@@ -58,7 +58,7 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
 ## Editing a definition
 
 `core.customProperty.edit` changes the parts it is given and leaves the rest. The property keeps its place and
-its value. The design is [the plan](plans/2026-12-17-edit-custom-property.md).
+its value. The design is the plan.
 
 - **Inputs:** `add`'s optional ones, without `target`. The kind, the item kind and the target can't change: that
   takes a remove and an add.
@@ -76,6 +76,13 @@ its value. The design is [the plan](plans/2026-12-17-edit-custom-property.md).
 - **`items`** is the whole new list of keys. An item whose key stays keeps its number, UI name and description, so
   moving or adding items changes no value. A new one gets the lowest number that is free and that this edit didn't
   free. Removing an item that the value or the default uses is refused.
+- **The implicit default follows the first item.** An Enum or Flags with no default of its own defaults to its first item.
+  An edit that puts another item first writes the old one as an explicit default, so unset values keep their meaning. If
+  the old first item is removed, the new first one is the default.
+- **Renaming an item isn't possible.** It is a removal and an addition, so a value that uses the old item is refused
+  until it is changed.
+- **No C++ setter per part.** Each part goes through `edit` with a whole definition: a setter would repeat the range,
+  item and pointer checks for each part, and no host has asked for one.
 - **An edit that changes nothing is refused.**
 - **Other blocks** that shared the set keep the old definition. An edit is per block.
 - **From C++,** `CustomProperties::edit` takes a whole definition, which replaces the one of its name. The value is

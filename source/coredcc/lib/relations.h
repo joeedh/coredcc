@@ -3,7 +3,7 @@
 /** \file
  * The relations index: who references each block, and with how many cells of each kind,
  * kept current as references change instead of rebuilt after each change. The design is
- * docs/plans/2026-12-08-relations-index.md (§4).
+ * retired plan 2026-12-08-relations-index (§4).
  */
 
 #include "coredcc/base/status.h"

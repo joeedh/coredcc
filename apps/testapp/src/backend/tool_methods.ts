@@ -1,5 +1,5 @@
 /**
- * The testbus methods of tools and the overlay (TA3, docs/plans/2026-11-25-p4-tools.md):
+ * The testbus methods of tools and the overlay (TA3, retired plan 2026-11-25-p4-tools):
  * scenes to test in, input that is dispatched at once (not through the DOM, so it doesn't
  * depend on focus or rAF), frames, the last DrawList, the camera and the active tool.
  */

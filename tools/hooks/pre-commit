@@ -17,7 +17,7 @@ if ! git -C "$sub" cat-file -e "$staged^{commit}" 2>/dev/null; then
 fi
 if ! git -C "$sub" merge-base --is-ancestor "$staged" origin/master; then
   echo "pre-commit: staged $sub gitlink $staged is not on litestl origin/master." >&2
-  echo "  Only merged litestl commits may be pinned (see docs/plans/2026-11-19-p0-scaffold-interfaces.md)." >&2
+  echo "  Only merged litestl commits may be pinned (see retired plan 2026-11-19-p0-scaffold-interfaces)." >&2
   echo "  Unstage it with: git restore --staged $sub" >&2
   exit 1
 fi

@@ -2,7 +2,7 @@
 
 What a property value can hold beyond scalars, vectors and a pointer, and how far that has been built. The
 plan, with its two pressure tests and what building found, is
-[A2](plans/2026-12-04-a2-list-struct-bytes-values.md).
+A2.
 
 ## The three types
 | Type | Holds | Made with | Read with |
@@ -40,7 +40,7 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **Item and field defs** may be of any kind but Collection, a list's and a struct's included. They can't be
   dynamic. One may be a Pointer: see "Pointers inside a value", and "Pointers a block keeps" for one that a
   block stores.
-- **Optional** (plan 13, `plans/2026-12-02-optional-props.md` §4.5): a field of any kind may be Optional, and a
+- **Optional** (plan 13, `retired plan 2026-12-02-optional-props` §4.5): a field of any kind may be Optional, and a
   Pointer field must be. Only a Pointer item def may be Optional, and it must be: an absent item is `Undefined`
   in its place, which only a pointer whose target can go away needs.
 - **An absent field is left out of the struct,** never held as `Undefined`: `makeStruct` and `ofStruct` drop a
@@ -82,6 +82,10 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **An error names the place:** `stops[1].position: expected a number, got 'x'`.
 - **An invocation is still at most 1 MiB,** and bytes take two characters each. A script that passes a
   large set passes a value.
+- **A pointer's text** is `@block(<client>, <32 hex digits>)` for a block or `@owner(<name>)` for a runtime owner, then
+  `.key` segments (`.key["x"][#3]`), then an optional ` : <struct>`. An id with no registered name is `#` and 16 hex
+  digits, and a name that isn't a dotted identifier is quoted. Empty text is null (`formatRef` and `parseRef`, in
+  `api/ref_text.h`).
 
 ## In files
 - **Tags:** 13 List, 14 Struct, 15 Bytes. A list is a count and then each item as its tag and body; a
@@ -101,6 +105,9 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
     before it keeps such an entry whole.
 - **A graph definition with such a parameter** becomes a placeholder, as it does for any value of an
   unknown type, and is kept and written back.
+- **A graph parameter is still coerced at each read,** not once at load. One that doesn't coerce reads as its
+  default and is written back as it was loaded. Enum keys in a list parameter are rebuilt at each read; not
+  measured apart.
 - **A pointer inside a list or struct** is written under tag 16 with a Pointer's body. An absent item beside
   it is written under tag 0, as in any list.
 - **A load's budget is charged** for a list's items, a struct's fields and bytes before they are made, so
@@ -348,6 +355,10 @@ materials.set = [](const PointerRef &self, Context &ctx, const PropValue &v) {
 - **An owner that isn't a block** (a tool, the context) may have such a member. Nothing collects or remaps
   for it: its links are weak, and its getter leaves out what doesn't resolve.
 
+**Not verified** (2026-12-08): a block with such a property under `BlockSnapshot` or `SnapshotUndo` (both restore
+a block from its bytes), and the TS binding end to end. The script cases are tested natively, through the facades
+the binding calls (`tests/bind/test_bind_kept_pointers.cc`); the test app has no block type with such a member.
+
 **What a kept list of 100,000 pointers costs,** measured with `node tools/bench.mjs values` on 2026-12-08: one
 run of a release build, on a machine that other sessions may have been building on, so read the numbers as
 rough upper bounds:
@@ -438,6 +449,9 @@ other builds, so the numbers are upper bounds.
   them: for bulk data use a list of numbers for each field, or bytes.
 - **Text is the slow way in.** A list that large belongs in a value passed by a script or by C++, not in an
   invocation's text.
+- **A flat payload for lists of numbers was not built.** Its criterion (over 10 ms for any of the
+  100,000-Int steps) wasn't met: the slowest is reading back, at 7.9 ms. It would have saved memory only, 0.8 MB
+  against 4.8 MB.
 
 ## What works today, and what doesn't yet
 | Where | State |
@@ -458,3 +472,5 @@ other builds, so the numbers are upper bounds.
 
 - **An input of these kinds isn't remembered** because the next run without one would get the last set
   again: `mesh.extrude(faces=[3, 7, 12])` and then `mesh.extrude()`.
+- **Not built:** lists or structs on graph sockets (`GraphValue` has neither), and a named struct type for values:
+  a struct value's shape is its def's field list.

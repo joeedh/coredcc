@@ -1,5 +1,5 @@
 /**
- * The testbus methods over a coredcc backend (TA1, docs/plans/2026-11-20-p1-application-spine.md
+ * The testbus methods over a coredcc backend (TA1, retired plan 2026-11-20-p1-application-spine
  * "P1f step 6"), shared by every backend: a loader (`wasm.ts`, later `native.ts`) makes
  * its module the active binding backend and hands this a `LoadedBackend`.
  *

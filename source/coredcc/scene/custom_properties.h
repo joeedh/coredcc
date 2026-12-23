@@ -3,7 +3,7 @@
 /** \file
  * Custom properties: properties a user defines on a block at run time, reached through
  * the datapath as `objects["Cube"].custom["radius"].value` (docs/custom-properties.md;
- * docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.8 and §4.9).
+ * retired plan 2026-12-11-a5-schemas-and-custom-props §4.8 and §4.9).
  *
  * - They live in an attachment of coredcc's, `coredcc.CustomProperties`, which a block has
  * while it has a definition (or fields of a newer build it keeps unread). A save keeps them,

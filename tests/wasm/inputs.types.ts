@@ -1,5 +1,5 @@
 /**
- * The types of script command inputs (plans/2026-12-02-script-inputs.md, stage O5): the typed spec
+ * The types of script command inputs (retired plan 2026-12-02-script-inputs, stage O5): the typed spec
  * helpers, what a default widens to, `inputsOf`, and the generated `'Required'` with `InputsOf` and
  * `run`. Checked by tsc (run.mjs): a wrong type fails, and so does a `@ts-expect-error` without an
  * error. Nothing here runs.

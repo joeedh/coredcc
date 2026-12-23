@@ -1,4 +1,4 @@
-/* The scene's readers of the relations index (docs/plans/2026-12-08-relations-index.md,
+/* The scene's readers of the relations index (retired plan 2026-12-08-relations-index,
  * stage S4): the children that core.object.delete moves (detail::deletedChildren), the
  * objects that KeptWorlds remembers, and the lists of drivers that name a graph. Random
  * edits make parent chains and cycles among objects, blocks with a plain-id parent

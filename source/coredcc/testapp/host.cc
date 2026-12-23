@@ -1,4 +1,4 @@
-/* The test app's WASM module (docs/plans/2026-11-20-p1-application-spine.md, "P1f
+/* The test app's WASM module (retired plan 2026-11-20-p1-application-spine, "P1f
  * step 6"): one host object owning a Runtime, a Library, a small root struct, an
  * executor and a LinearHistory, bound with coredcc's bindings. The NW.js test app
  * (apps/testapp) and the TS spike (tests/wasm/spike.test.ts) both drive it. */

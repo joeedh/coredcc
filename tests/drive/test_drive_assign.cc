@@ -1,5 +1,5 @@
 /* BlockProvider::assign for the built-in types: a payload read into the data a block has,
- * in place (docs/plans/2026-12-02-block-snapshot-undo.md §4.1, stage S1). BlockSnapshot
+ * in place (retired plan 2026-12-02-block-snapshot-undo §4.1, stage S1). BlockSnapshot
  * itself is tested in tests/command/test_command_block_snapshot.cc. */
 #include "drive_doc.h"
 

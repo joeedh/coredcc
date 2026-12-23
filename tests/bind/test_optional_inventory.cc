@@ -1,4 +1,4 @@
-/* The inventory of plan 13 (docs/plans/2026-12-02-optional-props.md §4.4, and
+/* The inventory of plan 13 (retired plan 2026-12-02-optional-props §4.4, and
  * docs/optional-audit.md): every Pointer def that the Document and the test app register,
  * and every command input and output that has no explicit default, one line each. It is
  * compared with the golden file optional_inventory.txt beside this file, so a new def

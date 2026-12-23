@@ -1,4 +1,4 @@
-# coredcc built as Unreal builds an Editor module (docs/plans/2026-11-25-p4-tools.md, "The
+# coredcc built as Unreal builds an Editor module (retired plan 2026-11-25-p4-tools, "The
 # Unreal spike"): coredcc as a subproject, so the host's flags are what count. UE 5.9's
 # Win64 editor modules have exceptions on and RTTI off, and use the release CRT (/MD) without
 # iterator debugging. tools/unreal-spike.mjs configures this with RelWithDebInfo.

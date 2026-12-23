@@ -1,6 +1,6 @@
 /* SnapshotAudit and an object that waits for its transform type: reading it resolves its
  * channels, which changes its payload, so the audit doesn't judge it
- * (docs/plans/2026-12-02-block-snapshot-undo.md §11.5). */
+ * (retired plan 2026-12-02-block-snapshot-undo §11.5). */
 #include "object_state.h"
 
 #include "coredcc/command/block_snapshot.h"

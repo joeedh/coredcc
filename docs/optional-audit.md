@@ -1,6 +1,6 @@
 # Optional audit: which Pointer defs may be empty
 
-The method of the audit in `docs/plans/2026-12-02-optional-props.md` §4.4, and its decisions. Paths are under
+The method of the audit in `retired plan 2026-12-02-optional-props` §4.4, and its decisions. Paths are under
 `source/coredcc/`; line numbers are from coredcc master `2aadbec`.
 
 - **Status:** O2 decided the value inputs and outputs (below), and O3 the Pointers (the table at the end), with

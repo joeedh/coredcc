@@ -2,7 +2,7 @@
 
 /** \file
  * A check for tests that commands using BlockSnapshot list every block they change
- * (docs/plans/2026-12-02-block-snapshot-undo.md §11.5).
+ * (retired plan 2026-12-02-block-snapshot-undo §11.5).
  */
 
 #include "coredcc/base/runtime.h"

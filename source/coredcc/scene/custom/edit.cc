@@ -1,4 +1,4 @@
-/* An edit of one definition in place (docs/plans/2026-12-17-edit-custom-property.md): made on
+/* An edit of one definition in place (retired plan 2026-12-17-edit-custom-property): made on
  * its def data (props/def_data.h), so that what a newer build wrote there stays, and the
  * stored value carried over to the result. */
 #include "coredcc/scene/custom/internal.h"

@@ -1,6 +1,6 @@
 # Feature report: active attributes, 2026-12-04
 
-- **Reviewed:** the three stages of [A3b](../plans/2026-12-03-a3b-active-attributes.md) at `89a26ad`: the
+- **Reviewed:** the three stages of A3b at `89a26ad`: the
   attachment, the two functions, `core.attribute.setActive` and the names by path (`scene/active_attributes`),
   `resolveGeometryName` and `GeometryBuffers::retarget`, the script functions (`bind/geometry_facades`,
   `bind/ts/geometry.ts`), and their tests.

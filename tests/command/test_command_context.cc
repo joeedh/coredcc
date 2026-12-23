@@ -1,4 +1,4 @@
-/* fromContext inputs of C++ commands (plans/2026-12-02-script-inputs.md §4.2, stage O6):
+/* fromContext inputs of C++ commands (retired plan 2026-12-02-script-inputs §4.2, stage O6):
  * the capture in start, a given value winning, the static check per root type, nothing
  * there against no such path, the captured flag through rerunHead and its `recapture`,
  * the checks of a value input (kind, unit, clamp, enum keys), LastUsedStore, and the

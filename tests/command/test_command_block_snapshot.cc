@@ -1,5 +1,5 @@
 /* Block snapshot undo: the blocks a command lists with willChange, restored in place
- * (docs/plans/2026-12-02-block-snapshot-undo.md, stage S1). The built-in types' assign is
+ * (retired plan 2026-12-02-block-snapshot-undo, stage S1). The built-in types' assign is
  * tested in tests/scene/test_scene_assign.cc and tests/graph/test_graph_assign.cc. */
 #include "block_snapshot_fixture.h"
 

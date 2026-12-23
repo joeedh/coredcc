@@ -1,5 +1,5 @@
 /**
- * Script commands with `snapshotUndo: true` (docs/plans/2026-12-02-block-snapshot-undo.md §11, stage
+ * Script commands with `snapshotUndo: true` (retired plan 2026-12-02-block-snapshot-undo §11, stage
  * S4): classes without undo or redo, their own undo after the blocks', a throw in exec, and drags.
  * run.mjs builds and runs it, on both backends.
  */

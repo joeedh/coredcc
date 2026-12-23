@@ -1,6 +1,6 @@
 /**
  * coredcc's TS layer over the generated bindings (P1f step 5 in
- * docs/plans/2026-11-20-p1-application-spine.md): plain JS values in and out, errors
+ * retired plan 2026-11-20-p1-application-spine): plain JS values in and out, errors
  * as exceptions, and script commands as ordinary classes.
  *
  * Imports the generated TS as `coredcc-gen/*` and litestl's runtime as

@@ -41,4 +41,4 @@ No plan is written. It is the main gap for real materials.
 
 ## Waiting for a first reader (coredcc)
 - [ ] One list of everything wrong in a graph (`graphProblems`), and a script facade for `graphCycles`. See the
-      [graph validity plan](plans/2026-12-16-compiled-graph-validity.md). forgedcc's compiler needs neither.
+      graph validity plan. forgedcc's compiler needs neither.

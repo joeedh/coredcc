@@ -23,7 +23,7 @@ class Library;
  * Told about each block record a Library adds: Library::addRecord (create, createWithId,
  * addPlaceholder) and adopt, which makes a MissingBlock placeholder Live. The command
  * executor points the Runtime at the record whose slot runs, which charges the blocks its
- * exec makes to it (docs/plans/2026-12-02-rerun-determinism.md §4.1).
+ * exec makes to it (retired plan 2026-12-02-rerun-determinism §4.1).
  */
 class BlockLatch {
 public:
@@ -67,7 +67,7 @@ inline uint64_t foldHash(uint64_t h, uint64_t value)
  * put back: an `.active` step, a read of a runtime owner's member, a dynamic def, a
  * fromContext capture, a sub-command run. The command executor points the Runtime at the
  * drift hash of the record whose exec runs, so a re-run can tell that it read something
- * else than its first run did (docs/plans/2026-12-02-rerun-determinism.md §4.3).
+ * else than its first run did (retired plan 2026-12-02-rerun-determinism §4.3).
  */
 class ContextReads {
 public:

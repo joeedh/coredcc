@@ -102,7 +102,7 @@ struct Symmetry : IfaceRef {
  * domain's selection; the others are skipped. A point moves to W⁻¹·D(w)·W·p, where W is
  * the object's world matrix at the start and D(w) the delta weighted by the point's
  * weight. With `symmetry`, the block's Symmetry mirrors the moves to the partners that
- * aren't moved themselves (see `docs/plans/2026-11-25-p4-tools.md` for conflicts), and
+ * aren't moved themselves (see `retired plan 2026-11-25-p4-tools` for conflicts), and
  * points on a mirror plane stay on it. Outputs `skipped` and `points`.
  */
 inline constexpr const char *kApplyElementDeltaCommand = "core.element.applyDelta";

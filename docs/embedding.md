@@ -110,6 +110,13 @@ coredcc adds one global of its own, in N-API addons only:
   data, which keeps them until then. A command that does it uses `CreatedBlocks`, whose undo
   makes the record a missing one again.
 - A type that was registered after a load reads its blocks with `resolvePlaceholders`.
+- **Destroying a block that Host pins keep** (`destroyFromHistory`) makes it Doomed, not destroyed: it leaves the id
+  index at once, `get` still works, and its data goes when the last Host pin does. History pins don't doom a block.
+  `LibraryPin` holds a block with a pin, and `LibraryRef` is a weak handle to its Library (null once the Library is
+  being destroyed). Both are main-thread only.
+- **Not built:** choosing which blocks an append takes, and listing a file without loading it; `ignoreChecksum`, which
+  would read on past a bad checksum; aliases for renamed structs, runtime owners and slot namespaces. Each waits for a
+  host that needs it.
 - **Custom properties are saved,** on any block whose struct has `custom`, a Transient block's record
   included. `coredcc.CustomProperties` is coredcc's type, so a host can't register a provider for it.
   - **Data that differs per block goes in a property's value, never in its default.** A default is part of
@@ -385,6 +392,9 @@ ordinary `link` inside a group's def can also close a cycle in every def that us
 | Group contains this def | a group or foreach node | its def is `def`, or reaches it through groups |
 | Cycle | an input | `graphCycles(def)` (`graph/cycles.h`) |
 
+- **Not in the library:** a `graphProblems` list of all six kinds. Each reader would shape it (how many problems a node
+  gets, what a nested def's cycle means), so it waits for the first one. Interior links stay valid in compiled kinds:
+  refusing them would change what `link` accepts, for no reader yet.
 - **One problem per node, in the evaluator's order:** unknown type, then another kind; for a group, missing,
   then kind, then recursion. So in A → B (another kind) → A, both groups are "another kind", as the evaluator
   says.
@@ -554,6 +564,10 @@ Check check(const GraphDef &root)
   `runInputsGesture`). Runs of a script command with `folds` under one gesture are one undo step
   (`docs/script-hosts.md`, "Script commands that fold").
 
+- **Not built:** a registry of layouts by name (`include` and `slot`), list templates and menus (reserved, and refused by
+  this version), localization (a host translates `label` and `description` by node id), and a unit per host (a host
+  passes its own unit to `formatNumber`). Each waits for a frontend that needs it.
+
 ## Threading
 - The public API is single-threaded, on the host's main thread.
 - Foreign (JS) interface implementations are thread-affine. Parallel algorithms check
@@ -590,7 +604,7 @@ Check check(const GraphDef &root)
     `noteRefAdded`, `noteRefRemoved`, `noteRefsChanged(owner)`; see "References between blocks"), an
     override, an attachment, `adoptData`. A block's data pointer may change only with one of these, or
     with a notification of the block.
-- **The narrowed rule** (the [evaluator plan](plans/2026-12-13-evaluator-structural-changes.md), OQ1): an epoch
+- **The narrowed rule** (the evaluator plan, OQ1): an epoch
   move means that the blocks it names changed, not that anything did. `evaluateScene` reads which blocks those
   were from the Library's change log and looks up only them again (`Scene::Counters::patches`). Only a report
   that names no block means anything changed: two-argument `writeRef`, `noteRefsChanged()`, a report with a null
@@ -660,6 +674,15 @@ Check check(const GraphDef &root)
     - a long chain of parents: a reparent walks up it, and a change in it reaches everything below.
   - The places aren't in the scene's order and members aren't first; nor are `children()` and the BVH's region
     queries. Compare them as sets, or sort.
+  - **Why places are stable.** Rejected: dense places with a remap. A removal that renumbers later places costs O(n)
+    (about 0.3-0.5 ms at 6400 objects) and reports `Changes::all`. A vacant place costs O(1); a compaction lays
+    places out again above max(64, places / 4) vacancies.
+  - **Measured** (`node tools/bench.mjs scene_commands`, clang RelWithDebInfo, ms at 400 / 1600 / 6400, medians of four
+    runs, 2026-12-16): an evaluated delete 0.030 / 0.024 / 0.030, from 0.090 / 0.342 / 1.391 before the patches; its
+    evaluation alone 0.0030 / 0.0026 / 0.0037; a reparent 0.017 / 0.013 / 0.015; a selection click 0.009 / 0.010 / 0.011.
+    The bar was that the evaluation's share at 6400 stays within 1.5x of its share at 400: met. Set data and add
+    still grow with the scene, because they build the BVH.
+
 
 ## Graphs that drive objects
 - `registerDriveTypes(rt)`, after the scene's and the graph's types and commands. Then one `SceneDrivers` per
@@ -708,6 +731,9 @@ Check check(const GraphDef &root)
   is coerced and clamped as `setValue` would, and a value of the wrong kind is `setValue`'s error. Nothing is
   written, recorded or notified, and a read-only member can be formatted too. `cdcc.formatUnit` differs: it
   takes any number, but shows it in the property's own display unit, not the scene's.
+- **Light families:** `Illuminance` (lux; footcandle, `fc`, is the literal 10.763910416709722 lx), `LuminousIntensity` (candela), `Luminance` (nit, printed `cd/m²`; `nt` and `cd/m2` parse) and `Exposure` (EV). EV is a base-2 logarithm, so its family has one unit that only labels and stores the number. A unit's name must be an identifier: it is an item key of a settings enum.
+- **Scene setting:** only `Illuminance` has one, `illuminanceUnit` (`lx` by default), written on every save. A family with one unit has no setting.
+- **Adding a family:** `kUnitFamilyCount` in `props/units.h` is one past the last enumerator. The doc comment there lists the other places that name each family by hand; `tests/scene/test_unit_families.cc` fails for one that misses it.
 - A host's own scene type has units when its struct calls `addUnitSettings`.
 
 ## Picking
@@ -750,6 +776,10 @@ built when its `UBERTOPO_COREDCC` option is on. Read that code for a working ada
 - **History:** coredcc had a spike of this, `apps/ubertopo-spike` (P6b steps 6 and 7), on UberTopo's API before
   it had transaction ids. It was retired on 2026-12-06, once UberTopo's own layer had replaced it; `9349aa1` is
   the last commit that has it.
+- **What the journal API couldn't do, as the spike found it:** `Journal` has only `clear()`, so discarding a record frees
+  nothing, and the journal keeps what coredcc's budget has evicted. `byteSize` is an estimate from the transaction's
+  public fields. A barrier can't carry a label, so one undone after a `clear()` at the same position looks like the
+  one before it. A failed undo has to drop the history. UberTopo's plan needs ids and `release` for each of these.
 
 ## Tools and the viewport
 - **One `ToolManager` per viewport**, given to the Context with `Context::setTools`. Call `shutdown` with a
@@ -775,6 +805,14 @@ built when its `UBERTOPO_COREDCC` option is on. Read that code for a working ada
 - **Undo during a gesture** cancels it (`CommandExecutor::undo`). A host with its own undo stack should
   refuse its own undo while `interactiveOpen()` is true, or cancel the gesture first. Unreal's adapter holds a
   transaction open for that.
+- **Who may call what:** `detail::slotGate` (`bind/`) lets a tool's `onEvent`, a modal's `onEvent` and a gizmo's `beginDrag` run what a script's top level runs, including `runCommand`. Draw, hit-test and placement slots may only read; each facade that reads the scene is marked as a read.
+- **Slot errors:** a script's exception in a tool slot becomes the Runtime's sticky error and a default result, not a Status. The manager takes it after each slot call: an error in an event slot cancels the modal, one in a draw slot is reported and the drag goes on.
+- **Gizmos are a list of parts, and modals are pushed:** a script can't return an interface, so `beginDrag` returns a Status and pushes its own modal with `pushModal`. Hover is a move that `onEvent` gets; there is no hover slot.
+- **Drags change objects only through `core.object.dragDelta`.** Element drags have their own command with the same delta. The gizmos add no transform math of their own.
+- **Gestures ended behind the manager's back** (an undo, a slot's commit, the host's cancel) are noticed through a serial the executor moves on every begin, commit and cancel. The manager checks it before each event and draw, and after every slot call.
+- **Cost:** `bench_tool_drag` (clang, RelWithDebInfo), per move: one object 0.002 ms (target 0.2); 1,000 objects 0.77 ms, nearly all ApplyDelta; 100,000 objects 117 ms, nearly all ApplyDelta, so the manager and gizmo add 0.8 ms (target 1).
+- **Drag precision** (doubles, all 48 conventions): the worst error relative to the move is 2.4e-13 at offset 0, 7e-9 at 1e6 and 3.6e-6 at 1e9.
+- **Gizmo look** copies Blender's transform gizmo (size 75 logical pixels, axis colors, fade angles). It has not been reviewed with the user yet.
 - **The test app** (`apps/testapp/src/overlay/`) is a WebGPU renderer of DrawLists, and
   `apps/unreal-spike/Source/CoredccSpike/Private/DrawListPdi.cpp` draws one through Unreal's PDI and canvas.
 
@@ -809,6 +847,11 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
   any pick. Off the object, samples lie on the plane through the last hit.
 - **Symmetry** of the object's data block (or of the object) mirrors the samples when the `symmetry` setting
   is on. Each copy has `mirror` set.
+- **`begin(ctx, target)`** gets a `StrokeTarget`: the object (by name), its world matrix at the start and the mirror axes, so a brush can tell which object it paints.
+- **The ray** is a callback that `core.stroke` supplies as `pickScene` limited to the target, so the sampler needs no scene. Spacing is in device pixels; the world radius is `radiusPixels × ViewMath::pixelSizeAt`.
+- **A release adds no sample:** a repeated last point would change the last segment's tangent, and the result would no longer match sculptcore's.
+- **Mirrored copies** are recorded as they were applied; redo replays them and does not reflect again.
+- **Goldens:** `tests/tool/gen_stroke_golden.mjs` builds sculptcore's `brush/stroke_driver.cc` with clang-cl and writes `tests/tool/stroke_golden.inc` (5 strokes, 219 samples). The sampler matches it within 1e-3 px; with the spline's alpha at 0.4 instead of 0.5 the goldens fail.
 
 ## Commands that make blocks
 - **A command that makes blocks in its own `exec`** (`Library::create`, `createWithId`, `addPlaceholder`, or filling
@@ -824,7 +867,7 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
 
 ## Commands that change blocks: `BlockSnapshot`
 `command/block_snapshot.h` undoes a command's changes to existing blocks by their bytes, so the command needs no
-undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
+undo code of its own (`retired plan 2026-12-02-block-snapshot-undo`).
 - **Use:** make a `BlockSnapshot` a member of the command.
   - In `exec`, call `willChange(ctx, h)` for every block it will change, before its first sub-command, and
     `end(ctx)` last. If `exec` fails after a `willChange`, call `rollback(ctx)` and return the error.
@@ -854,6 +897,10 @@ undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
 - **A block type must have `assign`** (`BlockProvider::assign`): it reads a payload into the block's existing data,
   in place, atomically, and invalidates its caches as a real edit would. Object, Scene, graph and the list of drivers
   have it. A persistent attachment type needs `AttachmentProvider::assign` too.
+- **Every record pins what its undo restores.** A record whose undo puts back a block that its run took out of the
+  document needs a History pin on that block until it is discarded. Without one, a purge between the run and the undo
+  frees the block, and the undo puts back a reference to nothing. `ElementsDelta` and `ObjectChanges` lost data this way
+  until 2026-12-17 (`retired plan 2026-12-02-rerun-determinism` §13).
 - **Blocks the command makes** aren't listed: `CreatedBlocks` undoes those. A block a sub-command makes or changes
   is edited in a later sub-command, not by the parent.
 - **Equal bytes are stored once**, in the history's `SnapshotStore` (`UndoHistory::snapshotStore`); a custom history
@@ -863,6 +910,19 @@ undo code of its own (`docs/plans/2026-12-02-block-snapshot-undo.md`).
   restored on its own.
 - **A change made outside the history** (a `NoUndo` command, the host) to a listed block is lost when an earlier
   step is undone, as with `SnapshotUndo`.
+- **Why the restore goes through `assign`, not a swap:** replacing a block's data object breaks live users. Graph
+  payloads alias block data, and a Scene's data owns its evaluator, so `assign` keeps the top-level object and rebuilds
+  what is under it. A per-block change bus was rejected as too big a change.
+- **Equal images are not "nothing to undo" once a record has sub-commands:** `end` drops a block only when the record
+  has none. After `write(x, 2)` and then `set(x, 1)` from 1, the before and after images match, but the sub-command's
+  undo still puts 2 back.
+- **Chunks** are content-defined (a gear hash), 2 KB to 32 KB, about 10 KB on average; a payload under 2 KB is one chunk.
+- **A changed attachment set is not HistoryLost in the checks:** another history on the Library, or the host, may put the
+  attachment back, so the restore decides. Checks must not read state an earlier step changes, or a group whose later
+  step detaches an attachment would be dropped.
+- **The audit misses** blocks a command deletes directly and record-level changes (name, attachment set), and skips
+  objects that wait for their transform type.
+- **Open:** no built-in command uses `BlockSnapshot` yet. Building `SnapshotUndo` on `SnapshotStore` is undecided.
 
 ## Lists of pointers that a block keeps
 A block type may keep a list or struct with pointers to other blocks inside, as a property of a bag
@@ -899,7 +959,7 @@ A Pointer member whose target struct is known only per instance sets `PointerAcc
 ## Attachments on the datapath
 A block's attachments are reached by path through its `attachments` collection:
 `objects["Cube"].attachments["render.MaterialSlot"].material`. The API is `api/attachments.h`; the design is
-[the attachments plan](plans/2026-12-16-attachments-on-the-datapath.md).
+the attachments plan.
 - **Where it is:** on `coredcc.SceneObject` (so on `coredcc.Object` and a script's object types), `coredcc.Scene`
   and `coredcc.ObjectData`, beside `custom`. The name `attachments` (`kAttachmentsMember`) is reserved on them
   and on every struct that inherits one of them: the registry refuses an override of another kind or with
@@ -914,6 +974,9 @@ A block's attachments are reached by path through its `attachments` collection:
 - **What is listed:** the attachments whose type has a data struct (`AttachmentTypeInfo::dataStruct`), keyed by
   the type's name. coredcc's own two (`coredcc.ActiveAttributes`, `coredcc.CustomProperties`) have none, and keep
   their one address (`activeAttributes`, `custom`). An attachment the block holds unread isn't listed.
+- **`coredcc.ActiveAttributes` has one address** (`activeAttributes`), because two would differ: with no names set, `attachments` can't make a first name, and clearing the last name stops its path. It has no data struct, so `attachments` doesn't list it.
+- **`coredcc.Attachment` is unregistered on purpose:** an empty base struct would make the static checker reject `attachments[0].material`, which resolves at run time.
+- **A miss must stay NotFound:** `core.property.set` treats only NotFound as "the member is gone". Any other code loses the redo side of a group that swaps an attachment.
 - **A miss is NotFound,** with the reason: a type without a data struct, an attachment that isn't loaded, or
   no such item.
 - **An attachment's members are members of its block:** a write posts the block, `setPointer` checks a
@@ -922,6 +985,7 @@ A block's attachments are reached by path through its `attachments` collection:
 - **Undo:** `setValueUndo` of a path through `attachments` is a `core.property.set` with
   `SetPropertyFlags::MemberMayBeMissing`, so a group that attaches and writes, or writes and detaches, undoes
   and redoes whole. The block type's `setUndo` isn't asked: an attachment isn't the block type's data.
+  - Cost: when an attachment was detached outside the history, undo of such a write fails when it acts, with NotFound, and keeps the step. Without the flag it would have failed at the check.
   - A member's own `undoHandler` still wins; give `runSetProperty` the flag from it.
   - A host root with a collection of its own named `attachments` keeps its `setUndo`: only the collection
     `addAttachments` makes is recognised.
@@ -989,13 +1053,24 @@ reports is reported, naming that block (its owner):
   Without the declaration they still find them, by reading every block of the type on each such command:
   correct, but O(those blocks). Blocks whose Transformable comes from an override or a provider's
   `queryInterface` are always read that way.
+- **Rejected:** a separate epoch for references. The epoch has other readers (`Scene::objects`, `evaluateScene`) that
+  must see every change, so the index keeps its own counts. Per-block rescans alone were rejected too: a Scene is one
+  block holding every member, so each add or select would cost O(members), and a delete loop O(n²).
+- **Still O(n), outside the index:** `scanLists` walks the placeholders when removals were counted; `Scene::pruneRemoved`
+  runs on the next add, link or unlink after a destroy; `DuplicateObjects` with children walks the scene; `setValue`'s
+  safety-net rescan after a Pointer set (`scene.activeObject`) costs the scene's size (commands don't go through it).
+- **Callers of `duplicate`, save and fill** take a pending sticky error when an enumeration fails behind it, not their
+  own provider's Status. Reporting the returned Status would name the right provider.
+- **Still to move:** the two-argument `writeRef` and `noteRefsChanged()` are used by forgedcc (five `writeRef` calls)
+  and UberTopo (two), and by tests and benches in coredcc (`test_resolve`, `test_block_io`, `random_edits.h`, the graph
+  tests, `bench_files`, `bench_objects`, `bench_values_kept`). Each such call makes the next read rebuild the whole index.
 - **To find a missing report,** call `Library::auditRelations()`: it compares the index with a fresh
   enumeration, and names a block whose report was missing. `collect()` runs it while `auditsRelations()`,
   which is on by default in debug builds; tests turn it on with `setAuditRelations(true)`.
 
 ## Optional properties (migrating to optional-props O3)
 coredcc has one absent value, `Undefined`, and only a property marked `PropAccess::Optional` may hold it
-(`docs/plans/2026-12-02-optional-props.md`). O3 applies that to Pointers too, and enforces required inputs and
+(`retired plan 2026-12-02-optional-props`). O3 applies that to Pointers too, and enforces required inputs and
 outputs. It lands with A2's P1a and P2 (lists of pointers as inputs and outputs), so a host changes once. Its
 own known cases are in `docs/optional-audit.md`, "Hosts: known cases".
 - **Pointer defs.** Mark every Pointer that may be empty in a valid state `.access(PropAccess::Optional)`:
@@ -1022,12 +1097,18 @@ own known cases are in `docs/optional-audit.md`, "Hosts: known cases".
     after the edits they describe and their undo state (`command/command.h`). `BlockSnapshot` copes already.
   - A `NoUndo` or `UndoBarrier` command's undo isn't called for its outputs: such a run fails and undoes
     nothing, so write its outputs on every path.
+- **Why one absent value.** Two spellings (`None` and the null pointer) let every Pointer accept "nothing". Now only a
+  property marked Optional may be absent, and no switch, build option or Runtime setting turns the rules off (OQ-O11).
+- **Optional on a Collection, Optional with an explicit default, and an explicit `Undefined` default on a non-Optional
+  def** are refused by `validate`. The last would make an Optional under another name.
+- **A struct's absent Optional field is left out** of the struct, never held as `Undefined`, so a struct has one form and
+  equality, hashing and watchers agree. A struct def's own default leaves Optional fields out.
 - **Finding them.** Run the host's tests: each rule fails loudly. `tests/bind/test_optional_inventory.cc`
   lists a Runtime's Pointer defs and inputs without a default, and can be copied for a host's registries.
 
 ## Re-run commands and the context
 A command without a `redo` slot is redone by running its `exec` again
-(`docs/plans/2026-12-02-rerun-determinism.md` §4.2–4.4).
+(`retired plan 2026-12-02-rerun-determinism` §4.2–4.4).
 - **It runs in the scene it first ran in.** Each record keeps the Context's scene when it started.
   - The re-run sets that scene, and puts the outer one back after, unless the exec chose another with
     `setScene`.
@@ -1056,6 +1137,14 @@ A command without a `redo` slot is redone by running its `exec` again
 - **What the hash can't see** is a command's own state: a C++ exec that reads host state directly or reads
   `ctx.tools()`, or a script's JS state. Such a command should have a `redo` slot, or take what it acts on as a
   `fromContext` input.
+- **The scene's time** (`scene->time()`, read by the delta commands) isn't hashed. A frame changed without undo gives
+  another result, with no warning.
+- **A folded record isn't compared.** Folding clears its first run's reads, so a drift between the fold and the first
+  redo goes unnoticed.
+- **A purge in a re-run may free other blocks** than its first run did: what held a block then (a Host pin, a record the
+  budget dropped) may be gone. The count can differ. That is documented behaviour, not a bug.
+- **Rejected for re-runs:** seeded id streams, which made ids repeat (three reviews broke each version), and a recording
+  resolver that replays the first run's answers (it depends on call order, and a replayed answer can name something gone).
 
 ## Kits
 A kit is a unit of code that registers things with a Runtime under one id, and coredcc records which kit
@@ -1092,8 +1181,16 @@ the plan's U-A and U-B notes have the findings). What a real integration takes f
   `ComputeProjectionNoAAMatrix()`, with depth 0 to 1, reversed Z, an infinite far plane, left-handed and z
   up. `GetProjectionNoAAMatrix()` is the identity until the renderer adds jitter.
   `ViewFromSceneView.cpp` is the conversion.
+- **Exceptions:** UE editor builds on Win64 have exceptions on. A coredcc library built with `_HAS_EXCEPTIONS=0` would disagree with UE's headers on the STL's inline functions, so the spike builds coredcc with UE's flags.
+- **Undo that expires:** `popHead` expires the change rather than calling UE's undo, which would undo whatever UE has on top. `head()` is null unless UE's newest transaction is this history's and nothing was undone since.
+- **Undo from Unreal during a drag:** with the tools adapter's open transaction, UE refuses it (`CanUndo` is false) and the drag goes on. Without the adapter, `OnBeforeRedoUndo` cancels the drag, and UE then also undoes its own last step, which coredcc's history would not.
+- **Toolchain:** UE 5.9 prefers MSVC 14.50 (or 14.44). The spike built with 14.52 and a warning, and nothing failed.
+- **Precision:** UE computes `WorldToPixel` in float, so the spike checks the View against a double reimplementation to 1e-6 px and against UE's own to 1e-3 px.
 
 ## Interfaces across binary images
+- **Declaring and registering:** the rules and the registration check are in `base/iface/iface.h` and `base/iface/registry.h`. `CDCC_CALL` and `CDCC_HAS` are the calling side.
+- **Binding cost:** 50 bound methods cost about 14 ms each with MSVC and 24 ms each with clang-cl (`/O2`, measured 2026-11-20). The bar was 40 to 80 ms per method.
+
 Interface identity is per binary image. These are all statics or addresses inside the
 image that compiled them:
 - `typeKeyOf<T>`;

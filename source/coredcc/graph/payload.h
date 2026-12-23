@@ -2,7 +2,7 @@
 
 /** \file
  * Payloads: refcounted, immutable heavy values shared along graph edges (a mesh, a point
- * set). See docs/plans/2026-11-24-p5-graph.md.
+ * set). See retired plan 2026-11-24-p5-graph.
  */
 
 #include "coredcc/lib/pin.h"

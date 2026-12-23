@@ -3,7 +3,7 @@
 - **What was reviewed:** Track A step 2, stages V0 to V5b, commits `aaab2b2..0d89e52`: the three value types,
   their defs, the text and file forms, scripts, struct members, paths into a value, and the list commands.
   The reference is [values.md](../values.md); the plan is
-  [A2](../plans/2026-12-04-a2-list-struct-bytes-values.md).
+  A2.
 - **How:** a fresh agent given the commits, the docs and the plan, and not the author's reasoning. It read
   code, and compiled one file for sizes. It built and ran nothing else.
 - **Outcome:** no defect in the value types themselves (payload counts, copies, equality, hashing, the

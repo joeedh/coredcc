@@ -2,7 +2,7 @@
 
 /** \file
  * The KITS chunk: which kit each block and attachment type in the file comes from, and at
- * which version (docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.3; byte by byte in
+ * which version (retired plan 2026-12-11-a5-schemas-and-custom-props §4.3; byte by byte in
  * docs/file-format.md).
  *
  * Its body, as BytesWriter writes it (u32 little-endian; str a u32 length and the bytes):

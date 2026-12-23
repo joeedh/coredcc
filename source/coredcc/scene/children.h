@@ -3,7 +3,7 @@
 /* Finding the objects below others without reading every block: a child whose type
  * declares its parent a reported reference (declareParentReported) is a user of its
  * parent in the Library's relations index, and every other block that may be
- * Transformable is read as before (docs/plans/2026-12-08-relations-index.md §4.7).
+ * Transformable is read as before (retired plan 2026-12-08-relations-index §4.7).
  * Internal. */
 
 #include "coredcc/scene/state_cache.h"

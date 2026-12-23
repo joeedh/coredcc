@@ -2,7 +2,7 @@
 
 /** \file
  * What scripts call: free functions over the C++ API, in shapes the binding system can
- * carry (P1f step 4 in docs/plans/2026-11-20-p1-application-spine.md).
+ * carry (P1f step 4 in retired plan 2026-11-20-p1-application-spine).
  *
  * - Each facade is bound as `coredcc::<name>`. It takes `const litestl::util::string &`
  *   rather than `std::string_view`, and returns a Status, a value, or a result struct

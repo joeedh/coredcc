@@ -1,7 +1,7 @@
 #pragma once
 
 /** \file
- * A PropertyDef as data, and back (docs/plans/2026-12-11-a5-schemas-and-custom-props.md
+ * A PropertyDef as data, and back (retired plan 2026-12-11-a5-schemas-and-custom-props
  * §4.7): what a field of a payload's schema keeps in its `meta`, so that a reader without
  * the kit that wrote it knows the field's kind, names, units, ranges and items.
  *

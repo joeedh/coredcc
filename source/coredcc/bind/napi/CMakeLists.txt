@@ -1,4 +1,4 @@
-# The N-API addons (docs/plans/2026-11-28-p6a-napi-addon.md): the init every addon calls,
+# The N-API addons (retired plan 2026-11-28-p6a-napi-addon): the init every addon calls,
 # and coredcc.node itself. COREDCC_NAPI builds them; cmake/CoredccNapi.cmake has the rest.
 coredcc_library(coredcc_bind_napi STATIC_ONLY
   SOURCES

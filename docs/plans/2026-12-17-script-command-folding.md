@@ -2,7 +2,7 @@
 
 A command defined in TS with `defineCommand` can fold a run into the previous one, as native commands and gesture
 sets do: a nudge run ten times by key repeat is one undo step. This is the first item of §12.4 in
-[block snapshot undo](2026-12-02-block-snapshot-undo.md).
+block snapshot undo.
 
 **Status:** v3, built (2026-12-17) on branch `script-command-folding`, not merged. v1 was pressure-tested and v2
 changes its API (§9). The owner chose the proposals of §8 on 2026-12-17. v2 was pressure-tested the same day (§10) and

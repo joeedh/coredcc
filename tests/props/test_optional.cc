@@ -1,5 +1,5 @@
 /* Optional on any kind, and required inputs, in props (plan 13 O2,
- * docs/plans/2026-12-02-optional-props.md §4.2, §4.3, §4.5): what validate refuses,
+ * retired plan 2026-12-02-optional-props §4.2, §4.3, §4.5): what validate refuses,
  * coerce of Undefined, the bag's three states and its record of missing fields, struct
  * values with absent fields, coerce with a Runtime, sameTarget, and readBag. */
 #include "coredcc/base/runtime.h"

@@ -2,7 +2,7 @@
 
 /** \file
  * Content-addressed chunks for block snapshot undo, shared between undo steps
- * (docs/plans/2026-12-02-block-snapshot-undo.md §4.4).
+ * (retired plan 2026-12-02-block-snapshot-undo §4.4).
  */
 
 #include "coredcc/base/runtime.h"

@@ -1,4 +1,4 @@
-/* What the executor checks from plan 13 O3 (docs/plans/2026-12-02-optional-props.md
+/* What the executor checks from plan 13 O3 (retired plan 2026-12-02-optional-props
  * §4.2, §4.3): required inputs in start, rerunHead and invocations, a refused instance
  * discarded, a remembered value filling a required input, a command's outputs after its
  * exec (a run, a redo and an interactive commit), and Pointer members that aren't

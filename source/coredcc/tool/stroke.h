@@ -7,7 +7,7 @@
  * core.tool.stroke connects the three.
  *
  * StrokeSampler is a port of sculptcore's `brush/stroke_driver`. What differs is in
- * `docs/plans/2026-11-25-p4-tools.md` ("StrokeSampler and the stroke command" and the step 7
+ * `retired plan 2026-11-25-p4-tools` ("StrokeSampler and the stroke command" and the step 7
  * notes).
  */
 

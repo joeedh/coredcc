@@ -1,7 +1,7 @@
 #pragma once
 
 /** \file
- * Fields of a schema (docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.5): a payload
+ * Fields of a schema (retired plan 2026-12-11-a5-schemas-and-custom-props §4.5): a payload
  * written as one record of a litestl record type that a list of defs maps onto, so that
  * the names and types are written once per type in a file, not once per block.
  *

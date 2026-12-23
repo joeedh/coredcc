@@ -521,7 +521,7 @@ resolving the path for writing, `setValueUndo` picks one, the most specific firs
     - `core.property.set` is RerunSafe, so a script command without `redo` may call
       `cdcc.set`. Commands that make blocks or ids never are: re-runs don't make ids
       repeat, so block-making work stays under `redo` slots (re-run plan
-      `2026-12-02-rerun-determinism.md` §2, §4.1). RerunSafe's doc comment
+      `retired plan 2026-12-02-rerun-determinism` §2, §4.1). RerunSafe's doc comment
       (`command/command.h`) states the contract, and each native built-in's decision is in
       `tests/scene/test_scene_rerun.cc`, which tests it.
 - **Sub-commands:** `ctx.runSub(cmd)` inside `exec` runs `cmd` and appends it to an
@@ -999,7 +999,7 @@ Helpers: `project`, `unproject`, `rayFromPixel`, `regionFromRect` and
     ArrayBuffers. That is accepted: it is still one copy per frame, not one call per
     primitive.
     - P6a measured the copy under Node and NW.js (not Electron): with litestl #21 it is 0.06 ms for 240 KB, 1.7% of
-      the frame. coredcc copies on every N-API host, so no external buffer is needed ([P6a](2026-11-28-p6a-napi-addon.md), step 5).
+      the frame. coredcc copies on every N-API host, so no external buffer is needed (P6a, step 5).
 - **Format doc:** the format is versioned and specified in `docs/drawlist-format.md`,
   written in P4.
 - **Host notes:**
@@ -1056,7 +1056,7 @@ produces so that a stroke command can override `redo` by replaying them.
 - **Maya:** an `MPxContext` adapter, deferred.
 
 ### What P4 built differently (2026-11-26)
-The reasons are in the P4 plan's notes (`docs/plans/2026-11-25-p4-tools.md`).
+The reasons are in the P4 plan's notes (`retired plan 2026-11-25-p4-tools`).
 - **Gizmos are a list, not a tree.** Each gizmo has numbered parts. `beginDrag` begins the command, pushes
   the modal, and returns a Status.
 - **Tools have no `hover` slot.** Moves without a button come to `onEvent` like any other event.
@@ -1158,7 +1158,7 @@ has no path from JS into C++ callbacks today. So:
   - under WASM: one `EM_JS` function;
   - under N-API: `napi_ref` plus `napi_call_function`.
   - Under both, it catches JS exceptions and converts them to Status.
-  - P6a built the N-API one (litestl's `napi_foreign.cc`), and runs the Node suites on it ([P6a](2026-11-28-p6a-napi-addon.md)).
+  - P6a built the N-API one (litestl's `napi_foreign.cc`), and runs the Node suites on it (P6a).
 - Foreign vtables are `threadAffine`. Off-thread calls deadlock or trap, so parallel
   algorithms check the flag (§2a).
   - Under N-API they do neither: the call fails at once with "no foreign host", because litestl's host is per
@@ -1566,7 +1566,7 @@ COM-style query, the Microsoft `proxy` library, dyno/te, and `std::function` bun
   question.
 - How the generated thunks look in a debugger. A natvis entry may be needed.
 - The N-API foreign path. It was reasoned about but not built.
-  - Verified by P6a: built, and tested by the Node suites on the test addon ([P6a](2026-11-28-p6a-napi-addon.md)).
+  - Verified by P6a: built, and tested by the Node suites on the test addon (P6a).
 
 ## Pressure test record: interfaces, draft 2 (binding descriptors)
 
@@ -1642,5 +1642,5 @@ Also changed:
 
 ### Still unverified
 - The N-API reverse marshalling.
-  - Verified by P6a, with the suites of `tests/wasm` on N-API ([P6a](2026-11-28-p6a-napi-addon.md)).
+  - Verified by P6a, with the suites of `tests/wasm` on N-API (P6a).
 - Two Runtimes in one process. This was reasoned about but not run.

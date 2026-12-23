@@ -3,7 +3,7 @@
 /** \file
  * Command implementations written in a script (JS): the foreign dispatcher, the
  * factory protocol, and registration (P1f step 4 in
- * docs/plans/2026-11-20-p1-application-spine.md).
+ * retired plan 2026-11-20-p1-application-spine).
  *
  * A script command reaches C++ as handles (litestl/binding/foreign.h): one for its
  * factory, and one per instance the factory makes. C++ holds one count of each and

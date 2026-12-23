@@ -1,5 +1,5 @@
 /* Every unit family, 0 to kUnitFamilyCount, against every list that names families by hand
- * (docs/plans/2026-12-16-attachments-on-the-datapath.md, §9.4). The compiler finds a
+ * (retired plan 2026-12-16-attachments-on-the-datapath, §9.4). The compiler finds a
  * switch that misses a family; nothing finds a list that does, but this test.
  *
  * - its name round-trips (unitFamilyName, unitFamilyOfName), and so does its def-data key

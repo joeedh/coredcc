@@ -1,5 +1,5 @@
 /**
- * TA1 (P1 exit, docs/plans/2026-11-20-p1-application-spine.md "P1f step 6"): the page
+ * TA1 (P1 exit, retired plan 2026-11-20-p1-application-spine "P1f step 6"): the page
  * loads the wasm-st module, and these tests drive the TS spike's four steps over CDP:
  * resolve a path, get and set a value, undo the set, and run a TS command through the
  * executor with undo. The rest covers the testbus's rules and the regressions from

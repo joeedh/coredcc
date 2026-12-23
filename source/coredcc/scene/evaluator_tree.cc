@@ -1,4 +1,4 @@
-/* The hierarchy by place (docs/plans/2026-12-13-evaluator-structural-changes.md, §5.8;
+/* The hierarchy by place (retired plan 2026-12-13-evaluator-structural-changes, §5.8;
  * stage S5): each place's children in an intrusive list, its depth, and whether it is on
  * a cycle. lookUp makes them from scratch (linkTree). A patch changes one parent at a
  * time (setParent), and settleTree then walks up from each place it touched, to find the

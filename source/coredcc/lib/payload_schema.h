@@ -2,7 +2,7 @@
 
 /** \file
  * A payload's schema: the litestl record type that says which fields a payload's bytes
- * hold (docs/plans/2026-12-11-a5-schemas-and-custom-props.md §4.4).
+ * hold (retired plan 2026-12-11-a5-schemas-and-custom-props §4.4).
  *
  * A payload with a schema carries a shared pointer to one in BlockPayload::schema; a null
  * pointer is a payload without one. A schema never changes once made, and lives as long

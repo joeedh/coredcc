@@ -42,7 +42,7 @@ Only Windows is built and tested so far.
 - `wasm-mt` needs COOP and COEP headers in a browser. `wasm-st` doesn't.
 
 ## Tests on a shared library
-Design and measurements: [plans/2026-12-16-tests-on-a-shared-library.md](plans/2026-12-16-tests-on-a-shared-library.md).
+Design and measurements: retired plan 2026-12-16-tests-on-a-shared-library.
 - **Option `COREDCC_TEST_SHARED`:** on by default in coredcc's own native Windows build (CMake 3.27 or later), off
   for a host and under Emscripten. With it off the tests link the static libraries, as a host does.
 - **What it does:** `coredcc_library` compiles its sources once, into the object library `<name>_objects`; the
@@ -60,11 +60,20 @@ Design and measurements: [plans/2026-12-16-tests-on-a-shared-library.md](plans/2
 - **Export count:** a DLL holds 65,535 exports; MSVC RelWithDebInfo had 43,281 on 2026-12-16. The build of
   `coredcc_shared` fails past 55,000 (`cmake/CoredccExportCount.cmake`). The way out is then to export only
   what the tests import, about 1,700 symbols (the plan's "Results").
+- **Measured** (2026-12-16, RelWithDebInfo, clang, 255 tests): executables plus PDBs 7.11 GB static, 1.63 GB shared;
+  a median test's PDB 28.2 MB to 6.3 MB. Debug: 7.49 GB to 1.76 GB. An edit to one library source relinks every
+  test either way (256 executables: 9.7 s shared, 16.3 s static).
+- **Not done:** removing tests for another 20% cut. Removal by line coverage was rejected: removed tests asserted what
+  coverage can't see (a time bound, keys that must differ). A cut needs a choice by what each test asserts, or merging
+  a module's small tests into one executable. Untried: no PDB for tests by default (relink one to debug it), and
+  `-gline-tables-only` for the tests' own sources.
+- **For hosts:** a host that uses litestl's `task::detail::pool` or `TypeKeyHolder` needs litestl 1bc7694 or later:
+  the pool moved behind a function, and `TypeKeyHolder` is gone.
 - **Crash offsets** in a test's report are into `coredcc_shared.dll` when the address is in the library.
 
 ## N-API addons
 The native presets also build coredcc as Node addons (`COREDCC_NAPI`, on by default in coredcc's own build).
-Design: [plans/2026-11-28-p6a-napi-addon.md](plans/2026-11-28-p6a-napi-addon.md).
+Design: retired plan 2026-11-28-p6a-napi-addon.
 - **Targets:** `coredcc_napi` (`coredcc.node`: coredcc's bindings) and `coredcc_testapp_napi`
   (`coredcc_testapp.node`: the test app's host, when tests are built). One binary loads in Node and in NW.js.
 - **Your own addon:** `coredcc_napi_addon(<target> OUTPUT_NAME <name> SOURCES ... DEPS ...)` from
@@ -167,6 +176,19 @@ Without it they build without a cache.
 - `node tools/cache.mjs setup`, `stats`, `zero` and `stop`. Never run `sccache` by hand.
 - `node tools/new-worktree.mjs <branch> [--deps]` makes a worktree next to the main checkout.
 - Details: [debugging.md](debugging.md#build-cache-and-worktrees).
+- **Layout:** the cache is `<parent>/.<checkout>-cache/` (`sccache.toml`, `launcher.txt`, and `objects/` at 5 GB). Its
+  pipe name hashes the folder, so two clones never share a server.
+- **Measured** (2026-11-24, a full Debug build, with the fork's fixes): clang-cl 14.9 s with no hits, and 5.2-5.7 s in
+  a fresh worktree with every compile a hit. MSVC 18.0 s, and 8.6-16.2 s in a fresh worktree; most of what is left
+  is linking, which isn't cached. A cache saves about 10 s per fresh worktree.
+- **Rejected:**
+  - No cache, while the fork's hits were unsound (see debugging.md).
+  - MSVC only, with preprocessor mode off: sound as tested, but it needs fixed worktree folder names and a server
+    that is never restarted.
+  - A launcher binary with a registry and server restarts: the first design, replaced after its pressure test.
+  - Sharing faberforge's server or cache folder: two servers on one folder cause spurious build failures.
+  - Junctions to the emsdk: deleting a worktree could follow one into the 1.9 GB install.
+  - `git add --renormalize` for line endings: it rewrites nothing (debugging.md).
 
 ## As part of another project
 Add coredcc as a subdirectory. It uses the host's litestl if there is one, and leaves the flags to the host.

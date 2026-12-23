@@ -1,4 +1,4 @@
-// Script command inputs captured from the context (plans/2026-12-02-script-inputs.md §4.2, stage
+// Script command inputs captured from the context (retired plan 2026-12-02-script-inputs §4.2, stage
 // O6): `fromContext`'s def derived from the path, the capture, a given value winning, `lastCommand`'s
 // `captured`, and `rerunLast` with `recapture`. inputs.types.ts checks the types;
 // tests/command/test_command_context.cc the C++ side.

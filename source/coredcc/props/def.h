@@ -227,7 +227,7 @@ public:
   PropertyDef &format(std::string_view tag);
   /**
    * A command input captured from the context at `path` when a run doesn't give it
-   * (plans/2026-12-02-script-inputs.md §4.2): the executor's `start` resolves the path
+   * (retired plan 2026-12-02-script-inputs §4.2): the executor's `start` resolves the path
    * from the context root, checks what it finds against this def, and stores it. Not
    * Optional means the run is refused when nothing is there. Only command inputs take it
    * (validate), without a default, and not on a Collection. The command registry checks

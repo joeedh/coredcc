@@ -214,7 +214,7 @@ first part is built, and coredcc has no plan open for it.
   of a render, where it can throw or start another render.
 - **How it went on 2026-12-22,** in coredcc-1's session, as coredcc-1 reported and coredcc's history shows.
   The owner then told this session where the task ends up, which is the line above:
-  - First a coredcc plan for data block types defined by a script (`2026-12-22-script-data-types.md`, now
+  - First a coredcc plan for data block types defined by a script (`retired plan 2026-12-22-script-data-types`, now
     marked superseded). It would have left such blocks out of a saved document.
   - Then the owner chose UberTopo complexes for script geometry that is shared and saved, since a complex is
     a data block that coredcc already saves. A second coredcc plan covered it in four stages across the three

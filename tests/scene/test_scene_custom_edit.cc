@@ -1,5 +1,5 @@
 /* core.customProperty.edit and CustomProperties::edit: a definition changed in its place
- * (docs/plans/2026-12-17-edit-custom-property.md): each part, what happens to the stored
+ * (retired plan 2026-12-17-edit-custom-property): each part, what happens to the stored
  * value and the default, undo beside writes made outside the history, shared sets, files,
  * listeners, and parts a newer build wrote. */
 #include "custom_doc.h"

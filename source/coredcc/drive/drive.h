@@ -2,7 +2,7 @@
 
 /** \file
  * Graphs that drive the channels of objects, and read the states of others, in the same
- * evaluation (docs/plans/2026-11-25-p5c-scene-evaluator.md).
+ * evaluation (retired plan 2026-11-25-p5c-scene-evaluator).
  *
  * - The document's list of drivers (drive/driver_list.h, `core.driver.add`) names
  * graph blocks, which drive the document's objects. Scenes don't list graphs.

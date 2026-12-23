@@ -1,5 +1,5 @@
 /* Part B of P5c: what has changed since the last pass, so that a pass evaluates only that
- * (docs/plans/2026-11-25-p5c-scene-evaluator.md, "Design, part B"). It relies on the
+ * (retired plan 2026-11-25-p5c-scene-evaluator, "Design, part B"). It relies on the
  * notification rule: what a block answers changes only with a notification of the block,
  * or a move of the Library's epoch that names it (evaluator_patch.cc). */
 #include "coredcc/scene/evaluator_util.h"

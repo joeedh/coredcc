@@ -1,4 +1,4 @@
-# The N-API addons' tests (docs/plans/2026-11-28-p6a-napi-addon.md). Each carries a label
+# The N-API addons' tests (retired plan 2026-11-28-p6a-napi-addon). Each carries a label
 # that says what it needs, and the gates leave labels out per preset (tools/gate.mjs):
 # - napi: Node only;
 # - napi-node: also `npm ci` in tests/wasm;

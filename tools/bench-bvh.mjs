@@ -52,7 +52,7 @@ const KINDS = ['coherentNs', 'randomNs', 'regionNs', 'sphereNs', 'nearestNs']
 const TOLERANCE = 1.1
 
 /**
- * The rule (docs/plans/2026-11-24-p3-objects-bvh.md): for each data set and query kind, a leaf
+ * The rule (retired plan 2026-11-24-p3-objects-bvh): for each data set and query kind, a leaf
  * size's slowdown is its time over the best size's. Its score is its worst slowdown. The winner is
  * the largest size with a score of at most 1.1, or, if there is none, the best score (the larger
  * size on a tie). No averaging, so a data set counts as much as any other.

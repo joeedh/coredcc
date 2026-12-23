@@ -42,6 +42,8 @@ FNV-1a 64 over a **prefix** and then the name: no separator, no length, no NUL.
 - **An id in an Int** (def data's `target`) is the `u64`'s bits as an `i64`, two's complement:
   0x840d303c64aafb4e is the Int -8931429450060727474.
 - The id 0 means "none" and is never a name's.
+- **Two names with one hash are refused on load.** Ids aren't secret, so a file can be built with two names that
+  collide, and would otherwise pass one type off as another. The load fails with InvalidArgument.
 
 ## The container
 

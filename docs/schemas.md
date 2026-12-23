@@ -7,7 +7,7 @@ file side. [values.md](values.md) has the values themselves, [custom-properties.
 the user's own properties, and [kits.md](kits.md) the kits. [file-format.md](file-format.md) has the
 file's bytes, for a reader written without coredcc's code.
 
-The plan is [A5](plans/2026-12-11-a5-schemas-and-custom-props.md). Its §4 is the design. Where the build
+The plan is A5. Its §4 is the design. Where the build
 differs, its section "What was built differs from §4 here" lists it, and this document follows the code.
 
 ## Words
@@ -377,7 +377,7 @@ Each is in the task list's "Tracked, without a plan yet" ([implementation-taskli
 ## Objects: a layout per transform type
 `coredcc.Object` is the worked case of one block type with several layouts. Its channels are those of its
 transform type, so a single layout can't name them; each transform type and version gets a layout of its
-own, and the record type name says which (plan: `docs/plans/2026-12-12-object-schema.md`; code:
+own, and the record type name says which (plan: `retired plan 2026-12-12-object-schema`; code:
 `scene/object_layouts.{h,cc}` and `scene/object_io.cc`).
 
 - **The layouts.** The object's six own fields are `transformType` (String), `transformVersion` (Int,
@@ -494,6 +494,45 @@ own, and the record type name says which (plan: `docs/plans/2026-12-12-object-sc
   a schema, and only a build from before that change can read it: ...", and is saved unchanged. A version
   0 payload, or a version 1 with a schema, is damage (InvalidArgument). A file opened here with old objects, given new objects and saved,
   holds objects that no single build reads all of (`docs/debugging.md`).
+- **Rejected for the layout:** one List of Float for all channels (it loses the names that `upgrade` and a reader
+  without the kit need); one nested struct field for the channels (a struct value per object to make on each save and
+  load); choosing the layout by a field's value (the payload is read once, so the layout comes first); `flags` as a
+  Flags def (`coerceFlags` refuses bits no item names, so a newer build's flag would be lost); reading through the
+  current layout with coercion (it refused NaN, clamped out-of-range values, and put refused values in different
+  lists depending on when the type registered).
+- **Measured** (`node tools/bench.mjs objects`, 100,000 objects, before and after): a payload 305 to 127 bytes; the
+  stored file 36.4 MB to 18.7 MB; a snapshot chunk 369 to 191 bytes; a loaded object's litestl heap unchanged at 2,537
+  bytes. Load (345 to 347 ms) and save (about 540 ms) came in at or under the old times (362 ms and 561 ms). The bars
+  were a file at most 110% of the stand-in layout and a load within 5% of today.
+- **Tracked, not fixed:** after the target of a kept pointer is deleted, the first re-save differs from the first save:
+  the row the save nulled is written as a null, and the bytes are stable from the second save on. Master does the same.
+
+## Measured
+
+Measured on Windows 11, 16 logical processors, native-clang RelWithDebInfo, 64-bit, 2026-12-11 and 12-12
+(`node tools/bench.mjs files` and `custom`). Byte counts repeat exactly between runs; times vary by about 10%.
+
+- **File size, 100,000 blocks of a 12-field type:** named entries 48.1 MB stored (52.7 MB raw); fields 20.9 MB
+  stored (26.6 MB raw). A payload averages 418 bytes as entries and 145 as fields. The `SCHM` of the 12 fields is
+  about 750 bytes stored, UI names included.
+- **Why fields are smaller:** a payload under 512 bytes is not compressed (`kCompressFrom`, `lib/io/pack.h`), so
+  named entries repeat every name in every block. Fields write each name once per schema.
+- **Save and load, the same blocks:** save 884 ms as entries, 780 ms as fields in a bag, 570 ms with a
+  `FieldView`; load 1,711, 1,665 and 404 ms. The bar was "no slower than named entries": met.
+- **Custom properties, 100,000 objects with one shared set of five definitions:** one schema in the file, 32 bytes
+  more per object than without custom properties. Load 510 ms (389 without them), 4 ms of it finding the sets.
+- **Custom properties, a default that differs per object:** 100,000 schemas, 43 bytes more per object in the file,
+  about 8.5 KB of litestl heap per object, load about 2.6 s, 2.1 s of it finding the sets. Keep per-object data
+  in values, not in defaults.
+- **One attachment with five scalar custom properties:** about 400 bytes by `byteSize`, 496 bytes a block as the
+  allocator sees it. The bar was under 512 bytes: met, with 16 to spare.
+- **Watchers of a custom property:** 50 watchers cost about 45 µs per flush, against about 3 µs for 50 watchers of
+  a fixed member. A dynamic member is re-read by each watcher at each flush.
+- **Custom pointers:** one pointer about 320 bytes of heap per object, a list of 8 about 3.7 KB. On a list of
+  100,000, `xs[0]` took 6.3 ms before the kept live view and 0.8 µs after.
+- **Object payload as fields (a stand-in, on an unmerged branch, before the move was built):** 49% fewer stored
+  file bytes and 58% fewer per payload; save and load within the run-to-run spread. Only the file size gained,
+  which is why that measurement advised waiting. The move was built later (see Objects, below).
 
 ## Walkthroughs
 Each walkthrough is a test in `tests/lib/test_schema_walkthroughs.cc`, named after it. The test saves a file

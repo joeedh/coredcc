@@ -53,7 +53,7 @@ full is the expensive order. Profiles come with the window.
 
 ### Naming
 The unit is a **kit** (owner, 2026-12-01): `Kit`, `KitDef` for its manifest, a kit id. The request called it an
-addon. The plan is [A1: kits](../2026-12-01-a1-kits.md), built on 2026-12-01; [kits.md](../../kits.md) describes
+addon. The plan is A1: kits (retired plan 2026-12-01-a1-kits), built on 2026-12-01; [kits.md](../../kits.md) describes
 what exists: loading, owners, strict mode and kits in scripts. Profiles and a file's list of kits don't yet.
 - "Addon" stays what coredcc's documents already use it for: the N-API `.node` file.
 - "Extension" stays the Runtime's (`Runtime::ext`).

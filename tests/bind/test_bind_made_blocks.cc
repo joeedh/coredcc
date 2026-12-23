@@ -1,6 +1,6 @@
 /* A script command can't undo a block it makes directly, so a run that does fails,
  * whatever its slots; one that makes blocks through sub-commands, with a redo slot, keeps
- * their ids through undo and redo (docs/plans/2026-12-02-rerun-determinism.md §4.1). */
+ * their ids through undo and redo (retired plan 2026-12-02-rerun-determinism §4.1). */
 #include "script_fixture.h"
 
 #include <cstring>

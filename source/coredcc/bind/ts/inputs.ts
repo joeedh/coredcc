@@ -1,5 +1,5 @@
 /**
- * The inputs and outputs of script commands (plans/2026-12-02-script-inputs.md, §4.1, §4.3 and §4.4):
+ * The inputs and outputs of script commands (retired plan 2026-12-02-script-inputs, §4.1, §4.3 and §4.4):
  *
  *     defineCommand(ctx, {
  *       id: 'my.nudge',

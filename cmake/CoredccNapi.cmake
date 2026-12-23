@@ -1,4 +1,4 @@
-# The N-API addons (COREDCC_NAPI; docs/plans/2026-11-28-p6a-napi-addon.md). Included before
+# The N-API addons (COREDCC_NAPI; retired plan 2026-11-28-p6a-napi-addon). Included before
 # litestl: it points litestl's binding_napi at the pinned node-api headers
 # (tools/install-node-api.mjs), and defines coredcc_napi_addon(). Worktrees use the main
 # checkout's headers, as they use its emsdk.

@@ -7,6 +7,6 @@ math(EXPR count "${count} - 1") # the EXPORTS line
 if(count GREATER LIMIT)
   message(FATAL_ERROR
     "coredcc_shared exports ${count} symbols; the bar is ${LIMIT} and a DLL holds 65,535. "
-    "Export only what the tests import: docs/plans/2026-12-16-tests-on-a-shared-library.md, "
+    "Export only what the tests import: retired plan 2026-12-16-tests-on-a-shared-library, "
     "\"Results\".")
 endif()

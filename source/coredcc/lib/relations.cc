@@ -1,4 +1,4 @@
-/* The relations index (docs/plans/2026-12-08-relations-index.md §4). */
+/* The relations index (retired plan 2026-12-08-relations-index §4). */
 #include "coredcc/lib/relations.h"
 
 #include "coredcc/lib/library.h"

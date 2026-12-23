@@ -1,5 +1,5 @@
 /* Pins, and destroying blocks the history drops (architecture §8a; the design is in
- * docs/plans/2026-11-24-p2-layout-library-io.md, "Library lifetime"). */
+ * retired plan 2026-11-24-p2-layout-library-io, "Library lifetime"). */
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/pin.h"
 

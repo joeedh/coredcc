@@ -5,7 +5,7 @@
   as data, reading without the kit, custom properties and the Pointer member that takes any block. The
   references are [schemas.md](../schemas.md), [file-format.md](../file-format.md) and
   [custom-properties.md](../custom-properties.md); the plan is
-  [A5](../plans/2026-12-11-a5-schemas-and-custom-props.md).
+  A5.
 - **How:** a fresh agent given the headers, the bindings, the documents, the plan's goal and design, and the
   two hosts' sources (forgedcc's render kit, UberTopo), and not the authors' reasoning. It read code and
   built nothing. Its findings were fixed on a branch, which a second fresh agent then reviewed; that review's

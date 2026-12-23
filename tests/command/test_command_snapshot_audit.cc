@@ -1,5 +1,5 @@
 /* SnapshotAudit: commands with a BlockSnapshot that change blocks they didn't list
- * (docs/plans/2026-12-02-block-snapshot-undo.md §11.5). An object that waits for its
+ * (retired plan 2026-12-02-block-snapshot-undo §11.5). An object that waits for its
  * transform type is in tests/scene/test_scene_assign.cc. */
 #include "flex_command.h"
 

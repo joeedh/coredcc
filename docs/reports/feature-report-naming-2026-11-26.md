@@ -8,7 +8,7 @@
 - **This file:** a rewrite of its review. Each finding ends with its resolution. The bugs come first, then the
   names that broke a rule, then the rules that were wrong, then what would be hard to change after P6.
 - **Fixes:** in nine commits after `d8bcb45` (`5d11289` to `eb2837f`), named with each finding. What is deferred is tracked in the
-  plan's Outcome (`plans/2026-11-26-naming-pass.md`).
+  plan's Outcome (`retired plan 2026-11-26-naming-pass`).
 
 ## Summary
 - **What held up:**

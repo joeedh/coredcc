@@ -1,5 +1,5 @@
 /*
- * S10 of docs/plans/2026-11-25-p4-tools.md: a coredcc object whose transform is an AActor's.
+ * S10 of retired plan 2026-11-25-p4-tools: a coredcc object whose transform is an AActor's.
  * Its Transformable writes the actor's location without Modify (coredcc's undo restores it,
  * not UE's transaction) and marks the package dirty. Only the location is mapped: the spike
  * asks whether the undo works, not how to map a whole transform.

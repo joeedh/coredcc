@@ -1,5 +1,5 @@
 /* fromContext inputs: what `start` captures for an input a run doesn't give
- * (plans/2026-12-02-script-inputs.md §4.2).
+ * (retired plan 2026-12-02-script-inputs §4.2).
  *
  * A capture resolves the input's path from the context root, after a static check of the
  * path against the root's struct type (kept per root type and path once it passes), so a

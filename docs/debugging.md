@@ -183,6 +183,18 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** read the message's tail, or the run's `cdp-log.json`
   under `apps/testapp/test-artifacts/`, which a failed run keeps.
 
+### Graphs: A graph keeps an old output, or a kernel runs with no edit
+- **Symptom:** after the host changed block data, a graph still shows the old value; or a kernel runs on every pull though
+  nothing changed. A fresh instance gives another answer than a long-lived one.
+- **Cause:** the host changed block data without `ChangeBus::notify` (or `notifyAll`), or a `queryBlock` answer changed
+  without a notification or an epoch move. Or a kernel reads something that isn't a block or an input (a file, a clock,
+  its own state), and keeps its old outputs until `clear`, `drop` or an edit (`docs/embedding.md`, "Graphs").
+- **Fix:** notify with the block's owner after the change, with the aspects that moved if known. For state the graph
+  can't see, `clear()` or `drop(node)`, or give the kernel a block input.
+- **How to spot it next time:** `setIncremental(false)` forces a full walk. A different answer means a notification is
+  missing. `report(node)` gives each node's state and run count, which shows what ran again. See
+  `docs/graph-evaluation.md`.
+
 ### Scene: An object's world or bounds are old
 - **Symptom:** `Scene::evaluated`, or `evaluated.objects[...]`, shows where an object was, or the
   bounds of geometry it had.
@@ -215,7 +227,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   the kept Spatial, `placeOf_`, `dataUsers_`/`parentUsers_`; or `the scene counts N member cells
   of <id>, its cells M`. The results of that evaluation were made and kept; only the check failed.
 - **Cause:** the evaluation patched its lookups for the blocks the change log named (the
-  [evaluator plan](plans/2026-12-13-evaluator-structural-changes.md) §5.4), and a fresh lookup of
+  evaluator plan §5.4), and a fresh lookup of
   every object finds something else for the block named. Either the block's answers changed with
   nothing that named it (a notification counts only for what `read` gives in a pass, not for the
   parent, data, modes or kept bounds a lookup keeps), or the patch has a bug.
@@ -353,6 +365,22 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** what few objects have is allocated when it is needed. A `static_assert` in `object.cc` limits the
   size (`fd1aa75`).
 - **How to spot it next time:** `sizeof` of what is evaluated in bulk, before looking for slow code.
+
+### Build: a failing wasm test passes
+- **Symptom:** a native test fails under a wasm build, but its ctest reports success.
+- **Cause:** without `-sEXIT_RUNTIME=1`, `main`'s return value never becomes node's exit code.
+- **Fix:** the test link options in `cmake/CoredccHelpers.cmake` set it, with the pre-js that copies the environment.
+- **How to spot it next time:** a wasm test that prints a failure and exits 0. Look for `EXIT_RUNTIME` on the link line.
+
+### Build: raw `crypto.getRandomValues` on a shared view
+- **Cause:** browsers throw when `crypto.getRandomValues` is given a view of shared memory, so a threaded wasm build can't seed ids that way.
+- **Rule:** the GUID source is `Runtime::setGuidSource`. Its default is `getentropy` (`rand_s` on Windows), which emscripten implements safely for shared memory. Hosts that supply their own must do the same.
+
+### Undo: a moved-from `std::function` keeps its target
+- **Symptom:** a `DelegatedUndo` step is released twice, in a libc++ build only.
+- **Cause:** a moved-from `std::function` (litestl's `util::function`) can keep a small target, so a defaulted move released it again.
+- **Fix:** the moves clear their source explicitly (`command/undo_strategies.h`). Don't rely on a moved-from `std::function` being empty.
+- **How to spot it next time:** a double release in a move, in a build that uses libc++ (emscripten does).
 
 ### Build: wasm-mt-release: "ReferenceError: ENV is not defined"
 - **Symptom:** `test_base_id` fails under `wasm-mt-release`, every time, before `main`.
@@ -629,6 +657,28 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   Until the P6a review, that refusal kept the env claimed, so each later `require` gave this message instead of
   the list. Now the list comes back each time. With an older build, look for the first `require`'s error.
 
+### Test app: A finalizer test passes before anything is finalized
+- **Symptom:** a test calls `gc()` twice, then checks `foreignCount()`, and passes though nothing was finalized.
+- **Cause:** for an N-API 8 addon, finalizers run deferred, in their own task. A synchronous `gc()` runs none.
+- **Fix:** `await new Promise(setImmediate)` between the `gc()` calls, as T1 in `tests/wasm/spike.test.ts` does, and
+  check that the object was finalized, not only the count.
+- **How to spot it next time:** the count doesn't change across the `gc()` calls.
+
+### Test app: Node aborts when a cleanup hook is added twice
+- **Symptom:** Node aborts with `AddEnvironmentCleanupHook ... Assertion failed: result.second`.
+- **Cause:** `napi_add_env_cleanup_hook` refuses a second hook with the same function and argument.
+- **Fix:** give each registration its own argument. litestl passes a fresh pointer each time; an `install` hook
+  must not pass a constant.
+
+### litestl: A DrawList read copies one element at a time under N-API
+- **Symptom:** the read of a 10k-line DrawList took 22 ms per frame in N-API Debug, against 3 ms on WASM, and the
+  copy was most of a frame's coredcc time.
+- **Cause:** litestl's `FlagOperators` took the left operand of `|=` by value, so no unsigned number's descriptor was
+  flagged unsigned. A `span<uint8_t>` then missed the typed-array path and was copied element by element, in and
+  back out (about 6 ms per 64 KB).
+- **Fix:** litestl #21, which fixes the operators and has a test (`tests/test_flag_operators.cc`).
+- **How to spot it next time:** a large read share in the N-API column of the DrawList timing, where WASM's is small.
+
 ### Test app: A native crash in the test app leaves no dump and no message
 - **Symptom:** on the native backend, the page vanishes (the CDP socket closes), NW.js exits 0, and there is no
   crash dump and no `CDCC_CHECK` text in nw.exe's output.
@@ -767,7 +817,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 ### Commands: "'X' needs input 'y'", "'X' left its output 'y' unset", or "y: needs a value (it isn't Optional)"
 - **Symptom:** a run, `canRun`, a redo or an interactive commit that worked before optional-props O3 fails
   with one of these; or a datapath read of a pointer gives "the getter of 'y' returned no target".
-- **Cause:** only an Optional property may be absent (`docs/plans/2026-12-02-optional-props.md` §4.2-§4.3).
+- **Cause:** only an Optional property may be absent (`retired plan 2026-12-02-optional-props` §4.2-§4.3).
   An input without an explicit default that isn't Optional must be given; an output like it must be written,
   and not with `Undefined`; a Pointer member whose getter can give no target must be Optional.
 - **Fix:** decide the def (`docs/optional-audit.md`, "Deciding"): mark it `PropAccess::Optional` if it may
@@ -961,7 +1011,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   "redo of 'X' ran in a changed context: what it read from the context differs from its first run".
 - **Cause:** X has no `redo` slot, so its redo ran its `exec` again, and the exec read something else than its
   first run did: another `.active` item, a host root's member, a dynamic def, a `fromContext` capture, or the
-  sub-commands it ran and what they read (`docs/plans/2026-12-02-rerun-determinism.md` §4.3). The redo kept
+  sub-commands it ran and what they read (`retired plan 2026-12-02-rerun-determinism` §4.3). The redo kept
   what it did.
 - **Fix:** if the command must act on what it first acted on, take that as a `fromContext` input, or give it a
   `redo` slot. If the read is UI state that doesn't matter, such as `evaluated` results or the command's own
@@ -1180,6 +1230,12 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** the error is from `rm`, not an assertion, in a test that passed everything
   before its `close`, and the same test passes when run again.
 
+### Tests: a failing assert in a test run by hand breaks into the debugger, and a failing test takes 6.5 s
+- **Symptom:** a test that fails under ctest took 6.5 s instead of 0.06 s, or a test binary run by hand stopped at a debugger break or an assert dialog.
+- **Cause:** a failed `test_assert` calls `__debugbreak` unless `LITESTL_TEST_NO_BREAK` is set in the environment.
+- **Fix:** `coredcc_test` sets `LITESTL_TEST_NO_BREAK=1` for each test (`cmake/CoredccHelpers.cmake`). Set it yourself when you run a test binary by hand.
+- **How to spot it next time:** a test's run time that is around 6 s when it fails, and a debugger break in a test that is run outside ctest.
+
 ## Techniques
 
 ### Technique: Measuring a function's stack frame
@@ -1240,6 +1296,15 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   (the line numbers no longer match); apply the kept hunks by their old line numbers instead, and check that
   the file, whitespace removed, equals the formatted one.
 
+### Build: MSVC C4457 on a new parameter; clang and the gate pass
+- **Symptom:** the two MSVC CI presets fail with warning C4457 (a declaration hides a function parameter), an
+  error under `/WX`, in `BlockReader::readEntry`. Clang's presets and the pre-commit gate pass.
+- **Cause:** a stage added a parameter to an old function and named it as a local inside the function's loop.
+  clang doesn't warn of the shadowing.
+- **Fix:** rename the parameter.
+- **How to spot it next time:** before pushing a change that adds parameters to existing functions, run
+  `node tools/gate.mjs ci --only native-msvc-release`.
+
 ### Build: MSVC LNK1235 "corrupt or invalid COFF symbol table"
 - **Cause:** incremental linking. A build that changes many files (a rebase, a checkout) links
   some executables against stale `.ilk` files. The library named in the error is fine, and the
@@ -1248,7 +1313,7 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** coredcc's own builds link with `/INCREMENTAL:NO` (`CMakeLists.txt`).
 
 ## Build cache and worktrees
-Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native builds only.
+Design: `retired plan 2026-11-23-build-cache-worktrees`. Windows only, native builds only.
 
 - **New worktree:** `node tools/new-worktree.mjs <branch> [--deps]`.
 - **Removed a worktree:** run `node tools/cache.mjs setup` afterwards. Its own litestl
@@ -1283,6 +1348,16 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   (`w/crlf` in coredcc, `w/lf` in litestl). They only cost misses. To fix an *unmodified*
   one, delete it and `git checkout -- <file>`; `git add --renormalize` doesn't rewrite it.
 - **Tests of the tools:** `node --test tools/cache.test.mjs`.
+- **MSVC needs `/Z7`.** With `/Zi`, CMake's default, concurrent compiles can't share the PDB and fail with C1041.
+  `cmake/CoredccCache.cmake` sets `Embedded` for Debug and RelWithDebInfo, cache or not.
+- **Why the fork.** Upstream sccache keyed clang-cl on `-E` output without line markers, so line numbers went stale.
+  With preprocessor mode on, it lost dependencies: after an edit to `status.h`, nothing rebuilt. Restarting its server
+  while other worktrees compiled failed them with "All pipe instances are busy (os error 231)". The fork's fixes are
+  on branch `windows-named-pipe-support` in `C:\dev\sccache` (2026-11-24). If the fork is replaced, check that a
+  second worktree's build is all hits and that `ninja -t deps` names only its own headers.
+- **Known limits:** `source_location::column()` and clang-cl's debug columns can be stale. With `/Z7` a source checksum
+  can be stale after an edit that changes only line endings, encoding or trailing blank lines. A checkout under a
+  non-ASCII path hits less (6 of 30 in a test); its objects are right.
 
 ### Build: a test that links the shared library fails, or passes on its own copy of a static
 - **Symptom:** a native test stops with "two extension types share a kExtName", an assertion "two C++ interfaces

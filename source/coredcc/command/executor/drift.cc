@@ -3,7 +3,7 @@
 /** \file
  * What a run keeps of its context so that a re-run can act where the first run did, or
  * say that it couldn't: the scene lock and the drift hash's entries for sub-commands
- * (docs/plans/2026-12-02-rerun-determinism.md §4.2, §4.3).
+ * (retired plan 2026-12-02-rerun-determinism §4.2, §4.3).
  */
 
 namespace coredcc::detail {

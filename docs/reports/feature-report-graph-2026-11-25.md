@@ -1,7 +1,7 @@
 # Feature report: graphs (`graph/`, P5), 2026-11-25
 
 - **Reviewed:** `graph/`, its bindings and tests at `702acec` (P5 steps 1-11), against the
-  [P5 plan](../plans/2026-11-24-p5-graph.md) and what P5c, P6 and a node editor will need.
+  P5 plan and what P5c, P6 and a node editor will need.
 - **Reviewer:** a fresh agent given the code and the plan, not the author's reasoning. It ran
   experiments in a scratch clone, and says which of its findings it ran and which it only reasoned.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. Round 1 is wrong

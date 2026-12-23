@@ -1,5 +1,5 @@
 /**
- * The P1f TS spike (docs/plans/2026-11-20-p1-application-spine.md, exit criteria): the
+ * The P1f TS spike (retired plan 2026-11-20-p1-application-spine, exit criteria): the
  * wasm-st module, through litestl's TS runtime and coredcc's TS layer,
  * 1. resolves a path;
  * 2. gets and sets a value;

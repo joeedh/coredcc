@@ -7,9 +7,9 @@
   `tools/ubertopo-spike.mjs` and `tools/ubertopo.json` are gone, and `9349aa1` is the last commit that has them.
   UberTopo's own adapter (`source/ubertopo/dcc/`) replaced it. What this plan says of the spike is history.
 - Phase: the rest of P6 (architecture §14, "P6 — Integration"; task list row 11b). P6a, the N-API addon, is done
-  ([plan](2026-11-28-p6a-napi-addon.md), [review](../reports/feature-report-napi-2026-11-28.md)).
+  (plan, [review](../reports/feature-report-napi-2026-11-28.md)).
 - Depends on: P6a's addon and TS layer; the P4 Unreal spike (`apps/unreal-spike/`, passed 11 of 11 checks, P4 plan
-  "U-A" and "U-B"); the naming pass's "Deferred to P6" list ([naming pass](2026-11-26-naming-pass.md), "After the review").
+  "U-A" and "U-B"); the naming pass's "Deferred to P6" list (naming pass, "After the review").
 - Research, the build mechanics of each spike, the risk table and the pressure test's full record are in
   [the appendix](2026-11-29-p6b-integration-spikes-risks.md), cited as "appendix".
 

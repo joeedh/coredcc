@@ -1,4 +1,4 @@
-/* coredcc.Object's payload as fields of a schema (docs/plans/2026-12-12-object-schema.md):
+/* coredcc.Object's payload as fields of a schema (retired plan 2026-12-12-object-schema):
  * channel values exactly as written, one rule whenever the type registers, record names,
  * the form before schemas, numbered and pending objects, and what goes through history. */
 #include "io_doc.h"
