@@ -27,6 +27,12 @@ The owner's working arrangement, 2026-12-01:
     from script objects") and works on it in forgedcc, UberTopo and coredcc as one piece of work.
     It is done (2026-12-23), and so is forgedcc-2's leave to edit this document. Every change to this
     document goes through forge-planner, which keeps it.
+  - **The agent harness crosses them too** (the owner, 2026-12-23): the session forgedcc-agent-harness works in its
+    worktree of forgedcc, `C:\dev\forgedcc-agent-harness`, and in that worktree's submodules as one piece of work.
+    - It makes a feature branch in each repository it changes, and opens a PR in each when the task is complete.
+    - For this task, that takes the place of forgedcc's rule against changing coredcc and UberTopo through its
+      submodules.
+    - It asks forge-planner for changes to this document.
 - **No litestl session.** A session that needs a litestl change makes it in its own repository's litestl
   submodule checkout, or a worktree of it, and opens the PR against `joeedh/litestl` itself. The same goes
   for path.ux.

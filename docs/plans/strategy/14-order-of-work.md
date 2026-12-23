@@ -203,7 +203,8 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
    saves it; the harness runs a first set of tasks. Needs A1 to A4, B1 to B4, C1 to C3, with one fixed
    material. No window, no path.ux, no shading network.
    - **Where it stands** (2026-12-23): a script under Node builds a house with commands, renders it, and saves and
-     loads documents. The harness and its tasks are left, and have no plan.
+     loads documents. The harness and its tasks are left. The session
+     forgedcc-agent-harness has them, and writes their plan first (§13, "Sessions").
 2. **Durable files.** A5 lands, and files carry schemas. Files saved in milestone 1 are test data, not
    documents to keep.
 3. **Shading networks.** A6 and C4, edited from scripts. **Reached** (2026-12-14): a script under Node builds a
