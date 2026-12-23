@@ -204,8 +204,8 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
    saves it; the harness runs a first set of tasks. Needs A1 to A4, B1 to B4, C1 to C3, with one fixed
    material. No window, no path.ux, no shading network.
    - **Where it stands** (2026-12-23): a script under Node builds a house with commands, renders it, and saves and
-     loads documents. What comes next is a simple headless mode driven by a
-     remote protocol (§10), which the session forgedcc-agent-harness has. The harness and its tasks are put off for
+     loads documents. A simple headless mode driven by a remote protocol is on
+     forgedcc's master (§10; PR #66). The harness and its tasks are put off for
      now (the owner, the same day).
 2. **Durable files.** A5 lands, and files carry schemas. Files saved in milestone 1 are test data, not
    documents to keep.
