@@ -295,6 +295,8 @@ coredcc_test(test_bind_graph_kinds SOURCES bind/test_bind_graph_kinds.cc DEPS co
 coredcc_test(test_bind_graph_results SOURCES bind/test_bind_graph_results.cc DEPS coredcc_bind)
 coredcc_test(test_bind_scene SOURCES bind/test_bind_scene.cc DEPS coredcc_bind)
 coredcc_test(test_bind_object SOURCES bind/test_bind_object.cc DEPS coredcc_bind)
+coredcc_test(test_bind_object_save SOURCES bind/test_bind_object_save.cc DEPS coredcc_bind)
+coredcc_test(test_bind_strict_types SOURCES bind/test_bind_strict_types.cc DEPS coredcc_bind)
 coredcc_test(test_bind_geometry SOURCES bind/test_bind_geometry.cc DEPS coredcc_bind)
 coredcc_test(test_bind_tool SOURCES bind/test_bind_tool.cc DEPS coredcc_bind)
 coredcc_test(test_bind_scene_bulk SOURCES bind/test_bind_scene_bulk.cc DEPS coredcc_bind)

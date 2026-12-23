@@ -10,6 +10,7 @@
 #include "coredcc/tool/elements.h"
 #include "coredcc/tool/gizmos/transform_gizmo.h"
 #include "coredcc/tool/manager.h"
+#include "coredcc/base/kit.h"
 #include "coredcc/tool/stroke.h"
 
 #include "litestl/binding/binding.h"
@@ -267,6 +268,8 @@ Status registerForeignStrokeBrush(Context &ctx,
       return error(StatusCode::InvalidArgument,
                    "stroke brush '" + id + "': the 'core.' namespace is reserved for coredcc");
     }
+    /* Strict kits: refused before the brush's interface, so nothing is left (G30). */
+    CDCC_TRY(rt.kits().checkOwner(StrokeBrushRegistry::kExtName, id));
     if (rt.ext<StrokeBrushRegistry>().has(id)) {
       return error(StatusCode::AlreadyExists, "stroke brush '" + id + "' exists");
     }

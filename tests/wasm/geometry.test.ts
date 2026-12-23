@@ -302,7 +302,7 @@ test('renderGeometry needs version and fill', () => {
   /* C++ refuses the slots too, for a host that registers without this layer. */
   for (const slots of ['geometryVersion', 'geometryFill', 'geometryChanges', 'geometryVersion geometryChanges']) {
     const handle = backend.foreignHandle({})
-    const s = cd.registerForeignObjectType(ctx, 'host.bad', 'host.one', handle, `read writeChannels ${slots}`)
+    const s = cd.registerForeignObjectType(ctx, 'host.bad', 'host.one', handle, `read writeChannels ${slots}`, 1)
     try {
       assert.equal(StatusCode[s.code()], StatusCode[StatusCode.InvalidArgument])
       assert.match(s.message(), /^registerForeignObjectType: .*geometryVersion and geometryFill come together/)

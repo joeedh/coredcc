@@ -21,9 +21,17 @@
  * - **Inside a slot** everything that takes a Context is Busy, as in a transform model's.
  *   A host whose own change listeners call coredcc must keep `writeChannels` from
  *   reaching them.
- * - **Files:** the type has no `serialize`, and BlockStorage::Unspecified, so a save of a
- *   library holding one fails and names the type (FailedPrecondition), and so does a
- *   duplicate (Unsupported). The host saves its objects. When it removes one and puts it back with its own undo, it calls
+ * - **Files:** a type whose model has `save` and `load` (both or neither) is saved with the
+ *   library (BlockStorage::Payload, its `version` the payload's). The payload holds the
+ *   parent, the flags, the locks, the channels (`read`) and the bytes `save` gives. A load
+ *   and a duplicate call `load` with those bytes and the version they were written with;
+ *   it makes the host's object, from the bytes alone, and returns its key, which must be
+ *   free. coredcc then writes the channels back (`writeChannels`) and keeps the parent,
+ *   flags and locks, without telling the host (`setParent` and the like): a host that
+ *   needs them saves them itself. A duplicate is `load(save(key))`. A type without the
+ *   slots is BlockStorage::Unspecified: a save of a library holding one fails, naming the
+ *   type and the two slots (FailedPrecondition), and so does a duplicate (Unsupported).
+ *   The host saves those objects. When it removes one and puts it back with its own undo, it calls
  *   blockHostDestroyed and blockHostRestored, which push no undo.
  * - **release(key)** is called once, when the block is destroyed for good: the Library
  *   going, or the record of the command that deleted it leaving the history
@@ -40,11 +48,21 @@
 
 #include "coredcc/base/iface/iface.h"
 #include "coredcc/bind/facades.h"
+#include "coredcc/bind/library_facades.h"
 #include "coredcc/bvh/box.h"
 #include "coredcc/scene/eval_context.h"
 #include "coredcc/scene/render_geometry.h"
 
 namespace coredcc {
+
+/** What an ObjectModel's `save` writes an object's bytes to, through objectBytesWrite.
+ * Valid during that call only. */
+class ObjectBytesSink {
+public:
+  litestl::util::Vector<uint8_t> bytes;
+  /** Opaque. */
+  static const litestl::binding::types::Struct<ObjectBytesSink> *defineBindings();
+};
 
 /** What a script implements for an object type: one per type, told which object by key. */
 struct ObjectModel : IfaceRef {
@@ -124,6 +142,22 @@ struct ObjectModel : IfaceRef {
   {
     CDCC_CALL(geometryChanges, key, since, sink);
   }
+  /** Saving (see "Files" above): `save` and `load` come together. */
+  bool hasSave() const
+  {
+    return CDCC_HAS(save) && CDCC_HAS(load);
+  }
+  /** Writes the object's own state to `out`: what `load` needs to make it again. */
+  Status save(double key, ObjectBytesSink &out) const
+  {
+    return CDCC_CALL(save, key, out);
+  }
+  /** Makes an object from what `save` wrote, with `version` (at most the type's), and
+   * returns its new key. A throw is taken as the runtime's sticky error. */
+  double load(const script::ScriptBytes &bytes, uint32_t version) const
+  {
+    return CDCC_CALL(load, bytes, version);
+  }
 
   CDCC_INTERFACE(ObjectModel, "coredcc::ObjectModel")
   {
@@ -137,6 +171,8 @@ struct ObjectModel : IfaceRef {
     BIND_OPTIONAL_METHOD(st, geometryVersion, MARGS("key"));
     BIND_OPTIONAL_METHOD(st, geometryFill, MARGS("key", "sink"));
     BIND_OPTIONAL_METHOD(st, geometryChanges, MARGS("key", "since", "sink"));
+    BIND_OPTIONAL_METHOD(st, save, MARGS("key", "out"));
+    BIND_OPTIONAL_METHOD(st, load, MARGS("bytes", "version"));
   }
 };
 
@@ -148,11 +184,14 @@ namespace coredcc::script {
  * Registers the object type `name` (dotted; the `core.` namespace is reserved), whose
  * objects have the transform type `transformType`, with the script object `model`, which
  * implements the space-separated ObjectModel slots in `slots`: `read`, `writeChannels`
- * and optionally `localBounds`, `release`, `setParent`, `setFlags`, `setLocks`, and the
- * three of render geometry.
+ * and optionally `localBounds`, `release`, `setParent`, `setFlags`, `setLocks`, the
+ * three of render geometry, and `save` with `load`. `version` (1 or more) is what `save`
+ * writes; `load` gets that or an older one.
  *
- * - InvalidArgument for `geometryVersion` without `geometryFill` or the reverse, and for
- * `geometryChanges` without them.
+ * - InvalidArgument for `geometryVersion` without `geometryFill` or the reverse, for
+ * `geometryChanges` without them, for `save` without `load` or the reverse, and for a
+ * version of 0.
+ * - Under strict kits, FailedPrecondition outside a kit, before anything is registered.
  * - Takes one count of `model`, whatever the outcome, and releases it on failure, else
  * with the Runtime.
  * - The transform type must be registered. A struct of the type's name is registered for
@@ -166,7 +205,11 @@ Status registerForeignObjectType(Context &ctx,
                                  const string &name,
                                  const string &transformType,
                                  uint32_t model,
-                                 const string &slots);
+                                 const string &slots,
+                                 uint32_t version);
+
+/** ObjectBytesSink: appends `bytes`. OutOfRange past 1 GiB. */
+Status objectBytesWrite(ObjectBytesSink &sink, std::span<const uint8_t> bytes);
 
 /** A new object of the foreign type `type` for the host's object `key` (a whole number
  * within +-2^53), named `name`: a pointer to it. It is a Root block, made without undo:

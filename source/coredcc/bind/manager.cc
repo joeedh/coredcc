@@ -89,6 +89,7 @@ void addTypes(litestl::binding::BindingManager *mgr)
   mgr->add(Bind<TransformDelta>());
   mgr->add(Bind<SetWorldMode>());
   mgr->add(Bind<TransformModel>());
+  mgr->add(Bind<ObjectBytesSink>());
   mgr->add(Bind<ObjectModel>());
   mgr->add(Bind<TransformTypeInfo>());
   mgr->add(Bind<EvalStatus>());
@@ -624,7 +625,9 @@ void addSceneFacades(litestl::binding::BindingManager *mgr)
                      "coredcc::registerForeignObjectType",
                      script::registerForeignObjectType,
                      4,
-                     MARGS("ctx", "name", "transformType", "model", "slots"));
+                     MARGS("ctx", "name", "transformType", "model", "slots", "version"));
+  BIND_FACADE(
+      mgr, "coredcc::objectBytesWrite", script::objectBytesWrite, MARGS("sink", "bytes"));
   BIND_FACADE(mgr,
               "coredcc::newForeignObject",
               script::newForeignObject,

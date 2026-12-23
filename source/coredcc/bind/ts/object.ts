@@ -9,7 +9,13 @@
  *   coredcc must keep `writeChannels` from reaching them.
  * - Parent, flags and locks are kept by coredcc. `setParent`, `setFlags` and `setLocks` tell the host of each
  *   change (a command, its undo or redo) before it is kept; throwing refuses it.
- * - The host saves its objects: a save or a duplicate of a document holding one fails, naming the type.
+ * - Saving: a type with `save` and `load` is saved with the document. `save` gives an object's own state as
+ *   bytes; `load` makes an object from them, from the bytes alone, and returns its new key. A load and a
+ *   duplicate call it; coredcc keeps the parent, flags, locks and channels, and writes the channels back
+ *   (`writeChannels`) after `load`. Both run as slots: coredcc calls are Busy in them. A type without them
+ *   is the host's to save: a save or a duplicate of a document holding one fails, naming the type.
+ * - A document loaded before the kit that defines its types has stand-ins for their objects;
+ *   `resolvePlaceholders` makes them objects once the type is defined, while there is nothing to undo.
  * - `release` is called once per object, when coredcc destroys its block for good: the document closing, or
  *   the record of the command that deleted it leaving the history (`clearHistory`, eviction). It can run
  *   inside `invoke` or `clearHistory`, where coredcc calls are Busy. Not at exit after the foreign host is
@@ -18,6 +24,8 @@
  */
 import {getBindingBackend} from '@litestl/typescript-runtime'
 import type {Box3d} from 'coredcc-gen/coredcc/Box3d'
+import type {ObjectBytesSink} from 'coredcc-gen/coredcc/ObjectBytesSink'
+import type {ScriptBytes} from 'coredcc-gen/coredcc/ScriptBytes'
 import type {ChannelBlock} from 'coredcc-gen/coredcc/ChannelBlock'
 import type {Context} from 'coredcc-gen/coredcc/Context'
 import * as cd from 'coredcc-gen/coredcc/functions'
@@ -51,7 +59,18 @@ export interface ObjectTypeSpec {
   setLocks?(key: number, locks: number): void
   /** The object's triangles, for a renderer. Without it the type has no render geometry. */
   renderGeometry?: RenderGeometrySpec
+  /** The object's own state, as bytes (`load` and `save` come together). Not the channels, parent, flags or
+   * locks, which coredcc saves. */
+  save?(key: number): Uint8Array
+  /** Makes an object from what `save` gave, written at `version` (this spec's or older), from the bytes
+   * alone, and returns its key: a whole number that no object of the type has. */
+  load?(bytes: Uint8Array, version: number): number
+  /** What `save` writes, 1 or more; 1 by default. A document saved with a newer version doesn't load. */
+  version?: number
 }
+
+/* Calls copy their spans, so large ones are read in parts. */
+const CHUNK = 1 << 16
 
 /** What C++ calls: the spec, with plain values. */
 class ObjectAdapter {
@@ -125,6 +144,25 @@ class ObjectAdapter {
       sink.close()
     }
   }
+  save(key: number, out: ObjectBytesSink): Status | undefined {
+    return this.statusOf(() => {
+      const bytes = sync('save', this.spec.save!(key))
+      if (Object.prototype.toString.call(bytes) !== '[object Uint8Array]') throw new TypeError('save returned no Uint8Array')
+      for (let at = 0; at < bytes.length; at += CHUNK) check(cd.objectBytesWrite(out, bytes.subarray(at, at + CHUNK)))
+    })
+  }
+  /* A throw fails the load or duplicate that asked: C++ takes the error it leaves. */
+  load(from: ScriptBytes, version: number): number {
+    return inSlot(() => {
+      const bytes = new Uint8Array(Number(cd.bytesByteSize(from)))
+      for (let at = 0; at < bytes.length; at += CHUNK) {
+        check(cd.bytesRead(from, BigInt(at), bytes.subarray(at, at + CHUNK)))
+      }
+      const key = sync('load', this.spec.load!(bytes, version))
+      if (typeof key !== 'number') throw new TypeError('load returned no key')
+      return key
+    })
+  }
   private statusOf(fn: () => void): Status | undefined {
     return inSlot(() => {
       try {
@@ -140,7 +178,7 @@ class ObjectAdapter {
 /** Registers an object type, for as long as the document is open. */
 export function defineObjectType(ctx: Context, spec: ObjectTypeSpec) {
   checkCtx(ctx)
-  const optional = ['localBounds', 'release', 'setParent', 'setFlags', 'setLocks'] as const
+  const optional = ['localBounds', 'release', 'setParent', 'setFlags', 'setLocks', 'save', 'load'] as const
   for (const slot of ['read', 'writeChannels', ...optional] as const) {
     const left = optional.some((s) => s === slot) && spec[slot] === undefined
     if (typeof spec[slot] !== 'function' && !left) {
@@ -155,10 +193,17 @@ export function defineObjectType(ctx: Context, spec: ObjectTypeSpec) {
     if (typeof geometry.fill !== 'function') throw bad('fill')
     if (geometry.changes !== undefined && typeof geometry.changes !== 'function') throw bad('changes')
   }
+  if ((spec.save === undefined) !== (spec.load === undefined)) {
+    throw new TypeError(`defineObjectType: ${spec.id}: save and load come together`)
+  }
+  const version = spec.version ?? 1
+  if (!Number.isInteger(version) || version < 1 || version > 0xffffffff) {
+    throw new TypeError(`defineObjectType: ${spec.id}: version is a whole number, 1 or more`)
+  }
   const geometrySlots = !geometry ? [] : ['geometryVersion', 'geometryFill', ...(geometry.changes ? ['geometryChanges'] : [])]
   const slots = ['read', 'writeChannels', ...optional.filter((s) => spec[s] !== undefined), ...geometrySlots].join(' ')
   const handle = getBindingBackend().foreignHandle(new ObjectAdapter(spec))
-  check(cd.registerForeignObjectType(ctx, spec.id, spec.transformType, handle, slots))
+  check(cd.registerForeignObjectType(ctx, spec.id, spec.transformType, handle, slots, version))
 }
 
 /** A new object of a script's object type for the host's object `key` (a whole number), not undoable: the

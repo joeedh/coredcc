@@ -289,7 +289,9 @@ private:
       if (b.state() == BlockState::Live && e &&
           e->info.storage == BlockStorage::Unspecified)
       {
-        unsaved.append(e->info.name.c_str());
+        const char *hint = e->info.saveHint.c_str();
+        unsaved.append(std::string(e->info.name.c_str()) +
+                       (hint && *hint ? std::string(" (") + hint + ")" : std::string()));
       }
       lib_.forEachAttachment(h, [&](TypeId type, void *) {
         const AttachmentTypeInfo &info = attachments_.find(type)->info;
