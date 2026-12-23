@@ -1032,6 +1032,8 @@ The owner's working arrangement, 2026-12-01:
 - **One session per repository:** coredcc (Track A), UberTopo (Track B), forgedcc (Tracks C and D).
   - **One task crosses all three** (the owner, 2026-12-22): forgedcc-2 has script geometry (§8, "Geometry
     from script objects") and works on it in forgedcc, UberTopo and coredcc as one piece of work.
+    It edits this document itself while it does that task. Any other change to this document still goes
+    through forge-planner, which keeps it.
 - **No litestl session.** A session that needs a litestl change makes it in its own repository's litestl
   submodule checkout, or a worktree of it, and opens the PR against `joeedh/litestl` itself. The same goes
   for path.ux.
