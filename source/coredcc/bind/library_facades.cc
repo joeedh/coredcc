@@ -201,7 +201,7 @@ options(const char *what, const string &sourceName, int64_t maxBytes, int64_t ma
 
 } // namespace
 
-SaveResult saveLibrary(Context &ctx)
+SaveResult saveLibrary(Context &ctx, bool repeated)
 {
   SaveResult out;
   out.status = canRun(ctx, "saveLibrary");
@@ -209,7 +209,9 @@ SaveResult saveLibrary(Context &ctx)
     return out;
   }
   SaveReport report;
-  Result<Vector<uint8_t>> bytes = coredcc::saveLibrary(*ctx.library(), &report);
+  SaveOptions options;
+  options.repeated = repeated;
+  Result<Vector<uint8_t>> bytes = coredcc::saveLibrary(*ctx.library(), &report, options);
   if (!bytes.ok()) {
     out.status = bytes.status();
     return out;

@@ -5,7 +5,7 @@
  * slots and attachments. Saving is here and takes only a Library; loading posts change
  * notifications, so it is in coredcc/api/library_io.h and takes a Context.
  *
- * Equal libraries give equal bytes, with one version of lz4: another may compress the
+ * Equal libraries give equal bytes, with one version of lz4 and equal SaveOptions: another may compress the
  * same data to other bytes. A save that is loaded and saved again gives the same bytes,
  * except for:
  * - the blocks in SaveReport::hostPinned and throughTransient, which nothing leads to
@@ -44,6 +44,17 @@ struct IoIssues {
   int64_t total = 0;
 
   void add(BlockId block, std::string_view blockName, Status why);
+};
+
+/** How to save. */
+struct SaveOptions {
+  /**
+   * Another save of the library follows soon, as when a host keeps a copy in memory after
+   * each change. The data is compressed with lz4's fast mode, which is several times
+   * faster and gives somewhat more bytes, and providers may keep what they wrote for the
+   * next such save (BlockWriter::repeated). A load reads the bytes like any others.
+   */
+  bool repeated = false;
 };
 
 /** What a save did. A host checks it: everything but the counts is about something that a
@@ -91,7 +102,8 @@ struct SaveReport {
  * - Very large libraries need larger LoadLimits to load: see SaveReport::loadBytes.
  */
 Result<litestl::util::Vector<uint8_t>> saveLibrary(const Library &lib,
-                                                   SaveReport *report = nullptr);
+                                                   SaveReport *report = nullptr,
+                                                   const SaveOptions &options = {});
 
 /** Bounds on what a load may take, so a hostile file can't exhaust memory. */
 struct LoadLimits {

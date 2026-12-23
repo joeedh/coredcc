@@ -814,7 +814,8 @@ Status detail::PayloadAccess::checkRefs(const Library &lib,
       });
 }
 
-Result<BlockPayload> detail::PayloadAccess::write(const Library &lib, BlockHandle h)
+Result<BlockPayload>
+detail::PayloadAccess::write(const Library &lib, BlockHandle h, bool repeated)
 {
   const Datablock *b = lib.get(h);
   if (!b) {
@@ -829,6 +830,7 @@ Result<BlockPayload> detail::PayloadAccess::write(const Library &lib, BlockHandl
   }
   BlockWriter out(lib);
   setSubject(out, PayloadKind::Block, (*type)->id, (*type)->info.payloadVersion);
+  out.repeated_ = repeated;
   CDCC_TRY(outcome(lib, (*type)->provider.get().serialize(*b, out)));
   Result<BlockPayload> p = take(out, (*type)->info.payloadVersion);
   if (p.ok() && lib.auditsRelations()) {
@@ -841,10 +843,12 @@ Result<BlockPayload>
 detail::PayloadAccess::writeAttachment(const Library &lib,
                                        BlockHandle h,
                                        const AttachmentTypeRegistry::Entry &type,
-                                       const void *data)
+                                       const void *data,
+                                       bool repeated)
 {
   BlockWriter out(lib);
   setSubject(out, PayloadKind::Attachment, type.id, type.info.payloadVersion);
+  out.repeated_ = repeated;
   CDCC_TRY(outcome(lib, type.provider.get().serialize(*lib.get(h), data, out)));
   Result<BlockPayload> p = take(out, type.info.payloadVersion);
   if (p.ok() && lib.auditsRelations()) {

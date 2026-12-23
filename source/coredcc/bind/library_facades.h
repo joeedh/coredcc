@@ -47,8 +47,8 @@ struct SaveResult {
   static const litestl::binding::types::Struct<SaveResult> *defineBindings();
 };
 
-/** saveLibrary. */
-SaveResult saveLibrary(Context &ctx);
+/** saveLibrary. `repeated` is SaveOptions'. */
+SaveResult saveLibrary(Context &ctx, bool repeated = false);
 
 /**
  * loadLibrary: `ctx`'s library must have no blocks. `sourceName` and the limits are

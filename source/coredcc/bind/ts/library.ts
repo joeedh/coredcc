@@ -83,9 +83,15 @@ function withOptions<R>(opts: LoadOptions, fn: (name: string, bytes: bigint, blo
 /* Calls copy their spans, so large ones are read in parts. */
 const CHUNK = 1 << 16
 
+export interface SaveOptions {
+  /** Another save follows soon, as when a host keeps a copy in memory after each change. It is several times
+   * faster, and gives somewhat more bytes. */
+  repeated?: boolean
+}
+
 /** The document's blocks as bytes, and what the save did. */
-export function saveLibrary(ctx: Context): {bytes: Uint8Array; report: SaveReport} {
-  const r = cd.saveLibrary(ctx)
+export function saveLibrary(ctx: Context, opts: SaveOptions = {}): {bytes: Uint8Array; report: SaveReport} {
+  const r = cd.saveLibrary(ctx, opts.repeated ?? false)
   try {
     if (!r.status.ok()) throw ScriptError.from(r.status)
     const bytes = new Uint8Array(Number(cd.bytesByteSize(r.value)))

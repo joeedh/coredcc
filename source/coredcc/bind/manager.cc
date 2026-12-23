@@ -358,7 +358,7 @@ void addLibraryFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::bytesByteSize", script::bytesByteSize, MARGS("bytes"));
   BIND_FACADE(
       mgr, "coredcc::bytesRead", script::bytesRead, MARGS("bytes", "offset", "out"));
-  BIND_FACADE(mgr, "coredcc::saveLibrary", script::saveLibrary, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::saveLibrary", script::saveLibrary, MARGS("ctx", "repeated"));
   BIND_FACADE(mgr,
               "coredcc::loadLibrary",
               script::loadLibrary,
