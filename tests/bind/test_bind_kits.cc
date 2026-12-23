@@ -7,10 +7,12 @@
 #include "coredcc/base/kit.h"
 #include "coredcc/bind/catalog.h"
 #include "coredcc/bind/document.h"
+#include "coredcc/bind/facades.h"
 #include "coredcc/bind/kit_facades.h"
 #include "coredcc/bind/scene_facades.h"
 #include "coredcc/command/block_commands.h"
 #include "coredcc/command/command.h"
+#include "coredcc/command/record.h"
 #include "coredcc/command/set_property.h"
 #include "coredcc/drive/drive.h"
 #include "coredcc/drive/driver_list.h"
@@ -268,6 +270,11 @@ void test_late()
   test_assert(commands.find(kSetPropertyCommand) != nullptr);
   test_assert(kits.ownerOf<CommandRegistry>(kSetPropertyCommand) == core);
   test_assert(kits.ownerOf<CommandRegistry>("core.graph.edit") == core);
+  /* The first undo group registers core.group, here outside every kit. */
+  test_assert(commands.find(kGroupCommand) == nullptr);
+  must(sc::beginGroup(ctx, "group"));
+  must(sc::endGroup(ctx));
+  test_assert(kits.ownerOf<CommandRegistry>(kGroupCommand) == core);
 
   /* Last-used values and tool settings: a struct per command and per tool, made when a
    * path first asks. */

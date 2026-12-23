@@ -193,6 +193,21 @@ Status willChange(Context &ctx, const string &path);
 BagResult invoke(Context &ctx, const string &invocation);
 Status undo(Context &ctx);
 Status redo(Context &ctx);
+/**
+ * Undo groups (CommandExecutor::beginGroup): the top-level commands run until the matching
+ * endGroup are one undo step, a `core.group` record under the outermost `label`. Groups
+ * nest. Refused inside a command (its exec too) and from a slot; Busy while an interactive
+ * command is open or a graph evaluates. While one is open, undo and redo are refused.
+ */
+Status beginGroup(Context &ctx, const string &label);
+/** Ends the innermost group; the outermost one records it. FailedPrecondition when none is
+ * open. */
+Status endGroup(Context &ctx);
+/** Undoes the innermost group level's commands, newest first, and drops them, so they can't
+ * be redone; the group stays open. FailedPrecondition when none is open. */
+Status rewindGroup(Context &ctx);
+/** How many groups are open, nested; 0 when none is (or the context has no executor). */
+int32_t groupDepth(Context &ctx);
 /** Whether undo or redo would do something. FailedPrecondition without an executor. */
 BoolResult canUndo(Context &ctx);
 BoolResult canRedo(Context &ctx);

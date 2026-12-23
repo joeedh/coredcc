@@ -183,6 +183,10 @@ void addFacades(litestl::binding::BindingManager *mgr)
   BIND_FACADE(mgr, "coredcc::invoke", script::invoke, MARGS("ctx", "invocation"));
   BIND_FACADE(mgr, "coredcc::undo", script::undo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::redo", script::redo, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::beginGroup", script::beginGroup, MARGS("ctx", "label"));
+  BIND_FACADE(mgr, "coredcc::endGroup", script::endGroup, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::rewindGroup", script::rewindGroup, MARGS("ctx"));
+  BIND_FACADE(mgr, "coredcc::groupDepth", script::groupDepth, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canUndo", script::canUndo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::canRedo", script::canRedo, MARGS("ctx"));
   BIND_FACADE(mgr, "coredcc::historyState", script::historyState, MARGS("ctx"));

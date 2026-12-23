@@ -327,6 +327,21 @@ they call `script::hostGate(ctx, what, kind)` first (`bind/foreign_command.h`).
 - A render that reads script geometry also needs the rules for failures in
   [render-geometry.md](render-geometry.md), "From a script".
 
+## One undo step for several commands
+`cdcc.undoGroup(ctx, label, body)` runs `body` with every command it runs recorded as one undo step under `label`
+(`bind/ts/run.ts`; the facades `beginGroup`, `endGroup`, `rewindGroup` and `groupDepth`, over
+`CommandExecutor::beginGroup`).
+- Groups nest; only the outermost records, under its label. A group of no commands records nothing, and a group of
+  one records that command alone.
+- **A throw in the body rewinds it:** its commands are undone and dropped, so nothing is left to redo, and the throw
+  goes on. An interactive command the body left open is cancelled first. If the rewind fails, the throw is a
+  `SuppressedError` whose `error` is the rewind's and whose `suppressed` is the body's.
+- **Top-level script code only.** Inside a command's exec that command is one step already, and coredcc refuses it
+  as it refuses any call from a slot: Busy, "beginGroup: not from a script's coredcc::Command.exec (only outside
+  script slots)". A native command's exec gets the executor's FailedPrecondition, "beginGroup inside a command".
+- While a group is open, `undo` and `redo` are refused. The body is synchronous; one that returns a promise is
+  rewound and refused, since what runs after an `await` would land outside the group.
+
 ## Script commands without `redo`
 A script command without a `redo` method is redone by running its `exec` again, which makes its sub-commands
 anew. The old ones are discarded after that `exec`, so what they pin lasts through it. So its `exec` may run only
@@ -335,7 +350,8 @@ naming both commands.
 - `cdcc.set` runs the member's set command. For coredcc's members that is `core.property.set`, which is
   RerunSafe, but a block type may give its own (`BlockTypeInfo::setUndo`): an UberTopo complex's members run
   `ubertopo.complex.set`, which isn't. So a command without `redo` may `cdcc.set` only members whose set command
-  is RerunSafe; a `redo` that does nothing lifts the limit.
+  is RerunSafe; a `redo` that does nothing lifts the limit. To make several commands one step from top-level
+  script code, no script command is needed: `cdcc.undoGroup` ("One undo step for several commands").
 - The built-ins that only change or remove what exists are RerunSafe: scene, object and element edits, graph
   removals, `core.block.detach`, `core.driver.remove` (`tests/scene/test_scene_rerun.cc` lists every built-in's
   decision).
@@ -509,7 +525,7 @@ Every transition, what `historyState` shows after it, and what the host does:
 | Eviction (a push past the memory budget, or a smaller budget) | `oldestId` moves up; nothing else changes | drops the entries below `oldestId` |
 | A barrier (an `UndoBarrier` command) | `undoId` and `oldestId` 0, the redo side dropped | drops every entry |
 | `clearHistory` | all 0 but the serial | drops every entry |
-| Commands recorded while an undo group is open (`CommandExecutor::beginGroup`, native only) | nothing: the history sees them at the outermost `endGroup` | nothing |
-| `rewindGroup` (native only): the open group's newest level is undone and dropped | nothing: those commands never reached the history | nothing |
+| Commands recorded while an undo group is open (`cdcc.undoGroup`, `CommandExecutor::beginGroup`) | nothing: the history sees them at the outermost `endGroup` | nothing |
+| `rewindGroup` (a throw in `undoGroup`'s body): the open group's newest level is undone and dropped | nothing: those commands never reached the history | nothing |
 | The outermost `endGroup` | as one push for all its commands (a group of one is pushed alone, and may fold); a group of none changes nothing | as for a push |
 | A coredcc command run behind the host's back (a script, a coredcc hotkey) | a new `undoId` the host didn't add | the next entry's undo finds another `undoId` and refuses; the host may add an entry when it notices |

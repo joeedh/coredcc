@@ -1310,3 +1310,15 @@ Design: `docs/plans/2026-11-23-build-cache-worktrees.md`. Windows only, native b
   (`litestl/util/type_tags.h`), or in a variable defined in a `.cc`.
 - **How to spot it next time:** compare benchmarks before and after, with both programs built in one build
   folder shape. Two build folders alone gave 10 to 13% on a few cases.
+
+### Kits: a core feature's first use fails in a strict host, "'core.x' is registered outside a kit"
+- **Symptom:** the first call of a coredcc feature fails only in a host with strict kits, such as forgedcc's:
+  FailedPrecondition, "coredcc.CommandRegistry: 'core.group' is registered outside a kit, which this host doesn't
+  allow (strict kits)". The native tests pass, because their Runtimes aren't strict.
+- **Cause:** coredcc registers some commands on first use (`core.group` at the first `beginGroup`,
+  `core.property.set` at the first edit), in whatever kit scope the caller has open. A script's top-level call has
+  none, and strict mode refuses that.
+- **Fix:** open a `CoreKitScope` around the lazy registration (`command/executor/groups.cc`, as
+  `command/set_property.cc` does), so core owns it.
+- **How to spot it next time:** a lazy registration, `find(...)` then `add...` on a miss, with no `CoreKitScope`.
+  `tests/bind/test_bind_kits.cc`'s `test_late` makes each one in a strict Runtime; add a new one there.
