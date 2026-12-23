@@ -5,9 +5,9 @@
  * slots and attachments. Saving is here and takes only a Library; loading posts change
  * notifications, so it is in coredcc/api/library_io.h and takes a Context.
  *
- * Equal libraries give equal bytes, with one version of lz4 and equal SaveOptions: another may compress the
- * same data to other bytes. A save that is loaded and saved again gives the same bytes,
- * except for:
+ * Equal libraries give equal bytes, with one version of lz4 and equal SaveOptions:
+ * others may compress the same data to other bytes. A save that is loaded and saved
+ * again gives the same bytes, except for:
  * - the blocks in SaveReport::hostPinned and throughTransient, which nothing leads to
  * then;
  * - a BagRefs pointer, or another OptStrong entry, whose target was deleted: the first

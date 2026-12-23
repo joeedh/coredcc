@@ -779,6 +779,27 @@ std::string quoted(const litestl::util::string &name)
   return "'" + std::string(name.c_str()) + "'";
 }
 
+/* A provider may write what it kept (BlockWriter::repeated), if that is what it would
+ * write otherwise. A copy that isn't loads without an error, as an older state. */
+Status checkKept(const std::string &what,
+                 const BlockPayload &kept,
+                 const BlockPayload &fresh)
+{
+  bool same = kept.bytes.size() == fresh.bytes.size() &&
+              std::equal(kept.bytes.begin(), kept.bytes.end(), fresh.bytes.begin()) &&
+              kept.refs.size() == fresh.refs.size() &&
+              sameSchema(kept.schema, fresh.schema);
+  for (int i = 0; same && i < int(kept.refs.size()); i++) {
+    same = kept.refs[i].target == fresh.refs[i].target &&
+           kept.refs[i].kind == fresh.refs[i].kind;
+  }
+  return same ? Status()
+              : Status::error(StatusCode::Internal,
+                              (what + ": serialize wrote something else for a repeated "
+                                      "save than for another")
+                                  .c_str());
+}
+
 } // namespace
 
 Status detail::PayloadAccess::checkRefs(const Library &lib,
@@ -828,6 +849,9 @@ detail::PayloadAccess::write(const Library &lib, BlockHandle h, bool repeated)
   if (!type.ok()) {
     return type.status();
   }
+  const bool compared = repeated && lib.auditsRelations();
+  Result<BlockPayload> fresh = compared ? write(lib, h) : BlockPayload();
+  CDCC_TRY(fresh.status());
   BlockWriter out(lib);
   setSubject(out, PayloadKind::Block, (*type)->id, (*type)->info.payloadVersion);
   out.repeated_ = repeated;
@@ -835,6 +859,9 @@ detail::PayloadAccess::write(const Library &lib, BlockHandle h, bool repeated)
   Result<BlockPayload> p = take(out, (*type)->info.payloadVersion);
   if (p.ok() && lib.auditsRelations()) {
     CDCC_TRY(checkRefs(lib, h, *p));
+    if (compared) {
+      CDCC_TRY(checkKept(quoted(b->name()), *p, *fresh));
+    }
   }
   return p;
 }
@@ -846,6 +873,10 @@ detail::PayloadAccess::writeAttachment(const Library &lib,
                                        const void *data,
                                        bool repeated)
 {
+  const bool compared = repeated && lib.auditsRelations();
+  Result<BlockPayload> fresh =
+      compared ? writeAttachment(lib, h, type, data) : BlockPayload();
+  CDCC_TRY(fresh.status());
   BlockWriter out(lib);
   setSubject(out, PayloadKind::Attachment, type.id, type.info.payloadVersion);
   out.repeated_ = repeated;
@@ -853,6 +884,12 @@ detail::PayloadAccess::writeAttachment(const Library &lib,
   Result<BlockPayload> p = take(out, type.info.payloadVersion);
   if (p.ok() && lib.auditsRelations()) {
     CDCC_TRY(checkRefs(lib, h, type, data, *p));
+    if (compared) {
+      CDCC_TRY(checkKept(quoted(lib.get(h)->name()) + ", attachment " +
+                             quoted(type.info.name),
+                         *p,
+                         *fresh));
+    }
   }
   return p;
 }
