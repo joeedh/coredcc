@@ -27,7 +27,7 @@ The owner's working arrangement, 2026-12-01:
     from script objects") and works on it in forgedcc, UberTopo and coredcc as one piece of work.
     It is done (2026-12-23), and so is forgedcc-2's leave to edit this document. Every change to this
     document goes through forge-planner, which keeps it.
-  - **The agent harness crosses them too** (the owner, 2026-12-23): the session forgedcc-agent-harness works in its
+  - **The headless mode and its remote protocol (§10) cross them too** (the owner, 2026-12-23): the session forgedcc-agent-harness works in its
     worktree of forgedcc, `C:\dev\forgedcc-agent-harness`, and in that worktree's submodules as one piece of work.
     - It makes a feature branch in each repository it changes, and opens a PR in each when the task is complete.
     - forgedcc's rule against changing coredcc and UberTopo through its submodules is gone (the owner, the same day).

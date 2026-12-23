@@ -18,8 +18,11 @@
   The harness treats that as a result, and a session saves often.
 - **A watched agent** drives the window's document from inside the page or over CDP, as faberforge's tests do.
   A second process can't share the document.
-- **The harness** is a set of modeling tasks with geometric acceptance checks, run headless.
-- **MCP** can come later as a thin wrapper over the same TS functions.
+- **First, a headless mode driven by a remote protocol** (the owner, 2026-12-23): a simple mode in which forgedcc runs
+  without a window and another process drives it. The protocol will eventually become an MCP server. The session
+  forgedcc-agent-harness plans and builds it (§13, "Sessions").
+- **The full harness is put off for now** (the owner, the same day). It is a set of modeling tasks with geometric
+  acceptance checks, run headless.
 
 ### C++ plugins (before the window)
 The owner's, on 2026-12-22. No plan is written. The system is designed and built at some point before the

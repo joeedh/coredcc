@@ -36,7 +36,8 @@
 | Import and export (glTF and others) | forgedcc | to build |
 | Window, panels, editors | forgedcc, in TS on path.ux | to build (§12) |
 | Loading kits, distributions | each host | to build |
-| The agent harness and its tasks | forgedcc | to plan and build (§10; §14, milestone 1) |
+| Headless mode with a remote protocol, later an MCP server | forgedcc | to plan and build (§10) |
+| The agent harness and its tasks | forgedcc | put off for now (§10) |
 
 ### Checking the rule against Unreal
 In Unreal the host half is replaced, and the lower half is the same code:
