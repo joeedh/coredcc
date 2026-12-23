@@ -134,7 +134,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    (2026-12-22). Overlap between solids is an outline in UberTopo's
    `docs/plans/2026-12-22-clearance-overlap-thickness.md`, and needs a review of its own first.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
-   generators"). The bridge spike is first among the plans that touch coredcc.
+   generators"). The bridge spike is first among the plans that touch coredcc. The
+   session forgedcc-procedural has it (2026-12-23; §13, "Sessions").
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
    Its second step is wanted before the tasklist's water plan.
 

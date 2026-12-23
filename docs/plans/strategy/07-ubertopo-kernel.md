@@ -63,8 +63,8 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
 
 **What it needs from coredcc**
 - **Nothing before the bridge spike.** forgedcc's boundary report (§3, reviewed here on 2026-12-16) found the
-  bridge possible on `graph/` as it is, by reading. Whether `GraphDef::topology()` works for a compiled kind was
-  not checked, and the spike should check it.
+  bridge possible on `graph/` as it is, by reading. `GraphDef::topology()` works for a
+  compiled kind, which the report hadn't checked (coredcc `docs/embedding.md`, tested since 2026-12-16).
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
