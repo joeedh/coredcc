@@ -2,7 +2,7 @@
 
 - Status: draft 2, 2026-12-20, after one pressure test (section 8). Not built.
 - Asked for by the owner on 2026-12-20: "do #2 also include #3", after the investigation recorded in
-  [debugging.md](../debugging.md), "Nested script commands fail with 'Maximum call stack size exceeded' on
+  [debugging/test-app.md](../debugging/test-app.md), "Nested script commands fail with 'Maximum call stack size exceeded' on
   N-API".
 - Worktree: `C:\dev\coredcc-a1-stack-flake`, branch `a1-stack-flake`. It holds the investigation's probe and
   the pressure test's prototype of the guard as uncommitted `CLAUDENOTE` edits.

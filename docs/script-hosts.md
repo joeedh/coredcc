@@ -67,7 +67,7 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
     floor. Below it they are skipped and count as done (`byteSize` gives 0), so a script's `discard` is not
     told at that depth.
   - **litestl refuses below the floor by itself**, with `Internal` and the same words. That is what keeps
-    V8 from aborting the process there (`docs/debugging.md`, "Nested script commands"). Seeing it means a
+    V8 from aborting the process there (`docs/debugging/test-app.md`, "Nested script commands"). Seeing it means a
     call reached litestl without passing coredcc's guard.
   - **Measuring commits the stack:** the thread's committed stack grows from about 90 KB to about 1 MB, for
     good.

@@ -175,20 +175,20 @@ Native builds share a cache between checkouts, if a fork of sccache with named-p
 Without it they build without a cache.
 - `node tools/cache.mjs setup`, `stats`, `zero` and `stop`. Never run `sccache` by hand.
 - `node tools/new-worktree.mjs <branch> [--deps]` makes a worktree next to the main checkout.
-- Details: [debugging.md](debugging.md#build-cache-and-worktrees).
+- Details: [debugging/build-cache.md](debugging/build-cache.md).
 - **Layout:** the cache is `<parent>/.<checkout>-cache/` (`sccache.toml`, `launcher.txt`, and `objects/` at 5 GB). Its
   pipe name hashes the folder, so two clones never share a server.
 - **Measured** (2026-11-24, a full Debug build, with the fork's fixes): clang-cl 14.9 s with no hits, and 5.2-5.7 s in
   a fresh worktree with every compile a hit. MSVC 18.0 s, and 8.6-16.2 s in a fresh worktree; most of what is left
   is linking, which isn't cached. A cache saves about 10 s per fresh worktree.
 - **Rejected:**
-  - No cache, while the fork's hits were unsound (see debugging.md).
+  - No cache, while the fork's hits were unsound (see debugging/build-cache.md).
   - MSVC only, with preprocessor mode off: sound as tested, but it needs fixed worktree folder names and a server
     that is never restarted.
   - A launcher binary with a registry and server restarts: the first design, replaced after its pressure test.
   - Sharing faberforge's server or cache folder: two servers on one folder cause spurious build failures.
   - Junctions to the emsdk: deleting a worktree could follow one into the 1.9 GB install.
-  - `git add --renormalize` for line endings: it rewrites nothing (debugging.md).
+  - `git add --renormalize` for line endings: it rewrites nothing (debugging/build-cache.md).
 
 ## As part of another project
 Add coredcc as a subdirectory. It uses the host's litestl if there is one, and leaves the flags to the host.

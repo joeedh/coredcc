@@ -22,7 +22,10 @@
   script's object types, following coredcc's history.
 - [Scene evaluation](scene-evaluation.md): the transform solver that sets a world, FBX inherit types, `View` and rays, the
   BVHs, picking, the evaluator's passes, and the measured bar.
-- [Debugging](debugging.md): problems that took effort to find, techniques, the build cache.
+- [Debugging](debugging.md): problems that took effort to find, techniques, the build cache. The entries are in
+  [build](debugging/build.md), [build cache](debugging/build-cache.md), [CI and tests](debugging/ci-and-tests.md),
+  [test app](debugging/test-app.md), [scripts and undo](debugging/scripts-and-undo.md),
+  [scene and graphs](debugging/scene-and-graphs.md) and [files and data](debugging/files-and-data.md).
 - [Naming](naming.md): how to name facades, TS functions, enums, command ids, counts and registry names.
 - [DrawList format](drawlist-format.md): the bytes of what tools and overlays draw, for a host's renderer.
 

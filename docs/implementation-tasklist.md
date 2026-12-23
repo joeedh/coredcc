@@ -131,7 +131,7 @@ then.
 
 ### Build cache for the parallel phase
 - Done 2026-11-24: `retired plan 2026-11-23-build-cache-worktrees`. How to use it:
-  `docs/debugging.md`, "Build cache and worktrees".
+  `docs/debugging/build-cache.md`.
 - The user's sccache fork (`C:\dev\sccache`) does the caching. Never run it without
   `SCCACHE_SERVER_PIPE`.
 
@@ -166,7 +166,7 @@ then.
   on past a pointer inside a list (`value[0].name`), which is the datapath's rule for any list.
 - **`testapp` and `testapp_napi` fail now and then** with "timed out waiting for the CDP port" when two NW.js runs
   overlap on one machine. (The entry about `esbuild-wasm` hanging in CI that stood here is closed, 2026-12-17: the
-  script suites use the native `esbuild`; [debugging.md](debugging.md), "CI: `spike_ts`".)
+  script suites use the native `esbuild`; [debugging/ci-and-tests.md](debugging/ci-and-tests.md), "CI: `spike_ts`".)
 - **`canRun` of the custom-property commands builds a definition set on every call** (A5's U2). A UI that
   polls it pays more than the old check of one def; not measured.
 - **A pointer target with no name is written to a schema by its id** (A5's F4, 2026-12-11; "F4 results").
