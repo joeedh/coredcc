@@ -874,6 +874,28 @@ renderer starts on WGSL and the node library is written to be portable.
 - **The harness** is a set of modeling tasks with geometric acceptance checks, run headless.
 - **MCP** can come later as a thin wrapper over the same TS functions.
 
+### C++ plugins (before the window)
+The owner's, on 2026-12-22. No plan is written. The system is designed and built at some point before the
+frontend shell (§14, milestone 4).
+- **What they are for:**
+  - Agents implement missing functionality quickly, when they need it. What proves useful can then be added to
+    UberTopo's API.
+  - Agents manipulate a mesh directly, at a very low level. Scripts don't do fine-grained topology editing (forgedcc
+    `docs/research/2026-12-22-script-geometry-api-gaps.md`, §7, "The owner's answers"), so plugins are where that
+    work goes.
+- **How they are built:**
+  - coredcc gets an API that takes a path to a plugin's sources and compiles them.
+  - It compiles them with the compiler that built the host. A plugin then uses the host's C++ API directly, and no
+    intermediate C API is needed.
+  - Kits register build handlers with that API, UberTopo's for example, for plugins built against them.
+- **Lifetime:** a plugin can be unloaded or replaced.
+- **Left for its design,** in the owner's example: how coredcc finds compilers, CMake and the rest. This session
+  adds one: what becomes of the commands, types and undo records a plugin registered when it is unloaded or
+  replaced.
+- **What already fits it:** an UberTopo operator is a plain C++ function with a thin command (UberTopo
+  `docs/procedural-decisions.md`, PD-005). That is also the shape a plugin adds, and the shape its work keeps when
+  it moves into UberTopo.
+
 ## 11. Kits
 
 ### The problem
@@ -1254,7 +1276,8 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
    picture), the first editors, coredcc's tools and gizmos. It starts with the application's design plan
    (§12, "Visual design"). **Put off by the owner** (2026-12-17): not started, and not to be started until
-   the owner says so. Track D's step 1 (forgedcc's D1) is done.
+   the owner says so. Track D's step 1 (forgedcc's D1) is done. C++ plugins (§10) are designed and built before
+   it (the owner, 2026-12-22).
 5. **Profiles and a second workflow.** Proven by two workflows that share a library kit and show different
    frontends and different agent catalogs. Each profile's frontend is designed as §12 says.
 6. **Animation,** and drivers for any property.
