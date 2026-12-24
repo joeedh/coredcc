@@ -50,8 +50,9 @@ struct SocketType {
   /** Whether `v` may be a value of this socket type. */
   bool holds(const GraphValue &v) const;
   /** OK if holds(v), else a TypeMismatch that says why not. For a String that isn't the
-   * key of an enum type's item it names the keys there are, with suggestions. */
-  Status check(const GraphValue &v) const;
+   * key of an enum type's item it names the keys there are, with suggestions. (`check`
+   * alone is a macro in some hosts, Unreal for one.) */
+  Status checkValue(const GraphValue &v) const;
   /** False for payloads, which have no literal. */
   bool hasLiteral() const
   {
@@ -69,8 +70,8 @@ struct SocketType {
    *
    * fromProp of an Enum number that no item has is OutOfRange. Like GraphValue's, it
    * doesn't check that the type holds what it gives: a String, which is how a def stores
-   * a key, comes back as it is, whether or not it is a key. Use holds() or check() for
-   * that.
+   * a key, comes back as it is, whether or not it is a key. Use holds() or
+   * checkValue() for that.
    */
   Result<GraphValue> fromProp(const PropValue &v) const;
   /** See fromProp. Undefined for a value that an enum type doesn't hold. */

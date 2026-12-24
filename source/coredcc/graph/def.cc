@@ -353,7 +353,7 @@ Status GraphDef::checkLiteral(const GraphNode &node, std::string_view key) const
   int i = 0;
   Result<const SocketType *> type = literalType(node, key, i);
   const NodeValue *set = type.ok() ? node.storedLiteral(key, **type) : nullptr;
-  return set && !set->off ? (*type)->check(GraphValue::fromProp(set->value).value())
+  return set && !set->off ? (*type)->checkValue(GraphValue::fromProp(set->value).value())
                           : Status();
 }
 
@@ -366,7 +366,7 @@ Status GraphDef::checkInterfaceDefault(int64_t id) const
     return Status();
   }
   Result<GraphValue> v = GraphValue::fromProp(s->defaultValue);
-  return v.ok() && v->type() == type->valueType ? type->check(*v) : Status();
+  return v.ok() && v->type() == type->valueType ? type->checkValue(*v) : Status();
 }
 
 PropValue GraphDef::paramValue(const GraphNode &node, std::string_view name) const

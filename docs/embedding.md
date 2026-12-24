@@ -209,7 +209,7 @@ coredcc adds one global of its own, in N-API addons only:
   - **Enum types** (`addEnumType(name, items)`) take their items and default from an Enum `PropertyDef`:
     `addEnumType("proc.side", PropertyDef::enumProp("item").item("LEFT", 0).item("RIGHT", 1))`.
     - **A value is the item's key,** a String such as `LEFT`. `SocketType::enumMeta()` has the items, and
-      `check(value)` says why a value doesn't fit. `builtin(String)` and `typeOf` of a value answer `string`.
+      `checkValue(value)` says why a value doesn't fit. `builtin(String)` and `typeOf` of a value answer `string`.
     - **At a path** a value reads as the item's number, as an Enum property's does. `SocketType::fromProp` and
       `toProp` translate between the two.
     - **It links only to itself,** not to `string`, `int` or another enum, unless a host adds a conversion.
