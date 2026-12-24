@@ -43,7 +43,8 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
 `docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`.
 
 - **Status:** a draft. The owner accepted the set of generators and their order. The lists of nodes are
-  proposals. None of the tasklist's eleven plans is written.
+  proposals. Of the tasklist's eleven plans, the second, the bridge spike, is done (2026-12-23; UberTopo PR #7, not
+  merged yet). The others aren't written.
 - **The system is general.** Outdoor environments are its first users, and its nodes, evaluator and placement
   record are not to assume them.
 - **Decided by the owner** (2026-12-20, as UberTopo recorded it):
@@ -65,10 +66,17 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
 - **Nothing before the bridge spike.** forgedcc's boundary report (§3, reviewed here on 2026-12-16) found the
   bridge possible on `graph/` as it is, by reading. `GraphDef::topology()` works for a
   compiled kind, which the report hadn't checked (coredcc `docs/embedding.md`, tested since 2026-12-16).
-- **From the bridge spike so far** (stage 2 of 6, 2026-12-23): a `GraphDef` translates to IR text, and equal graphs give
-  equal bytes, with number operations only. Feedback pairs need nothing from coredcc.
+- **The bridge spike worked and needed nothing from coredcc** (UberTopo's
+  `docs/plans/2026-12-23-bridge-spike-outcome.md`, on the branch `procedural/bridge-spike`):
+  - A test graph, a fence over three frames, gives the same body and state through a `GraphDef` and from its text in a
+    program without coredcc, with gcc, clang and cl. This is what decisions 11 and 12 rest on.
+  - The graphs of G2 and G3 can be written down and translated. They weren't run.
+  - Moving nodes into or out of a group changes the ids of what they make, so an override that names an element by its id
+    loses it.
   - It noted two things coredcc lacks and asked for neither: commands to copy, paste and group nodes, and enum sockets.
     coredcc's task list has them ("Tracked, without a plan yet").
+  - **Open, for the owner:** lists of records as chains of nodes or as list parameters; enums as inputs of a group; and
+    where the samples of large terrain are kept, since as text they reach the limit at about 350 × 350.
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
