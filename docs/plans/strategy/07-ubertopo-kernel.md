@@ -43,8 +43,8 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
 `docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`.
 
 - **Status:** a draft. The owner accepted the set of generators and their order. The lists of nodes are
-  proposals. Of the tasklist's eleven plans, the second, the bridge spike, is done (2026-12-23; UberTopo PR #7, not
-  merged yet). The others aren't written.
+  proposals. Of the tasklist's eleven plans, the second, the bridge spike, is done (2026-12-23; UberTopo
+  `fe0640d`). The third, the evaluator's core, is being written. The others aren't.
 - **The system is general.** Outdoor environments are its first users, and its nodes, evaluator and placement
   record are not to assume them.
 - **Decided by the owner** (2026-12-20, as UberTopo recorded it):
@@ -67,7 +67,7 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
   bridge possible on `graph/` as it is, by reading. `GraphDef::topology()` works for a
   compiled kind, which the report hadn't checked (coredcc `docs/embedding.md`, tested since 2026-12-16).
 - **The bridge spike worked and needed nothing from coredcc** (UberTopo's
-  `docs/plans/2026-12-23-bridge-spike-outcome.md`, on the branch `procedural/bridge-spike`):
+  `docs/plans/2026-12-23-bridge-spike-outcome.md`):
   - A test graph, a fence over three frames, gives the same body and state through a `GraphDef` and from its text in a
     program without coredcc, with gcc, clang and cl. This is what decisions 11 and 12 rest on.
   - The graphs of G2 and G3 can be written down and translated. They weren't run.
@@ -75,7 +75,7 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
     loses it.
   - It noted two things coredcc lacks and asked for neither: commands to copy, paste and group nodes, and enum sockets.
     coredcc's task list has them ("Tracked, without a plan yet"). Enum sockets are wanted since (below).
-- **The owner's answers to the spike's three questions** (2026-12-23):
+- **The owner's answers to the spike's three questions** (2026-12-23; UberTopo's PD-010 to PD-012):
   - **Lists of records** (road lanes, profile corners) get list parameters. An entry that has a number linked to
     another node stays a node of its own. The evaluator core's plan designs this.
   - **An enum can be an input of a group.** coredcc gets enum sockets before G2 is built (§14, Track A). Until then a

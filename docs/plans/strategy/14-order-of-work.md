@@ -137,7 +137,7 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    `docs/plans/2026-12-22-clearance-overlap-thickness.md`, and needs a review of its own first.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
    generators"). The bridge spike, the first plan that touches coredcc, is done (2026-12-23, by
-   forgedcc-procedural; UberTopo PR #7, not merged yet). The evaluator's core is next among those.
+   forgedcc-procedural; UberTopo `fe0640d`). The evaluator's core is next among those; its plan is being written.
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
    Its second step is wanted before the tasklist's water plan.
 

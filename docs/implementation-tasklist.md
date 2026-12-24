@@ -146,13 +146,13 @@ then.
 - **What UberTopo's procedural generators may need of coredcc** (the host strategy's §7 and §14, 2026-12-20).
   Only the enum sockets have a deadline:
   - what UberTopo's bridge spike finds missing in `graph/`. After its stage 2 (2026-12-23; UberTopo's
-    `docs/plans/2026-12-23-bridge-spike-outcome.md`, on the branch `procedural/bridge-spike`):
+    `docs/plans/2026-12-23-bridge-spike-outcome.md`):
     - No command copies, pastes or duplicates nodes inside a graph, or moves nodes into a group. The parts to write one
       exist (`stateOf`, `newId`, `insertNode`, `insertLink`). For procedural graphs it should take both halves of a
       feedback pair or refuse.
     - No sockets of an enum type, so an enum such as a roof style can't be an input of a group. Enum parameters work.
       **Wanted before UberTopo's G2 is built** (the owner, 2026-12-23); needs a plan. What it must do is PD-011 in
-      UberTopo's `docs/procedural-decisions.md` (UberTopo PR #8). It reverses an entry under "Rejected" in
+      UberTopo's `docs/procedural-decisions.md`. It reverses an entry under "Rejected" in
       [graph-evaluation.md](graph-evaluation.md) and has to answer that entry's two reasons.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
