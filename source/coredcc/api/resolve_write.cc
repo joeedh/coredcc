@@ -97,6 +97,9 @@ Status setPointer(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 Result<PropValue> widen(Context &ctx, const ResolvedPath &rp, const PropValue &value)
 {
   const ApiMember &m = *rp.member;
+  if (rp.kind == ResolvedPath::Kind::Inside) {
+    CDCC_TRY(checkStoredFits(ctx, rp));
+  }
   Result<PropValue> read = readMember(ctx, rp, true);
   if (!read.ok()) {
     return read.status();

@@ -65,6 +65,14 @@ struct ValueAccessor {
    * which setStoredValue would make set (custom properties' lists of pointers).
    */
   litestl::util::function<PropValue(const PointerRef &self, Context &ctx)> getStored = {};
+  /**
+   * Optional, for a member whose `get` gives a default in place of a stored value that its
+   * def doesn't accept (from a file, or an older version of a type): an error that says so,
+   * or OK while `get` gives what is stored. An edit of a part of a list or struct starts
+   * from the read value, so it would write the default over everything stored. It is refused
+   * with this error instead (checkStoredFits). A write of the whole value isn't.
+   */
+  litestl::util::function<Status(const PointerRef &self, Context &ctx)> checkStored = {};
 };
 
 /** A Pointer member: a nested struct, static or resolved per instance. */

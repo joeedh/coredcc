@@ -494,6 +494,9 @@ public:
   /** The effective value of a param: the one set, or the default. Undefined for a pointer
    * or an unknown param. */
   PropValue paramValue(const GraphNode &node, std::string_view name) const;
+  /** The error of a param whose stored value its def doesn't accept, for which paramValue
+   * gives the default. OK for any other, also an unset or unknown one. */
+  Status checkParam(const GraphNode &node, std::string_view name) const;
   /** The value input `key`, of that type, has while it isn't linked: the literal in use,
    * or the default of the node's type or its group's interface. */
   GraphValue

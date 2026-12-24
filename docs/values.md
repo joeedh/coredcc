@@ -223,6 +223,10 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   `stops[0]`), an absent field, or a component or key of an `Undefined` member reads NotFound. A write into one
   is FailedPrecondition, "'stops' has no value to change a part of", except that a write to an absent Optional
   field adds it, in the def's order. Writing `null` to an Optional field takes it out again.
+- **A stored value that no longer fits its def:** a graph node's parameter then reads as its default. A write
+  inside a list or struct would put that default over what is stored, so it is refused (FailedPrecondition, "the stored value of
+  'stops' doesn't fit its definition"). Setting the whole value replaces it. A host's member of this kind says
+  so with `ValueAccessor::checkStored`; `GraphDef::checkParam` gives the reason for a parameter.
 
 ## Editing a list
 | Command | Does | Inputs |
@@ -239,6 +243,7 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   command's own record would undo nothing and redo the edit again.
 - **`insert` takes no value.** A literal is converted by its input's def before the command runs, and no
   def can say "an item of that path's list". Insert, then set the new item's fields by path.
+- **A list whose stored value doesn't fit its def is refused,** as a write inside it is (above).
 - **An Optional list that is `Undefined` is refused** (FailedPrecondition): set an empty list first. An absent
   item moves as any item does, and an inserted item is the item def's default, without its Optional fields.
 - They are registered with the block commands (`registerBlockCommands`), or alone with

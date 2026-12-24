@@ -235,6 +235,7 @@ coredcc_test(test_graph_limits SOURCES graph/test_graph_limits.cc DEPS coredcc_g
 coredcc_test(test_graph_blocks SOURCES graph/test_graph_blocks.cc DEPS coredcc_graph)
 coredcc_test(test_graph_lifetime SOURCES graph/test_graph_lifetime.cc DEPS coredcc_graph)
 coredcc_test(test_graph_api SOURCES graph/test_graph_api.cc DEPS coredcc_graph)
+coredcc_test(test_graph_misfit SOURCES graph/test_graph_misfit.cc DEPS coredcc_graph)
 coredcc_test(test_graph_relations SOURCES graph/test_graph_relations.cc DEPS coredcc_graph)
 coredcc_test(test_graph_commands SOURCES graph/test_graph_commands.cc DEPS coredcc_graph)
 coredcc_test(test_graph_links SOURCES graph/test_graph_links.cc DEPS coredcc_graph)
