@@ -54,7 +54,7 @@ above, and the files are in git history (see the task list).
 - [Enum sockets](plans/2026-12-24-enum-sockets.md): graph sockets that hold one of a list of names, so that a group can
   offer a choice, and payload sockets registered by name, both for UberTopo's procedural graphs. Built.
 - [Instances in render geometry](plans/2026-12-24-render-instances.md): a block gives a few meshes and a list of the
-  places to draw them at, for UberTopo's generators, with picking by instance. Not approved, nothing built.
+  places to draw them at, for UberTopo's generators, with picking by instance. Approved, not built yet.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
   alone.

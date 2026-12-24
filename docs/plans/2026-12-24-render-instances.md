@@ -1,6 +1,7 @@
 # Instances in render geometry
 
-- **Status:** draft 2, 2026-12-24, after one pressure test (section 10). Not approved, nothing built.
+- **Status:** draft 2, 2026-12-24, after one pressure test (section 10). Approved by the owner on 2026-12-24, with
+  both points of section 9 as recommended. Nothing built yet.
 - **What it is for:** a block can say "draw these 4 meshes at these 100,000 places". Today it can only give one mesh.
 - **Decided before this plan** (strategy, decision 15): instances are part of coredcc's render-geometry capability, as a
   list of transforms over a prototype's mesh. forgedcc's renderer and Unreal read the same list.
