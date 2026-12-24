@@ -66,6 +66,8 @@ This answers the two reasons for which [graph-evaluation.md](../graph-evaluation
 - **At a path** an enum socket behaves as every Enum member does: it reads as the item's number, and takes the key or the
   number.
 - **In a kernel, a graph instance and a script's kernel** the value is the key.
+  - The owner agreed to strings on 2026-12-24. Code that has to be fast converts the key to its own integer enum or bool
+    once, before its hot loop. coredcc adds no helper for that.
 - Two functions of `SocketType` translate, and are the identity for every other type:
   - `Result<GraphValue> fromProp(const PropValue &)`: a coerced value as a socket's value (number to key);
   - `PropValue toProp(const GraphValue &)`: the reverse, for the getters of paths.
