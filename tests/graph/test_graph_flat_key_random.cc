@@ -513,7 +513,7 @@ int main(int argc, char **argv)
 {
   const int scale = coredcc_test::testScale();
   const uint64_t first = argc > 1 ? uint64_t(atoll(argv[1])) : 1;
-  const int worlds = argc > 2 ? atoi(argv[2]) : 20 * scale;
+  const int worlds = argc > 2 ? atoi(argv[2]) : 30 * scale;
   for (int i = 0; i < worlds && !retval; i++) {
     test_assert(runWorld(first + uint64_t(i), 100));
   }

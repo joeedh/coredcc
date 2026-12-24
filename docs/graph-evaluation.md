@@ -83,6 +83,19 @@ Busy list, kinds, conversions) are in [embedding.md](embedding.md), "Graphs". Th
 - Of several links that replace one input, the outermost counts. A group's input may be its own source (a cycle of one).
 - Only the direct API takes them. Undoable edits refuse them (InvalidArgument), and so do user defs in commands.
 
+## Enum sockets
+- The value of an enum socket is a String that holds the key of an item, such as `LEFT`. There is no value type of its
+  own, so the evaluator, its traces and the structure key treat it as text. The key never depends on the order of the
+  items or on their numbers.
+- They were rejected at first, for two reasons that have answers (2026-12-24,
+  [the plan](plans/2026-12-24-enum-sockets.md)):
+  - *A socket has no place for items.* The items belong to the socket's type (`SocketTypeRegistry::addEnumType`).
+  - *A link between two enums would have to compare them.* The items are compared once, when a type is registered again
+    under its name. A link compares the two types by address.
+- A socket's type decides which texts fit. A kernel's output, an instance's input and a foreach column are checked where
+  they are set, and a wrong key is an error that lists the keys.
+- A table column has no socket type, so an enum's column is text. It feeds an enum input if each value is a key of it.
+
 ## Payloads, pins and ids
 - `GraphValue` holds up to 16 doubles inline (136 bytes). A Mat4 `PropValue` copy allocates: 120 ns against 3.5 ns for
   an inline value, Release.
@@ -103,7 +116,6 @@ Busy list, kinds, conversions) are in [embedding.md](embedding.md), "Graphs". Th
 
 ## Rejected
 - A def-to-instances list with an `updateGeneration`, for push. Pulling with traces needs neither.
-- Enum sockets. Enums are params; a socket has no place for items, and a link between two enums would have to compare them.
 - An LRU for foreach (above).
 - Parallel evaluation in v1: serial, on the main thread. A later version would need atomic payload counts, releases
   queued to the main thread and per-node error slots; the API would not change.

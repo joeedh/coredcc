@@ -520,6 +520,9 @@ void runWorld(uint64_t seed, int batches)
     g_converted[pair] += uint64_t(n);
   }
   g_reweighed += uint64_t(w.env.reweighed);
+  g_enumKeys += uint64_t(w.env.enumKeys);
+  g_enumMisfits += uint64_t(w.env.enumMisfits);
+  g_wrongKeys += uint64_t(w.wrongKeys);
   if (!undoable || retval) {
     return;
   }
@@ -559,8 +562,8 @@ int main(int argc, char **argv)
 {
   const int scale = coredcc_test::testScale();
   const uint64_t first = argc > 1 ? uint64_t(atoll(argv[1])) : 1;
-  /* With 20 worlds, some pairs of the conversion table were never met (checked below). */
-  const int worlds = argc > 2 ? atoi(argv[2]) : 30 * scale;
+  /* With 30 worlds, some pairs of the conversion table were never met (checked below). */
+  const int worlds = argc > 2 ? atoi(argv[2]) : 40 * scale;
   const int batches = 250;
   for (int i = 0; i < worlds && !retval; i++) {
     runWorld(first + uint64_t(i), batches);
@@ -612,8 +615,18 @@ int main(int argc, char **argv)
       pairs,
       (unsigned long long)least,
       (unsigned long long)g_reweighed);
+  const uint64_t added = g_converted[{"string", "e.mode"}];
+  printf("enums: %llu texts that were a key and %llu that weren't, %llu wrong keys from a "
+         "kernel and %llu refused by setInput, %llu strings converted to a key\n",
+         (unsigned long long)g_enumKeys,
+         (unsigned long long)g_enumMisfits,
+         (unsigned long long)g_wrongKeys,
+         (unsigned long long)g_refusedKeys,
+         (unsigned long long)added);
   if (argc <= 2 && !retval) { /* the default run */
     test_assert(pairs == 42 && g_reweighed > 0);
+    test_assert(g_enumKeys > 0 && g_enumMisfits > 0 && g_wrongKeys > 0 &&
+                g_refusedKeys > 0 && added > 0);
   }
   return test_end();
 }

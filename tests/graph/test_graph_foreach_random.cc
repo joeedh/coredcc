@@ -11,6 +11,8 @@
 #include "foreach_fixture.h"
 #include "fuzz.h"
 
+#include "coredcc/graph/socket_type.h"
+
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -25,7 +27,41 @@ namespace {
 struct Totals {
   int edits = 0, pulls = 0, failures = 0, exact = 0, shared = 0;
   uint64_t runs = 0, elements = 0;
+  /* Texts in a column of an enum input: those that are a key of it, and that aren't. */
+  int keys = 0, misfits = 0;
 };
+
+/* ---- enums ---- */
+
+/* If `mode` is ab, a, else -a; and the other mode. */
+Status pickKernel(NodeExecContext &ctx)
+{
+  const bool ab = strcmp(ctx.input("mode")->asString().c_str(), "ab") == 0;
+  const double a = ctx.input("a")->asFloat();
+  CDCC_TRY(ctx.setOutput("value", GraphValue::ofFloat(ab ? a : -a)));
+  return ctx.setOutput("mode", GraphValue::ofString(ab ? "cd" : "ab"));
+}
+
+/* Two enums that share the key ab, under another number, and a node type with one. */
+void addEnums(Runtime &rt)
+{
+  SocketTypeRegistry &types = rt.ext<SocketTypeRegistry>();
+  const PropertyDef mode = PropertyDef::enumProp("item").item("cd", 0).item("ab", 1),
+                    other = PropertyDef::enumProp("item").item("ab", 0).item("ef", 1);
+  test_assert(types.addEnumType("e.mode", mode).ok());
+  test_assert(types.addEnumType("e.other", other).ok());
+  NodeTypeDef pick("t.pick");
+  pick.enumInput("mode", "e.mode", "ab")
+      .input(PropertyDef::floatProp("a"))
+      .output("value", "float")
+      .output("mode", "e.mode");
+  addType<pickKernel>(rt, pick, "t.pick");
+}
+
+bool isEnum(const std::string &type)
+{
+  return type.substr(0, 2) == "e.";
+}
 
 struct Random {
   std::mt19937_64 gen;
@@ -86,10 +122,11 @@ struct Fuzz {
 
   Fuzz(Random &random, Totals &t) : r(random), totals(t), root(makeGraph(w.lib, "root"))
   {
+    addEnums(w.rt);
     for (Graph &g : defs) {
       g = makeGraph(w.lib, "def");
       for (const char *name : {"a", "b", "c"}) {
-        addSocket(*g.def, SocketSide::Input, name, r.oneIn(4) ? "int" : "float");
+        addSocket(*g.def, SocketSide::Input, name, randomType());
       }
       addDefaults(*g.def);
       for (const char *name : {"x", "y"}) {
@@ -119,6 +156,37 @@ struct Fuzz {
 
   /* ---- edits ---- */
 
+  const char *randomType()
+  {
+    static const char *types[] = {
+        "int", "int", "float", "float", "float", "float", "e.mode", "e.other"};
+    return types[r.below(8)];
+  }
+  /* A key of an enum type, or at times one of the other; the first is of both. */
+  const char *randomKey(const std::string &type)
+  {
+    const char *second = (type == "e.mode") != r.oneIn(12) ? "cd" : "ef";
+    return r.oneIn(2) ? "ab" : second;
+  }
+  /* For a socket: a def may refuse it. */
+  PropValue randomProp(const std::string &type)
+  {
+    if (!isEnum(type)) {
+      return PropValue::ofFloat(r.value());
+    }
+    return r.oneIn(2) ? PropValue::ofEnum(r.below(2))
+                      : PropValue::ofString(randomKey(type));
+  }
+  /* For a column, which mostly fits the input of that name. */
+  GraphValue randomCell(const char *column)
+  {
+    const InterfaceSocket *s = defs[0].def->interfaceSocket(SocketSide::Input, column);
+    if (s && isEnum(s->typeName.c_str())) {
+      return GraphValue::ofString(randomKey(s->typeName.c_str()));
+    }
+    return GraphValue::ofFloat(r.value());
+  }
+
   const GraphNode *anyNode(GraphDef &d)
   {
     return d.nodeCount() ? d.nodeAt(r.below(d.nodeCount())) : nullptr;
@@ -135,12 +203,14 @@ struct Fuzz {
                                   "t.range",
                                   "t.total",
                                   "graph.group",
-                                  "graph.foreach"};
+                                  "graph.foreach",
+                                  "t.pick",
+                                  "t.pick"};
     GraphDef &d = *defs[index].def;
     if (d.nodeCount() > 14) {
       return;
     }
-    const NodeId id = add(d, types[r.below(10)]);
+    const NodeId id = add(d, types[r.below(12)]);
     const GraphNode &n = *d.node(id);
     if (strncmp(n.typeName().c_str(), "graph.", 6) == 0) {
       d.setGroup(id, defs[r.below(3)].id).ignore();
@@ -208,8 +278,10 @@ struct Fuzz {
     case 10:
       if (n && d.sockets(*n, SocketSide::Input).size()) {
         const SocketInfos list = d.sockets(*n, SocketSide::Input);
-        const std::string k = list[r.below(int(list.size()))].key.c_str();
-        d.setLiteral(n->id(), k, r.oneIn(5) ? PropValue() : PropValue::ofFloat(r.value()))
+        const SocketInfo &s = list[r.below(int(list.size()))];
+        d.setLiteral(n->id(),
+                     s.key.c_str(),
+                     r.oneIn(5) ? PropValue() : randomProp(s.typeName.c_str()))
             .ignore();
       }
       return;
@@ -241,14 +313,20 @@ struct Fuzz {
       }
       return;
     case 15:
-      if (side == SocketSide::Input) {
-        d.setInterfaceDefault(socket, PropValue::ofFloat(r.below(5))).ignore();
+      if (const InterfaceSocket *s = d.interfaceSocket(socket);
+          s && side == SocketSide::Input)
+      {
+        const bool text = isEnum(s->typeName.c_str());
+        d.setInterfaceDefault(socket,
+                              text ? randomProp(s->typeName.c_str())
+                                   : PropValue::ofFloat(r.below(5)))
+            .ignore();
       } else {
         d.setInterfaceName(socket, std::string(1, char('x' + r.below(3)))).ignore();
       }
       return;
     default:
-      d.setInterfaceType(socket, r.oneIn(2) ? "int" : "float").ignore();
+      d.setInterfaceType(socket, randomType()).ignore();
       return addDefaults(d);
     }
   }
@@ -261,7 +339,9 @@ struct Fuzz {
     for (int i = 0; i < int(d.interfaceSockets(SocketSide::Input).size()); i++) {
       const InterfaceSocket &s = d.interfaceSockets(SocketSide::Input)[i];
       if (s.defaultValue.isUndefined()) {
-        test_assert(d.setInterfaceDefault(s.id, PropValue::ofFloat(0)).ok());
+        const PropValue zero =
+            isEnum(s.typeName.c_str()) ? PropValue::ofEnum(0) : PropValue::ofFloat(0);
+        test_assert(d.setInterfaceDefault(s.id, zero).ok());
       }
     }
   }
@@ -284,7 +364,7 @@ struct Fuzz {
         const int kind = r.below(40);
         const GraphValue v = kind == 0  ? GraphValue::ofString("no")
                              : kind < 5 ? GraphValue::ofInt(r.below(3))
-                                        : GraphValue::ofFloat(r.value());
+                                        : randomCell(names[c]);
         col.values.append(v);
       }
       t.columns.append(std::move(col));
@@ -303,8 +383,8 @@ struct Fuzz {
         std::swap(c.values[i], c.values[i + 1]);
       }
     } else if (t.size() > 0 && t.columns.size() > 0) {
-      t.columns[r.below(int(t.columns.size()))].values[r.below(t.size())] =
-          GraphValue::ofFloat(r.value());
+      Elements::Column &c = t.columns[r.below(int(t.columns.size()))];
+      c.values[r.below(t.size())] = randomCell(c.name.c_str());
     }
     setTable(std::move(t));
   }
@@ -383,9 +463,11 @@ struct Fuzz {
     default: {
       const SocketInfos list =
           root.def->sockets(*root.def->node(node), SocketSide::Input);
-      const std::string k = list[r.below(int(list.size()))].key.c_str();
+      const SocketInfo &s = list[r.below(int(list.size()))];
       root.def
-          ->setLiteral(node, k, r.oneIn(4) ? PropValue() : PropValue::ofFloat(r.value()))
+          ->setLiteral(node,
+                       s.key.c_str(),
+                       r.oneIn(4) ? PropValue() : randomProp(s.typeName.c_str()))
           .ignore();
       return;
     }
@@ -411,7 +493,10 @@ struct Fuzz {
             literal ? std::pair(1, literal->version) : std::pair(2, s.defaultVersion);
       } else if (type.holds(c->values[row])) {
         v = c->values[row];
+        totals.keys += type.enumMeta() != nullptr;
       } else {
+        totals.misfits +=
+            type.enumMeta() && c->values[row].type() == GraphValue::Type::String;
         CDCC_TRY(types.convert(
             *types.builtin(c->values[row].type()), type, c->values[row], v));
       }
@@ -604,7 +689,7 @@ int main(int argc, char **argv)
   }
   printf("seeds %d to %d: %d edits, %d pulls (%d failed, %d with exact runs), %d "
          "elements (%d shared), "
-         "%d runs\n",
+         "%d runs, %d keys and %d other texts in the columns of enum inputs\n",
          first,
          first + count - 1,
          totals.edits,
@@ -613,6 +698,11 @@ int main(int argc, char **argv)
          totals.exact,
          int(totals.elements),
          totals.shared,
-         int(totals.runs));
+         int(totals.runs),
+         totals.keys,
+         totals.misfits);
+  if (argc <= 2 && !retval) { /* the default run */
+    test_assert(totals.keys > 0 && totals.misfits > 0);
+  }
   return test_end();
 }

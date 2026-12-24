@@ -96,9 +96,10 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      evaluation with no write, below the plan's bar of 100 µs. The evaluator's rule and the tags (the
      plan's W2 and W3) are not built; the owner put them off until later (2026-12-13).
 
-From UberTopo's designs of 2026-12-20 (§7). None is scheduled, and each gets a plan when its first user is near:
-- Enum sockets, so that an enum can be an input of a group. **Before UberTopo's G2 is built** (the owner, 2026-12-23;
-  §7). The plan isn't written. It also covers payload sockets registered by name at run time, which UberTopo asked for.
+From UberTopo's designs of 2026-12-20 (§7). Each gets a plan when its first user is near, and only the first has one:
+- Enum sockets, so that an enum can be an input of a group. The owner wanted them before UberTopo's G2 is built
+  (2026-12-23; §7). **Built (2026-12-24):** [its plan](../2026-12-24-enum-sockets.md), which also covers payload sockets
+  registered by name at run time, which UberTopo asked for.
 - Commands to copy, paste and group nodes. The bridge spike found them missing and didn't need them.
 - A group instance on a pinned version of its definition.
 - Instances in the render-geometry capability (decision 15). G2 is its first user.

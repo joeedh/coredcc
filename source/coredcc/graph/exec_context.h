@@ -164,7 +164,9 @@ public:
   }
 
   /** Sets an output. A value of another type is TypeMismatch, and fails the node even if
-   * the kernel then returns ok. */
+   * the kernel then returns ok. An output of an enum type takes the key of an
+   * item, a String, which is also what an input of one gives; any other string is
+   * TypeMismatch. */
   Status setOutput(int i, GraphValue v);
   Status setOutput(std::string_view name, GraphValue v);
 

@@ -102,7 +102,7 @@ public:
       at = (at + 1) % kDefs;
     }
     Graph &g = w_.defs[at];
-    switch (rng_.below(35)) {
+    switch (rng_.below(36)) {
     case 0:
     case 1:
     case 2:
@@ -162,6 +162,8 @@ public:
       return rare(g);
     case 33:
       return setExtra(*g.def);
+    case 34:
+      return changeText(*g.def);
     default:
       return removeAndRevive(*g.def);
     }
@@ -270,7 +272,18 @@ private:
     if (type == "string") {
       return PropValue::ofString(n % 2 ? "ab" : "abc");
     }
+    if (const auto it = w_.env.items.find(type); it != w_.env.items.end()) {
+      const auto item = std::next(it->second.begin(), (n + 2) % int(it->second.size()));
+      return rng_.below(2) ? PropValue::ofString(item->first.c_str())
+                           : PropValue::ofEnum(item->second);
+    }
     return PropValue::ofFloat(n + (rng_.below(3) == 0 ? 0.5 : 0));
+  }
+  /* For what a def stores, which may refuse it: an enum's is a wrong key at times. */
+  PropValue randomStored(const std::string &type)
+  {
+    const bool any = w_.env.items.count(type) > 0 && rng_.below(4) == 0;
+    return randomProp(any ? "string" : type);
   }
   std::string randomType()
   {
@@ -285,8 +298,10 @@ private:
                            "vec2",
                            "vec4",
                            "color",
-                           "color"};
-    return types[rng_.below(12)];
+                           "color",
+                           "e.mode",
+                           "e.other"};
+    return types[rng_.below(14)];
   }
 
   void addNode(GraphDef &def)
@@ -299,8 +314,10 @@ private:
                            "r.count",     "r.makeVec",   "r.sum",        "r.late",
                            "r.mix",       "r.mix",       "r.all",        "r.all",
                            "r.all",       "graph.input", "graph.output", "graph.group",
-                           "graph.group", "graph.group"};
-    const std::string type = types[rng_.below(22)];
+                           "graph.group", "graph.group", "r.pick",       "r.pick",
+                           "r.key",       "r.all",       "r.all",        "r.block",
+                           "r.text"};
+    const std::string type = types[rng_.below(29)];
     if (type != "r.late" || w_.late) {
       act(def, [&](auto &e) { return e.addNode(type).status(); }).ignore();
       return;
@@ -359,7 +376,12 @@ private:
       auto link = [&](auto &e) {
         return e.link({a->id(), from}, {b->id(), to}).status();
       };
-      for (int i = 0; i < 4 && !act(def, link).ok(); i++) {
+      /* Few sockets are texts, so one takes more tries to find another. */
+      bool text = false;
+      for (const SocketInfo &s : def.sockets(*b, SocketSide::Input)) {
+        text = text || (to == s.key.c_str() && isTextType(s.typeName.c_str()));
+      }
+      for (int i = 0; i < (text ? 16 : 4) && !act(def, link).ok(); i++) {
         a = randomNode(def);
         if (!randomKey(def, *a, SocketSide::Output, from)) {
           return;
@@ -429,7 +451,8 @@ private:
     for (const SocketInfo &s : def.sockets(*n, SocketSide::Input)) {
       if (key == s.key.c_str()) {
         const NodeId id = n->id();
-        const PropValue v = rng_.below(6) ? randomProp(s.typeName.c_str()) : PropValue();
+        const PropValue v =
+            rng_.below(6) ? randomStored(s.typeName.c_str()) : PropValue();
         if (w_.undoable && rng_.below(2)) {
           return setLiteralPath(def, *n, key, v);
         }
@@ -506,7 +529,7 @@ private:
       return;
     }
     default: {
-      const PropValue v = rng_.below(5) ? randomProp(s->typeName.c_str()) : PropValue();
+      const PropValue v = rng_.below(5) ? randomStored(s->typeName.c_str()) : PropValue();
       if (w_.undoable && side == SocketSide::Input && rng_.below(2) && !v.isUndefined()) {
         setValueUndo(
             *w_.ctx, graphPath(def) + ".inputs[#" + std::to_string(id) + "].default", v)
@@ -517,6 +540,24 @@ private:
       return;
     }
     }
+  }
+  /* An interface input of a text type gets another one, so that what is stored for it
+   * becomes a key of an enum, or stops being one. */
+  void changeText(GraphDef &def)
+  {
+    std::vector<int64_t> texts;
+    for (const InterfaceSocket &s : def.interfaceSockets(SocketSide::Input)) {
+      if (isTextType(s.typeName.c_str())) {
+        texts.push_back(s.id);
+      }
+    }
+    if (texts.empty()) {
+      return;
+    }
+    const char *types[] = {"string", "e.mode", "e.other"};
+    const char *type = types[rng_.below(3)];
+    const int64_t id = texts[rng_.below(uint32_t(texts.size()))];
+    test_assert(act(def, [&](auto &e) { return e.setInterfaceType(id, type); }).ok());
   }
   void setGroup(GraphDef &def)
   {
@@ -610,15 +651,22 @@ private:
       return;
     }
     const std::string type = s.typeName.c_str();
+    const SocketType *socket = w_.rt.ext<SocketTypeRegistry>().find(type);
     const GraphValue v = type == "r.P"
                              ? GraphValue::ofPayload(makePayload(P{int(rng_.below(4))}))
-                             : *GraphValue::fromProp(randomProp(type));
+                             : *socket->fromProp(randomProp(type));
+    if (socket->enumMeta() && rng_.below(2)) { /* refused, and changes nothing */
+      const GraphValue wrong = GraphValue::ofString("abcd");
+      test_assert(
+          hasCode(c.inst->setInput(s.name.c_str(), wrong), StatusCode::TypeMismatch));
+      g_refusedKeys++;
+    }
     test_assert(c.inst->setInput(s.name.c_str(), v).ok());
     test_assert(c.batch->setInput(s.name.c_str(), v).ok());
     c.given[s.id] = v;
     auto it = c.external.find(s.id);
     if (it == c.external.end() || type == "r.P" ||
-        !(it->second.first == toValue(v, type)))
+        !sameAs(it->second.first, toValue(v, type)))
     {
       c.external[s.id] = {toValue(v, type), ++c.externalVersion};
     }

@@ -252,6 +252,7 @@ coredcc_test(test_graph_conversions SOURCES graph/test_graph_conversions.cc DEPS
 coredcc_test(test_graph_color SOURCES graph/test_graph_color.cc DEPS coredcc_graph)
 coredcc_test(test_graph_enum_types SOURCES graph/test_graph_enum_types.cc DEPS coredcc_graph)
 coredcc_test(test_graph_enum_literals SOURCES graph/test_graph_enum_literals.cc DEPS coredcc_graph)
+coredcc_test(test_graph_enum_eval SOURCES graph/test_graph_enum_eval.cc DEPS coredcc_graph)
 coredcc_test(test_graph_check SOURCES graph/test_graph_check.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat SOURCES graph/test_graph_flat.cc DEPS coredcc_graph)
 coredcc_test(test_graph_flat_errors SOURCES graph/test_graph_flat_errors.cc DEPS coredcc_graph)

@@ -1,7 +1,8 @@
 # Enum sockets, and payload sockets registered by name
 
-- **Status:** draft 2, 2026-12-24, after one pressure test (section 7). Approved. Stages E1 and E2 are built
-  (2026-12-24; section 8 has what building them decided); E3 is not.
+- **Status:** draft 2, 2026-12-24, after one pressure test (section 7). Approved.
+  **Built** (2026-12-24), all three stages. Section 8 has what building them decided, and section 6 what UberTopo does
+  next.
 - **Asked for by** UberTopo's procedural graphs. The owner decided on 2026-12-23 that enum sockets come before UberTopo's
   second generator, G2 (the host strategy, [§14](strategy/14-order-of-work.md)).
 - **What they must do** is PD-011 in UberTopo's `docs/procedural-decisions.md`. The payload sockets are the first request
@@ -240,3 +241,17 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
   the same items under another name is another type. Defaults still don't count.
 - **At a path** a stored value that doesn't fit can be replaced, but not reset, as for any member that isn't Optional. A
   reset is `setLiteral` with Undefined, or that of `GraphEdit`, which can be undone.
+
+**E3:**
+- **One form for the three places that use `check`:** the kind and name of the place, then the text of `check`, as in
+  `output 'side': a socket of type 'proc.side' can't be 'LEFTT', ...`. `withPlace` (`base/text.h`) adds the place and
+  keeps the code and the suggestions. So the messages of `setOutput` and `setInput` changed for every type, not only
+  for enums. The codes didn't.
+- **In a foreach, `check` speaks only for a text in an enum's column, and only if there is no conversion from `string`
+  to that enum.** With an added conversion, the texts that aren't keys go to it, and its errors are its own. A key is
+  never converted. A column of numbers still says that there is no conversion.
+- **A script's wrong key** has the errors of any Enum property, in `graphSetInput` and `nodeSetOutput`: NotFound with
+  suggestions, and OutOfRange for a number. `check` never sees it, since `coerce` comes first.
+- **The default runs of the random tests assert** that keys, texts that aren't keys and added conversions all came up.
+  Half of the worlds of `random_world.h` add the conversion from `string` to an enum at the start. The default runs of
+  `test_graph_random` and `test_graph_flat_key_random` have 10 worlds more, since the enums thin out the other types.

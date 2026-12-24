@@ -1,7 +1,8 @@
 /* A string on a socket is structure (graph/flat.h): a program can't take one as a
  * uniform. A Value input's string and a RootInterface's string default are in the key and
  * not in values(); a constant converted to a string is keyed by the string it became, and
- * a string converted to a number is a value. */
+ * a string converted to a number is a value. An enum socket's value is a string too, the
+ * key of its item. */
 #include "flat_key_fixture.h"
 
 #include <cstdlib>
@@ -152,6 +153,61 @@ void testChain()
   test_assert(v3.size() == 2 && v3[0].value.asFloat() == 3 && v4[0].value.asFloat() == 4);
 }
 
+/* `shader.side`, whose input has an enum type. The items' order and numbers are the
+ * caller's; the default is LEFT. */
+struct Sides : World {
+  explicit Sides(bool reversed)
+  {
+    PropertyDef items = PropertyDef::enumProp("item");
+    if (reversed) {
+      items.item("BOTH", 9).item("RIGHT", 0).item("LEFT", 5);
+    } else {
+      items.item("LEFT", 0).item("RIGHT", 1).item("BOTH", 2);
+    }
+    items.defaultValue(PropValue::ofEnum(reversed ? 5 : 0));
+    must(rt.ext<SocketTypeRegistry>().addEnumType("t.side", items).status());
+    NodeTypeDef s("shader.side");
+    s.kind(kShader).enumInput("side", "t.side").output("value", "float");
+    must(rt.ext<NodeTypeRegistry>().add(std::move(s)).status());
+  }
+};
+
+/* side (a literal, or never set) -> out. */
+FlatGraph sideLiteral(World &w, const PropValue &side)
+{
+  Graph g = w.net("side");
+  const NodeId s = add(*g.def, "shader.side"), o = add(*g.def, "shader.out");
+  if (!side.isUndefined()) {
+    must(g.def->setLiteral(s, "side", side));
+  }
+  connect(*g.def, s, "value", o, "surface");
+  return flatten(*g.def, {o});
+}
+
+void testEnums()
+{
+  Sides w(false), reversed(true);
+  const PropValue left = PropValue::ofString("LEFT"),
+                  right = PropValue::ofString("RIGHT"),
+                  both = PropValue::ofString("BOTH");
+  const FlatGraph l = sideLiteral(w, left), r = sideLiteral(w, right);
+  /* It differs by item, and holds the item and not how it was given. */
+  test_assert(!sameKey(l, r) && !sameKey(l, sideLiteral(w, both)));
+  test_assert(sameKey(l, sideLiteral(w, PropValue())));
+  test_assert(sameKey(r, sideLiteral(w, PropValue::ofEnum(1))));
+  test_assert(l.values().size() == 0 && r.values().size() == 0);
+  /* Another order and other numbers of the items give the same keys. */
+  test_assert(sameKey(l, sideLiteral(reversed, left)));
+  test_assert(sameKey(l, sideLiteral(reversed, PropValue())));
+  test_assert(sameKey(r, sideLiteral(reversed, PropValue::ofEnum(0))));
+  test_assert(!sameKey(l, sideLiteral(reversed, both)));
+  /* Through a group's input. */
+  const FlatGraph a = throughGroup(w, "t.side", "shader.side", "side", left),
+                  b = throughGroup(w, "t.side", "shader.side", "side", right);
+  test_assert(sameKey(a, l) && sameKey(b, r));
+  test_assert(sameKey(b, throughGroup(reversed, "t.side", "shader.side", "side", right)));
+}
+
 } // namespace
 
 int main()
@@ -159,5 +215,6 @@ int main()
   testLiteral();
   testRootDefault();
   testChain();
+  testEnums();
   return test_end();
 }

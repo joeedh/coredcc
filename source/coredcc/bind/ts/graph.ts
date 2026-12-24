@@ -106,7 +106,8 @@ export class NodeExecContext {
     if (!this.node) throw new Error('the node was already evaluated')
     return this.node
   }
-  /** Not for payload inputs: a table has `table`, and others can only be passed on. */
+  /** The key of the item, for an input of an enum type. Not for payload inputs: a table has
+   * `inputTable`, and others can only be passed on. */
   input(name: string): Value {
     return take(cd.nodeInput(this.raw, name), (v) => toJs(undefined, v))
   }
@@ -137,7 +138,8 @@ export class NodeExecContext {
   reportProgress(fraction: number, text = '') {
     check(cd.nodeProgress(this.raw, fraction, text))
   }
-  /** Converted to the output's type, as `set` converts to a member's. */
+  /** Converted to the output's type, as `set` converts to a member's: an output of an enum
+   * type takes the key of an item, or its number. */
   setOutput(name: string, value: Writable | Table) {
     const raw = this.raw
     if (value instanceof Table) withTable(value, (t) => check(cd.nodeSetOutputTable(raw, name, t)))
@@ -197,7 +199,8 @@ export interface NodeTypeSpec {
    * `color` socket. */
   inputs?: Record<string, Writable | PayloadInput>
   params?: Record<string, Writable | ItemParam | PointerParam>
-  /** Socket types by name: `{value: 'float'}`, `{tint: 'color'}`. */
+  /** Socket types by name: `{value: 'float'}`, `{tint: 'color'}`, or an enum type that the host
+   * registered. */
   outputs: Record<string, string>
   /** What inputs and outputs are shown as, where it isn't made of their names. */
   inputNames?: Record<string, string>
@@ -436,14 +439,15 @@ export class GraphInstance implements Disposable {
     if (!this.raw) throw new Error('the graph instance was disposed')
     return this.raw
   }
-  /** Sets an interface input by name; `undefined` goes back to its default. */
+  /** Sets an interface input by name; `undefined` goes back to its default. One of an enum type
+   * takes the key of an item, or its number. */
   setInput(name: string, value: Writable | Table | undefined) {
     const graph = this.graph
     if (value === undefined) check(cd.graphClearInput(graph, name))
     else if (value instanceof Table) withTable(value, (t) => check(cd.graphSetInputTable(graph, name, t)))
     else withValue(undefined, value, (v) => check(cd.graphSetInput(graph, name, v)))
   }
-  /** An interface output's value, by name. */
+  /** An interface output's value, by name; for one of an enum type, the key of the item. */
   evaluate(output: string): Value {
     return take(cd.graphEvaluate(this.graph, output), (v) => toJs(undefined, v))
   }

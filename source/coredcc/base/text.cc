@@ -90,6 +90,19 @@ void Suggester::addTo(Status &status) const
   }
 }
 
+Status withPlace(std::string_view place, const Status &s)
+{
+  if (s.ok()) {
+    return s;
+  }
+  Status out =
+      Status::error(s.code(), (std::string(place) + ": " + s.message()).c_str());
+  for (const litestl::util::string &sg : s.suggestions()) {
+    out.suggest(sg.c_str());
+  }
+  return out;
+}
+
 bool isIdentifier(std::string_view s)
 {
   if (s.empty()) {

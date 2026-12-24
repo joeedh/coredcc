@@ -223,7 +223,14 @@ coredcc adds one global of its own, in N-API addons only:
       that refuses such graphs calls them for its unlinked inputs. `useLiteral(on)` of one is FailedPrecondition.
     - **`string` and all enums share one stored text for each input.** A value that is set after the input's type
       changed takes the place of the old text, and only undo brings that back.
-    - **Not built yet:** a script can't give an enum value to a graph instance or as a kernel's output (Unsupported).
+    - **A kernel** reads the key, and sets an output to a key. One that isn't an item is an error in `setOutput`, as in
+      `GraphInstance::setInput`: a TypeMismatch that names the socket and lists the keys. A kernel that has to be
+      fast converts the key to an integer or a bool of its own before its loop.
+    - **A script** gives an instance's input, or its kernel's output, the key or the number. It always reads the key.
+      Scripts can't register enum types or enum inputs.
+    - **In a table** an enum's column is text. A text column of a foreach feeds an enum input if every value is a key
+      of it; an element whose value isn't one fails, with the column and the keys in the message. A conversion from
+      `string` that a host added gets the texts that aren't keys instead.
   - **`color`** is linear RGB in the host's working color space, a Vec3 as `vec3` is. Alpha is a float of its
     own. A node type's input given as a Vec3 property with subtype `Color` is a `color` socket (in TS: the
     spec's `colors`); `ColorGamma`, and a Vec4 of subtype `Color`, stay `vec3` and `vec4`. `value.color` is

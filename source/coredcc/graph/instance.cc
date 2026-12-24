@@ -380,10 +380,7 @@ Status Evaluator::setInput(std::string_view name, GraphValue v)
     return types.unknown(s->typeName.c_str());
   }
   if (!type->holds(v)) {
-    return Status::error(StatusCode::TypeMismatch,
-                         ("input '" + std::string(name) + "' is a " + type->name.c_str() +
-                          ", not a " + graphValueTypeName(v.type()))
-                             .c_str());
+    return withPlace("input '" + std::string(name) + "'", type->check(v));
   }
   if (old && old->value == v) {
     return Status();

@@ -132,7 +132,7 @@ inline Status rangeKernel(NodeExecContext &ctx)
   return ctx.setOutput(0, tableValue(std::move(t)));
 }
 
-/* The sum of a column of a table, `column` by name. */
+/* The sum of a column of a table, `column` by name. A text counts as its length. */
 inline Status totalKernel(NodeExecContext &ctx)
 {
   const Elements *t = ctx.input(0).payload<Elements>();
@@ -141,7 +141,9 @@ inline Status totalKernel(NodeExecContext &ctx)
   double sum = 0;
   for (int i = 0; c && i < int(c->values.size()); i++) {
     const GraphValue &v = c->values[i];
-    sum += v.type() == GraphValue::Type::Float ? v.asFloat() : double(v.asInt());
+    sum += v.type() == GraphValue::Type::Float    ? v.asFloat()
+           : v.type() == GraphValue::Type::String ? double(v.asString().size())
+                                                  : double(v.asInt());
   }
   return ctx.setOutput(0, GraphValue::ofFloat(sum));
 }

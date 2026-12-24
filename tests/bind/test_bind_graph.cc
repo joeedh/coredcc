@@ -3,6 +3,7 @@
 #include "../graph/edit_fixture.h"
 #include "fake_host.h"
 
+#include "coredcc/bind/catalog.h"
 #include "coredcc/bind/foreign_command.h"
 #include "coredcc/bind/graph_facades.h"
 #include "coredcc/bind/manager.h"
@@ -689,6 +690,86 @@ void testInstances()
   test_assert(host.live() == 0 && host.allReleasedOnce());
 }
 
+/* Enum sockets: a script gives an instance's input the key or the number, and its kernel
+ * reads and sets the key. */
+void testEnums()
+{
+  Host host;
+  {
+    Doc d;
+    test_assert(
+        d.rt.ext<SocketTypeRegistry>()
+            .addEnumType("t.side",
+                         PropertyDef::enumProp("item").item("LEFT", 4).item("RIGHT", 7))
+            .ok());
+    auto text = [](const char *s) { return sc::makeString(s).value; };
+    PropValue read, give;
+    Status set;
+    NodeTypeDef *def = sc::newNodeTypeDef("js.side");
+    def->enumInput("side", "t.side");
+    test_assert(sc::nodeTypeDefOutput(*def, "side", "t.side").ok());
+    const fakehost::lf::Handle h = host.add(kernelObj([&](NodeExecContext &c) {
+      read = sc::nodeInput(c, "side").value;
+      set = sc::nodeSetOutput(c, "side", give.isUndefined() ? read : give);
+      return set;
+    }));
+    test_assert(sc::registerForeignNodeType(d.ctx, *def, h, "evaluate").ok());
+    litestl::alloc::Delete(def);
+
+    const char *g = "graphs[\"g\"]";
+    test_assert(sc::newGraph(d.ctx, "g").status.ok());
+    const int64_t in = sc::graphAddInterface(d.ctx, g, false, "in", "t.side").value,
+                  out = sc::graphAddInterface(d.ctx, g, true, "out", "t.side").value,
+                  i = sc::graphAddNode(d.ctx, g, "graph.input", 0, 0).value,
+                  n = sc::graphAddNode(d.ctx, g, "js.side", 0, 0).value,
+                  o = sc::graphAddNode(d.ctx, g, "graph.output", 0, 0).value;
+    test_assert(sc::graphLink(d.ctx, g, i, key(in).c_str(), n, "side").status.ok());
+    test_assert(sc::graphLink(d.ctx, g, n, "side", o, key(out).c_str()).status.ok());
+    sc::GraphResult inst = sc::newGraphInstance(d.ctx, g);
+    auto gives = [&](const char *want) {
+      const sc::ValueResult r = sc::graphEvaluate(inst.value, "out");
+      return r.status.ok() && r.value == text(want);
+    };
+    test_assert(gives("LEFT") && read == text("LEFT"));
+    test_assert(sc::graphSetInput(inst.value, "in", text("RIGHT")).ok());
+    test_assert(gives("RIGHT") && read == text("RIGHT"));
+    test_assert(sc::graphSetInput(inst.value, "in", sc::makeInt(4)).ok());
+    test_assert(gives("LEFT") && read == text("LEFT"));
+    const Status wrong = sc::graphSetInput(inst.value, "in", text("RIGTH"));
+    test_assert(hasCode(wrong, StatusCode::NotFound) && wrong.suggestions().size() == 1);
+    test_assert(hasCode(sc::graphSetInput(inst.value, "in", sc::makeInt(5)),
+                        StatusCode::OutOfRange));
+    test_assert(gives("LEFT"));
+    /* What the kernel sets: a number, and a wrong key. */
+    give = sc::makeInt(7);
+    test_assert(sc::graphSetInput(inst.value, "in", text("RIGHT")).ok());
+    test_assert(gives("RIGHT"));
+    give = text("UP");
+    test_assert(sc::graphSetInput(inst.value, "in", text("LEFT")).ok());
+    test_assert(
+        hasCode(sc::graphEvaluate(inst.value, "out").status, StatusCode::NotFound));
+    test_assert(hasCode(set, StatusCode::NotFound));
+
+    /* For typed paths, the literals and defaults are Enum members like any other. */
+    const std::string json = coredcc::apiCatalog(d.ctx);
+    for (const char *name : {"coredcc.GraphInputs:js.side",
+                             "coredcc.GraphSocket:t.side",
+                             "coredcc.GraphInterface:t.side"})
+    {
+      const size_t at = json.find("{\"name\":\"" + std::string(name) + "\"");
+      test_assert(at != std::string::npos);
+      const std::string own = json.substr(at, json.find("{\"name\":\"", at + 1) - at);
+      const bool shows = own.find("{\"kind\":\"Enum\",\"readOnly\":false") != own.npos &&
+                         own.find("\"key\":\"RIGHT\",\"value\":7") != own.npos;
+      if (!shows) {
+        printf("%s\n", own.c_str());
+      }
+      test_assert(shows);
+    }
+  }
+  test_assert(host.live() == 0 && host.allReleasedOnce());
+}
+
 } // namespace
 
 int main()
@@ -698,6 +779,7 @@ int main()
   testGates();
   testEditing();
   testInstances();
+  testEnums();
   test_assert(sc::bindings());
   return test_end();
 }

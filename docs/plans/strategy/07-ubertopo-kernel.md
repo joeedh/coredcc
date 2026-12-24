@@ -75,12 +75,12 @@ UberTopo `e7ff0b0` (2026-12-24).
   - Moving nodes into or out of a group changes the ids of what they make, so an override that names an element by its id
     loses it.
   - It noted two things coredcc lacks and asked for neither: commands to copy, paste and group nodes, and enum sockets.
-    coredcc's task list has them ("Tracked, without a plan yet"). Enum sockets are wanted since (below).
+    coredcc's task list has them ("Tracked, without a plan yet"). Enum sockets are built since (below).
 - **The owner's answers to the spike's three questions** (2026-12-23; UberTopo's PD-010 to PD-012):
   - **Lists of records** (road lanes, profile corners) get list parameters. An entry that has a number linked to
     another node stays a node of its own. Built with the evaluator's core.
-  - **An enum can be an input of a group.** coredcc gets enum sockets before G2 is built (§14, Track A). Until then a
-    graph uses a number, such as -1 or 1 for the side of a road.
+  - **An enum can be an input of a group.** coredcc has enum sockets since 2026-12-24 (§14, Track A). Until UberTopo
+    registers its enums with them, a graph uses a number, such as -1 or 1 for the side of a road.
   - **The samples of large terrain are kept outside the text,** which names them by their hash. As text they reach the
     limit at about 350 × 350. Running such a graph then needs the data as well as the text. Built with the
     evaluator's core, up to 4,096 × 4,096 samples.
@@ -90,7 +90,7 @@ UberTopo `e7ff0b0` (2026-12-24).
   - It adds list and grid parameters, tables of rows, `switch`, and a cache with a limit.
   - It makes no real buildings, fences or roads yet. The placement record (plan 4) comes next, then G1 (plan 5).
   - It asked two things of coredcc. Edits of a stored list that no longer fits its type are refused since coredcc
-    `4a895c4`. Payload sockets registered by name at run time are open, and are planned together with the enum sockets.
+    `4a895c4`. Payload sockets registered by name at run time were built with the enum sockets.
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every

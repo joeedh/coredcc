@@ -254,8 +254,10 @@ public:
 
   /** Sets an interface input, by name or by key (`#<id>`). None unsets it: the
    * interface's default then applies. NotFound for an unknown input (or def),
-   * TypeMismatch for a value of another type. The value of an input that is removed
-   * stays, for when undo brings it back; None by its key, or `clear`, drops it. */
+   * TypeMismatch for a value that the input's type doesn't hold: one of another type, or
+   * a string that isn't the key of one of an enum type's items. The value of an input
+   * that is removed stays, for when undo brings it back; None by its key, or `clear`,
+   * drops it. */
   Status setInput(std::string_view nameOrKey, GraphValue v);
   /** What is known of a node, without evaluating. A group's looks at all in it. */
   NodeReport report(const NodePath &node) const;

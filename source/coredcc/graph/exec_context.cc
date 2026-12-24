@@ -1,6 +1,7 @@
 #include "coredcc/graph/exec_context.h"
 
 #include "coredcc/base/assert.h"
+#include "coredcc/base/text.h"
 #include "coredcc/graph/node_type.h"
 
 #include <string>
@@ -66,11 +67,7 @@ Status NodeExecContext::setOutput(int i, GraphValue v)
   if (i < 0 || i >= int(outputs_.size())) {
     s = Status::error(StatusCode::NotFound, "setOutput: there is no such output");
   } else if (const NodeOutputDef &def = s_.type->outputs[i]; !def.type->holds(v)) {
-    s = Status::error(StatusCode::TypeMismatch,
-                      (std::string("output '") + def.name.c_str() + "' is a " +
-                       def.type->name.c_str() + ", but was set to a " +
-                       graphValueTypeName(v.type()) + " value")
-                          .c_str());
+    s = withPlace(std::string("output '") + def.name.c_str() + "'", def.type->check(v));
   } else {
     outputs_[i] = std::move(v);
     return s;
