@@ -120,6 +120,21 @@ NodeTypeDef &NodeTypeDef::input(PropertyDef def)
   return *this;
 }
 
+NodeTypeDef &NodeTypeDef::enumInput(std::string_view name,
+                                    std::string_view socketType,
+                                    std::string_view defaultKey,
+                                    std::string_view uiName)
+{
+  Input in;
+  in.name = lsString(name);
+  in.uiName = lsString(uiName);
+  in.socketType = lsString(socketType);
+  in.isEnum = true;
+  in.defaultKey = lsString(defaultKey);
+  inputs_.append(std::move(in));
+  return *this;
+}
+
 NodeTypeDef &NodeTypeDef::payloadInput(std::string_view name,
                                        std::string_view socketType,
                                        std::string_view uiName)
@@ -127,7 +142,7 @@ NodeTypeDef &NodeTypeDef::payloadInput(std::string_view name,
   Input in;
   in.name = lsString(name);
   in.uiName = lsString(uiName);
-  in.payloadType = lsString(socketType);
+  in.socketType = lsString(socketType);
   inputs_.append(std::move(in));
   return *this;
 }
@@ -400,6 +415,29 @@ Status NodeTypeRegistry::checkDef(const NodeTypeDef &def) const
   return type.status();
 }
 
+/* The default of an input of the enum type `type`: the item `key`, or the type's default
+ * if that is empty. */
+static Result<GraphValue>
+enumDefault(const std::string &where, const SocketType &type, const char *key)
+{
+  if (!*key) {
+    return type.defaultValue;
+  }
+  if (type.enumMeta()->findKey(key)) {
+    return GraphValue::ofString(key);
+  }
+  Status s = Status::error(
+      StatusCode::NotFound,
+      (where + "the default '" + key + "' isn't an item of '" + type.name.c_str() + "'")
+          .c_str());
+  Suggester sg(key);
+  for (const EnumItem &it : type.enumMeta()->items) {
+    sg.consider(it.key.c_str());
+  }
+  sg.addTo(s);
+  return s;
+}
+
 static litestl::util::string shownName(const litestl::util::string &name)
 {
   return lsString(uiNameFromApiName(name.c_str()));
@@ -455,7 +493,6 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
     NodeInputDef out;
     out.name = in.name;
     out.uiName = in.uiName.size() > 0 ? in.uiName : shownName(in.name);
-    out.literalDef = in.literalDef;
     if (in.literalDef >= 0) {
       const PropertyDef &p = def.literalDefs_[in.literalDef];
       CDCC_TRY(p.validate());
@@ -467,6 +504,11 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
                        "' is dynamic or Optional, which inputs can't be");
       }
       out.type = sockets.literalType(p);
+      if (!out.type && p.kind() == PropKind::Enum) {
+        return invalid(where + ": input '" + in.name.c_str() +
+                       "' is an Enum, which doesn't say which enum socket type it is: "
+                       "use enumInput");
+      }
       if (!out.type) {
         return invalid(where + ": input '" + in.name.c_str() +
                        "' has a kind sockets can't carry");
@@ -476,10 +518,30 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
         return invalid(where + ": input '" + in.name.c_str() + "' has no usable default");
       }
       out.defaultValue = std::move(v).value();
+      out.literalDef = int(t->literalDefs.size());
+      t->literalDefs.append(p);
     } else {
-      out.type = sockets.find(in.payloadType.c_str());
+      out.type = sockets.find(in.socketType.c_str());
       if (!out.type) {
-        return sockets.unknown(in.payloadType.c_str());
+        return sockets.unknown(in.socketType.c_str());
+      }
+      if (in.isEnum) {
+        const std::string input = where + ": input '" + in.name.c_str() + "': ";
+        if (!out.type->enumMeta()) {
+          return invalid(input + "the socket type '" + in.socketType.c_str() +
+                         "' isn't an enum");
+        }
+        Result<GraphValue> v = enumDefault(input, *out.type, in.defaultKey.c_str());
+        if (!v.ok()) {
+          return v.status();
+        }
+        out.defaultValue = std::move(v).value();
+        PropertyDef p = out.type->literalDef(in.name.c_str());
+        p.uiName(out.uiName.c_str()).defaultValue(out.type->toProp(out.defaultValue));
+        out.literalDef = int(t->literalDefs.size());
+        t->literalDefs.append(std::move(p));
+        t->inputs.append(std::move(out));
+        continue;
       }
       if (out.type->hasLiteral()) {
         return invalid(where + ": input '" + in.name.c_str() + "' isn't a payload");
@@ -543,7 +605,6 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
   for (const NodeOutputDef &d : t->outputs) {
     t->outputInfos.append(SocketInfo{d.name, d.uiName, d.type->name});
   }
-  t->literalDefs = def.literalDefs_;
   guard.t = nullptr;
   return t;
 }

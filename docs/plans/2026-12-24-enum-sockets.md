@@ -1,7 +1,7 @@
 # Enum sockets, and payload sockets registered by name
 
-- **Status:** draft 2, 2026-12-24, after one pressure test (section 7). Approved. Stage E1 is built (2026-12-24;
-  section 8 has what building it decided); E2 and E3 are not.
+- **Status:** draft 2, 2026-12-24, after one pressure test (section 7). Approved. Stages E1 and E2 are built
+  (2026-12-24; section 8 has what building them decided); E3 is not.
 - **Asked for by** UberTopo's procedural graphs. The owner decided on 2026-12-23 that enum sockets come before UberTopo's
   second generator, G2 (the host strategy, [§14](strategy/14-order-of-work.md)).
 - **What they must do** is PD-011 in UberTopo's `docs/procedural-decisions.md`. The payload sockets are the first request
@@ -225,3 +225,18 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
   getters of `addSocketStructs` are done. The setters are not: `GraphDef::setLiteral` and `setInterfaceDefault`
   accept an enum's value and store its number instead of its key, so it reads as the type's default. E2 has to store
   the key (`SocketType::fromProp`). Until then only the `restore` calls can give an enum socket a value.
+
+**E2:**
+- **`GraphNode::storedLiteral(key, type)`** is the one lookup by value type. `setLiteral`, `useLiteral` and
+  `checkLiteral` use it. It is public, since `literal` gives only a value that is in use and fits.
+- **`checkLiteral` gives the Status of `SocketType::check` as it is,** a TypeMismatch that names the socket type, the text
+  and the items, but not the input. It is OK for whatever it can't judge: no such input, a payload, or a type that isn't
+  registered. `checkInterfaceDefault` is the same for an unknown id.
+- **`useLiteral(on)` is refused also when the value that doesn't fit is in use already.** Nothing changes then, not even
+  a version.
+- **`setLiteral` and `setInterfaceDefault` of a wrong key or number** give the errors of any Enum property: NotFound and
+  OutOfRange.
+- **`NodeTypeRegistry::checkReplace` needed no change.** It compares the inputs' socket types by address, so an enum with
+  the same items under another name is another type. Defaults still don't count.
+- **At a path** a stored value that doesn't fit can be replaced, but not reset, as for any member that isn't Optional. A
+  reset is `setLiteral` with Undefined, or that of `GraphEdit`, which can be undone.

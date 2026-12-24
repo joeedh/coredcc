@@ -191,8 +191,16 @@ public:
   {
     return params_;
   }
-  /** Literals that were set, by socket key. A key may have one of each value type: those
-   * that aren't the socket's type now are ignored, and back when the type is. */
+  /**
+   * Literals that were set, by socket key. A key has at most one of each value type, of
+   * which the one of the socket's value type counts. The others are ignored while the
+   * socket's type is another, and count again once it is back.
+   *
+   * `string` and every enum type share one value type, so an input has one text for all
+   * of them. If the text isn't a key of the enum that the socket has now, the input has
+   * its default, and GraphDef::checkLiteral says why. A value that is set then replaces
+   * the text, so only undo brings the old one back, not a change of the socket's type.
+   */
   const NodeValues &literals() const
   {
     return literals_;
@@ -232,6 +240,9 @@ public:
   const GraphLink *linkInto(std::string_view key) const;
   /** The literal in use at input `key` of that type, or null. */
   const NodeValue *literal(std::string_view key, const SocketType &type) const;
+  /** The literal stored at input `key` that a new one of that type replaces: the one of
+   * its value type, in use or not. An enum type may not hold it. Null for none. */
+  const NodeValue *storedLiteral(std::string_view key, const SocketType &type) const;
   const NodeValue *param(std::string_view name) const;
   /** The interface version that a group node's sockets, as last known, are from. */
   uint64_t socketsVersion() const
@@ -501,8 +512,17 @@ public:
    * or the default of the node's type or its group's interface. */
   GraphValue
   literalValue(const GraphNode &node, std::string_view key, const SocketType &type) const;
-  /** Whether a literal is in use there. */
+  /** Whether a literal is in use there. False for one that the input's type doesn't hold
+   * (checkLiteral). */
   bool usesLiteral(const GraphNode &node, std::string_view key) const;
+  /** The error of the literal stored at input `key` if the input's type, an enum, doesn't
+   * hold it: SocketType::check's. literalValue gives the default for such an input. OK
+   * for any other, also one that has no literal, one that is out of use, one of another
+   * value type, and an input that isn't there or whose type isn't registered. It doesn't
+   * matter whether the input is linked. */
+  Status checkLiteral(const GraphNode &node, std::string_view key) const;
+  /** The same for an interface input's stored default. */
+  Status checkInterfaceDefault(int64_t id) const;
   /** Links that don't work, in the order of their ids. Valid until the next edit of
    * anything; kept while nothing that they depend on changes. */
   const litestl::util::Vector<LinkDiagnostic> &diagnostics() const;
@@ -541,11 +561,13 @@ public:
   /** Sets a param, coerced to its def. Undefined resets it to its default. A Pointer
    * param takes a pointer to a block, other than this def's own. */
   Status setParam(NodeId id, std::string_view name, const PropValue &value);
-  /** Sets the value an input has while it isn't linked, coerced to the socket's type.
-   * Undefined resets it. Payload inputs have no literal (Unsupported). */
+  /** Sets the value an input has while it isn't linked, coerced to the socket's type. An
+   * enum's takes the key or the number of an item, and is stored as the key. Undefined
+   * resets it. Payload inputs have no literal (Unsupported). */
   Status setLiteral(NodeId id, std::string_view input, const PropValue &value);
   /** Puts a literal in or out of use, keeping its value while it isn't. One that was
-   * never set starts with the value the input has. */
+   * never set starts with the value the input has. One that the input's type doesn't hold
+   * (checkLiteral) can't be put in use: FailedPrecondition. */
   Status useLiteral(NodeId id, std::string_view input, bool on);
   /** Sets the def a group node evaluates; null for none. InvalidArgument if the def would
    * reach itself. */
@@ -585,7 +607,8 @@ public:
   /** Also resets a default that isn't of the new type. */
   Status setInterfaceType(int64_t id, std::string_view socketType);
   Status setInterfaceName(int64_t id, std::string_view name);
-  /** Sets an interface input's default, coerced to its type; Undefined resets it. */
+  /** Sets an interface input's default, coerced to its type; Undefined resets it. An
+   * enum's is stored as the key of its item. */
   Status setInterfaceDefault(int64_t id, const PropValue &value);
 
   /* ---- for undo: states that were there before, put back without checks ---- */

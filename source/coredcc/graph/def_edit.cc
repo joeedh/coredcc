@@ -113,18 +113,17 @@ void store(NodeValues &list, std::string_view name, PropValue value, uint64_t ve
   }
 }
 
-/* The literal of a name and type, in use or not. */
-NodeValue *findLiteral(NodeValues &list, std::string_view name, const SocketType &type)
+/* `value` as a def stores it for a socket of `type`: coerced to `def`, the socket's
+ * literal, and an enum as its key. */
+Result<PropValue>
+toStored(const SocketType &type, const PropertyDef &def, const PropValue &value)
 {
-  for (NodeValue &v : list) {
-    if (name == v.name.c_str()) {
-      Result<GraphValue> g = GraphValue::fromProp(v.value);
-      if (g.ok() && type.holds(*g)) {
-        return &v;
-      }
-    }
+  Result<PropValue> c = coerce(def, value);
+  if (!c.ok() || !type.enumMeta()) {
+    return c;
   }
-  return nullptr;
+  Result<GraphValue> key = type.fromProp(*c);
+  return key.ok() ? Result<PropValue>(key->toProp()) : Result<PropValue>(key.status());
 }
 
 } // namespace
@@ -473,14 +472,14 @@ Status GraphDef::setLiteral(NodeId id, std::string_view input, const PropValue &
   PropValue v;
   if (!value.isUndefined()) {
     const bool fixed = n->type_ && n->type_->role == NodeRole::Kernel;
-    Result<PropValue> c =
-        coerce(fixed ? *n->type_->literal(i) : (*type)->literalDef("value"), value);
+    Result<PropValue> c = toStored(
+        **type, fixed ? *n->type_->literal(i) : (*type)->literalDef("value"), value);
     if (!c.ok()) {
       return c.status();
     }
     v = std::move(c).value();
   }
-  NodeValue *old = findLiteral(n->literals_, input, **type);
+  NodeValue *old = const_cast<NodeValue *>(n->storedLiteral(input, **type));
   const uint64_t version = stampNode(id);
   if (v.isUndefined()) {
     if (old) {
@@ -510,11 +509,19 @@ Status GraphDef::useLiteral(NodeId id, std::string_view input, bool on)
   if (!type.ok()) {
     return type.status();
   }
-  if (NodeValue *old = findLiteral(n->literals_, input, **type)) {
+  if (NodeValue *old = const_cast<NodeValue *>(n->storedLiteral(input, **type))) {
+    if (on) {
+      const Status fits = (*type)->check(GraphValue::fromProp(old->value).value());
+      if (!fits.ok()) {
+        return makeError(StatusCode::FailedPrecondition,
+                         "useLiteral: the value stored at input '" + std::string(input) +
+                             "' doesn't fit: " + fits.message());
+      }
+    }
     old->off = !on;
     old->version = stampNode(id);
   } else if (on) {
-    PropValue v = literalValue(*n, input, **type).toProp();
+    PropValue v = literalValue(*n, input, **type).toProp(); /* an enum's key */
     n->literals_.append(NodeValue{lsString(input), std::move(v), stampNode(id)});
   }
   announce(false);
@@ -911,7 +918,7 @@ Status GraphDef::setInterfaceDefault(int64_t id, const PropValue &value)
     if (!type->hasLiteral()) {
       return makeError(StatusCode::Unsupported, "a payload socket has no default");
     }
-    Result<PropValue> c = coerce(type->literalDef("value"), value);
+    Result<PropValue> c = toStored(*type, type->literalDef("value"), value);
     if (!c.ok()) {
       return c.status();
     }

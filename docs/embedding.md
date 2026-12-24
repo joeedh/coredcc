@@ -214,8 +214,16 @@ coredcc adds one global of its own, in N-API addons only:
       `toProp` translate between the two.
     - **It links only to itself,** not to `string`, `int` or another enum, unless a host adds a conversion.
     - **The same name again** is fine with the same keys, numbers, order and default, and AlreadyExists otherwise.
-    - **Not built yet:** a node type's output may be of an enum type, but its inputs can't be. The value of a group
-      node's enum input, and the default of an enum interface input, can't be set yet: what is set is lost.
+    - **A node type's input** of an enum type is `NodeTypeDef::enumInput(name, socketType, defaultKey, uiName)`; its
+      output is `output(name, socketType)`, as for any type. The enum type has to be registered first.
+    - **Setting a value** (`setLiteral`, `setInterfaceDefault`, or a write to a path) takes the key or the number,
+      and stores the key.
+    - **A stored key that isn't an item** (the item is gone, or a group's input has another type now) isn't used: the
+      input has its default. `GraphDef::checkLiteral(node, key)` and `checkInterfaceDefault(id)` say why, and a host
+      that refuses such graphs calls them for its unlinked inputs. `useLiteral(on)` of one is FailedPrecondition.
+    - **`string` and all enums share one stored text for each input.** A value that is set after the input's type
+      changed takes the place of the old text, and only undo brings that back.
+    - **Not built yet:** a script can't give an enum value to a graph instance or as a kernel's output (Unsupported).
   - **`color`** is linear RGB in the host's working color space, a Vec3 as `vec3` is. Alpha is a float of its
     own. A node type's input given as a Vec3 property with subtype `Color` is a `color` socket (in TS: the
     spec's `colors`); `ColorGamma`, and a Vec4 of subtype `Color`, stay `vec3` and `vec4`. `value.color` is
