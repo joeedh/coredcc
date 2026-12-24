@@ -40,11 +40,12 @@ scripts' batch edits and bulk reads of complexes need none (forgedcc
 
 ### Procedural generators (UberTopo's design of 2026-12-20)
 Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design/procedural-core.md`,
-`docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`.
+`docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`. The status below is from
+UberTopo `e7ff0b0` (2026-12-24).
 
 - **Status:** a draft. The owner accepted the set of generators and their order. The lists of nodes are
-  proposals. Of the tasklist's eleven plans, the second, the bridge spike, is done (2026-12-23; UberTopo
-  `fe0640d`). The third, the evaluator's core, is being written. The others aren't.
+  proposals. Of the tasklist's eleven plans, the second, the bridge spike, and the third, the evaluator's core,
+  are built and merged. The others aren't written.
 - **The system is general.** Outdoor environments are its first users, and its nodes, evaluator and placement
   record are not to assume them.
 - **Decided by the owner** (2026-12-20, as UberTopo recorded it):
@@ -77,11 +78,19 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
     coredcc's task list has them ("Tracked, without a plan yet"). Enum sockets are wanted since (below).
 - **The owner's answers to the spike's three questions** (2026-12-23; UberTopo's PD-010 to PD-012):
   - **Lists of records** (road lanes, profile corners) get list parameters. An entry that has a number linked to
-    another node stays a node of its own. The evaluator core's plan designs this.
+    another node stays a node of its own. Built with the evaluator's core.
   - **An enum can be an input of a group.** coredcc gets enum sockets before G2 is built (§14, Track A). Until then a
     graph uses a number, such as -1 or 1 for the side of a road.
   - **The samples of large terrain are kept outside the text,** which names them by their hash. As text they reach the
-    limit at about 350 × 350. Running such a graph then needs the data as well as the text.
+    limit at about 350 × 350. Running such a graph then needs the data as well as the text. Built with the
+    evaluator's core, up to 4,096 × 4,096 samples.
+- **The evaluator's core is built** (merged 2026-12-24; UberTopo's `docs/plans/2026-12-23-evaluator-core-outcome.md`):
+  - A graph that lays out the windows of a facade is made in a document and written as text. A program without coredcc
+    reads the text and gets the same hash.
+  - It adds list and grid parameters, tables of rows, `switch`, and a cache with a limit.
+  - It makes no real buildings, fences or roads yet. The placement record (plan 4) comes next, then G1 (plan 5).
+  - It asked two things of coredcc. Edits of a stored list that no longer fits its type are refused since coredcc
+    `4a895c4`. Payload sockets registered by name at run time are open, and are planned together with the enum sockets.
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every

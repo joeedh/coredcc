@@ -155,8 +155,8 @@ then.
       UberTopo's `docs/procedural-decisions.md`. It reverses an entry under "Rejected" in
       [graph-evaluation.md](graph-evaluation.md) and has to answer that entry's two reasons.
     - Payload sockets registered by name at run time. `addPayloadType<T>` needs a C++ type for each, and UberTopo's list
-      types come from its op table. Asked for by UberTopo's plan `2026-12-23-evaluator-core.md` (its draft 3, not
-      approved yet), which works around it. Plan it together with the enum sockets, which need the same.
+      types come from its op table. Asked for by UberTopo's plan `2026-12-23-evaluator-core.md` (built, merged
+      2026-12-24), which works around it. Plan it together with the enum sockets, which need the same.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).

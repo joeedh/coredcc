@@ -27,8 +27,8 @@
     scene.
 11. **coredcc's `GraphDef` is the only graph that people edit for procedural work** (§7 step 5). Owner,
     2026-12-16, in forgedcc's boundary-review session, and confirmed to this session. The report recommended it
-    as a compiled kind, with one bridge to UberTopo's evaluator; the bridge is unproven, and a spike comes
-    first.
+    as a compiled kind, with one bridge to UberTopo's evaluator. The bridge was unproven then; the spike of
+    2026-12-23 showed that it works (§7).
 12. **Running a generator has to work without coredcc** (§7 step 5). Owner, 2026-12-16, the same way. Each
     procedural system has a run part, on litestl and UberTopo only, and an author part that links coredcc.
 13. **UberTopo stays one repository for now.** Owner, 2026-12-16, the same way: to be looked at again after a

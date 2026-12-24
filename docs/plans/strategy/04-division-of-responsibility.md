@@ -25,7 +25,7 @@
 | Kernel as blocks and commands | UberTopo `dcc/` | exists on master, `double` only |
 | Modeling operators and queries | UberTopo | first ones exist (§14, Track B step 4); most to build (§7) |
 | Render tessellation of a complex | UberTopo | exists over its face triangulation; finer curved faces to build (§7) |
-| Procedural authoring | UberTopo, with its own graph evaluator; graphs edited as coredcc `GraphDef`s (decisions 10, 11) | designed (§7, "Procedural generators"); no plan, no code |
+| Procedural authoring | UberTopo, with its own graph evaluator; graphs edited as coredcc `GraphDef`s (decisions 10, 11) | the evaluator's core and its bridge are built, no generator yet (§7, "Procedural generators") |
 | Patch surfaces, trimming, intersection edges | UberTopo | draft design, not approved (§7, "Patch surfaces") |
 | Reading STEP and IGES | UberTopo, with its own readers; forgedcc's import commands call them | last step of the patch-surface work |
 | Instances: the list of them, for any renderer | coredcc's render-geometry capability (decision 15) | nothing exists; to plan |
