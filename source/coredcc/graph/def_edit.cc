@@ -511,7 +511,7 @@ Status GraphDef::useLiteral(NodeId id, std::string_view input, bool on)
   }
   if (NodeValue *old = const_cast<NodeValue *>(n->storedLiteral(input, **type))) {
     if (on) {
-      const Status fits = (*type)->check(GraphValue::fromProp(old->value).value());
+      const Status fits = (*type)->checkValue(GraphValue::fromProp(old->value).value());
       if (!fits.ok()) {
         return makeError(StatusCode::FailedPrecondition,
                          "useLiteral: the value stored at input '" + std::string(input) +

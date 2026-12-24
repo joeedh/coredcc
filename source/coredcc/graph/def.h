@@ -516,10 +516,10 @@ public:
    * (checkLiteral). */
   bool usesLiteral(const GraphNode &node, std::string_view key) const;
   /** The error of the literal stored at input `key` if the input's type, an enum, doesn't
-   * hold it: SocketType::check's. literalValue gives the default for such an input. OK
-   * for any other, also one that has no literal, one that is out of use, one of another
-   * value type, and an input that isn't there or whose type isn't registered. It doesn't
-   * matter whether the input is linked. */
+   * hold it: SocketType::checkValue's. literalValue gives the default for such an input.
+   * OK for any other, also one that has no literal, one that is out of use, one of
+   * another value type, and an input that isn't there or whose type isn't registered. It
+   * doesn't matter whether the input is linked. */
   Status checkLiteral(const GraphNode &node, std::string_view key) const;
   /** The same for an interface input's stored default. */
   Status checkInterfaceDefault(int64_t id) const;

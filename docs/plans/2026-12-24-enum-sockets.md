@@ -49,7 +49,7 @@ Both are the same gap: a socket type can't be registered from data.
   `"LEFTT"` fails there, and so does `GraphInstance::setInput`.
 - `SocketType::literalDef(name)` gives a new Enum `PropertyDef` with that name, the items and the default, so paths and UIs show
   a choice. Nothing else of the registered def carries over; its UI name would otherwise appear at every input.
-- **One error for a value that doesn't fit:** `SocketType::check(value)` is OK or says why not, with the wrong key and the keys
+- **One error for a value that doesn't fit:** `SocketType::checkValue(value)` is OK or says why not, with the wrong key and the keys
   there are. `setOutput`, `setInput`, foreach and `checkLiteral` (2.6) use it. Today they would say "is a proc.side, but was set
   to a String value".
 
@@ -159,7 +159,7 @@ One pull request with a commit for each stage. Each stage updates the documents 
 
 | Stage | What | Tests |
 |---|---|---|
-| E1 | `addNamedPayloadType`, `addEnumType`, `enumMeta`, `holds`, `check`, `literalDef`, `fromProp`, `toProp`, the structs | registering in every order, twice, and with what is refused; before and after `NodeTypeRegistry`; kit owners |
+| E1 | `addNamedPayloadType`, `addEnumType`, `enumMeta`, `holds`, `checkValue`, `literalDef`, `fromProp`, `toProp`, the structs | registering in every order, twice, and with what is refused; before and after `NodeTypeRegistry`; kit owners |
 | E2 | `enumInput`, literals, interface defaults, the lookup by value type, `checkLiteral`, `checkInterfaceDefault` | set, read, undo and reset at a node, a group and an interface; change an interface from `string` to an enum and from one enum to another, set, undo, save and load; a file whose type isn't registered, saved again byte for byte |
 | E3 | Evaluating, flattening, foreach, scripts | an enum through two nested groups; text and enum columns into an enum input; a wrong key from a kernel; the structure key differs by item and not by the items' order; a script sets one by key |
 
@@ -207,11 +207,11 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
 ## 8. Decisions made while building
 
 **E1:**
-- **`check` is a TypeMismatch for every value that doesn't fit,** a wrong key included. The text of a wrong key lists
+- **`checkValue` is a TypeMismatch for every value that doesn't fit,** a wrong key included. The text of a wrong key lists
   all the keys, and close ones are suggestions of the Status. The error of a conversion that gives a wrong value
   (Internal) now has this text too.
 - **`fromProp` translates only an Enum value.** A number that no item has is OutOfRange. A String comes back as it is,
-  since that is how a def stores a key; whether it is a key is for `holds` or `check` to say.
+  since that is how a def stores a key; whether it is a key is for `holds` or `checkValue` to say.
 - **`toProp` of a value that an enum type doesn't hold is Undefined.**
 - **`literalDef` always sets the default explicitly,** also when it is the first item. An input made from it is never
   "required" (`PropertyDef::isRequired`).
@@ -230,7 +230,7 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
 **E2:**
 - **`GraphNode::storedLiteral(key, type)`** is the one lookup by value type. `setLiteral`, `useLiteral` and
   `checkLiteral` use it. It is public, since `literal` gives only a value that is in use and fits.
-- **`checkLiteral` gives the Status of `SocketType::check` as it is,** a TypeMismatch that names the socket type, the text
+- **`checkLiteral` gives the Status of `SocketType::checkValue` as it is,** a TypeMismatch that names the socket type, the text
   and the items, but not the input. It is OK for whatever it can't judge: no such input, a payload, or a type that isn't
   registered. `checkInterfaceDefault` is the same for an unknown id.
 - **`useLiteral(on)` is refused also when the value that doesn't fit is in use already.** Nothing changes then, not even
@@ -243,15 +243,20 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
   reset is `setLiteral` with Undefined, or that of `GraphEdit`, which can be undone.
 
 **E3:**
-- **One form for the three places that use `check`:** the kind and name of the place, then the text of `check`, as in
+- **One form for the three places that use `checkValue`:** the kind and name of the place, then the text of `checkValue`, as in
   `output 'side': a socket of type 'proc.side' can't be 'LEFTT', ...`. `withPlace` (`base/text.h`) adds the place and
   keeps the code and the suggestions. So the messages of `setOutput` and `setInput` changed for every type, not only
   for enums. The codes didn't.
-- **In a foreach, `check` speaks only for a text in an enum's column, and only if there is no conversion from `string`
+- **In a foreach, `checkValue` speaks only for a text in an enum's column, and only if there is no conversion from `string`
   to that enum.** With an added conversion, the texts that aren't keys go to it, and its errors are its own. A key is
   never converted. A column of numbers still says that there is no conversion.
 - **A script's wrong key** has the errors of any Enum property, in `graphSetInput` and `nodeSetOutput`: NotFound with
-  suggestions, and OutOfRange for a number. `check` never sees it, since `coerce` comes first.
+  suggestions, and OutOfRange for a number. `checkValue` never sees it, since `coerce` comes first.
 - **The default runs of the random tests assert** that keys, texts that aren't keys and added conversions all came up.
   Half of the worlds of `random_world.h` add the conversion from `string` to an enum at the start. The default runs of
   `test_graph_random` and `test_graph_flat_key_random` have 10 worlds more, since the enums thin out the other types.
+
+**After the first CI run of the pull request:**
+- **`SocketType::checkValue` was called `check`,** which broke all four native builds in `test_compile_embed`. That test
+  includes the public headers after a macro `check`, as Unreal defines one. The stages were built without that test, so
+  only CI found it. A change to a public header should build `test_compile_embed` locally.

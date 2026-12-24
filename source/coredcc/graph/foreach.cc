@@ -489,7 +489,8 @@ Status Evaluator::setRow(Element &e, const ElementsMap &map, int row, bool &same
       } else if (m.type->enumMeta() && v->type() == GraphValue::Type::String &&
                  !types.canConvert(*from, *m.type))
       {
-        status = m.type->check(*v); /* a text that isn't one of the keys: it says so */
+        /* A text that isn't one of the keys: it says so. */
+        status = m.type->checkValue(*v);
       } else {
         status = types.convert(*from, *m.type, *v, converted);
       }

@@ -39,7 +39,7 @@ bool SocketType::holds(const GraphValue &v) const
   return valueType != Type::Payload || !v.asPayload() || v.asPayload().type() == payload;
 }
 
-Status SocketType::check(const GraphValue &v) const
+Status SocketType::checkValue(const GraphValue &v) const
 {
   if (holds(v)) {
     return Status();
@@ -598,7 +598,7 @@ Status SocketTypeRegistry::convert(const SocketType &from,
   } else {
     CDCC_TRY(c->fn(in, v));
   }
-  if (Status s = to.check(v); !s.ok()) {
+  if (Status s = to.checkValue(v); !s.ok()) {
     return Status::error(StatusCode::Internal,
                          (std::string("the conversion from ") + from.name.c_str() +
                           " to " + to.name.c_str() +

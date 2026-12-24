@@ -67,7 +67,8 @@ Status NodeExecContext::setOutput(int i, GraphValue v)
   if (i < 0 || i >= int(outputs_.size())) {
     s = Status::error(StatusCode::NotFound, "setOutput: there is no such output");
   } else if (const NodeOutputDef &def = s_.type->outputs[i]; !def.type->holds(v)) {
-    s = withPlace(std::string("output '") + def.name.c_str() + "'", def.type->check(v));
+    s = withPlace(std::string("output '") + def.name.c_str() + "'",
+                  def.type->checkValue(v));
   } else {
     outputs_[i] = std::move(v);
     return s;

@@ -80,17 +80,18 @@ void testNamedPayload()
   const SocketType &type = **list;
   test_assert(type.valueType == Type::Payload && !type.hasLiteral() && !type.enumMeta());
   test_assert(type.defaultValue == GraphValue::ofPayload(PayloadRef()));
-  test_assert(type.holds(type.defaultValue) && type.check(type.defaultValue).ok());
+  test_assert(type.holds(type.defaultValue) && type.checkValue(type.defaultValue).ok());
   test_assert(!reg.canConvert(type, *reg.find("string")) && reg.canConvert(type, type));
 
   /* Again: the same type, and nothing changes. */
   const uint64_t after = reg.stamp();
   test_assert(*reg.addNamedPayloadType("proc.list") == *list && reg.stamp() == after);
 
-  /* Another payload doesn't fit, and check says so. */
+  /* Another payload doesn't fit, and checkValue says so. */
   const GraphValue mesh = GraphValue::ofPayload(makePayload(Mesh{1}));
-  test_assert(!type.holds(mesh) && hasCode(type.check(mesh), StatusCode::TypeMismatch));
-  test_assert(mentions(type.check(mesh), "proc.list"));
+  test_assert(!type.holds(mesh));
+  test_assert(hasCode(type.checkValue(mesh), StatusCode::TypeMismatch));
+  test_assert(mentions(type.checkValue(mesh), "proc.list"));
 
   for (const char *bad : {"", ".", "a.", ".a", "a..b", "1a", "a b", "a-b"}) {
     test_assert(hasCode(reg.addNamedPayloadType(bad), StatusCode::InvalidArgument));
@@ -326,19 +327,19 @@ void testEnumValues()
   test_assert(side.enumMeta() && side.enumMeta()->items.size() == 2);
   test_assert(!reg.find("string")->enumMeta() && !reg.find("color")->enumMeta());
 
-  test_assert(side.holds(str("LEFT")) && side.check(str("LEFT")).ok());
+  test_assert(side.holds(str("LEFT")) && side.checkValue(str("LEFT")).ok());
   for (const char *bad : {"LEFTT", "left", ""}) {
     test_assert(!side.holds(str(bad)));
-    test_assert(hasCode(side.check(str(bad)), StatusCode::TypeMismatch));
+    test_assert(hasCode(side.checkValue(str(bad)), StatusCode::TypeMismatch));
   }
-  const Status wrong = side.check(str("LEFTT"));
+  const Status wrong = side.checkValue(str("LEFTT"));
   test_assert(mentions(wrong, "'LEFTT'") && mentions(wrong, "LEFT, RIGHT"));
   test_assert(mentions(wrong, kSide) && wrong.suggestions().size() == 1);
   test_assert(!side.holds(GraphValue::ofInt(4)) && !side.holds(GraphValue()));
-  test_assert(mentions(side.check(GraphValue::ofInt(4)), "Int"));
-  test_assert(!side.check(GraphValue()).ok());
-  test_assert(reg.find("float")->check(GraphValue::ofFloat(1)).ok());
-  test_assert(mentions(reg.find("float")->check(str("x")), "String"));
+  test_assert(mentions(side.checkValue(GraphValue::ofInt(4)), "Int"));
+  test_assert(!side.checkValue(GraphValue()).ok());
+  test_assert(reg.find("float")->checkValue(GraphValue::ofFloat(1)).ok());
+  test_assert(mentions(reg.find("float")->checkValue(str("x")), "String"));
 
   /* The literal's def: its own name, the items and the default, and nothing else. */
   const PropertyDef def = side.literalDef("edgeSide");
