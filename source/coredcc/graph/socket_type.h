@@ -17,6 +17,12 @@
 
 namespace coredcc {
 
+namespace detail {
+/** Whether `s` is identifiers joined by dots, as the names of node types and of socket
+ * types that are registered by name have to be: "my.scale". */
+bool isDottedName(std::string_view s);
+} // namespace detail
+
 /** A socket type. Registered ones live as long as the Runtime, at a stable address, so
  * they are compared by address. */
 struct SocketType {
@@ -29,19 +35,46 @@ struct SocketType {
   PropSubtype subtype = PropSubtype::None;
   /** The payload type, for valueType Payload. */
   TypeId payload;
-  /** An unlinked socket's value when nothing else gives one: zero, the identity, "", or
-   * the null payload. */
+  /** An enum type's items; none for any other type. enumMeta() reads them. */
+  EnumMeta enumItems;
+  /** An unlinked socket's value when nothing else gives one: zero, the identity, "", the
+   * null payload, or the key of an enum type's default item. */
   GraphValue defaultValue;
 
+  /** The items of an enum type, or null for any other. A value of an enum type is a
+   * String that holds the key of an item. */
+  const EnumMeta *enumMeta() const
+  {
+    return enumItems.items.size() > 0 ? &enumItems : nullptr;
+  }
   /** Whether `v` may be a value of this socket type. */
   bool holds(const GraphValue &v) const;
+  /** OK if holds(v), else a TypeMismatch that says why not. For a String that isn't the
+   * key of an enum type's item it names the keys there are, with suggestions. */
+  Status check(const GraphValue &v) const;
   /** False for payloads, which have no literal. */
   bool hasLiteral() const
   {
     return valueType != GraphValue::Type::Payload;
   }
-  /** The PropertyDef of a literal of this type, with its subtype. hasLiteral() only. */
+  /** The PropertyDef of a literal of this type, with its subtype. An enum type's is an
+   * Enum with its items and default. hasLiteral() only. */
   PropertyDef literalDef(std::string_view apiName) const;
+
+  /**
+   * A value of a property (what coerce() gives for literalDef(), say) as a value of a
+   * socket of this type, and toProp the reverse. They differ from GraphValue's functions
+   * of the same names only for an enum type, whose items are numbers in properties and
+   * keys in sockets.
+   *
+   * fromProp of an Enum number that no item has is OutOfRange. Like GraphValue's, it
+   * doesn't check that the type holds what it gives: a String, which is how a def stores
+   * a key, comes back as it is, whether or not it is a key. Use holds() or check() for
+   * that.
+   */
+  Result<GraphValue> fromProp(const PropValue &v) const;
+  /** See fromProp. Undefined for a value that an enum type doesn't hold. */
+  PropValue toProp(const GraphValue &v) const;
 };
 
 /** Converts `in`, a value of the source type, to the target type. */
@@ -62,11 +95,16 @@ struct LuminanceWeights {
  * **The types** it is created with: `bool`, `int`, `float`, `vec2`, `vec3`, `vec4`,
  * `mat4`, `quat` and `string`, one per GraphValue::Type, and then `color`: linear RGB in
  * the host's working color space, a Vec3 with subtype Color. builtin() and typeOf() of a
- * Vec3 answer `vec3`. A host adds payload types; it can't add a type with a literal.
+ * Vec3 answer `vec3`.
+ *
+ * **A host adds** payload types, by C++ type or by name, and enum types, whose values are
+ * the keys of a list of items. An enum's value is a String, for which builtin() and
+ * typeOf() answer `string`: only the socket says that it is an enum. A host can't add any
+ * other type with a literal.
  *
  * **The conversions** it is created with, one table for every graph: bool, int, float,
  * vec2, vec3, vec4 and color each convert to every other of them (42 pairs), and nothing
- * converts to or from mat4, quat, string or a payload unless a host adds it.
+ * converts to or from mat4, quat, string, an enum or a payload unless a host adds it.
  * - bool, int and float: false is 0 and true 1; to bool is `!= 0`; to int truncates
  *   toward zero and saturates, and NaN becomes 0.
  * - a number to a vector or color: the number (as a float) in every component.
@@ -93,11 +131,43 @@ public:
   SocketTypeRegistry &operator=(const SocketTypeRegistry &) = delete;
 
   /** Registers payload type T, as a socket type named PayloadTraits<T>::name. Registering
-   * T again is fine; another C++ type under its name is AlreadyExists. */
+   * T again is fine, and so is T after addNamedPayloadType of its name: they are one
+   * type. Another C++ type under its name, or a type with a literal, is AlreadyExists. */
   template <class T> Result<const SocketType *> addPayloadType()
   {
     return addPayload(PayloadTraits<T>::name, litestl::binding::types::typeKeyOf<T>());
   }
+  /**
+   * Registers a payload type by its name alone, for graphs whose values are never made in
+   * coredcc, as those of a compiled kind. It is a payload type as any other: no literal,
+   * a null default, and it links only to itself.
+   *
+   * A name that a payload type has already, by name or by C++ type, gives that type. A
+   * name that a type with a literal has is AlreadyExists, and one that isn't identifiers
+   * joined by dots InvalidArgument.
+   */
+  Result<const SocketType *> addNamedPayloadType(std::string_view name);
+  /**
+   * Registers an enum type, whose values are the keys of the items of `items`, an Enum:
+   *
+   *     sockets.addEnumType(
+   *         "proc.side", PropertyDef::enumProp("item").item("LEFT", 0).item("RIGHT", 1));
+   *
+   * The type takes the items and the default from `items`, whose own name has to be valid
+   * but is used for nothing. It links only to itself. The structs that show its sockets
+   * at paths are registered with it, and belong to the same kit. This creates the
+   * NodeTypeRegistry if there is none yet.
+   *
+   * InvalidArgument for a name that isn't identifiers joined by dots, and for a def that
+   * isn't valid, isn't an Enum, or is dynamic, Optional, from the context or with items
+   * at run time.
+   *
+   * The same name again gives the type that is there, if the keys, the numbers, their
+   * order and the default are the same; the first registration's UI names stay. Otherwise
+   * the name is AlreadyExists, as is one that another type has, or whose structs' names
+   * are taken.
+   */
+  Result<const SocketType *> addEnumType(std::string_view name, const PropertyDef &items);
   /** Adds a conversion between two registered types. AlreadyExists if there is one, which
    * every pair of the built-in table has. */
   Status addConversion(std::string_view from, std::string_view to, SocketConvertFn fn);
@@ -130,13 +200,16 @@ public:
   const SocketType *find(std::string_view name) const;
   /** The NotFound error for `name`, with suggestions. */
   Status unknown(std::string_view name) const;
-  /** The built-in type of a value type; null for None and Payload. */
+  /** The built-in type of a value type, so `string` for a String that is an enum's key;
+   * null for None and Payload. */
   const SocketType *builtin(GraphValue::Type type) const;
   /** The type of a value; null for None, a null payload and a payload that isn't
-   * registered. A Vec3 is a `vec3`, never a `color`. */
+   * registered. A Vec3 is a `vec3`, never a `color`, and a String a `string`, never an
+   * enum. */
   const SocketType *typeOf(const GraphValue &v) const;
   /** The type of a socket whose literal is `def`: `color` for a Vec3 with subtype Color,
-   * else builtin() of its kind's value type. Null for a kind sockets can't carry. */
+   * else builtin() of its kind's value type. Null for a kind sockets can't carry, and for
+   * an Enum, which doesn't say which enum type it is. */
   const SocketType *literalType(const PropertyDef &def) const;
   /** Calls fn(const SocketType &) for every type, in the order they were registered. */
   template <class Fn> void forEachType(Fn &&fn) const
@@ -165,7 +238,8 @@ public:
 private:
   struct Entry {
     SocketType type;
-    /** The payload's C++ type (litestl's typeKeyOf). */
+    /** The payload's C++ type (litestl's typeKeyOf); null while only its name is
+     * known. */
     const void *typeKey = nullptr;
   };
   struct PairKey {
@@ -183,7 +257,8 @@ private:
     bool luminance = false;
   };
 
-  Result<const SocketType *> addPayload(const char *name, const void *typeKey);
+  /** `typeKey` is null for a type registered by name. */
+  Result<const SocketType *> addPayload(std::string_view name, const void *typeKey);
   Result<Entry *> addEntry(SocketType type);
   Entry *entry(std::string_view name) const;
   void addBuiltinConversions();

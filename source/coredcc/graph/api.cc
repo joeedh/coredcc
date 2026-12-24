@@ -11,6 +11,7 @@
 #include "coredcc/lib/library.h"
 
 #include <cstring>
+#include <initializer_list>
 #include <string>
 
 namespace coredcc {
@@ -313,7 +314,7 @@ bool lost(const GraphSocketAddress &a)
 
 PropValue socketValue(const GraphSocketAddress &a, const SocketType &type)
 {
-  return a.node->def().literalValue(*a.node, a.key.c_str(), type).toProp();
+  return type.toProp(a.node->def().literalValue(*a.node, a.key.c_str(), type));
 }
 
 ValueAccessor::Stored saveSocket(const PointerRef &self, Context &)
@@ -326,8 +327,11 @@ ValueAccessor::Stored saveSocket(const PointerRef &self, Context &)
   return out;
 }
 
-void addSocketStructs(ApiRegistry &reg, const SocketType &type)
+} // namespace
+
+Status detail::addSocketStructs(Runtime &rt, const SocketType &type)
 {
+  ApiRegistry &reg = rt.ext<ApiRegistry>();
   ApiStruct socket(std::string(kSocketStruct) + ":" + type.name.c_str());
   socket.parent(StructId::of(kSocketStruct));
   ValueAccessor value;
@@ -365,7 +369,7 @@ void addSocketStructs(ApiRegistry &reg, const SocketType &type)
           def.access(PropAccess::ReadOnly);
         }
       });
-  bool ok = reg.add(std::move(socket)).ok();
+  CDCC_TRY(reg.add(std::move(socket)).status());
 
   ApiStruct iface(std::string(kInterfaceStruct) + ":" + type.name.c_str());
   iface.parent(StructId::of(kInterfaceStruct));
@@ -374,7 +378,7 @@ void addSocketStructs(ApiRegistry &reg, const SocketType &type)
     const InterfaceSocket &s = *static_cast<const InterfaceSocket *>(self.data);
     const SocketType *t = socketType(*s.def, s.typeName);
     Result<GraphValue> v = GraphValue::fromProp(s.defaultValue);
-    return v.ok() && t->holds(*v) ? s.defaultValue : t->defaultValue.toProp();
+    return t->toProp(v.ok() && t->holds(*v) ? *v : t->defaultValue);
   };
   def.set = [](const PointerRef &self, Context &, const PropValue &v) {
     const InterfaceSocket &s = *static_cast<const InterfaceSocket *>(self.data);
@@ -402,9 +406,10 @@ void addSocketStructs(ApiRegistry &reg, const SocketType &type)
           d.access(PropAccess::ReadOnly);
         }
       });
-  ok = ok && reg.add(std::move(iface)).ok();
-  CDCC_CHECK(ok, "registering a graph socket struct");
+  return reg.add(std::move(iface)).status();
 }
+
+namespace {
 
 PropValue text(const litestl::util::string &s)
 {
@@ -651,17 +656,21 @@ void detail::addGraphStructs(Runtime &rt)
             reg.add(interfaceStruct()).ok();
   CDCC_CHECK(ok, "registering the graph structs");
   const SocketTypeRegistry &types = rt.ext<SocketTypeRegistry>();
-  types.forEachType([&reg](const SocketType &type) {
+  types.forEachType([&](const SocketType &type) {
     if (type.hasLiteral()) { /* payloads have the parent structs alone */
-      addSocketStructs(reg, type);
+      ok = ok && addSocketStructs(rt, type).ok();
     }
   });
+  CDCC_CHECK(ok, "registering the structs of the graph sockets");
 }
 
-Status detail::checkNodeStructs(Runtime &rt, std::string_view type)
+/* AlreadyExists if there is a struct `<prefix>:<type>`. */
+static Status checkFree(Runtime &rt,
+                        std::initializer_list<const char *> prefixes,
+                        std::string_view type)
 {
   const ApiRegistry &reg = rt.ext<ApiRegistry>();
-  for (const char *prefix : {kGraphNodeStruct, kGraphParamsStruct, kGraphInputsStruct}) {
+  for (const char *prefix : prefixes) {
     if (reg.find(structOf(prefix, type))) {
       const std::string name = std::string(prefix) + ":" + std::string(type);
       return Status::error(StatusCode::AlreadyExists,
@@ -669,6 +678,16 @@ Status detail::checkNodeStructs(Runtime &rt, std::string_view type)
     }
   }
   return Status();
+}
+
+Status detail::checkNodeStructs(Runtime &rt, std::string_view type)
+{
+  return checkFree(rt, {kGraphNodeStruct, kGraphParamsStruct, kGraphInputsStruct}, type);
+}
+
+Status detail::checkSocketStructs(Runtime &rt, std::string_view type)
+{
+  return checkFree(rt, {kSocketStruct, kInterfaceStruct}, type);
 }
 
 Status detail::addNodeStructs(Runtime &rt, const NodeType &type)

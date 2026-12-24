@@ -43,13 +43,14 @@ The plan is A1: kits.
 - **Ask with** `rt.kits().ownerOf<CommandRegistry>("mesh.extrude")`, which is null for an entry with no owner,
   and `forEachOwned(kit, fn)` for everything a kit has. Entries are named by the registry's `kExtName` and
   the name they were registered with (a node type's without the `node:` of its id).
-- **The first registration decides, for good.** A payload socket type that two kits add belongs to the first;
-  put a shared type in a kit both depend on. Replacing a node type's kernel doesn't change its owner.
+- **The first registration decides, for good.** A payload or enum socket type that two kits add belongs to
+  the first; put a shared type in a kit both depend on. Replacing a node type's kernel doesn't change its owner.
 - **coredcc's own things belong to the kit `core`,** which every Runtime has. That includes what coredcc
   registers late: `core.property.set` on the first property edit, `core.graph.edit` on the first graph edit,
   and `coredcc.CommandDefaults` when a host puts the last-used collection on its root.
 - **What coredcc derives from an entry belongs to that entry's owner:** a command's
-  `coredcc.CommandDefaults:<id>` struct, a tool's `coredcc.ToolSettings:<id>` struct, and the
+  `coredcc.CommandDefaults:<id>` struct, a tool's `coredcc.ToolSettings:<id>` struct, an enum
+  socket type's `coredcc.GraphSocket:<type>` and `coredcc.GraphInterface:<type>` structs, and the
   `scene.transform.<type>` node type of a transform type, with its structs.
 - **Payload migrators** (`lib/payload_migrators.h`) are recorded as `<kind>:<type>:<fromVersion>`, such as
   `block:acme.Light:1`, under `coredcc.PayloadMigrators`.

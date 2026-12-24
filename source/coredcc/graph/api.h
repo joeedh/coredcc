@@ -31,6 +31,7 @@ namespace coredcc {
 class GraphNode;
 class Runtime;
 struct NodeType;
+struct SocketType;
 
 inline constexpr const char *kGraphNodeStruct = "coredcc.GraphNode";
 inline constexpr const char *kGraphParamsStruct = "coredcc.GraphParams";
@@ -40,11 +41,17 @@ inline constexpr const char *kGraphInputsStruct = "coredcc.GraphInputs";
 StructId graphNodeStruct(const GraphNode &node);
 
 namespace detail {
-/** The structs that don't depend on node types. */
+/** The structs that don't depend on node types, with those of the socket types there
+ * are. */
 void addGraphStructs(Runtime &rt);
 /** AlreadyExists if a struct that addNodeStructs would add is there. */
 Status checkNodeStructs(Runtime &rt, std::string_view type);
 Status addNodeStructs(Runtime &rt, const NodeType &type);
+/** AlreadyExists if a struct that addSocketStructs would add is there. */
+Status checkSocketStructs(Runtime &rt, std::string_view type);
+/** The structs that a socket of the type shows as, on a node and in an interface. For a
+ * type with a literal; a payload's sockets show as the structs that every socket has. */
+Status addSocketStructs(Runtime &rt, const SocketType &type);
 } // namespace detail
 
 } // namespace coredcc

@@ -1,6 +1,7 @@
 # Enum sockets, and payload sockets registered by name
 
-- **Status:** draft 2, 2026-12-24, after one pressure test (section 7). Not approved, not built.
+- **Status:** draft 2, 2026-12-24, after one pressure test (section 7). Approved. Stage E1 is built (2026-12-24;
+  section 8 has what building it decided); E2 and E3 are not.
 - **Asked for by** UberTopo's procedural graphs. The owner decided on 2026-12-23 that enum sockets come before UberTopo's
   second generator, G2 (the host strategy, [§14](strategy/14-order-of-work.md)).
 - **What they must do** is PD-011 in UberTopo's `docs/procedural-decisions.md`. The payload sockets are the first request
@@ -201,3 +202,26 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
 - Undo and redo restore stored values, interface types and defaults as they were.
 - A type registered after a file was loaded is noticed, and an older build keeps the type's name and the value.
 - Payload types by name work in both orders, and points 1 to 5 of PD-011 are met. Point 6 is met for links, not for tables.
+
+## 8. Decisions made while building
+
+**E1:**
+- **`check` is a TypeMismatch for every value that doesn't fit,** a wrong key included. The text of a wrong key lists
+  all the keys, and close ones are suggestions of the Status. The error of a conversion that gives a wrong value
+  (Internal) now has this text too.
+- **`fromProp` translates only an Enum value.** A number that no item has is OutOfRange. A String comes back as it is,
+  since that is how a def stores a key; whether it is a key is for `holds` or `check` to say.
+- **`toProp` of a value that an enum type doesn't hold is Undefined.**
+- **`literalDef` always sets the default explicitly,** also when it is the first item. An input made from it is never
+  "required" (`PropertyDef::isRequired`).
+- **`addEnumType` checks its arguments, then makes `NodeTypeRegistry`, then looks the name up.** The registry adds a
+  payload type of its own (`Elements`), which could have the name. So a name or a def that is refused as invalid
+  makes no registry, and a name that is taken does.
+- **The two structs are added before the type.** If one of them can't be, there is no type without its structs.
+- **`addPayloadType<T>` doesn't check the form of its name,** as before. Only the types registered by name follow the
+  rule for names.
+- **A C++ type that takes over a name** changes no stamp, since nothing that a graph can see changes.
+- **`inputsStruct` still uses the plain `toProp`.** No node type can have an enum input until E2, which changes it. The
+  getters of `addSocketStructs` are done. The setters are not: `GraphDef::setLiteral` and `setInterfaceDefault`
+  accept an enum's value and store its number instead of its key, so it reads as the type's default. E2 has to store
+  the key (`SocketType::fromProp`). Until then only the `restore` calls can give an enum socket a value.

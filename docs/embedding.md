@@ -202,7 +202,20 @@ coredcc adds one global of its own, in N-API addons only:
 - **Socket types and conversions** (`graph/socket_type.h`, `SocketTypeRegistry`; its doc comment has the
   table):
   - Built in: `bool`, `int`, `float`, `vec2`, `vec3`, `vec4`, `mat4`, `quat`, `string`, and `color`. A host
-    adds payload types (`addPayloadType`), not types with a literal.
+    adds payload types and enum types, and no other type with a literal.
+  - **Payload types** are added by C++ type (`addPayloadType<T>`), or by name (`addNamedPayloadType("my.list")`)
+    for graphs whose values are never made in coredcc, as those of a compiled kind. Both under one name, in either
+    order, are one type.
+  - **Enum types** (`addEnumType(name, items)`) take their items and default from an Enum `PropertyDef`:
+    `addEnumType("proc.side", PropertyDef::enumProp("item").item("LEFT", 0).item("RIGHT", 1))`.
+    - **A value is the item's key,** a String such as `LEFT`. `SocketType::enumMeta()` has the items, and
+      `check(value)` says why a value doesn't fit. `builtin(String)` and `typeOf` of a value answer `string`.
+    - **At a path** a value reads as the item's number, as an Enum property's does. `SocketType::fromProp` and
+      `toProp` translate between the two.
+    - **It links only to itself,** not to `string`, `int` or another enum, unless a host adds a conversion.
+    - **The same name again** is fine with the same keys, numbers, order and default, and AlreadyExists otherwise.
+    - **Not built yet:** a node type's output may be of an enum type, but its inputs can't be. The value of a group
+      node's enum input, and the default of an enum interface input, can't be set yet: what is set is lost.
   - **`color`** is linear RGB in the host's working color space, a Vec3 as `vec3` is. Alpha is a float of its
     own. A node type's input given as a Vec3 property with subtype `Color` is a `color` socket (in TS: the
     spec's `colors`); `ColorGamma`, and a Vec4 of subtype `Color`, stay `vec3` and `vec4`. `value.color` is
@@ -210,7 +223,7 @@ coredcc adds one global of its own, in N-API addons only:
   - **Only the socket says it is a color.** `builtin(Vec3)` and `typeOf` of a value answer `vec3`, so a
     color put in a table column (`elements.value.*`, foreach columns) is a `vec3` when it is read out.
   - **One table for every graph,** drivers and compiled kinds included: bool, int, float, vec2, vec3, vec4
-    and color convert to each other; mat4, quat, string and payloads to nothing unless a host adds a
+    and color convert to each other; mat4, quat, string, enums and payloads to nothing unless a host adds a
     conversion. `addConversion` of a pair of the table is AlreadyExists. A link between two types that
     don't convert is refused (TypeMismatch).
   - **A closure** (forgedcc's, say) is a payload type of an empty struct: no literal, and it links to nothing
