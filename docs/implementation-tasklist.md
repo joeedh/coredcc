@@ -154,9 +154,16 @@ then.
       **Wanted before UberTopo's G2 is built** (the owner, 2026-12-23); needs a plan. What it must do is PD-011 in
       UberTopo's `docs/procedural-decisions.md`. It reverses an entry under "Rejected" in
       [graph-evaluation.md](graph-evaluation.md) and has to answer that entry's two reasons.
+    - Payload sockets registered by name at run time. `addPayloadType<T>` needs a C++ type for each, and UberTopo's list
+      types come from its op table. Asked for by UberTopo's plan `2026-12-23-evaluator-core.md` (its draft 3, not
+      approved yet), which works around it. Plan it together with the enum sockets, which need the same.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
+- **`core.list.insert`, `remove` and `move` can replace a stored list that no longer fits its definition** (UberTopo,
+  2026-12-23; confirmed here by reading). `GraphDef::paramValue` gives the default when the stored value of a node's
+  parameter can't be coerced, and the commands edit what they read. So an insert into such a list writes a list
+  with one entry over it. Undo brings the old one back. The commands should refuse instead, and say why.
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own
   field of that name, a read by name gives it to the own field, and an upgrade doesn't see it; master showed it
