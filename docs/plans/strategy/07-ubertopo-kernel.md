@@ -119,8 +119,14 @@ as straight edges need:
      transforms over a prototype's mesh. By §3's rule this belongs below the host, since Unreal draws
      instances too and would read the same list. A mirrored instance reverses winding, which the list has to
      say.
-   - It has no plan yet. The plan has to fit UberTopo's placement record (its tasklist's plan 4), which isn't
-     written either.
+   - It has no plan in coredcc yet. The plan has to fit UberTopo's placement record (its plan
+     `2026-12-24-placement-record.md`, on a branch and not approved on 2026-12-24). The file `host.md` in that plan's
+     folder lists what the record needs of the list. In particular:
+     - each instance has a key of 128 bits, since its place in the list can shift;
+     - a prototype's mesh can come from something that isn't a block. `RenderGeometry` allows that already;
+       `GeometryBuffers::update` takes only a block and needs a second entry;
+     - the design leaves room for assemblies that are copied as one part (UberTopo's PD-018) and for a size for each
+       instance (PD-019). The first version needs neither.
    - **What forgedcc's renderer session said** (2026-12-20, from reading its code; nothing measured):
      - Nothing in the renderer's design blocks instances. Objects already share meshes, and the shaders read
        each object's record from one buffer by instance index.
