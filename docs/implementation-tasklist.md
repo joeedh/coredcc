@@ -144,20 +144,19 @@ then.
 - **Tests on a shared library:** clean-build and ctest time on the DLL are unmeasured (litestl compiles twice), and
   `litestl/math/matrix_bindings.h:18` caches an `Enum *` per module.
 - **What UberTopo's procedural generators may need of coredcc** (the host strategy's §7 and §14, 2026-12-20).
-  Only the enum sockets have a deadline:
+  None has a deadline:
   - what UberTopo's bridge spike finds missing in `graph/`. After its stage 2 (2026-12-23; UberTopo's
     `docs/plans/2026-12-23-bridge-spike-outcome.md`):
     - No command copies, pastes or duplicates nodes inside a graph, or moves nodes into a group. The parts to write one
       exist (`stateOf`, `newId`, `insertNode`, `insertLink`). For procedural graphs it should take both halves of a
       feedback pair or refuse.
-    - No sockets of an enum type, so an enum such as a roof style can't be an input of a group. Enum parameters work.
-      **Wanted before UberTopo's G2 is built** (the owner, 2026-12-23).
-      [The plan](plans/2026-12-24-enum-sockets.md) is being built: its stages E1 and E2 are done. What it must do is
-      PD-011 in UberTopo's `docs/procedural-decisions.md`. It reverses an entry under "Rejected" in
-      [graph-evaluation.md](graph-evaluation.md) and has to answer that entry's two reasons.
-    - Payload sockets registered by name at run time. `addPayloadType<T>` needs a C++ type for each, and UberTopo's list
-      types come from its op table. Asked for by UberTopo's plan `2026-12-23-evaluator-core.md` (built, merged
-      2026-12-24), which works around it. The enum sockets' plan has them too.
+    - **Built (2026-12-24), [the plan](plans/2026-12-24-enum-sockets.md):** sockets of an enum type, so that an enum such
+      as a roof style can be an input of a group, and payload sockets registered by name at run time.
+      What is left is UberTopo's (the plan's section 6):
+      - it registers its enum and payload types from its op table, and `dcc/proc/payload.h` goes;
+      - `node_type` calls `enumInput` for an input of an enum type;
+      - `value_of` takes the number of a param and the key of an input;
+      - the bridge calls `GraphDef::checkLiteral` for every unlinked input.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).

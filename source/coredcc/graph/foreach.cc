@@ -1,6 +1,7 @@
 /* graph.foreach: its tables, and how the evaluator runs their elements. */
 #include "coredcc/graph/foreach.h"
 
+#include "coredcc/base/text.h"
 #include "coredcc/graph/evaluator.h"
 #include "coredcc/graph/socket_type.h"
 #include "coredcc/lib/library.h"
@@ -482,14 +483,19 @@ Status Evaluator::setRow(Element &e, const ElementsMap &map, int row, bool &same
     GraphValue converted;
     if (!m.type->holds(*v)) { /* the type is known: the node's own input is of it */
       const SocketType *from = types.typeOf(*v);
-      Status status = from ? types.convert(*from, *m.type, *v, converted)
-                           : Status::error(StatusCode::TypeMismatch, "there is no value");
+      Status status;
+      if (!from) {
+        status = Status::error(StatusCode::TypeMismatch, "there is no value");
+      } else if (m.type->enumMeta() && v->type() == GraphValue::Type::String &&
+                 !types.canConvert(*from, *m.type))
+      {
+        status = m.type->check(*v); /* a text that isn't one of the keys: it says so */
+      } else {
+        status = types.convert(*from, *m.type, *v, converted);
+      }
       if (!status.ok()) {
         same = false;
-        return Status::error(
-            status.code(),
-            (std::string("column '") + m.column->name.c_str() + "': " + status.message())
-                .c_str());
+        return withPlace(std::string("column '") + m.column->name.c_str() + "'", status);
       }
       v = &converted;
     }

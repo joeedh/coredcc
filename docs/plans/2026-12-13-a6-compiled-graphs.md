@@ -39,7 +39,7 @@ Checked in the code on 2026-12-13 (`4c7199a`).
 | A node type with no outputs | Refused: `graph/node_type.cc:399-401`. |
 | A node type with no kernel | Refused: `node_type.cc:284-286`, and `validate` wants a kernel for every type of role Kernel (`:536`). The evaluator calls `n.type->kernel.get().evaluate` unchecked (`graph/evaluator.cc:933`). |
 | List-valued parameters | **Already there.** A param may be a list, a struct or bytes; only a pointer inside one is refused (`node_type.cc:492-496`). `tests/graph/test_graph_io.cc:495` saves a list of structs named `stops`. |
-| A literal socket type of the host's | Not possible. A socket type with a literal is one of nine built-ins, one per `GraphValue::Type` (`graph/socket_type.cc:105-115`). A host can add only payload types, which have no literal (`addPayloadType`). |
+| A literal socket type of the host's | Not possible. A socket type with a literal is one of nine built-ins, one per `GraphValue::Type` (`graph/socket_type.cc:105-115`). A host can add only payload types, which have no literal (`addPayloadType`). (Since 2026-12-24 it can add enum types too: [enum sockets](2026-12-24-enum-sockets.md).) |
 | A kind on a definition | None. `core.driver.add` checks only that the block is a graph (`drive/commands.cc:49`). |
 | An upgrade hook | None. A node stores `typeVersion`, written and read (`graph/def_io.cc:87`, `:323`), and nothing reads it otherwise. |
 | Implicit conversion | A link is legal when a conversion is registered for the pair (`graph/def_edit.cc:568`, `def.cc:386`), and the evaluator applies it (`evaluator.cc:815`). Built in: bool, int and float to each other, float to vec2, vec3 and vec4 (`socket_type.cc:128-138`). A conversion is a C++ function over values and must be given (`:217`). |

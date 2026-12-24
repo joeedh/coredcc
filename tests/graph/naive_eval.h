@@ -91,6 +91,11 @@ struct Environment {
       conversions;
   /* Socket types, with their defaults. */
   std::map<std::string, Value> types;
+  /* The items of those that are enums, by key: a value of one is a text, its item's key. */
+  std::map<std::string, std::map<std::string, int64_t>> items;
+  /* How many texts given to a socket of an enum type (literals, interface defaults, what
+   * the client set) were a key of it, and how many weren't. */
+  mutable int enumKeys = 0, enumMisfits = 0;
   /* The luminance weights, and how many times they changed: a conversion from a color to
    * a number is another one after each change. */
   double luminance[3] = {0.2126, 0.7152, 0.0722};
@@ -576,14 +581,45 @@ private:
   {
     return v.type == type;
   }
-  /* A color is a Vec3 as a vec3 is: either socket type holds a value of the other. */
-  static Value as(Value v, const std::string &type)
+  /* A color is a Vec3 as a vec3 is: either socket type holds a value of the other. So it
+   * is with texts and the keys of enums: a string socket holds any of them, and one of an
+   * enum type its own keys, wherever they are from. */
+  Value as(Value v, const std::string &type) const
   {
     const auto three = [](const std::string &t) { return t == "vec3" || t == "color"; };
     if (three(v.type) && three(type)) {
       v.type = type;
     }
+    const auto text = [this](const std::string &t) {
+      return t == "string" || env_.items.count(t) > 0;
+    };
+    if (!text(v.type) || !text(type)) {
+      return v;
+    }
+    const auto it = env_.items.find(type);
+    if (it == env_.items.end()) {
+      v.type = type;
+    } else if (it->second.count(v.text)) {
+      env_.enumKeys++;
+      v.type = type;
+    } else {
+      env_.enumMisfits++;
+      v.type = "string";
+    }
     return v;
+  }
+  /* The default of a node type's input: an enum's is the number of an item. */
+  Value defaultOf(const PropValue &p, const std::string &type) const
+  {
+    if (p.type() != PropValue::Type::Enum) {
+      return as(fromProp(p), type);
+    }
+    for (const auto &[key, number] : env_.items.at(type)) {
+      if (number == p.asEnum()) {
+        return Value{type, {}, key};
+      }
+    }
+    return Value();
   }
   static Value fromProp(const PropValue &p)
   {
@@ -670,7 +706,7 @@ private:
       const NodeType *t = env_.rt->ext<NodeTypeRegistry>().find(typeName(n));
       const int i = indexOf(sockets(def, n, SocketSide::Input), v.key);
       if (t->literal(i)) {
-        o.value = as(fromProp(t->literal(i)->defaultValue()), type);
+        o.value = defaultOf(t->literal(i)->defaultValue(), type);
       }
       o.source.text = "default of " + typeName(n) + "." + v.key;
     } else if (typeName(n) == "graph.group") {

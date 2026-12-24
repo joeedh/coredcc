@@ -43,6 +43,10 @@ private:
   int dist_[3] = {};
 };
 
+/** The error `s` with "`place`: " before its message, and its code and suggestions. An ok
+ * Status stays ok. */
+Status withPlace(std::string_view place, const Status &s);
+
 /** True for [A-Za-z_][A-Za-z0-9_]*. */
 bool isIdentifier(std::string_view s);
 

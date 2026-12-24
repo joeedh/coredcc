@@ -43,7 +43,7 @@ detail::fromScript(const SocketType &type, const string &name, const PropValue &
                      type.name.c_str() + "), which scripts can't make");
   }
   Result<PropValue> v = coerce(type.literalDef(view(name)), value);
-  return v.ok() ? GraphValue::fromProp(*v) : Result<GraphValue>(v.status());
+  return v.ok() ? type.fromProp(*v) : Result<GraphValue>(v.status());
 }
 
 /* The graph block `path` names: itself, or through a pointer member. */

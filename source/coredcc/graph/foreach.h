@@ -6,8 +6,10 @@
  * Its inputs are `elements`, a table, and a socket per interface input of its def. For
  * each element, an interface input has the value of the table's column of that name;
  * without one, every element has the node's own input. Columns no input is named after
- * are ignored. Its output `elements` is a table of the same keys, with a column per
- * interface output.
+ * are ignored. A column of text gives an input of an enum type its values if each is the
+ * key of an item; one that isn't fails the element, unless a conversion from `string` to
+ * the enum type was added. Its output `elements` is a table of the same keys, with a
+ * column per interface output. That of an enum type reads as text, the keys.
  *
  * Elements run in table order, up to the first that fails, which fails the node: its
  * GraphError has the element's key and the node that failed inside.

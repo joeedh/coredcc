@@ -138,6 +138,22 @@ inline Status allKernel(NodeExecContext &ctx)
   return ctx.setOutput(6, GraphValue::ofVec3(s, 0.5, 0));
 }
 
+/* An e.mode, an e.other and a float, to a float, an e.other and an e.mode. */
+inline Status pickKernel(NodeExecContext &ctx)
+{
+  const std::string mode = ctx.input(0).asString().c_str();
+  const std::string other = ctx.input(1).asString().c_str();
+  const double add = (mode == "ab" ? 1 : 2) + double(other.size());
+  CDCC_TRY(ctx.setOutput(0, GraphValue::ofFloat(wrap(ctx.input(2).asFloat() + add))));
+  CDCC_TRY(ctx.setOutput(1, GraphValue::ofString(mode == "ab" ? "ab" : "ef")));
+  return ctx.setOutput(2, GraphValue::ofString(other == "abc" ? "cd" : "ab"));
+}
+/* A text as an e.mode, which it is only if it is one of the keys. */
+inline Status keyKernel(NodeExecContext &ctx)
+{
+  return ctx.setOutput(0, ctx.input(0));
+}
+
 inline Status textToVec(const GraphValue &in, GraphValue &out)
 {
   if (in.asString().size() == 3) {
@@ -149,6 +165,12 @@ inline Status textToVec(const GraphValue &in, GraphValue &out)
 inline Status textToFloat(const GraphValue &in, GraphValue &out)
 {
   out = GraphValue::ofFloat(double(in.asString().size()));
+  return Status();
+}
+/* A key stays; of the rest, `abc` gives one and others give no key. */
+inline Status textToMode(const GraphValue &in, GraphValue &out)
+{
+  out = strcmp(in.asString().c_str(), "abc") == 0 ? GraphValue::ofString("cd") : in;
   return Status();
 }
 inline Status payToInt(const GraphValue &in, GraphValue &out)
@@ -172,7 +194,14 @@ inline Value nullOf(const char *type)
   return Value{type, {-1}, "null"};
 }
 
-/* `type` says which socket type a Vec3 is of: a color, or else a vec3. */
+/* Whether a type's values are texts: `string`, and the enums, which are named `e.`. */
+inline bool isTextType(const std::string &type)
+{
+  return type == "string" || type.substr(0, 2) == "e.";
+}
+
+/* `type` says which socket type a Vec3 is of: a color, or else a vec3; and which one a
+ * String is of: an enum, or else a string. */
 inline Value toValue(const GraphValue &v, const std::string &type = "")
 {
   switch (v.type()) {
@@ -194,7 +223,7 @@ inline Value toValue(const GraphValue &v, const std::string &type = "")
                  {v.components()[0], v.components()[1], v.components()[2]},
                  ""};
   case GraphValue::Type::String:
-    return Value{"string", {}, v.asString().c_str()};
+    return Value{isTextType(type) ? type : "string", {}, v.asString().c_str()};
   case GraphValue::Type::Payload:
     if (const P *p = v.payload<P>()) {
       return num("r.P", p->n);
@@ -209,11 +238,15 @@ inline Value toValue(const GraphValue &v, const std::string &type = "")
 }
 
 /* Whether two of the oracle's values are one GraphValue: a vec3 and a color of the same
- * numbers are, as a socket that changes between the two types keeps its value. */
+ * numbers are, as a socket that changes between the two types keeps its value. So are a
+ * string and an enum of the same text. */
 inline bool sameAs(Value a, const Value &b)
 {
   if ((a.type == "vec3" || a.type == "color") && (b.type == "vec3" || b.type == "color"))
   {
+    a.type = b.type;
+  }
+  if (isTextType(a.type) && isTextType(b.type)) {
     a.type = b.type;
   }
   return a == b;
@@ -240,9 +273,11 @@ struct World {
   std::vector<Graph> defs;
   std::vector<BlockId> things;
   std::vector<std::pair<std::string, std::string>> lateConversions = {
-      {"string", "vec3"}, {"string", "float"}, {"r.P", "int"}};
+      {"string", "vec3"}, {"string", "float"}, {"r.P", "int"}, {"string", "e.mode"}};
   bool late = false;
   int names = 0;
+  /** How often the oracle's r.key had a text that isn't a key. */
+  int wrongKeys = 0;
   /** Edits go through commands, and are undone and redone. */
   const bool undoable;
   LinearHistory history;
@@ -277,6 +312,10 @@ struct World {
                  {"string", Value{"string", {}, ""}},
                  {"r.P", nullOf("r.P")}};
     builtinConversions();
+    /* Of the strings that random_edits.h makes, `ab` is a key of both enums, with another
+     * number in each, and `abc` one of e.other alone. */
+    addEnum("e.mode", {{"cd", 0}, {"ab", 3}});
+    addEnum("e.other", {{"abc", 5}, {"ab", 1}, {"ef", 3}});
 
     NodeTypeDef s("r.sum");
     s.input(PropertyDef::floatProp("a"))
@@ -382,8 +421,35 @@ struct World {
              Value{"color", {s, 0.5, 0}, ""}};
       return StatusCode::Ok;
     };
+    NodeTypeDef pk("r.pick");
+    pk.enumInput("mode", "e.mode", "ab")
+        .enumInput("other", "e.other")
+        .input(PropertyDef::floatProp("a"))
+        .output("value", "float")
+        .output("other", "e.other")
+        .output("mode", "e.mode");
+    addType<pickKernel>(rt, pk, "r.pick");
+    env.kernels["r.pick"] = [](auto &in, auto &, auto &, std::vector<Value> &out) {
+      const bool ab = in[0].text == "ab";
+      out = {num("float",
+                 wrap(in[2].numbers[0] + ((ab ? 1 : 2) + double(in[1].text.size())))),
+             Value{"e.other", {}, ab ? "ab" : "ef"},
+             Value{"e.mode", {}, in[1].text == "abc" ? "cd" : "ab"}};
+      return StatusCode::Ok;
+    };
+    NodeTypeDef ky("r.key");
+    ky.input(PropertyDef::stringProp("s").defaultValue(PropValue::ofString("cd")))
+        .output("mode", "e.mode");
+    addType<keyKernel>(rt, ky, "r.key");
+    env.kernels["r.key"] = [this](auto &in, auto &, auto &, std::vector<Value> &out) {
+      out = {Value{"e.mode", {}, in[0].text}};
+      const bool key = env.items.at("e.mode").count(in[0].text) > 0;
+      wrongKeys += !key;
+      return key ? StatusCode::Ok : StatusCode::TypeMismatch;
+    };
     NodeTypeDef t("r.text");
-    t.param(PropertyDef::stringProp("text")).output("s", "string");
+    t.param(PropertyDef::stringProp("text").defaultValue(PropValue::ofString("ab")))
+        .output("s", "string");
     addType<textKernel>(rt, t, "r.text");
     env.kernels["r.text"] = [](auto &, auto &params, auto &, std::vector<Value> &out) {
       out = {Value{"string", {}, params.at("text").asString().c_str()}};
@@ -411,6 +477,22 @@ struct World {
     for (int i = 0; i < kThings; i++) {
       things.push_back(idOf(lib, newThing(lib, "thing", i)));
     }
+    if (seed / 2 % 2 == 0) {
+      registerLateConversion(); /* the one to e.mode, which is hardly met if it's late */
+    }
+  }
+
+  /* An enum type, whose default is the first item. */
+  void addEnum(const char *name, std::vector<std::pair<const char *, int64_t>> items)
+  {
+    PropertyDef def = PropertyDef::enumProp("items");
+    for (const auto &[key, number] : items) {
+      def.item(key, number);
+      env.items[name][key] = number;
+    }
+    def.defaultValue(PropValue::ofEnum(items[0].second));
+    test_assert(rt.ext<SocketTypeRegistry>().addEnumType(name, std::move(def)).ok());
+    env.types[name] = Value{name, {}, items[0].first};
   }
 
   /* The table, as socket_type.h says it, written again here: the oracle doesn't ask the
@@ -500,14 +582,20 @@ struct World {
     const auto c = lateConversions.back();
     lateConversions.pop_back();
     SocketTypeRegistry &sockets = rt.ext<SocketTypeRegistry>();
-    const SocketConvertFn fn = c.second == "vec3"    ? textToVec
-                               : c.first == "string" ? textToFloat
-                                                     : payToInt;
+    const SocketConvertFn fn = c.second == "vec3"     ? textToVec
+                               : c.second == "e.mode" ? textToMode
+                               : c.first == "string"  ? textToFloat
+                                                      : payToInt;
     test_assert(sockets.addConversion(c.first, c.second, fn).ok());
     env.conversions[c] = [c](const Value &in, Value &out) {
       if (c.second == "vec3") {
         out = Value{"vec3", {double(in.text.size()), 0, 0}, ""};
         return in.text.size() == 3 ? StatusCode::Unsupported : StatusCode::Ok;
+      }
+      if (c.second == "e.mode") {
+        out = Value{"e.mode", {}, in.text == "abc" ? "cd" : in.text};
+        return out.text == "ab" || out.text == "cd" ? StatusCode::Ok
+                                                    : StatusCode::Internal;
       }
       if (c.first == "string") {
         out = num("float", double(in.text.size()));
@@ -632,6 +720,9 @@ inline Counts g_counts;
 /* Over all worlds: what the oracle converted, by pair. */
 inline std::map<std::pair<std::string, std::string>, uint64_t> g_converted;
 inline uint64_t g_reweighed = 0;
+/* Over all worlds, of enums: Environment's enumKeys and enumMisfits, World's wrongKeys,
+ * and the wrong keys that setInput refused. */
+inline uint64_t g_enumKeys = 0, g_enumMisfits = 0, g_wrongKeys = 0, g_refusedKeys = 0;
 inline uint64_t g_seed = 0;
 inline int g_batch = 0;
 

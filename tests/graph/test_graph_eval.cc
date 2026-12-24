@@ -402,7 +402,9 @@ void testErrors()
     const char *message;
   } cases[] = {
       {1, StatusCode::Internal, "the kernel didn't set output 'y'"},
-      {2, StatusCode::Internal, "output 'x' is a float, but was set to a Int value"},
+      {2,
+       StatusCode::Internal,
+       "output 'x': a socket of type 'float' can't hold a value of type Int"},
       {3, StatusCode::Cancelled, "thrown"},
       {4, StatusCode::Unsupported, "returned"}};
   for (const auto &c : cases) {
