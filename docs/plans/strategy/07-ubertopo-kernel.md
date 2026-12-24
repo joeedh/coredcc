@@ -74,9 +74,14 @@ Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design
   - Moving nodes into or out of a group changes the ids of what they make, so an override that names an element by its id
     loses it.
   - It noted two things coredcc lacks and asked for neither: commands to copy, paste and group nodes, and enum sockets.
-    coredcc's task list has them ("Tracked, without a plan yet").
-  - **Open, for the owner:** lists of records as chains of nodes or as list parameters; enums as inputs of a group; and
-    where the samples of large terrain are kept, since as text they reach the limit at about 350 × 350.
+    coredcc's task list has them ("Tracked, without a plan yet"). Enum sockets are wanted since (below).
+- **The owner's answers to the spike's three questions** (2026-12-23):
+  - **Lists of records** (road lanes, profile corners) get list parameters. An entry that has a number linked to
+    another node stays a node of its own. The evaluator core's plan designs this.
+  - **An enum can be an input of a group.** coredcc gets enum sockets before G2 is built (§14, Track A). Until then a
+    graph uses a number, such as -1 or 1 for the side of a road.
+  - **The samples of large terrain are kept outside the text,** which names them by their hash. As text they reach the
+    limit at about 350 × 350. Running such a graph then needs the data as well as the text.
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every

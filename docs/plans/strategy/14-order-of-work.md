@@ -97,7 +97,9 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      plan's W2 and W3) are not built; the owner put them off until later (2026-12-13).
 
 From UberTopo's designs of 2026-12-20 (§7). None is scheduled, and each gets a plan when its first user is near:
-- Enum sockets, and commands to copy, paste and group nodes. The bridge spike found both missing and needed neither.
+- Enum sockets, so that an enum can be an input of a group. **Before UberTopo's G2 is built** (the owner, 2026-12-23;
+  §7). The plan isn't written.
+- Commands to copy, paste and group nodes. The bridge spike found them missing and didn't need them.
 - A group instance on a pinned version of its definition.
 - Instances in the render-geometry capability (decision 15). G2 is its first user.
 - The skeletal system (decision 14), designed with milestone 6.

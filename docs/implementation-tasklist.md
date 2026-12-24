@@ -144,13 +144,14 @@ then.
 - **Tests on a shared library:** clean-build and ctest time on the DLL are unmeasured (litestl compiles twice), and
   `litestl/math/matrix_bindings.h:18` caches an `Enum *` per module.
 - **What UberTopo's procedural generators may need of coredcc** (the host strategy's §7 and §14, 2026-12-20).
-  None is scheduled, and none is asked for yet:
+  Only the enum sockets have a deadline:
   - what UberTopo's bridge spike finds missing in `graph/`. After its stage 2 (2026-12-23; UberTopo's
     `docs/plans/2026-12-23-bridge-spike-outcome.md`, on the branch `procedural/bridge-spike`):
     - No command copies, pastes or duplicates nodes inside a graph, or moves nodes into a group. The parts to write one
       exist (`stateOf`, `newId`, `insertNode`, `insertLink`). For procedural graphs it should take both halves of a
       feedback pair or refuse.
     - No sockets of an enum type, so an enum such as a roof style can't be an input of a group. Enum parameters work.
+      **Wanted before UberTopo's G2 is built** (the owner, 2026-12-23); needs a plan.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
