@@ -160,10 +160,6 @@ then.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
-- **`core.list.insert`, `remove` and `move` can replace a stored list that no longer fits its definition** (UberTopo,
-  2026-12-23; confirmed here by reading). `GraphDef::paramValue` gives the default when the stored value of a node's
-  parameter can't be coerced, and the commands edit what they read. So an insert into such a list writes a list
-  with one entry over it. Undo brings the old one back. The commands should refuse instead, and say why.
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own
   field of that name, a read by name gives it to the own field, and an upgrade doesn't see it; master showed it

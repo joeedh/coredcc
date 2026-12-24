@@ -153,6 +153,13 @@ Result<PropValue> getStoredValue(Context &ctx, const ResolvedPath &rp);
  * its place's target unless the member's stored view already has it.
  */
 Status setStoredValue(Context &ctx, const ResolvedPath &rp, const PropValue &value);
+/**
+ * FailedPrecondition if the member's stored value doesn't fit its def, so that a read gives
+ * a default in its place (ValueAccessor::checkStored). What reads a list or struct, changes
+ * a part and writes the whole back asks this first, or it would replace what is stored.
+ * setValue does for a path inside a value, and so do the list commands.
+ */
+Status checkStoredFits(Context &ctx, const ResolvedPath &rp);
 /** Whether the path is into a value member with a getStored. A write that no undo record
  * owns could lose its links, since the writer may have read only what `get` shows. */
 bool keepsPointers(const ResolvedPath &rp);

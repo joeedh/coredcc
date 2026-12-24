@@ -592,6 +592,9 @@ ApiStruct paramsStruct(const NodeType &type)
     a.save = [name](const PointerRef &self, Context &) {
       return saveValues(nodeOf(self), true, name);
     };
+    a.checkStored = [name](const PointerRef &self, Context &) {
+      return nodeOf(self).def().checkParam(nodeOf(self), name);
+    };
     st.add(p.def, std::move(a));
   }
   return st;

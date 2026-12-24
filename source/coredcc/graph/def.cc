@@ -351,6 +351,17 @@ PropValue GraphDef::paramValue(const GraphNode &node, std::string_view name) con
   return def.hasAccess(PropAccess::Optional) ? PropValue() : def.defaultValue();
 }
 
+Status GraphDef::checkParam(const GraphNode &node, std::string_view name) const
+{
+  const NodeType *type = node.type();
+  const int i = type ? type->paramIndex(name) : -1;
+  if (i < 0 || type->params[i].def.kind() == PropKind::Pointer) {
+    return Status();
+  }
+  const NodeValue *set = node.param(name);
+  return set ? coerce(type->params[i].def, set->value).status() : Status();
+}
+
 const Vector<LinkDiagnostic> &GraphDef::diagnostics() const
 {
   /* All it depends on is in the topology's key, sockets of other defs included. */

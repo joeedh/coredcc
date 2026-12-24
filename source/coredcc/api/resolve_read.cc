@@ -190,6 +190,24 @@ Result<PropValue> getStoredValue(Context &ctx, const ResolvedPath &rp)
   return noted(ctx, rp, valueAt(ctx, rp, true));
 }
 
+Status checkStoredFits(Context &ctx, const ResolvedPath &rp)
+{
+  if (!rp.member || rp.member->kind() != MemberKind::Value ||
+      !rp.member->value().checkStored)
+  {
+    return Status();
+  }
+  const Status s = rp.member->value().checkStored(rp.ptr, ctx);
+  if (s.ok()) {
+    return s;
+  }
+  return err(StatusCode::FailedPrecondition,
+             std::string("the stored value of '") + rp.member->name() +
+                 "' doesn't fit its definition, so a part of it can't be changed; set "
+                 "the whole value to replace it (" +
+                 s.message() + ")");
+}
+
 bool keepsPointers(const ResolvedPath &rp)
 {
   return rp.member && rp.member->kind() == MemberKind::Value &&
