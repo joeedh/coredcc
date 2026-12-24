@@ -154,7 +154,8 @@ then.
       as a roof style can be an input of a group, and payload sockets registered by name at run time.
       UberTopo's part (the plan's section 6) is UberTopo#14, open on 2026-12-24.
   - a group instance on a pinned version of its definition;
-  - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
+  - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user.
+    [Its plan](plans/2026-12-24-render-instances.md) waits for approval;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own
