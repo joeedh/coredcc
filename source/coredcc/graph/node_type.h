@@ -213,15 +213,17 @@ struct NodeType {
  *
  *     NodeTypeDef("my.scale").uiName("Scale")
  *         .input(PropertyDef::floatProp("factor").range(0, 10))
+ *         .enumInput("side", "my.side", "LEFT")
  *         .payloadInput("mesh", "my.Mesh")
  *         .output("out", "my.Mesh")
  *         .param(PropertyDef::enumProp("mode").item("FAST", 0).item("EXACT", 1))
  *         .kernel(std::move(kernel));
  *
- * An input's PropertyDef gives its socket type and describes its literal. An Enum or
- * Flags def can't be an input: Flags aren't a socket type, and an Enum doesn't say which
- * enum type (SocketTypeRegistry::addEnumType) it is. Make them params. Without a
- * `uiName`, sockets are shown by one that is derived from their name, as properties are.
+ * An input's PropertyDef gives its socket type and describes its literal. An Enum def
+ * can't be given to `input`, since it doesn't say which enum type it is: use `enumInput`,
+ * which names one (SocketTypeRegistry::addEnumType), or make it a param. Flags aren't a
+ * socket type, so they can only be a param. Without a `uiName`, sockets are shown by one
+ * that is derived from their name, as properties are.
  */
 class NodeTypeDef {
 public:
@@ -237,6 +239,14 @@ public:
    * set. A type of a compiled kind has no kernel, and may have no outputs. */
   NodeTypeDef &kind(std::string_view name);
   NodeTypeDef &input(PropertyDef def);
+  /** An input of an enum type, which has to be registered before this is. The type gives
+   * the items. `defaultKey` is the key of the item that is the input's default; empty for
+   * the type's own. Registering is NotFound for a type or a key that isn't there, and
+   * InvalidArgument for a type that isn't an enum. */
+  NodeTypeDef &enumInput(std::string_view name,
+                         std::string_view socketType,
+                         std::string_view defaultKey = {},
+                         std::string_view uiName = {});
   NodeTypeDef &payloadInput(std::string_view name,
                             std::string_view socketType,
                             std::string_view uiName = {});
@@ -274,7 +284,7 @@ public:
     return kind_;
   }
   /** What was given to `input` or `param` under that name, to change it; null if none
-   * was. */
+   * was, as for an input from `enumInput` or `payloadInput`. */
   PropertyDef *inputDef(std::string_view name);
   PropertyDef *paramDef(std::string_view name);
   /** Sets the uiName of a socket; false if there is none of that name. */
@@ -289,10 +299,13 @@ private:
   struct Input {
     litestl::util::string name;
     litestl::util::string uiName;
-    /** A payload input's socket type; else `def` gives it. */
-    litestl::util::string payloadType;
+    /** The socket type of an enum or a payload; else `literalDef` gives it. */
+    litestl::util::string socketType;
     /** Index in literalDefs_, or -1. */
     int literalDef = -1;
+    bool isEnum = false;
+    /** An enum input's; empty for the type's. */
+    litestl::util::string defaultKey;
   };
   struct Output {
     litestl::util::string name;

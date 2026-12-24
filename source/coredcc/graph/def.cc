@@ -74,6 +74,22 @@ const NodeValue *GraphNode::literal(std::string_view key, const SocketType &type
   return nullptr;
 }
 
+const NodeValue *GraphNode::storedLiteral(std::string_view key,
+                                          const SocketType &type) const
+{
+  /* Not by holds(): an enum type doesn't hold every String, and a second String at one
+   * input would make a file that can't be read. */
+  for (const NodeValue &v : literals_) {
+    if (key == v.name.c_str()) {
+      Result<GraphValue> g = GraphValue::fromProp(v.value);
+      if (g.ok() && g->type() == type.valueType) {
+        return &v;
+      }
+    }
+  }
+  return nullptr;
+}
+
 const GraphSocketAddress *GraphNode::addressOf(std::string_view key)
 {
   for (const GraphSocketAddress *a : addresses_) {
@@ -330,6 +346,27 @@ bool GraphDef::usesLiteral(const GraphNode &node, std::string_view key) const
   int i = 0;
   Result<const SocketType *> type = literalType(node, key, i);
   return type.ok() && node.literal(key, **type);
+}
+
+Status GraphDef::checkLiteral(const GraphNode &node, std::string_view key) const
+{
+  int i = 0;
+  Result<const SocketType *> type = literalType(node, key, i);
+  const NodeValue *set = type.ok() ? node.storedLiteral(key, **type) : nullptr;
+  return set && !set->off ? (*type)->check(GraphValue::fromProp(set->value).value())
+                          : Status();
+}
+
+Status GraphDef::checkInterfaceDefault(int64_t id) const
+{
+  const InterfaceSocket *s = interfaceSocket(id);
+  const SocketType *type =
+      s ? rt_.ext<SocketTypeRegistry>().find(s->typeName.c_str()) : nullptr;
+  if (!type) {
+    return Status();
+  }
+  Result<GraphValue> v = GraphValue::fromProp(s->defaultValue);
+  return v.ok() && v->type() == type->valueType ? type->check(*v) : Status();
 }
 
 PropValue GraphDef::paramValue(const GraphNode &node, std::string_view name) const

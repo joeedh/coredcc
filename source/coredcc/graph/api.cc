@@ -618,7 +618,7 @@ ApiStruct inputsStruct(const NodeType &type)
     ValueAccessor a;
     a.get = [name, socket](const PointerRef &self, Context &) {
       const GraphNode &n = nodeOf(self);
-      return n.def().literalValue(n, name, *socket).toProp();
+      return socket->toProp(n.def().literalValue(n, name, *socket));
     };
     a.set = [name](const PointerRef &self, Context &, const PropValue &v) {
       return nodeOf(self).def().setLiteral(nodeOf(self).id(), name, v);
