@@ -137,8 +137,9 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    (2026-12-22). Overlap between solids is an outline in UberTopo's
    `docs/plans/2026-12-22-clearance-overlap-thickness.md`, and needs a review of its own first.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
-   generators"). The bridge spike and the evaluator's core are done (by forgedcc-procedural; merged 2026-12-23 and
-   2026-12-24). The placement record is next among those; its plan isn't written.
+   generators"). The bridge spike, the evaluator's core and the placement record are done (by forgedcc-procedural;
+   the first merged 2026-12-23, the others 2026-12-24). G1, a simple building, is next among those; its plan isn't
+   written.
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
    Its second step is wanted before the tasklist's water plan.
 
@@ -230,7 +231,7 @@ numbered ones and wait on none of 4 to 7. The wording and the split are this ses
 them on 2026-12-20 (decision 16):
 - **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
   with an equal result, and shows in a forgedcc render.
-  - Needs UberTopo's bridge spike and evaluator core (both done), placement record and G1 plan.
+  - Needs UberTopo's bridge spike, evaluator core and placement record (all done), and its G1 plan.
   - To be seen, it needs a block that holds a `Lattice` complex. The render tessellation it needs is built (B3's
     first half). UberTopo's tasklist also names instances. One building needs one placement, so K1 may do without
     them; G2 can't.

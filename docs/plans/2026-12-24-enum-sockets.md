@@ -169,14 +169,22 @@ One pull request with a commit for each stage. Each stage updates the documents 
   tests of the evaluator and of flattening then cover it.
 
 ## 6. For UberTopo, when it is merged
+- **Done in UberTopo#14** (open on 2026-12-24). Building it corrected this section: the points marked "added" and the list of
+  tests.
 - `proc_socket_name` of an enum type gives `proc.` + its name, and `register_proc_graphs` registers enum and payload types from
-  the op table itself. `dcc/proc/payload.h` can go, with its uses in `proc_facade.h`, `proc_generators.h` and two tests, and
-  the text in `check_socket` that names it.
+  the op table itself. `dcc/proc/payload.h` can go, with its uses in `proc_facade.h`, `proc_generators.h` and five tests
+  (`test_dcc_proc`, `_lists`, `_collections`, `_facade` and `_placement`), and the text in `check_socket` that names it.
 - `node_type` calls `enumInput` for an input of an enum type. `input(property_of(...))` stays an error for one.
 - `value_of` has to take both forms: a param is still an Enum with a number, and `GraphDef::literalValue` gives a String with
   the key.
 - The bridge calls `checkLiteral` for every unlinked input, optional ones too. For a stored key that isn't an item,
   `usesLiteral` is false, and an optional input would silently be `none`.
+- **Added:** it also calls `checkLiteral` for the literals at a group's output node, and `checkInterfaceDefault` wherever an
+  interface's default is used.
+- **Added:** the message of `checkLiteral` doesn't name the input, so the bridge adds it.
+- **Added: when a stored key goes bad.** One Runtime never gives a type fewer items, since `addEnumType` refuses other items
+  under the same name. It happens when another build loads the file, when types are registered after loading, or when an
+  interface input changes from `string` to an enum.
 
 ## 7. The pressure test
 A fresh agent had the plan and the code, but not the reasoning, and tried to prove the plan wrong on 2026-12-24. It read code and

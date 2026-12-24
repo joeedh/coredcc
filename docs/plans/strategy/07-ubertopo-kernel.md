@@ -79,8 +79,8 @@ UberTopo `e7ff0b0` (2026-12-24).
 - **The owner's answers to the spike's three questions** (2026-12-23; UberTopo's PD-010 to PD-012):
   - **Lists of records** (road lanes, profile corners) get list parameters. An entry that has a number linked to
     another node stays a node of its own. Built with the evaluator's core.
-  - **An enum can be an input of a group.** coredcc has enum sockets since 2026-12-24 (§14, Track A). Until UberTopo
-    registers its enums with them, a graph uses a number, such as -1 or 1 for the side of a road.
+  - **An enum can be an input of a group.** coredcc has enum sockets since 2026-12-24 (§14, Track A). UberTopo's use of
+    them is UberTopo#14, open on 2026-12-24. No node has an enum input yet; the generators add them.
   - **The samples of large terrain are kept outside the text,** which names them by their hash. As text they reach the
     limit at about 350 × 350. Running such a graph then needs the data as well as the text. Built with the
     evaluator's core, up to 4,096 × 4,096 samples.
@@ -88,9 +88,17 @@ UberTopo `e7ff0b0` (2026-12-24).
   - A graph that lays out the windows of a facade is made in a document and written as text. A program without coredcc
     reads the text and gets the same hash.
   - It adds list and grid parameters, tables of rows, `switch`, and a cache with a limit.
-  - It makes no real buildings, fences or roads yet. The placement record (plan 4) comes next, then G1 (plan 5).
+  - It makes no real buildings, fences or roads yet.
   - It asked two things of coredcc. Edits of a stored list that no longer fits its type are refused since coredcc
     `4a895c4`. Payload sockets registered by name at run time were built with the enum sockets.
+- **The placement record is built** (plan 4, merged 2026-12-24 as UberTopo#13; its
+  `docs/plans/2026-12-24-placement-record-outcome.md`). G1 (plan 5) is next and has no plan yet.
+  - A part is made once, as a prototype with named connectors, and placed many times. An instance is a row of a table.
+  - A reader for hosts lists the instances with their matrices, and reports parts that no longer meet at their
+    connectors.
+  - An unchanged run with 1,000 poles in each of two lines takes under 0.2 ms. A changed run over 100,000 rows takes
+    roughly 0.2 to 0.6 s for each op.
+  - It needed no change in coredcc. Showing the instances does (below, "Instances").
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
@@ -119,9 +127,9 @@ as straight edges need:
      transforms over a prototype's mesh. By §3's rule this belongs below the host, since Unreal draws
      instances too and would read the same list. A mirrored instance reverses winding, which the list has to
      say.
-   - It has no plan in coredcc yet. The plan has to fit UberTopo's placement record (its plan
-     `2026-12-24-placement-record.md`, on a branch and not approved on 2026-12-24). The file `host.md` in that plan's
-     folder lists what the record needs of the list. In particular:
+   - It has no plan in coredcc yet. The plan has to fit UberTopo's placement record, which is built (above). The file
+     `host.md` in the folder of UberTopo's plan `2026-12-24-placement-record.md` lists what the record needs of the
+     list. In particular:
      - each instance has a key of 128 bits, since its place in the list can shift;
      - a prototype's mesh can come from something that isn't a block. `RenderGeometry` allows that already;
        `GeometryBuffers::update` takes only a block and needs a second entry;

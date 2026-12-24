@@ -152,11 +152,7 @@ then.
       feedback pair or refuse.
     - **Built (2026-12-24), [the plan](plans/2026-12-24-enum-sockets.md):** sockets of an enum type, so that an enum such
       as a roof style can be an input of a group, and payload sockets registered by name at run time.
-      What is left is UberTopo's (the plan's section 6):
-      - it registers its enum and payload types from its op table, and `dcc/proc/payload.h` goes;
-      - `node_type` calls `enumInput` for an input of an enum type;
-      - `value_of` takes the number of a param and the key of an input;
-      - the bridge calls `GraphDef::checkLiteral` for every unlinked input.
+      UberTopo's part (the plan's section 6) is UberTopo#14, open on 2026-12-24.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
