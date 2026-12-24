@@ -106,7 +106,7 @@ struct InstanceList {
   - `find(key)` gives an instance's place in the list that it holds, or -1.
   - It doesn't say what changed between two lists. forgedcc's renderer compares what it is about to write with what the
     GPU has, for each object's slot, and finds the slot by an id. With an id for each key, a row that is inserted at the
-    front uploads one record, whatever its place.
+    front uploads one record, although every later place changes.
 - **`GeometryBuffers::update(ctx, instances, prototype)`** is a second entry, for the mesh of a prototype in an
   `InstanceBuffers`.
   - If the buffers already hold that table and key with the same attribute names, nothing is asked. After `retarget` they
@@ -150,8 +150,8 @@ struct InstanceList {
   - Only region picks use the new domain. To click on an instance, a caller asks for faces and reads `instance`.
   - For the other domains a block gives only its own elements, never those of prototypes, since a number alone wouldn't
     say which instance.
-- **What a selection stores: the key, never the place.** `InstanceBuffers::find` gives the place to highlight. coredcc keeps no selection of instances in this plan; the generator's block
-  or its host does.
+- **What a selection stores: the key, never the place.** `InstanceBuffers::find` gives the place to highlight.
+  coredcc keeps no selection of instances in this plan; the generator's block or its host does.
 
 ## 5. Costs to reach
 
