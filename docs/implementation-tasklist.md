@@ -151,12 +151,13 @@ then.
       exist (`stateOf`, `newId`, `insertNode`, `insertLink`). For procedural graphs it should take both halves of a
       feedback pair or refuse.
     - No sockets of an enum type, so an enum such as a roof style can't be an input of a group. Enum parameters work.
-      **Wanted before UberTopo's G2 is built** (the owner, 2026-12-23); needs a plan. What it must do is PD-011 in
+      **Wanted before UberTopo's G2 is built** (the owner, 2026-12-23).
+      [The plan](plans/2026-12-24-enum-sockets.md) waits for the owner's approval. What it must do is PD-011 in
       UberTopo's `docs/procedural-decisions.md`. It reverses an entry under "Rejected" in
       [graph-evaluation.md](graph-evaluation.md) and has to answer that entry's two reasons.
     - Payload sockets registered by name at run time. `addPayloadType<T>` needs a C++ type for each, and UberTopo's list
       types come from its op table. Asked for by UberTopo's plan `2026-12-23-evaluator-core.md` (built, merged
-      2026-12-24), which works around it. Plan it together with the enum sockets, which need the same.
+      2026-12-24), which works around it. The enum sockets' plan has them too.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
