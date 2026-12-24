@@ -152,7 +152,7 @@ then.
       feedback pair or refuse.
     - No sockets of an enum type, so an enum such as a roof style can't be an input of a group. Enum parameters work.
       **Wanted before UberTopo's G2 is built** (the owner, 2026-12-23).
-      [The plan](plans/2026-12-24-enum-sockets.md) waits for the owner's approval. What it must do is PD-011 in
+      [The plan](plans/2026-12-24-enum-sockets.md) is being built: its stage E1 is done. What it must do is PD-011 in
       UberTopo's `docs/procedural-decisions.md`. It reverses an entry under "Rejected" in
       [graph-evaluation.md](graph-evaluation.md) and has to answer that entry's two reasons.
     - Payload sockets registered by name at run time. `addPayloadType<T>` needs a C++ type for each, and UberTopo's list

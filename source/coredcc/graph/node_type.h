@@ -218,9 +218,10 @@ struct NodeType {
  *         .param(PropertyDef::enumProp("mode").item("FAST", 0).item("EXACT", 1))
  *         .kernel(std::move(kernel));
  *
- * An input's PropertyDef gives its socket type and describes its literal. Enum and Flags
- * values aren't socket types: make them params. Without a `uiName`, sockets are shown
- * by one that is derived from their name, as properties are.
+ * An input's PropertyDef gives its socket type and describes its literal. An Enum or
+ * Flags def can't be an input: Flags aren't a socket type, and an Enum doesn't say which
+ * enum type (SocketTypeRegistry::addEnumType) it is. Make them params. Without a
+ * `uiName`, sockets are shown by one that is derived from their name, as properties are.
  */
 class NodeTypeDef {
 public:

@@ -1,8 +1,11 @@
 #include "coredcc/graph/socket_type.h"
 
+#include "coredcc/api/change_bus.h"
 #include "coredcc/base/assert.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
+#include "coredcc/graph/api.h"
+#include "coredcc/graph/node_type.h"
 
 #include <cmath>
 #include <string>
@@ -11,17 +14,101 @@ namespace coredcc {
 
 using Type = GraphValue::Type;
 
+bool detail::isDottedName(std::string_view s)
+{
+  while (true) {
+    const size_t dot = s.find('.');
+    if (!isIdentifier(s.substr(0, dot))) {
+      return false;
+    }
+    if (dot == std::string_view::npos) {
+      return true;
+    }
+    s.remove_prefix(dot + 1);
+  }
+}
+
 bool SocketType::holds(const GraphValue &v) const
 {
   if (v.type() != valueType) {
     return false;
   }
+  if (const EnumMeta *m = enumMeta()) {
+    return m->findKey(v.asString().c_str()) != nullptr;
+  }
   return valueType != Type::Payload || !v.asPayload() || v.asPayload().type() == payload;
+}
+
+Status SocketType::check(const GraphValue &v) const
+{
+  if (holds(v)) {
+    return Status();
+  }
+  const std::string where = std::string("a socket of type '") + name.c_str() + "' ";
+  if (v.type() != valueType) {
+    return Status::error(
+        StatusCode::TypeMismatch,
+        (where + "can't hold a value of type " + graphValueTypeName(v.type())).c_str());
+  }
+  if (!enumMeta()) {
+    return Status::error(StatusCode::TypeMismatch,
+                         (where + "can't hold a payload of another type").c_str());
+  }
+  const std::string key = v.asString().c_str();
+  std::string keys;
+  Suggester sg(key);
+  for (const EnumItem &it : enumItems.items) {
+    keys += (keys.empty() ? "" : ", ") + std::string(it.key.c_str());
+    sg.consider(it.key.c_str());
+  }
+  Status s = Status::error(
+      StatusCode::TypeMismatch,
+      (where + "can't be '" + key + "', which isn't one of its items: " + keys).c_str());
+  sg.addTo(s);
+  return s;
+}
+
+Result<GraphValue> SocketType::fromProp(const PropValue &v) const
+{
+  const EnumMeta *m = enumMeta();
+  if (!m || v.type() != PropValue::Type::Enum) {
+    return GraphValue::fromProp(v);
+  }
+  if (const EnumItem *it = m->findValue(v.asEnum())) {
+    return GraphValue::ofString(it->key.c_str());
+  }
+  return Status::error(StatusCode::OutOfRange,
+                       (std::string("no item of the socket type '") + name.c_str() +
+                        "' has the number " + std::to_string(v.asEnum()))
+                           .c_str());
+}
+
+PropValue SocketType::toProp(const GraphValue &v) const
+{
+  const EnumMeta *m = enumMeta();
+  if (!m) {
+    return v.toProp();
+  }
+  const bool key = v.type() == Type::String;
+  const EnumItem *it = key ? m->findKey(v.asString().c_str()) : nullptr;
+  return it ? PropValue::ofEnum(it->value) : PropValue();
 }
 
 PropertyDef SocketType::literalDef(std::string_view apiName) const
 {
   CDCC_CHECK(hasLiteral(), "literalDef: a payload socket has no literal");
+  if (const EnumMeta *m = enumMeta()) {
+    PropertyDef def = PropertyDef::enumProp(apiName);
+    for (const EnumItem &it : m->items) {
+      def.item(it.key.c_str(),
+               it.value,
+               it.uiName.c_str(),
+               it.description.c_str(),
+               it.icon.c_str());
+    }
+    def.defaultValue(toProp(defaultValue));
+    return def;
+  }
   switch (valueType) {
   case Type::Bool:
     return PropertyDef::boolProp(apiName);
@@ -254,21 +341,31 @@ SocketTypeRegistry::Entry *SocketTypeRegistry::entry(std::string_view name) cons
                                               : nullptr; /* a file's can have its id */
 }
 
-Result<const SocketType *> SocketTypeRegistry::addPayload(const char *name,
+static Status taken(std::string_view name, const char *how)
+{
+  return Status::error(
+      StatusCode::AlreadyExists,
+      ("socket type '" + std::string(name) + "' is registered " + how).c_str());
+}
+
+Result<const SocketType *> SocketTypeRegistry::addPayload(std::string_view name,
                                                           const void *typeKey)
 {
   CDCC_TRY(rt_.busyIfEvaluating("addPayloadType"));
-  if (const Entry *found = entry(name)) {
-    if (found->typeKey != typeKey) {
-      return Status::error(
-          StatusCode::AlreadyExists,
-          (std::string("socket type '") + name + "' is registered for another type")
-              .c_str());
+  if (Entry *found = entry(name)) {
+    if (found->type.valueType != Type::Payload) {
+      return taken(name, "already, and isn't a payload type");
     }
-    return &found->type;
+    if (typeKey && found->typeKey && found->typeKey != typeKey) {
+      return taken(name, "for another type");
+    }
+    if (typeKey) {
+      found->typeKey = typeKey; /* the C++ type of one registered by name */
+    }
+    return static_cast<const SocketType *>(&found->type);
   }
   SocketType t;
-  t.name = name;
+  t.name = lsString(name);
   t.valueType = Type::Payload;
   t.payload = TypeId::of(name);
   t.defaultValue = GraphValue::ofPayload(PayloadRef());
@@ -277,6 +374,88 @@ Result<const SocketType *> SocketTypeRegistry::addPayload(const char *name,
     return e.status();
   }
   (*e)->typeKey = typeKey;
+  return static_cast<const SocketType *>(&(*e)->type);
+}
+
+static Status notDotted(const char *what)
+{
+  return Status::error(
+      StatusCode::InvalidArgument,
+      (std::string(what) + ": the name must be dotted identifiers").c_str());
+}
+
+Result<const SocketType *> SocketTypeRegistry::addNamedPayloadType(std::string_view name)
+{
+  CDCC_TRY(rt_.busyIfEvaluating("addNamedPayloadType"));
+  if (!detail::isDottedName(name)) {
+    return notDotted("addNamedPayloadType");
+  }
+  return addPayload(name, nullptr);
+}
+
+/* Whether an enum type has these items, with the same numbers and in this order, and this
+ * default. What a UI shows of them doesn't count. */
+static bool sameEnum(const SocketType &type, const EnumMeta &items, const GraphValue &def)
+{
+  const EnumMeta *m = type.enumMeta();
+  bool same = m && m->items.size() == items.items.size() && type.defaultValue == def;
+  for (int i = 0; same && i < int(items.items.size()); i++) {
+    const EnumItem &a = m->items[i], &b = items.items[i];
+    same = a.value == b.value && a.key == b.key;
+  }
+  return same;
+}
+
+Result<const SocketType *> SocketTypeRegistry::addEnumType(std::string_view name,
+                                                           const PropertyDef &items)
+{
+  CDCC_TRY(rt_.busyIfEvaluating("addEnumType"));
+  if (!detail::isDottedName(name)) {
+    return notDotted("addEnumType");
+  }
+  const std::string where = "socket type '" + std::string(name) + "': ";
+  if (items.kind() != PropKind::Enum) {
+    return Status::error(StatusCode::InvalidArgument,
+                         (where + "its items must be given as an Enum").c_str());
+  }
+  if (items.isDynamic() || items.isOptional() || items.isFromContext() ||
+      items.hasItemsAtRunTime())
+  {
+    return Status::error(StatusCode::InvalidArgument,
+                         (where + "its Enum can't be dynamic, Optional, from the context "
+                                  "or with items at run time")
+                             .c_str());
+  }
+  CDCC_TRY(items.validate());
+
+  /* Making the registry adds a payload type, and the structs of every socket type there
+   * is. So it is made before the name is looked up, and never sees an enum type: the
+   * structs of those are made below, in the scope of the kit that registers them. */
+  rt_.ext<NodeTypeRegistry>();
+
+  SocketType t;
+  t.name = lsString(name);
+  t.valueType = Type::String;
+  t.enumItems = *items.enumMeta();
+  t.defaultValue = GraphValue::ofString(
+      t.enumItems.findValue(items.defaultValue().asEnum())->key.c_str());
+  if (const Entry *found = entry(name)) {
+    if (!found->type.enumMeta()) {
+      return taken(name, "already, and isn't an enum type");
+    }
+    if (!sameEnum(found->type, t.enumItems, t.defaultValue)) {
+      return taken(name, "with other items or another default");
+    }
+    return &found->type;
+  }
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, name));
+  CDCC_TRY(detail::checkSocketStructs(rt_, name));
+  CDCC_TRY(detail::addSocketStructs(rt_, t));
+  Result<Entry *> e = addEntry(std::move(t));
+  if (!e.ok()) {
+    return e.status();
+  }
+  rt_.ext<ChangeBus>().bumpEpoch(); /* its sockets show as another struct now */
   return static_cast<const SocketType *>(&(*e)->type);
 }
 
@@ -326,7 +505,7 @@ const SocketType *SocketTypeRegistry::builtin(Type type) const
 {
   for (const Entry *e : types_) {
     if (e->type.valueType == type && type != Type::Payload &&
-        e->type.subtype == PropSubtype::None)
+        e->type.subtype == PropSubtype::None && !e->type.enumMeta())
     {
       return &e->type;
     }
@@ -419,11 +598,11 @@ Status SocketTypeRegistry::convert(const SocketType &from,
   } else {
     CDCC_TRY(c->fn(in, v));
   }
-  if (!to.holds(v)) {
+  if (Status s = to.check(v); !s.ok()) {
     return Status::error(StatusCode::Internal,
                          (std::string("the conversion from ") + from.name.c_str() +
-                          " to " + to.name.c_str() + " gave a " +
-                          graphValueTypeName(v.type()))
+                          " to " + to.name.c_str() +
+                          " gave a wrong value: " + s.message())
                              .c_str());
   }
   out = std::move(v);
@@ -445,6 +624,9 @@ Status SocketTypeRegistry::validate() const
     }
     if (e->type.subtype != PropSubtype::None && !isColor(e->type)) {
       return broken("a subtype on a type that isn't color");
+    }
+    if (e->type.enumMeta() && e->type.valueType != Type::String) {
+      return broken("items on a type whose values aren't Strings");
     }
   }
   const SocketType *color = find("color");

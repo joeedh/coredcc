@@ -66,8 +66,9 @@ public:
   /** A payload. A null reference gives the null payload. */
   static GraphValue ofPayload(PayloadRef ref);
 
-  /** From a PropValue. Enum, Flags and Pointer values are Unsupported: sockets don't
-   * carry them. */
+  /** From a PropValue. Enum, Flags and Pointer values are Unsupported. The value of an
+   * enum socket is the item's key, a String, which only the socket's type can tell for a
+   * number: use SocketType::fromProp and toProp where the type may be an enum. */
   static Result<GraphValue> fromProp(const PropValue &v);
   /** None for None and for a payload. */
   PropValue toProp() const;
@@ -123,7 +124,8 @@ private:
 const char *graphValueTypeName(GraphValue::Type type);
 /** Component count of a type (see GraphValue::componentCount). */
 int graphComponentCount(GraphValue::Type type);
-/** The GraphValue type for a property of `kind`, or None if sockets can't carry it. */
+/** The GraphValue type for a property of `kind`, or None if sockets can't carry it. None
+ * for Enum too, whose values in sockets are Strings (SocketType). */
 GraphValue::Type graphTypeFor(PropKind kind);
 
 } // namespace coredcc

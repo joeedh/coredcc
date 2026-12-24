@@ -33,20 +33,6 @@ Status invalid(const std::string &message)
   return Status::error(StatusCode::InvalidArgument, message.c_str());
 }
 
-bool isDottedName(std::string_view s)
-{
-  while (true) {
-    const size_t dot = s.find('.');
-    if (!isIdentifier(s.substr(0, dot))) {
-      return false;
-    }
-    if (dot == std::string_view::npos) {
-      return true;
-    }
-    s.remove_prefix(dot + 1);
-  }
-}
-
 /* ApiRegistry refuses members with these names, and step 6 makes a struct member of every
  * input and param. */
 Status checkMemberName(const std::string &where, const char *name)
@@ -424,7 +410,7 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
   const SocketTypeRegistry &sockets = rt_.ext<SocketTypeRegistry>();
   const std::string where = std::string("node type '") + def.name_.c_str() + "'";
 
-  if (!isDottedName(def.name_.c_str())) {
+  if (!detail::isDottedName(def.name_.c_str())) {
     return invalid(where + ": the name must be dotted identifiers");
   }
   if (!replaces && find(def.name_.c_str())) {
