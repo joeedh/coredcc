@@ -3,6 +3,7 @@
 #include "coredcc/base/block_id.h"
 #include "coredcc/base/id.h"
 #include "coredcc/base/kit.h"
+#include "coredcc/base/sip_hash.h"
 #include "coredcc/base/status.h"
 
 #include "litestl/binding/binding.h"
@@ -108,6 +109,18 @@ const lbt::Struct<BlockId> *BlockId::defineBindings()
     st = new lbt::Struct<BlockId>("coredcc::BlockId", sizeof(BlockId));
     BIND_STRUCT_MEMBER(st, client);
     BIND_STRUCT_MEMBER(st, local);
+  }
+  return st;
+}
+
+const lbt::Struct<Hash128> *Hash128::defineBindings()
+{
+  static lbt::Struct<Hash128> *st = nullptr;
+  if (!st) {
+    PermanentGuard guard;
+    st = new lbt::Struct<Hash128>("coredcc::Hash128", sizeof(Hash128));
+    BIND_STRUCT_MEMBER(st, lo);
+    BIND_STRUCT_MEMBER(st, hi);
   }
   return st;
 }

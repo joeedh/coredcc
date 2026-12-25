@@ -1,6 +1,6 @@
 #include "coredcc/scene/render_geometry.h"
 
-#include "coredcc/scene/capabilities.h"
+#include "coredcc/scene/carrier.h"
 #include "coredcc/scene/geometry_buffers.h"
 
 #include "coredcc/base/runtime.h"
@@ -417,29 +417,20 @@ lbt::Struct<GeometryChangeSink> *GeometryChangeSink::defineBindings()
 
 GeometryOwner geometryOwner(const Library &lib, BlockHandle object)
 {
-  if (const Transformable t = lib.query<Transformable>(object)) {
-    ObjectInfo info;
-    ChannelBlock channels;
-    t.read(info, channels);
-    const BlockHandle data = lib.find(info.data);
-    if (RenderGeometry found = lib.query<RenderGeometry>(data)) {
-      return {data, found};
-    }
-  }
-  if (RenderGeometry found = lib.query<RenderGeometry>(object)) {
-    return {object, found};
-  }
-  return {};
+  const detail::Carrier<RenderGeometry> c =
+      detail::carrierOf<RenderGeometry>(lib, object);
+  return {c.block, c.iface};
 }
 
-Result<double>
-detail::askGeometryVersion(Runtime &rt, const RenderGeometry &geometry, const char *who)
+Result<double> detail::askVersion(Runtime &rt,
+                                  const char *who,
+                                  litestl::util::function_ref<double()> ask)
 {
   if (rt.hasStickyError()) {
     return Status::error(StatusCode::FailedPrecondition,
                          (std::string(who) + "a sticky error is pending; take it first").c_str());
   }
-  const double version = geometry.version();
+  const double version = ask();
   if (rt.hasStickyError()) {
     return rt.takeStickyError();
   }
@@ -454,7 +445,8 @@ detail::askGeometryVersion(Runtime &rt, const RenderGeometry &geometry, const ch
 
 Result<double> geometryVersion(Runtime &rt, const RenderGeometry &geometry)
 {
-  return detail::askGeometryVersion(rt, geometry, "geometryVersion: ");
+  return detail::askVersion(
+      rt, "geometryVersion: ", [&geometry] { return geometry.version(); });
 }
 
 } // namespace coredcc

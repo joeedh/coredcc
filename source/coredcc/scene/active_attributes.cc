@@ -12,6 +12,7 @@
 #include "coredcc/lib/attachment.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/object.h"
+#include "coredcc/scene/render_instances.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"
@@ -268,11 +269,11 @@ struct SetActiveAttribute {
       return h;
     }
     const Library &lib = *ctx.library();
-    if (!lib.query<RenderGeometry>(*h)) {
+    if (!lib.query<RenderGeometry>(*h) && !lib.query<RenderInstances>(*h)) {
       return Status::error(
           StatusCode::FailedPrecondition,
-          "block: the block carries no render geometry (an object's geometry is its data "
-          "block's, unless the object carries its own)");
+          "block: the block carries no render geometry and no instances (an object's are "
+          "its data block's, unless the object carries its own)");
     }
     if (unread(lib, *h)) {
       return unreadError();
