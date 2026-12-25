@@ -115,8 +115,8 @@ UberTopo `9ebcf9f` (2026-12-24).
 
 **What it takes to see a generator's output**
 UberTopo's tasklist lists this as later and not approved, and wants it before G1 can be looked at in forgedcc.
-Three pieces were missing when each was checked in code on 2026-12-20. The second has been built since, as far
-as straight edges need, and coredcc's part of the third. A fourth was found on 2026-12-24:
+Three pieces were missing when each was checked in code on 2026-12-20, and a fourth was found on 2026-12-24. Since then
+the second was built, as far as straight edges need, and coredcc's parts of the third and the fourth:
 1. **A block that holds a `Lattice` complex.** UberTopo's adapter registers the `double` complex only
    (`dcc/complex_api.h`: "Only C = double"). Track B's step 2 already asks for the three coordinate types.
    - The boundary report's design is that output is derived, stays in the evaluator's store, and shows in the
@@ -148,8 +148,15 @@ as straight edges need, and coredcc's part of the third. A fourth was found on 2
        entry. The cut view works object by object.
      - It asked three things of the capability's plan. Each instance can be picked by itself, and keys show what
        changed. A material can't read attributes per instance yet.
-4. **Several materials in one mesh.** A mesh in render geometry has one material, and a building has brick, glass and
-   a roof. G1's bodies keep a material for each face. There is no plan yet, and it is recommended as coredcc's next one.
+4. **Several materials in one mesh.** A building has brick, glass and a roof, and G1's bodies keep a material for each face.
+   - **coredcc's part is built** (2026-12-24, [its plan](../2026-12-24-mesh-materials.md); how to use it is in
+     [mesh-materials.md](../../mesh-materials.md)): each triangle has a material number, and the block names the numbers
+     (`brick`, `glass`). `GeometryBuffers` gives a renderer the triangles sorted by material. The mesh of an instance
+     can have several materials too, and scripts can give them.
+   - **What a name refers to is the host's matter** (the owner, 2026-12-24). A generator needs no document, and a building
+     gets other materials without being made again.
+   - **What is left:** UberTopo's block for generated output gives its bodies' numbers and names, and forgedcc needs a plan
+     (Track C) for what a name means and for drawing an object with several materials.
 
 **What else follows**
 - **An agent authors a generator as it does a shading network** (milestone 3): it edits a `GraphDef` from a

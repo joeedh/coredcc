@@ -104,7 +104,8 @@ From UberTopo's designs of 2026-12-20 (§7). Each gets a plan when its first use
 - A group instance on a pinned version of its definition.
 - Instances in the render-geometry capability (decision 15). G2 is its first user. **Built (2026-12-24):**
   [its plan](../2026-12-24-render-instances.md).
-- Several materials in one mesh of render geometry (§7). K1 is its first user. No plan yet.
+- Several materials in one mesh of render geometry (§7). K1 is its first user. **Built (2026-12-24):**
+  [its plan](../2026-12-24-mesh-materials.md).
 - The skeletal system (decision 14), designed with milestone 6.
 
 Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
@@ -175,6 +176,8 @@ built** (2026-12-21): the layout commands, and the first half of B3 (UberTopo `0
    subsurface scattering (§8, "Framebuffer effects"). **Done** (2026-12-22).
 
 From UberTopo's designs of 2026-12-20 (§7). None is scheduled:
+- Several materials in one object: what a material's name means, and drawing them (§7). K1 needs it, and coredcc's part is
+  built. forge-planner writes the plan.
 - Drawing instances, from G2 on. coredcc's part is built (§7), so a plan can start.
 - Import commands for STEP and IGES, when UberTopo's readers exist.
 
@@ -235,7 +238,7 @@ them on 2026-12-20 (decision 16):
   with an equal result, and shows in a forgedcc render.
   - **G1 itself is done** (2026-12-24), and gives the same building from its text without coredcc.
   - To be seen, it still needs two things: a block that holds a `Lattice` complex (UberTopo), and several materials in
-    one mesh (coredcc, and then forgedcc's extractor). The render tessellation it needs is built (B3's first half). One
+    one object (forgedcc; coredcc's part is built). The render tessellation it needs is built (B3's first half). One
     building needs one placement, so K1 can do without instances; G2 can't.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
