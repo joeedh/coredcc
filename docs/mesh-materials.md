@@ -4,8 +4,7 @@ How a block says which of its triangles are brick and which are glass, and how a
 the render-geometry capability ([render-geometry.md](render-geometry.md)). The plan, with the reasons, is
 [here](plans/2026-12-24-mesh-materials.md).
 
-- **Built (stage 1):** meshes that C++ blocks give.
-- **Not built yet (stage 2):** the materials of an instance's prototype by number, and scripts (the plan's sections 5 and 6).
+It is built for meshes that C++ blocks give, for the prototypes of instances, and for scripts.
 
 ## In short
 - **Each triangle has a material number.** The block writes them in `fill`, next to the indices.
@@ -59,8 +58,29 @@ The test app's box (`testapp/boxes.cc`) is a small example.
 
 ### A prototype's mesh
 - `RenderInstances::fillPrototype` may write numbers in the same way, and `GeometryBuffers` keeps and groups them.
-- The numbers have no names yet: a prototype has one material for all of its mesh (`InstancePrototype::material`) until
-  stage 2.
+- The mesh has no names. `InstancePrototype::materials` has the material of each number, as an index into the list's names,
+  and `instanceMaterial(list, place, number)` gives the one to draw with ([render-instances.md](render-instances.md),
+  "Materials").
+- The prototype's key covers the numbers, and not the materials.
+
+### From a script
+```ts
+renderGeometry: {
+  version, changes,                              // changes may call sink.materials(firstTriangle, count)
+  materialNames: (key) => ['brick', 'glass'],    // optional
+  fill(key, sink) {
+    /* ... begin, positions, indices ... */
+    sink.writeMaterials(0, numbers)              // a Uint32Array, one for each triangle
+  },
+}
+```
+- **The rules are those above.** In a fill of some runs, `sink.materialRuns` lists the triangles to write.
+  `kGeometryNoMaterial` is exported.
+- **`materialNames`** returns an array of strings, and is asked for at each new version. A type without it goes on drawing.
+- **A throw in it,** or something else than an array of strings, fails the update as a throw in `fill` does.
+- **A host without the TS layer** registers the slot `geometryMaterialNames`, and uses the facades
+  `materialNamesAdd` and `geometrySinkWriteMaterials` (`bind/geometry_facades.h`).
+- Scripts can't give instances.
 
 ## What a renderer does
 ```cpp

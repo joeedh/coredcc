@@ -60,7 +60,7 @@ above, and the files are in git history (see the task list).
 - [Instances in render geometry](plans/2026-12-24-render-instances.md): a block gives a few meshes and a list of the
   places to draw them at, for UberTopo's generators, with picking by instance. Both stages are built.
 - [Several materials in one mesh](plans/2026-12-24-mesh-materials.md): material numbers for triangles, names for the
-  numbers, and triangles sorted by material for a renderer. Stage 1 (meshes) is built; stage 2 is instances and scripts.
+  numbers, and triangles sorted by material for a renderer. Both stages are built: meshes, then instances and scripts.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
   alone.

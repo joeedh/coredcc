@@ -121,11 +121,13 @@ defineObjectType(ctx, {
   },
 })
 ```
-- **The same three slots,** told which object by its key. `version` and `fill` come together; `changes` is
-  optional, and without it every other version is a fill of everything.
+- **The same slots,** told which object by its key. `version` and `fill` come together; `changes` is
+  optional, and without it every other version is a fill of everything. `materialNames` is optional too
+  ([mesh-materials.md](mesh-materials.md), "From a script").
 - **The script keeps the geometry** in its own state, as a script object type keeps its channels. Inside the
   slots every coredcc call that takes the context is Busy, reads too.
-- **Positions and attributes are `Float32Array`s, indices a `Uint32Array`.** Anything else is a `TypeError`.
+- **Positions and attributes are `Float32Array`s, indices and material numbers `Uint32Array`s.** Anything else is a
+  `TypeError`.
   - With the N-API addon the array is read where it is, with no copy before the one into the buffers.
   - With the WASM module the values are copied in one at a time, which is slow for a large mesh.
 - **`sink` is valid during the call only.** Kept and used later, it throws.
@@ -133,7 +135,7 @@ defineObjectType(ctx, {
   a script writes what it has, and each renderer takes what it wanted.
 - **What is wanted:** `sink.attributeNames`, `sink.wantsAll`, and when not everything is, `sink.positionRuns`,
   `sink.attributeRuns(name)` and `sink.indexRuns`.
-- **A script's failure is the update's failure:** a throw in any of the three, a write that coredcc refuses
+- **A script's failure is the update's failure:** a throw in any of the slots, a write that coredcc refuses
   (even when the script catches the error), a version that isn't a whole number from 1 to 2^53. The update
   returns the script's message, and no sticky error is left.
 - **When a script fails, and when it is asked again:**
@@ -142,7 +144,7 @@ defineObjectType(ctx, {
   |---|---|---|
   | `fill` throws | The script's message. A `ScriptError`'s code is kept; any other throw is Internal | When `version` gives another value or fails, after `retarget`, or when the buffers are given another block |
   | A write that coredcc refuses, even if the script catches it | That write's error | The same |
-  | `changes` throws | Internal, with the script's message | The same |
+  | `changes` or `materialNames` throws | Internal, with the script's message | The same |
   | Too little stack left to call the script | OutOfRange | The same |
   | `version` throws, or gives a value that isn't a whole number from 1 to 2^53 | The error | On the next update: `version` is asked every time |
 
@@ -157,8 +159,9 @@ defineObjectType(ctx, {
   FailedPrecondition while a sticky error is already pending, and leaves that one alone, as `update` does.
 - **A host's own render, or command, started from inside a slot** is refused by `script::hostGate`
   ([script-hosts.md](script-hosts.md), "A host's own facades").
-- **A host without the TS layer** registers the `ObjectModel` slots `geometryVersion`, `geometryFill` and
-  `geometryChanges` (`bind/foreign_object.h`), and writes with the facades of `bind/geometry_facades.h`.
+- **A host without the TS layer** registers the `ObjectModel` slots `geometryVersion`, `geometryFill`,
+  `geometryChanges` and `geometryMaterialNames` (`bind/foreign_object.h`), and writes with the facades of
+  `bind/geometry_facades.h`.
 - **Only object types.** A script can't yet implement a data block type, so two script objects can't share one
   mesh through coredcc.
   - A script data block type (`defineDataType`) was designed on 2026-12-22 and not built. forgedcc draws script geometry
@@ -413,7 +416,7 @@ The mesh is a grid of a million triangles with shared vertices.
 ## Limits
 - Triangles only: no lines or points.
 - One mesh for a block. More, and the same one at many places, are [instances](render-instances.md).
-- One material for a triangle, and several for a mesh ([mesh-materials.md](mesh-materials.md)). Scripts can't give them yet.
+- One material for a triangle, and several for a mesh ([mesh-materials.md](mesh-materials.md)).
 - `float` attributes only.
 - From a script, object types only (above).
 - A renderer written in a script has no `GeometryBuffers`: they are C++'s.

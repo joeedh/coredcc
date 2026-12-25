@@ -1,6 +1,6 @@
 # Several materials in one mesh
 
-- **Status:** approved by the owner on 2026-12-24, with names and with scripts (section 11), after a pressure test (section 12). Stage 1 (meshes) is built (2026-12-24); section 13 has its results. Stage 2 is open.
+- **Status:** approved by the owner on 2026-12-24, with names and with scripts (section 11), after a pressure test (section 12). Both stages are built (2026-12-24): meshes (section 13), then instances and scripts (section 14).
 - **What it is for:** a mesh can say which of its triangles are brick, glass or roof. Today a mesh has one material.
 - **Who needs it first:** UberTopo's first generator, a simple building (built 2026-12-24). Its bodies keep a material for
   each face, by name. This is one of the two things missing before such a building can be seen in forgedcc (strategy, milestone K1).
@@ -290,3 +290,32 @@ Built on 2026-12-24. The guide is [mesh-materials.md](../mesh-materials.md).
 | Memory for a sorted copy | 12 bytes for each triangle | 12.0 bytes |
 
 **Not checked:** WASM and MSVC builds, and what a block without materials costs against the build before.
+
+## 14. Stage 2, as built
+
+Built on 2026-12-24, as sections 5 and 6 say. The guides are [mesh-materials.md](../mesh-materials.md) and
+[render-instances.md](../render-instances.md).
+
+**What the plan left open, and what was chosen:**
+- **A refused entry's message names the number:** "prototype 1 has the material 5 for the number 0, with 2 materials".
+- **A prototype's list may be longer** than its mesh has numbers, and has no largest length.
+- **An instance's own material** is used for every number, `kGeometryNoMaterial` too.
+- **`ForeignObject` always has the slot `materialNames`,** as it always has `changes`: one struct serves every script type. It gives no names
+  where the script's type has no `materialNames`, which means the same as no slot.
+- **What `materialNames` returns** has to be an array of strings. Anything else is a `TypeError`, which fails the update as a throw does.
+- **`kGeometryNoMaterial`** is exported to scripts, which the plan didn't mention.
+- **`testapp.BoxRow`:** the small box has one material and writes no numbers. The tall one has two. Its mesh key is also made from whether it has numbers.
+- **The test app's JSON:** `geometryUpdate` has the names, whether they changed, the changed runs of triangles, the groups, and what to upload of the
+  grouped indices. `geometryValues` gives the numbers and the grouped indices.
+
+**Tested:**
+- Native, RelWithDebInfo: all 298 tests, with the script suites on N-API and the NW.js test app. Debug: the instance, geometry and object tests.
+- WASM (`wasm-st`, RelWithDebInfo): the same instance, geometry and object tests, the script suites, and the test app.
+- Four faults were put in one at a time, and the tests found each: only the first number read, only the first entry checked, no names from
+  a script, and the wrong runs for a script's numbers.
+- `node tools/bench.mjs geometry`: lists of instances cost what [render-instances.md](../render-instances.md) says.
+
+**One failure not explained:** in the first run of the test app under NW.js, the test of a crashed renderer found its profile not deleted. That
+run took 159 s. The two after it passed, in about 20 s each.
+
+**Not checked:** an MSVC build, WASM with threads, WASM in Debug, and by a test that `InstanceIndex` drops the lists (they are private).
