@@ -24,6 +24,8 @@ coredcc_library(coredcc_scene
     evaluator_walk.cc
     fbx.cc
     geometry_buffers.cc
+    geometry_finish.cc
+    geometry_runs.cc
     geometry_tangents.cc
     host_channels.cc
     instance_buffers.cc
