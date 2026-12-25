@@ -19,10 +19,9 @@
 - **The floating-point rule is easy to break by accident:** one `/arch:` flag on the wrong target changes
   UberTopo's results without failing a build (§5). Only forgedcc's check guards it.
 - **Crashes.** An abort in the kernel takes the window's document with it.
-- **A generator's output can't be seen until three unplanned pieces exist** (§7): a block for a `Lattice`
-  complex, render tessellation, and instances. The first two are UberTopo's. Instances need a plan in coredcc
-  and drawing code in forgedcc.
-- **The bridge from `GraphDef` to UberTopo's IR is a design on paper** until its spike runs (decision 11).
+- **A generator's output can't be seen until two unplanned pieces exist** (§7): a block for a `Lattice` complex
+  (UberTopo), and several materials in one mesh (coredcc). From G2 on it also needs drawing code for instances in
+  forgedcc.
 - **A general surface intersector reverses UberTopo's own earlier research advice,** and what certifying an
   edge costs is not measured (its OI-NS-1). The parametric face changes what every reader of a face's
   triangulation sees.

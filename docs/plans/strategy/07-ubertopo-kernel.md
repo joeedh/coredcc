@@ -41,11 +41,11 @@ scripts' batch edits and bulk reads of complexes need none (forgedcc
 ### Procedural generators (UberTopo's design of 2026-12-20)
 Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design/procedural-core.md`,
 `docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`. The status below is from
-UberTopo `e7ff0b0` (2026-12-24).
+UberTopo `9ebcf9f` (2026-12-24).
 
 - **Status:** a draft. The owner accepted the set of generators and their order. The lists of nodes are
-  proposals. Of the tasklist's eleven plans, the second, the bridge spike, and the third, the evaluator's core,
-  are built and merged. The others aren't written.
+  proposals. Of the tasklist's eleven plans, the second to the fifth are built and merged: the bridge spike, the
+  evaluator's core, the placement record and the simple building (G1). The others aren't written.
 - **The system is general.** Outdoor environments are its first users, and its nodes, evaluator and placement
   record are not to assume them.
 - **Decided by the owner** (2026-12-20, as UberTopo recorded it):
@@ -80,7 +80,7 @@ UberTopo `e7ff0b0` (2026-12-24).
   - **Lists of records** (road lanes, profile corners) get list parameters. An entry that has a number linked to
     another node stays a node of its own. Built with the evaluator's core.
   - **An enum can be an input of a group.** coredcc has enum sockets since 2026-12-24 (§14, Track A). UberTopo's use of
-    them is UberTopo#14, open on 2026-12-24. No node has an enum input yet; the generators add them.
+    them is merged (UberTopo#14, 2026-12-24).
   - **The samples of large terrain are kept outside the text,** which names them by their hash. As text they reach the
     limit at about 350 × 350. Running such a graph then needs the data as well as the text. Built with the
     evaluator's core, up to 4,096 × 4,096 samples.
@@ -88,17 +88,23 @@ UberTopo `e7ff0b0` (2026-12-24).
   - A graph that lays out the windows of a facade is made in a document and written as text. A program without coredcc
     reads the text and gets the same hash.
   - It adds list and grid parameters, tables of rows, `switch`, and a cache with a limit.
-  - It makes no real buildings, fences or roads yet.
   - It asked two things of coredcc. Edits of a stored list that no longer fits its type are refused since coredcc
     `4a895c4`. Payload sockets registered by name at run time were built with the enum sockets.
 - **The placement record is built** (plan 4, merged 2026-12-24 as UberTopo#13; its
-  `docs/plans/2026-12-24-placement-record-outcome.md`). G1 (plan 5) is next and has no plan yet.
+  `docs/plans/2026-12-24-placement-record-outcome.md`):
   - A part is made once, as a prototype with named connectors, and placed many times. An instance is a row of a table.
   - A reader for hosts lists the instances with their matrices, and reports parts that no longer meet at their
     connectors.
   - An unchanged run with 1,000 poles in each of two lines takes under 0.2 ms. A changed run over 100,000 rows takes
     roughly 0.2 to 0.6 s for each op.
-  - It needed no change in coredcc. Showing the instances does (below, "Instances").
+  - It needed no change in coredcc. What showing the instances needs is below ("Instances").
+- **The simple building (G1) is built** (plan 5, merged 2026-12-24 as UberTopo#15; its
+  `docs/plans/2026-12-24-simple-building-outcome.md`):
+  - A graph turns an outline, a number of storeys and a few sizes into a finished body with walls, windows, a door and
+    a roof. It runs from its text without coredcc, with an equal result.
+  - With 3 storeys a first run takes 9 ms and an unchanged one 0.2 ms.
+  - It can't be seen in forgedcc yet (below). It asked nothing new of coredcc.
+  - Barriers and power lines (G2, plan 6) come next in the tasklist. G2 is the first that needs instances.
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
@@ -110,7 +116,7 @@ UberTopo `e7ff0b0` (2026-12-24).
 **What it takes to see a generator's output**
 UberTopo's tasklist lists this as later and not approved, and wants it before G1 can be looked at in forgedcc.
 Three pieces were missing when each was checked in code on 2026-12-20. The second has been built since, as far
-as straight edges need:
+as straight edges need, and coredcc's part of the third. A fourth was found on 2026-12-24:
 1. **A block that holds a `Lattice` complex.** UberTopo's adapter registers the `double` complex only
    (`dcc/complex_api.h`: "Only C = double"). Track B's step 2 already asks for the three coordinate types.
    - The boundary report's design is that output is derived, stays in the evaluator's store, and shows in the
@@ -120,30 +126,30 @@ as straight edges need:
    - The second half, a finer tessellation of curved faces, has no plan.
 3. **Instances.** G2 onward makes placement records: a prototype, a transform, a mirrored flag and attributes.
    G4 makes them in large numbers.
-   - coredcc's render-geometry capability describes one mesh per block. Only a pick result carries an instance
-     number (`scene/pick.h`).
    - forgedcc's renderer plan of 2026-12-17 doesn't mention instances.
    - **Decided** (decision 15): instances reach a renderer through coredcc's capability, as a list of
      transforms over a prototype's mesh. By §3's rule this belongs below the host, since Unreal draws
      instances too and would read the same list. A mirrored instance reverses winding, which the list has to
      say.
-   - It has no plan in coredcc yet. The plan has to fit UberTopo's placement record, which is built (above). The file
-     `host.md` in the folder of UberTopo's plan `2026-12-24-placement-record.md` lists what the record needs of the
-     list. In particular:
-     - each instance has a key of 128 bits, since its place in the list can shift;
-     - a prototype's mesh can come from something that isn't a block. `RenderGeometry` allows that already;
-       `GeometryBuffers::update` takes only a block and needs a second entry;
-     - the design leaves room for assemblies that are copied as one part (UberTopo's PD-018) and for a size for each
-       instance (PD-019). The first version needs neither.
+   - **coredcc's part is built** (2026-12-24, [its plan](../2026-12-24-render-instances.md); how to use it is in
+     [render-instances.md](../../render-instances.md)):
+     - A block gives a few meshes, and a list of transforms over them. Blocks that use the same part share its mesh.
+     - Each instance has a key of 128 bits, which stays the same when its place in the list shifts. A click or a box
+       selection gives that key.
+     - A matrix is enough for mirroring, so there is no flag.
+     - Attributes for each instance are left out until a material can read them.
+   - **What is left** (section 8 of that plan): UberTopo's block for generated output gives its placements through it,
+     and forgedcc needs a plan for drawing them.
    - **What forgedcc's renderer session said** (2026-12-20, from reading its code; nothing measured):
      - Nothing in the renderer's design blocks instances. Objects already share meshes, and the shaders read
        each object's record from one buffer by instance index.
      - It takes a transform's mirroring from the determinant's sign, so it doesn't depend on a mirrored flag.
      - Large numbers need work there: each object has its own CPU record, id, draw item and shadow-caster
        entry. The cut view works object by object.
-     - It asks three things of the capability's plan: say whether each instance can be picked by itself; keep
-       the order of instances stable between evaluations, or give them keys, so a small change doesn't upload
-       everything again; say which attributes a material may read per instance.
+     - It asked three things of the capability's plan. Each instance can be picked by itself, and keys show what
+       changed. A material can't read attributes per instance yet.
+4. **Several materials in one mesh.** A mesh in render geometry has one material, and a building has brick, glass and
+   a roof. G1's bodies keep a material for each face. There is no plan yet, and it is recommended as coredcc's next one.
 
 **What else follows**
 - **An agent authors a generator as it does a shading network** (milestone 3): it edits a `GraphDef` from a

@@ -96,13 +96,15 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
      evaluation with no write, below the plan's bar of 100 µs. The evaluator's rule and the tags (the
      plan's W2 and W3) are not built; the owner put them off until later (2026-12-13).
 
-From UberTopo's designs of 2026-12-20 (§7). Each gets a plan when its first user is near, and only the first has one:
+From UberTopo's designs of 2026-12-20 (§7). Each gets a plan when its first user is near:
 - Enum sockets, so that an enum can be an input of a group. The owner wanted them before UberTopo's G2 is built
   (2026-12-23; §7). **Built (2026-12-24):** [its plan](../2026-12-24-enum-sockets.md), which also covers payload sockets
   registered by name at run time, which UberTopo asked for.
 - Commands to copy, paste and group nodes. The bridge spike found them missing and didn't need them.
 - A group instance on a pinned version of its definition.
-- Instances in the render-geometry capability (decision 15). G2 is its first user.
+- Instances in the render-geometry capability (decision 15). G2 is its first user. **Built (2026-12-24):**
+  [its plan](../2026-12-24-render-instances.md).
+- Several materials in one mesh of render geometry (§7). K1 is its first user. No plan yet.
 - The skeletal system (decision 14), designed with milestone 6.
 
 Four coredcc plans of 2026-12-02 from outside this strategy change the order (optional properties, script
@@ -137,9 +139,9 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    (2026-12-22). Overlap between solids is an outline in UberTopo's
    `docs/plans/2026-12-22-clearance-overlap-thickness.md`, and needs a review of its own first.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
-   generators"). The bridge spike, the evaluator's core and the placement record are done (by forgedcc-procedural;
-   the first merged 2026-12-23, the others 2026-12-24). G1, a simple building, is next among those; its plan isn't
-   written.
+   generators"). The bridge spike, the evaluator's core, the placement record and G1, a simple building, are done (by
+   forgedcc-procedural; merged on 2026-12-23 and 2026-12-24). G2, barriers and power lines, is next in that tasklist; its
+   plan isn't written.
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
    Its second step is wanted before the tasklist's water plan.
 
@@ -173,7 +175,7 @@ built** (2026-12-21): the layout commands, and the first half of B3 (UberTopo `0
    subsurface scattering (§8, "Framebuffer effects"). **Done** (2026-12-22).
 
 From UberTopo's designs of 2026-12-20 (§7). None is scheduled:
-- Drawing instances, from G2 on.
+- Drawing instances, from G2 on. coredcc's part is built (§7), so a plan can start.
 - Import commands for STEP and IGES, when UberTopo's readers exist.
 
 **Open forgedcc items** (handed out 2026-12-22). forgedcc-1 set eight items aside while building C5 and
@@ -231,10 +233,10 @@ numbered ones and wait on none of 4 to 7. The wording and the split are this ses
 them on 2026-12-20 (decision 16):
 - **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
   with an equal result, and shows in a forgedcc render.
-  - Needs UberTopo's bridge spike, evaluator core and placement record (all done), and its G1 plan.
-  - To be seen, it needs a block that holds a `Lattice` complex. The render tessellation it needs is built (B3's
-    first half). UberTopo's tasklist also names instances. One building needs one placement, so K1 may do without
-    them; G2 can't.
+  - **G1 itself is done** (2026-12-24), and gives the same building from its text without coredcc.
+  - To be seen, it still needs two things: a block that holds a `Lattice` complex (UberTopo), and several materials in
+    one mesh (coredcc, and then forgedcc's extractor). The render tessellation it needs is built (B3's first half). One
+    building needs one placement, so K1 can do without instances; G2 can't.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
   rendered. That is the first four steps of the patch-surface design, after the owner approves it.

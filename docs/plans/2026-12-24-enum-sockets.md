@@ -169,7 +169,7 @@ One pull request with a commit for each stage. Each stage updates the documents 
   tests of the evaluator and of flattening then cover it.
 
 ## 6. For UberTopo, when it is merged
-- **Done in UberTopo#14** (open on 2026-12-24). Building it corrected this section: the points marked "added" and the list of
+- **Done in UberTopo#14** (merged 2026-12-24). Building it corrected this section: the points marked "added" and the list of
   tests.
 - `proc_socket_name` of an enum type gives `proc.` + its name, and `register_proc_graphs` registers enum and payload types from
   the op table itself. `dcc/proc/payload.h` can go, with its uses in `proc_facade.h`, `proc_generators.h` and five tests
