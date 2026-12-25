@@ -119,8 +119,17 @@ Three pieces were missing when each was checked in code on 2026-12-20, and a fou
 the second was built, as far as straight edges need, and coredcc's parts of the third and the fourth:
 1. **A block that holds a `Lattice` complex.** UberTopo's adapter registers the `double` complex only
    (`dcc/complex_api.h`: "Only C = double"). Track B's step 2 already asks for the three coordinate types.
-   - The boundary report's design is that output is derived, stays in the evaluator's store, and shows in the
-     document through one Transient block, or one per tile. No tree or road segment is ever a block.
+   - Output is derived and stays in the evaluator's store. No tree or road segment is ever a block (the boundary report).
+   - **Decided by the owner** (2026-12-24, UberTopo's PD-031 to PD-034; its plan `2026-12-24-generated-output.md`):
+     - One saved block for each generated object. The file holds only its recipe: which graph, and which output.
+     - The boundary report had a Transient block here, and gave no reason for it. After a load, the object would point to
+       a block that isn't there.
+     - The first building is drawn as one mesh. Instances come later, in the same block.
+     - A graph that fails shows nothing, and the block says which node failed and why.
+     - It is built after UberTopo's plan 6 (power lines), in UberTopo and forgedcc, and needs nothing new from coredcc.
+     - **Open:** what shows the tiles of a large world.
+   - **Wanted, not asked for:** a function that a host sets and coredcc calls before it evaluates a scene. Without it, a
+     script that picks after an edit gets the answer for the last update, and the block's state says so.
 2. **Render tessellation (B3).** Its first half is built (UberTopo `0ae8701`, its plan
    `2026-12-20-b3-render-geometry.md`), and is enough for a building with straight edges.
    - The second half, a finer tessellation of curved faces, has no plan.
@@ -155,8 +164,10 @@ the second was built, as far as straight edges need, and coredcc's parts of the 
      can have several materials too, and scripts can give them.
    - **What a name refers to is the host's matter** (the owner, 2026-12-24). A generator needs no document, and a building
      gets other materials without being made again.
-   - **What is left:** UberTopo's block for generated output gives its bodies' numbers and names, and forgedcc needs a plan
-     (Track C) for what a name means and for drawing an object with several materials.
+   - **forgedcc's part has a plan** that the owner approved (2026-12-24, its `docs/plans/2026-12-24-object-materials.md`),
+     and is being built. A name means the first of these that exists: the material given for it on the object, the one given
+     on the object's data, the document's only material with that name, the object's or its data's single material.
+   - **What is left after it:** UberTopo's block for generated output gives its bodies' numbers and names.
 
 **What else follows**
 - **An agent authors a generator as it does a shading network** (milestone 3): it edits a `GraphDef` from a
