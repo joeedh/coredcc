@@ -11,6 +11,7 @@
 #include "coredcc/bvh/box.h"
 #include "coredcc/lib/library.h"
 
+#include "litestl/util/function.h"
 #include "litestl/util/string.h"
 #include "litestl/util/vector.h"
 
@@ -72,8 +73,8 @@ struct GeometryRun {
 using GeometryRuns = litestl::util::Vector<GeometryRun>;
 
 /**
- * What RenderGeometry::fill writes to: a view of one GeometryBuffers, and of what this
- * call wants.
+ * What RenderGeometry::fill and RenderInstances::fillPrototype write to: a view of one
+ * GeometryBuffers, and of what this call wants.
  *
  * The block calls `begin` once, with the sizes it has now, and then writes runs, in any
  * order and any number of calls. It may write more than was asked, up to everything, and
@@ -298,8 +299,10 @@ GeometryOwner geometryOwner(const Library &lib, BlockHandle object);
 Result<double> geometryVersion(Runtime &rt, const RenderGeometry &geometry);
 
 namespace detail {
-/** geometryVersion, with `who` in front of its own messages ("GeometryBuffers: "). */
-Result<double> askGeometryVersion(Runtime &rt, const RenderGeometry &geometry, const char *who);
+/** What geometryVersion does, for any slot that gives a version: `ask` calls it, and
+ * `who` comes in front of the messages ("GeometryBuffers: "). */
+Result<double>
+askVersion(Runtime &rt, const char *who, litestl::util::function_ref<double()> ask);
 } // namespace detail
 
 } // namespace coredcc

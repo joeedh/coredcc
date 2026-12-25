@@ -26,6 +26,7 @@ coredcc_library(coredcc_scene
     geometry_buffers.cc
     geometry_tangents.cc
     host_channels.cc
+    instance_buffers.cc
     kept_worlds.cc
     matrix.cc
     membership_commands.cc
@@ -45,6 +46,7 @@ coredcc_library(coredcc_scene
     pick_scene.cc
     query_bindings.cc
     render_geometry.cc
+    render_instances.cc
     scene.cc
     scene_bvh.cc
     scene_io.cc

@@ -6,6 +6,7 @@
  * from.
  */
 
+#include "coredcc/base/sip_hash.h"
 #include "coredcc/scene/geometry_tangents.h"
 #include "coredcc/scene/render_geometry.h"
 
@@ -14,6 +15,7 @@
 namespace coredcc {
 
 class Context;
+class InstanceBuffers;
 
 /** Where an attribute's values are from. */
 enum class AttributeSource : uint8_t {
@@ -42,6 +44,8 @@ enum class AttributeSource : uint8_t {
  * version changes.
  * - One GeometryBuffers is for one block of one Library. Given another block, another
  * Library, or a block whose implementation changed, it fills everything again.
+ * - Or it is for one prototype of a block with instances (the other `update`). Everything
+ * after the fill is the same.
  *
  * `update` runs on the thread that owns the Library. The arrays stay with their owner; a
  * render thread gets a copy.
@@ -81,6 +85,21 @@ public:
    * failed. The block isn't called for it.
    */
   Status update(Context &ctx, BlockHandle block);
+
+  /**
+   * Fills with `instances.list().prototypes[prototype]`.
+   *
+   * - A key stands for one mesh for all time within instances.table(). So nothing is
+   * asked of the block when the buffers hold that table and key already, under the names
+   * they have now, whichever block filled them.
+   * - Always a fill of everything: a prototype has no changes to ask for.
+   * - The error of a fill that failed, again, for the same table, key and names.
+   * - FailedPrecondition, with nothing touched, before `init`, while a sticky error is
+   * pending, for instances that aren't valid, and for a list that is older than the
+   * block's: `prototype` could be another mesh by now. InvalidArgument, with nothing
+   * touched, for a prototype outside the list.
+   */
+  Status update(Context &ctx, const InstanceBuffers &instances, int32_t prototype);
 
   /** Whether the last update left geometry (which may be none: no vertices). */
   bool valid() const
@@ -227,7 +246,16 @@ private:
   void clear();
   /* Empties, and remembers `status` and the version that failed (0 for none). */
   Status fail(Status status, BlockHandle block, const IfaceTable *table, double version);
-  /* After a fill of everything that returned ok. */
+  /* Before a fill of everything. */
+  void beginFill();
+  /* After one that returned `status`: checks what was written, and keeps it or fails. */
+  Status endFill(Runtime &rt,
+                 Status status,
+                 const GeometrySink &sink,
+                 BlockHandle block,
+                 const IfaceTable *table,
+                 double version);
+  /* What endFill does with a fill that returned ok. */
   Status finish(const GeometrySink &sink);
   /* A fill of the runs `changes` listed, and what follows it. Sets `refill` when the
    * block said all. */
@@ -266,7 +294,10 @@ private:
   /* What filled them, or failed to. */
   const Library *library_ = nullptr;
   BlockHandle block_;
+  /* RenderGeometry's or RenderInstances' table, which are never the same. */
   const IfaceTable *table_ = nullptr;
+  /* The prototype's key, while table_ is RenderInstances'. */
+  Hash128 key_;
   double version_ = 0.0;
   double failedVersion_ = 0.0;
 

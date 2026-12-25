@@ -1,6 +1,7 @@
 #include "coredcc/scene/geometry_buffers.h"
 
 #include "coredcc/api/context.h"
+#include "coredcc/scene/instance_buffers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -286,7 +287,8 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
 
   const bool same = sameLibrary && block == block_ && geometry.table() == table_;
   /* The pending-error check above stays first, so this never meets one. */
-  Result<double> asked = detail::askGeometryVersion(rt, geometry, "GeometryBuffers: ");
+  Result<double> asked = detail::askVersion(
+      rt, "GeometryBuffers: ", [&geometry] { return geometry.version(); });
   if (!asked.ok()) {
     return fail(asked.status(), block, geometry.table(), 0.0);
   }
@@ -314,13 +316,85 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
     }
   }
 
+  beginFill();
+  GeometrySink sink(*this);
+  Status status = geometry.fill(sink);
+  return endFill(rt, std::move(status), sink, block, geometry.table(), version);
+}
+
+Status GeometryBuffers::update(Context &ctx,
+                               const InstanceBuffers &instances,
+                               int32_t prototype)
+{
+  Runtime &rt = ctx.runtime();
+  if (!inited_) {
+    return bufferError(StatusCode::FailedPrecondition, "update before init");
+  }
+  if (rt.hasStickyError()) {
+    return bufferError(StatusCode::FailedPrecondition,
+                       "a sticky error is pending; take it first");
+  }
+  if (!instances.valid()) {
+    return bufferError(StatusCode::FailedPrecondition,
+                       "the instances have no list; update them first");
+  }
+  const InstanceList &list = instances.list();
+  if (prototype < 0 || size_t(prototype) >= list.prototypes.size()) {
+    return bufferError(StatusCode::InvalidArgument,
+                       "no prototype " + std::to_string(prototype) + ", of " +
+                           std::to_string(list.prototypes.size()));
+  }
+  const Hash128 key = list.prototypes[prototype].key;
+  if (!refillNext_ && table_ == instances.table() && key_ == key) {
+    return valid_ ? Status() : error_;
+  }
+
+  /* `prototype` is an index into the list as the block has it now. */
+  const Library *lib = ctx.library();
+  const RenderInstances source = lib && lib == instances.library()
+                                     ? lib->query<RenderInstances>(instances.block())
+                                     : RenderInstances();
+  bool current = source && source.table() == instances.table();
+  if (current) {
+    const Result<double> version = detail::askVersion(
+        rt, "GeometryBuffers: ", [&source] { return source.instancesVersion(); });
+    CDCC_TRY(version.status());
+    current = *version == instances.version();
+  }
+  if (!current) {
+    return bufferError(StatusCode::FailedPrecondition,
+                       "the block's instances changed; update them first");
+  }
+
+  key_ = key;
+  library_ = lib;
+  beginFill();
+  GeometrySink sink(*this);
+  Status status = source.fillPrototype(prototype, sink);
+  return endFill(rt,
+                 std::move(status),
+                 sink,
+                 instances.block(),
+                 source.table(),
+                 instances.version());
+}
+
+void GeometryBuffers::beginFill()
+{
   refillNext_ = false;
   for (Attribute &a : attributes_) {
     a.given = false;
     a.filled = a.info.name;
   }
-  GeometrySink sink(*this);
-  Status status = geometry.fill(sink);
+}
+
+Status GeometryBuffers::endFill(Runtime &rt,
+                                Status status,
+                                const GeometrySink &sink,
+                                BlockHandle block,
+                                const IfaceTable *table,
+                                double version)
+{
   if (rt.hasStickyError()) {
     status = rt.takeStickyError();
   }
@@ -331,10 +405,10 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
     status = finish(sink);
   }
   if (!status.ok()) {
-    return fail(std::move(status), block, geometry.table(), version);
+    return fail(std::move(status), block, table, version);
   }
   block_ = block;
-  table_ = geometry.table();
+  table_ = table;
   version_ = version;
   failedVersion_ = 0.0;
   error_ = Status();

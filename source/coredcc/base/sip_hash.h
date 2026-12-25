@@ -24,6 +24,7 @@ struct Hash128 {
   {
     return lo;
   }
+  static const litestl::binding::types::Struct<Hash128> *defineBindings();
 };
 
 /** SipHash-2-4-128 of `bytes`. The key's `lo` is the reference's first 8 key bytes
