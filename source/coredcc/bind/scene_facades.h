@@ -178,6 +178,8 @@ struct PickedObject {
   double viewDistance = 0.0;
   double3 point;
   int32_t instance = -1;
+  /** PickHit::instanceKey as 32 hexadecimal digits, `hi` first; all 0 without one. */
+  string instanceKey;
   double3 normal;
   double u = 0.0, v = 0.0;
   bool backFacing = false;

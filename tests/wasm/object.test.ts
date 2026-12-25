@@ -202,6 +202,9 @@ test('picking by local bounds, which the evaluator keeps until told', () => {
   const hits = cdcc.pick(ctx, view, x, y)
   assert.equal(hits.length, 1)
   assert.equal(hits[0].object.text, o.text)
+  /* It has no instances. */
+  assert.equal(hits[0].instance, -1)
+  assert.equal(hits[0].instanceKey, '0'.repeat(32))
   /* Not where a world box taken as local would be (12, 0, 0). */
   const [fx, fy] = pixel(9, 0)
   assert.deepEqual(cdcc.pick(ctx, view, fx, fy), [])
