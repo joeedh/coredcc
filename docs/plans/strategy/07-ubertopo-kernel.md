@@ -126,8 +126,8 @@ the second was built, as far as straight edges need, and coredcc's parts of the 
        a block that isn't there.
      - The first building is drawn as one mesh. Instances come later, in the same block.
      - A graph that fails shows nothing, and the block says which node failed and why.
-     - **Built** (2026-12-25): UberTopo's part is merged (UberTopo#21), and forgedcc's waits for the owner to merge it
-       (forgedcc#101, its `docs/plans/2026-12-25-generated-output.md`). It needed nothing new from coredcc.
+     - **Built** (2026-12-25): UberTopo#21 and forgedcc#101 are merged (forgedcc's
+       `docs/plans/2026-12-25-generated-output.md`). It needed nothing new from coredcc.
      - **Open:** what shows the tiles of a large world.
    - **Two things wanted of coredcc** (`forgedcc-procedural`, 2026-12-25; neither is urgent or has a plan):
      - A function that a host sets and coredcc calls before it evaluates a scene. Without it, a script that picks after an

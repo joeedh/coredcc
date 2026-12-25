@@ -236,11 +236,11 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 **Kernel milestones** (added 2026-12-20 from UberTopo's designs, §7). They are Track B's, run beside the
 numbered ones and wait on none of 4 to 7. The wording and the split are this session's, and the owner accepted
 them on 2026-12-20 (decision 16):
-- **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
+- **K1. A generated building. Reached** (2026-12-25). G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
   with an equal result, and shows in a forgedcc render.
   - **G1 itself is done** (2026-12-24), and gives the same building from its text without coredcc.
   - **The rest is built** (2026-12-25): a script makes the building in a forgedcc document, and it is drawn with its
-    materials. K1 is reached when the owner has merged forgedcc#101.
+    materials (UberTopo#21, forgedcc#101).
   - One building needs one placement, so K1 does without instances; G2 can't.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
