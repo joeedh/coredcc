@@ -108,8 +108,8 @@ struct BoxShape {
     d[0] = d[5] = d[10] = 2.0 * box.half;
     out.shape(style, ShapeKind::Cube, m).ignore();
   }
-  /* RenderGeometry: 24 vertices, each face its own four, with `normal` and `uv`. */
-  /* What fill gives is made from float(half), so that number's bits are the content. */
+  /* RenderGeometry. What fill gives is made from float(half), so that number's bits are
+   * the content. */
   double version() const
   {
     const float half = float(box.half);
@@ -119,48 +119,7 @@ struct BoxShape {
   }
   Status fill(GeometrySink &sink) const
   {
-    static constexpr float kU[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
-    static constexpr float kV[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
-    const float half = float(box.half);
-    float positions[72], normals[72], uvs[48];
-    uint32_t indices[36];
-    for (int face = 0; face < 6; face++) {
-      const int axis = face / 2, u = (axis + 1) % 3, v = (axis + 2) % 3;
-      const float sign = (face & 1) != 0 ? 1.0f : -1.0f;
-      for (int c = 0; c < 4; c++) {
-        /* u x v is the axis, so this order is counter-clockwise from its far side. */
-        const int k = sign > 0.0f ? c : 3 - c;
-        float *p = positions + (face * 4 + c) * 3;
-        p[axis] = sign * half;
-        p[u] = kU[k] * half;
-        p[v] = kV[k] * half;
-        float *n = normals + (face * 4 + c) * 3;
-        n[0] = n[1] = n[2] = 0.0f;
-        n[axis] = sign;
-        uvs[(face * 4 + c) * 2] = kU[k] * 0.5f + 0.5f;
-        uvs[(face * 4 + c) * 2 + 1] = kV[k] * 0.5f + 0.5f;
-      }
-      const uint32_t b = uint32_t(face) * 4;
-      const uint32_t quad[6] = {b, b + 1, b + 2, b, b + 2, b + 3};
-      std::memcpy(indices + face * 6, quad, sizeof(quad));
-    }
-    CDCC_TRY(sink.begin(24, 36));
-    CDCC_TRY(sink.writePositions(0, positions));
-    CDCC_TRY(sink.writeIndices(0, indices));
-    for (int a = 0; a < sink.attributeCount(); a++) {
-      const GeometryName name = parseGeometryName(sink.attributeName(a));
-      if (name.role == GeometryRole::Normal && name.set.empty()) {
-        CDCC_TRY(sink.writeAttribute(a, 0, normals));
-      }
-      else if (name.role == GeometryRole::Uv && name.set.empty()) {
-        CDCC_TRY(sink.writeAttribute(a, 0, uvs));
-      }
-    }
-    Box3d bounds;
-    bounds.include(-box.half, -box.half, -box.half);
-    bounds.include(box.half, box.half, box.half);
-    sink.setBounds(bounds);
-    return Status();
+    return fillBox(sink, double3(box.half, box.half, box.half));
   }
   static lbt::Struct<BoxShape> *defineBindings()
   {
@@ -177,6 +136,51 @@ struct BoxShape {
 static_assert(sizeof(BoxShape) == sizeof(Box), "the capabilities read the Box as it is");
 
 } // namespace
+
+Status fillBox(GeometrySink &sink, const double3 &half)
+{
+  static constexpr float kU[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
+  static constexpr float kV[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
+  float positions[72], normals[72], uvs[48];
+  uint32_t indices[36];
+  for (int face = 0; face < 6; face++) {
+    const int axis = face / 2, u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const float sign = (face & 1) != 0 ? 1.0f : -1.0f;
+    for (int c = 0; c < 4; c++) {
+      /* u x v is the axis, so this order is counter-clockwise from its far side. */
+      const int k = sign > 0.0f ? c : 3 - c;
+      float *p = positions + (face * 4 + c) * 3;
+      p[axis] = sign * float(half[axis]);
+      p[u] = kU[k] * float(half[u]);
+      p[v] = kV[k] * float(half[v]);
+      float *n = normals + (face * 4 + c) * 3;
+      n[0] = n[1] = n[2] = 0.0f;
+      n[axis] = sign;
+      uvs[(face * 4 + c) * 2] = kU[k] * 0.5f + 0.5f;
+      uvs[(face * 4 + c) * 2 + 1] = kV[k] * 0.5f + 0.5f;
+    }
+    const uint32_t b = uint32_t(face) * 4;
+    const uint32_t quad[6] = {b, b + 1, b + 2, b, b + 2, b + 3};
+    std::memcpy(indices + face * 6, quad, sizeof(quad));
+  }
+  CDCC_TRY(sink.begin(24, 36));
+  CDCC_TRY(sink.writePositions(0, positions));
+  CDCC_TRY(sink.writeIndices(0, indices));
+  for (int a = 0; a < sink.attributeCount(); a++) {
+    const GeometryName name = parseGeometryName(sink.attributeName(a));
+    if (name.role == GeometryRole::Normal && name.set.empty()) {
+      CDCC_TRY(sink.writeAttribute(a, 0, normals));
+    }
+    else if (name.role == GeometryRole::Uv && name.set.empty()) {
+      CDCC_TRY(sink.writeAttribute(a, 0, uvs));
+    }
+  }
+  Box3d bounds;
+  bounds.include(-half[0], -half[1], -half[2]);
+  bounds.include(half[0], half[1], half[2]);
+  sink.setBounds(bounds);
+  return Status();
+}
 
 void registerBoxes(Runtime &rt)
 {

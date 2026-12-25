@@ -5,6 +5,7 @@
  * triangles (RenderGeometry, so it can be rendered). */
 #include "coredcc/api/context.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/scene/render_geometry.h"
 
 #include <string>
 
@@ -19,5 +20,8 @@ void registerBoxes(coredcc::Runtime &rt);
 /** A new box block (a GC root until an object uses it), as pointer text for an
  * invocation's `data` input; empty on failure. */
 std::string createBox(coredcc::Context &ctx, double half);
+/** Writes a box around the origin, for RenderGeometry::fill: 24 vertices, each face its
+ * own four, with `normal` and `uv`. */
+coredcc::Status fillBox(coredcc::GeometrySink &sink, const coredcc::double3 &half);
 
 } // namespace testapp
