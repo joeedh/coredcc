@@ -8,9 +8,11 @@
 
 #include "coredcc/base/sip_hash.h"
 #include "coredcc/scene/geometry_tangents.h"
+#include "coredcc/scene/material_groups.h"
 #include "coredcc/scene/render_geometry.h"
 
 #include <span>
+#include <string_view>
 
 namespace coredcc {
 
@@ -40,6 +42,9 @@ enum class AttributeSource : uint8_t {
  * with its default. `attributeSource` says which it was.
  * - A block that can say what changed (RenderGeometry::changes) is asked for those runs
  * only, and those are what `update` marks as changed.
+ * - A mesh may have several materials (docs/mesh-materials.md): `materials` has a number
+ * for each triangle, `materialNames` what the block calls them, and `groupedIndices` the
+ * triangles sorted by them, for one draw call for each.
  * - A failed update empties the buffers. The block isn't asked to fill again until its
  * version changes.
  * - One GeometryBuffers is for one block of one Library. Given another block, another
@@ -186,7 +191,41 @@ public:
     return approximated_;
   }
 
-  /** Whether an update since clearChanged() changed anything. */
+  /** One material number for each triangle, in the block's order. Empty for a block that
+   * gave none: then all are 0.
+   *
+   * A number is kGeometryNoMaterial, or one that has a name. Without names it is below
+   * kGeometryMaxMaterials. */
+  const litestl::util::Vector<uint32_t> &materials() const
+  {
+    return materials_;
+  }
+  /** What the block calls its numbers, in order. Empty for a prototype, and for a block
+   * without names. */
+  const litestl::util::Vector<litestl::util::string> &materialNames() const
+  {
+    return materialNames_;
+  }
+  /** An empty string for a number without a name. */
+  std::string_view materialName(uint32_t number) const;
+
+  /**
+   * The triangles by material, in one run of indices for each number.
+   *
+   * - It sorts when a triangle or a number changed since the last call, and else costs
+   * nothing. The block's own array is given if its order is right.
+   * - A renderer that uploads what this says and then calls clearChanged() has the right
+   * indices in its buffer, also when the order went from sorted to right and back. If it
+   * called clearChanged() after a change without asking for the groups, the next answer
+   * says that everything changed. Asking counts as uploading at the next clearChanged().
+   * - Groups go by number alone: two numbers with one name are two groups. A block
+   * without numbers has one group, number 0. A mesh without triangles has none.
+   * - Valid until the next update, retarget or clearChanged.
+   */
+  GroupedIndices groupedIndices();
+
+  /** Whether an update since clearChanged() changed anything: a value, a size, a material
+   * number or a name. */
   bool changed() const
   {
     return changed_;
@@ -216,6 +255,18 @@ public:
   const GeometryRuns &changedIndices() const
   {
     return changedIndices_;
+  }
+  /** In triangles, in the block's order. A changed triangle is listed too, also if its
+   * number is the same. For what to upload, ask groupedIndices(). */
+  const GeometryRuns &changedMaterials() const
+  {
+    return changedMaterials_;
+  }
+  /** Whether the list of names changed. A number may have another name now without being
+   * in changedMaterials(). It is set or not also when changedAll() is. */
+  bool materialNamesChanged() const
+  {
+    return materialNamesChanged_;
   }
   /** Changes add up over updates until this. One uploader reads them, and its owner
    * clears them. */
@@ -252,19 +303,30 @@ private:
   Status endFill(Runtime &rt,
                  Status status,
                  const GeometrySink &sink,
+                 const MaterialNames &names,
                  BlockHandle block,
                  const IfaceTable *table,
                  double version);
   /* What endFill does with a fill that returned ok. */
-  Status finish(const GeometrySink &sink);
+  Status finish(const GeometrySink &sink, size_t nameCount);
   /* A fill of the runs `changes` listed, and what follows it. Sets `refill` when the
    * block said all. */
-  Status updateChanged(Runtime &rt, const RenderGeometry &geometry, bool &refill);
+  Status updateChanged(Runtime &rt,
+                       const RenderGeometry &geometry,
+                       const MaterialNames &names,
+                       bool &refill);
   Status finishChanged(const GeometrySink &sink,
                        uint32_t oldVertices,
-                       uint32_t oldIndices);
+                       uint32_t oldIndices,
+                       size_t nameCount);
+  /* The names of the version that was just taken. */
+  void takeNames(const MaterialNames &names);
+  /* A triangle or a material number changed. */
+  void trianglesChanged();
   /* The indices of these runs; all of them by default. */
   Status checkIndices(const GeometryRuns *runs = nullptr) const;
+  /* That these triangles' numbers are allowed with so many names; all by default. */
+  Status checkMaterials(size_t nameCount, const GeometryRuns *runs = nullptr) const;
   /* Three floats for each vertex, in `normals`. */
   void fixNormals(float *normals, const GeometryRuns *runs = nullptr);
   void computeNormals(float *normals);
@@ -288,8 +350,10 @@ private:
   bool changed_ = false;
   bool changedAll_ = false;
   bool resized_ = false;
+  bool materialNamesChanged_ = false;
   GeometryRuns changedPositions_;
   GeometryRuns changedIndices_;
+  GeometryRuns changedMaterials_;
   Status error_;
   /* What filled them, or failed to. */
   const Library *library_ = nullptr;
@@ -311,6 +375,21 @@ private:
   litestl::util::Vector<Attribute> attributes_;
   /* Normals for tangents, when no `normal` is wanted. */
   litestl::util::Vector<float> scratchNormals_;
+  litestl::util::Vector<uint32_t> materials_;
+  litestl::util::Vector<litestl::util::string> materialNames_;
+
+  /* What groupedIndices gave last. sortedIndices_ is empty while the block's order is
+   * right. */
+  litestl::util::Vector<MaterialGroup> groups_;
+  litestl::util::Vector<uint32_t> sortedIndices_;
+  bool sorted_ = false;
+  /* A triangle or a number changed since the last groupedIndices, or clearChanged. */
+  bool sortDue_ = false;
+  bool trianglesChanged_ = false;
+  /* What the uploader holds, going by its last clearChanged: a sorted copy, or something
+   * that groupedIndices never told it to replace. */
+  bool uploadedSorted_ = false;
+  bool uploadedStale_ = false;
 };
 
 } // namespace coredcc

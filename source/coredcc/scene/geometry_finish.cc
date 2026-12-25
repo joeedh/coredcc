@@ -62,6 +62,16 @@ const char *const kNotAFace =
     "a value of the attribute 'face' that isn't a face number: a whole number from 0 to "
     "16777215, or -1 for no face";
 
+/* The first triangle whose number isn't allowed with `limit` numbers, in a run that has
+ * one. */
+size_t misnumbered(const uint32_t *numbers, size_t first, size_t limit)
+{
+  while (numbers[first] == kGeometryNoMaterial || numbers[first] < limit) {
+    first++;
+  }
+  return first;
+}
+
 /* The nearest floats outside a double's value, as doubles. */
 double floatBelow(double v)
 {
@@ -82,14 +92,16 @@ double floatAbove(double v)
 
 Status GeometryBuffers::finishChanged(const GeometrySink &sink,
                                       uint32_t oldVertices,
-                                      uint32_t oldIndices)
+                                      uint32_t oldIndices,
+                                      size_t nameCount)
 {
   if (!sink.began_) {
     return bufferError(StatusCode::FailedPrecondition,
                        "fill returned without calling begin");
   }
   if (sink.positionsWritten_ < totalOf(sink.positionRuns_) * 3 ||
-      sink.indicesWritten_ < totalOf(sink.indexRuns_))
+      sink.indicesWritten_ < totalOf(sink.indexRuns_) ||
+      sink.materialsWritten_ < totalOf(sink.materialRuns_))
   {
     return bufferError(StatusCode::FailedPrecondition,
                        "fill wrote less than the runs it was asked for");
@@ -120,6 +132,7 @@ Status GeometryBuffers::finishChanged(const GeometrySink &sink,
   /* Fewer vertices can leave any index pointing past the end. */
   CDCC_TRY(checkIndices(everything || vertexCount_ < oldVertices ? nullptr
                                                                  : &sink.indexRuns_));
+  CDCC_TRY(checkMaterials(nameCount, everything ? nullptr : &sink.materialRuns_));
   if (everything ? !allFinite(positions_.data(), positions_.size())
                  : !runsFinite(positions_.data(), 3, sink.positionRuns_))
   {
@@ -250,6 +263,33 @@ Status GeometryBuffers::checkIndices(const GeometryRuns *runs) const
     return bufferError(StatusCode::OutOfRange,
                        "an index of " + std::to_string(most) + " with " +
                            std::to_string(vertexCount_) + " vertices");
+  }
+  return Status();
+}
+
+Status GeometryBuffers::checkMaterials(size_t nameCount, const GeometryRuns *runs) const
+{
+  const size_t limit = nameCount != 0 ? nameCount : kGeometryMaxMaterials;
+  const uint32_t *numbers = materials_.data();
+  const GeometryRun whole{0, uint32_t(materials_.size())};
+  const GeometryRun *list = runs ? runs->data() : &whole;
+  const size_t count = runs ? runs->size() : 1;
+  for (size_t r = 0; r < count; r++) {
+    const size_t end = size_t(list[r].first) + list[r].count;
+    /* One more than the largest: kGeometryNoMaterial wraps to 0, which always passes. */
+    uint32_t most = 0;
+    for (size_t t = list[r].first; t < end; t++) {
+      most = (std::max)(most, numbers[t] + 1);
+    }
+    if (most > limit) {
+      const size_t t = misnumbered(numbers, list[r].first, limit);
+      return bufferError(
+          StatusCode::OutOfRange,
+          "triangle " + std::to_string(t) + " has the material number " +
+              std::to_string(numbers[t]) +
+              (nameCount != 0 ? ", with " + std::to_string(nameCount) + " names"
+                              : ", and numbers are below " + std::to_string(limit)));
+    }
   }
   return Status();
 }
@@ -410,7 +450,7 @@ void GeometryBuffers::fillDefault(Attribute &a, uint32_t first)
   }
 }
 
-Status GeometryBuffers::finish(const GeometrySink &sink)
+Status GeometryBuffers::finish(const GeometrySink &sink, size_t nameCount)
 {
   if (!sink.began_) {
     return bufferError(StatusCode::FailedPrecondition, "fill returned without calling begin");
@@ -427,6 +467,15 @@ Status GeometryBuffers::finish(const GeometrySink &sink)
                      std::to_string(indexCount_) + " indices");
   }
   CDCC_TRY(checkIndices());
+  if (sink.materialsWritten_ == 0) {
+    /* What an earlier fill left isn't of this mesh. */
+    materials_.clear_and_contract();
+  } else if (sink.materialsWritten_ < indexCount_ / 3) {
+    return bufferError(StatusCode::FailedPrecondition,
+                       "fill wrote " + std::to_string(sink.materialsWritten_) + " of " +
+                           std::to_string(indexCount_ / 3) + " material numbers");
+  }
+  CDCC_TRY(checkMaterials(nameCount));
   if (!allFinite(positions_.data(), positionValues)) {
     return bufferError(StatusCode::InvalidArgument, "a position that isn't finite");
   }
@@ -482,16 +531,19 @@ Status GeometryBuffers::validate() const
 {
   if (!valid_) {
     return vertexCount_ == 0 && indexCount_ == 0 && positions_.size() == 0 &&
-                   indices_.size() == 0
+                   indices_.size() == 0 && materials_.size() == 0 &&
+                   materialNames_.size() == 0
                ? Status()
                : bufferError(StatusCode::Internal, "arrays that aren't empty after a failure");
   }
   if (positions_.size() != size_t(vertexCount_) * 3 || indices_.size() != indexCount_ ||
-      indexCount_ % 3 != 0)
+      indexCount_ % 3 != 0 ||
+      (materials_.size() != 0 && materials_.size() != indexCount_ / 3))
   {
     return bufferError(StatusCode::Internal, "arrays that disagree with the counts");
   }
   CDCC_TRY(checkIndices());
+  CDCC_TRY(checkMaterials(materialNames_.size()));
   if (!allFinite(positions_.data(), positions_.size())) {
     return bufferError(StatusCode::Internal, "a position that isn't finite");
   }

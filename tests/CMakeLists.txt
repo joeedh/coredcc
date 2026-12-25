@@ -50,6 +50,8 @@ coredcc_test(test_scene_geometry
   SOURCES scene/test_scene_geometry.cc "${PROJECT_SOURCE_DIR}/source/coredcc/testapp/boxes.cc"
   DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_geometry_changes SOURCES scene/test_scene_geometry_changes.cc DEPS coredcc_bind coredcc_scene)
+coredcc_test(test_scene_geometry_materials SOURCES scene/test_scene_geometry_materials.cc
+  DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_active_attributes SOURCES scene/test_scene_active_attributes.cc
   DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_active_attributes_io SOURCES scene/test_scene_active_attributes_io.cc
