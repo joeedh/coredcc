@@ -1,13 +1,14 @@
 /* The render-geometry capability (docs/render-geometry.md): what a renderer pays to fill
  * its buffers from a block, to ask many blocks whether they changed, to take a small
- * change, to have tangents computed, to keep a list of instances, and to pick one. Not a
- * test: run it on an idle machine, with the tool, which builds it first.
+ * change, to have tangents computed, to sort triangles by material, to keep a list of
+ * instances, and to pick one. Not a test: run it on an idle machine, with the tool, which
+ * builds it first.
  *
  *   node tools/bench.mjs geometry [-- [--side N] [--blocks N] [--instances N]
  *       [--only PART]]
  *
- * One line per case, in ms. Parts: fill, poll, change, tangents, instances,
- * picks. */
+ * One line per case, in ms. Parts: fill, poll, change, tangents, materials,
+ * instances, picks. */
 #include "coredcc/api/context.h"
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/base/iface/registry.h"
@@ -68,9 +69,13 @@ struct Mesh {
   static constexpr const char *kProvider = "bench::MeshProvider";
   std::vector<float> positions, uvs, normals;
   std::vector<uint32_t> indices;
+  /* One material number for each triangle, or none. */
+  std::vector<uint32_t> numbers;
   double versionValue = 1.0;
   /* The vertex that moved to make this version; -1 for everything. */
   int moved = -1;
+  /* The triangle whose material changed instead. */
+  int repainted = -1;
 
   uint32_t vertex(float x, float y, float z, float u, float v)
   {
@@ -117,12 +122,23 @@ struct Mesh {
             a, r.first, {values.data() + size_t(r.first) * n, size_t(r.count) * n}));
       }
     }
+    if (!numbers.empty()) {
+      GeometryRuns every;
+      every.append(GeometryRun{0, uint32_t(numbers.size())});
+      for (const GeometryRun &r : all ? every : sink.materialRuns()) {
+        CDCC_TRY(sink.writeMaterials(r.first, {numbers.data() + r.first, r.count}));
+      }
+    }
     return Status();
   }
   void changes(double since, GeometryChangeSink &sink) const
   {
-    if (moved < 0 || since != versionValue - 1.0) {
+    if ((moved < 0 && repainted < 0) || since != versionValue - 1.0) {
       sink.all();
+      return;
+    }
+    if (repainted >= 0) {
+      must(sink.materials(uint32_t(repainted), 1));
       return;
     }
     must(sink.vertices(uint32_t(moved), 1));
@@ -486,6 +502,91 @@ void tangents(int side)
   }
 }
 
+/* ---- materials: numbers, and the triangles sorted by them ---- */
+
+void materials(int side)
+{
+  Doc d;
+  Mesh *m = nullptr;
+  const BlockHandle h = d.add(m);
+  addGrid(*m, side);
+  m->giveNormals();
+  const size_t triangles = m->indices.size() / 3;
+  const std::string what = count(triangles) + ", ";
+  std::vector<uint32_t> mixed(triangles), inOrder(triangles);
+  for (size_t t = 0; t < triangles; t++) {
+    /* Eight materials, so that a triangle says nothing about the next one. */
+    mixed[t] = uint32_t((t * 2654435761u >> 13) % 8);
+    inOrder[t] = uint32_t(t * 8 / triangles);
+  }
+
+  /* Best of 9 of an update to a new version, and of asking for the groups after it. The
+   * buffers are there already. */
+  const auto best = [&](GeometryBuffers &b, double &fill, double &group) {
+    fill = group = 1e30;
+    for (int i = 0; i < 9; i++) {
+      m->versionValue += 1.0;
+      b.clearChanged();
+      fill = std::min(fill, timeOf([&] { must(b.update(*d.ctx, h)); }));
+      group = std::min(group, timeOf([&] { b.groupedIndices(); }));
+    }
+  };
+  double without = 0, with = 0, group = 0;
+  GeometryBuffers b;
+  init(b, {"uv", "normal"});
+  best(b, without, group);
+  report(what + "a fill without numbers, best of 9", without);
+  size_t before = litestl::alloc::getMemorySize();
+  m->numbers = inOrder;
+  best(b, with, group);
+  report("  with numbers, more", with - without);
+  report("  groups, 8 materials in order", group);
+  const auto held = [&](const char *name) {
+    const size_t now = litestl::alloc::getMemorySize();
+    printf("  %-58s %10.1f\n", name, double(now - before) / double(triangles));
+    before = now;
+  };
+  held("  bytes held more, for each triangle");
+  m->numbers = mixed;
+  best(b, with, group);
+  report("  groups, 8 materials mixed", group);
+  held("  bytes held more than in order, for each triangle");
+  b.clearChanged();
+  const int polls = 1000000;
+  size_t groups = 0;
+  const double ms = timeOf([&] {
+    for (int i = 0; i < polls; i++) {
+      groups += b.groupedIndices().groups.size();
+    }
+  });
+  if (groups != size_t(polls) * 8) {
+    exit(1);
+  }
+  report("  groups, nothing changed, in nanoseconds", ms / polls * 1e6);
+
+  /* One triangle in another material. Computed normals and tangents are kept. */
+  m->normals.clear();
+  GeometryBuffers computed;
+  init(computed, {"uv", "normal", "tangent"});
+  must(computed.update(*d.ctx, h));
+  computed.groupedIndices();
+  double update = 1e30;
+  group = 1e30;
+  for (int i = 0; i < 9; i++) {
+    computed.clearChanged();
+    m->versionValue += 1.0;
+    m->repainted = int(triangles / 2);
+    m->numbers[size_t(m->repainted)] = uint32_t(i % 8);
+    update = std::min(update, timeOf([&] { must(computed.update(*d.ctx, h)); }));
+    group = std::min(group, timeOf([&] { computed.groupedIndices(); }));
+  }
+  if (computed.changedAll() || computed.attributeSource(2) != AttributeSource::Computed) {
+    exit(1);
+  }
+  report("  one repainted, normals and tangents computed, best of 9", update);
+  report("  groups after it, 8 materials mixed", group);
+}
+
 /* ---- instances: a list read, and one that hasn't changed ---- */
 
 void instances(uint32_t many)
@@ -650,6 +751,9 @@ int main(int argc, char **argv)
   }
   if (want("tangents")) {
     tangents(side);
+  }
+  if (want("materials")) {
+    materials(side);
   }
   if (want("instances")) {
     instances(uint32_t(crowd));
