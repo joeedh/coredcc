@@ -1,6 +1,6 @@
 # Several materials in one mesh
 
-- **Status:** approved by the owner on 2026-12-24, with names and with scripts (section 11), after a pressure test (section 12). Not built yet.
+- **Status:** approved by the owner on 2026-12-24, with names and with scripts (section 11), after a pressure test (section 12). Stage 1 (meshes) is built (2026-12-24); section 13 has its results. Stage 2 is open.
 - **What it is for:** a mesh can say which of its triangles are brick, glass or roof. Today a mesh has one material.
 - **Who needs it first:** UberTopo's first generator, a simple building (built 2026-12-24). Its bodies keep a material for
   each face, by name. This is one of the two things missing before such a building can be seen in forgedcc (strategy, milestone K1).
@@ -262,3 +262,31 @@ The rest is from reading, and the main findings were then checked again in the c
 | The pole and the cap share a mesh | True for coredcc, but not for UberTopo's bodies: their names are sorted and are part of the key | Allowed, and no longer given as a gain |
 
 **Not checked:** WASM and MSVC, memory use, the 50 ns target, and what forgedcc's cut view needs.
+
+## 13. Stage 1, as built
+
+Built on 2026-12-24. The guide is [mesh-materials.md](../mesh-materials.md).
+
+**What the plan left open, and what was chosen:**
+- **`materials()` listed for a mesh without numbers** asks for nothing, as `attribute()` does for an attribute that the block doesn't give.
+- **Writing an empty run of numbers** is the same as writing none.
+- **From or to no triangles** is a fill of everything for every mesh, also one without numbers. That needs no knowledge of what the next fill will write.
+- **A changed triangle is in `changedMaterials()` too,** also when its number is the same.
+- **A call of `groupedIndices()` counts as an upload** at the next `clearChanged()`. `GeometryBuffers` can't see whether the renderer uploaded.
+- **The sorted copy's memory** is freed when the order becomes right, and isn't checked before it is allocated. A failed allocation ends the process, as elsewhere in coredcc.
+- **A prototype's mesh** keeps its numbers and gets groups already. `InstancePrototype::material` is unchanged until stage 2.
+- **The test app's block** with several materials is `testapp.Box`. The test app's JSON (`geometryUpdate`) says nothing of materials yet; stage 2 needs it for scripts.
+
+**Measured** with `node tools/bench.mjs geometry -- --only materials`, a million triangles:
+
+| What | Target | Result |
+|---|---|---|
+| A fill with numbers, over the same fill without | 5 ms | 1.1 ms |
+| `groupedIndices` after a change, 8 materials in mixed order | 15 ms | 4.9 ms |
+| The same, the order being right already | 2 ms, and no copy | 0.5 ms, no copy |
+| `groupedIndices`, nothing changed | 50 ns | 5 ns |
+| One face repainted, computed normals and tangents kept, without the sort | 1 ms | 0.006 ms |
+| Memory for the numbers | 4 bytes for each triangle | 4.0 bytes |
+| Memory for a sorted copy | 12 bytes for each triangle | 12.0 bytes |
+
+**Not checked:** WASM and MSVC builds, and what a block without materials costs against the build before.

@@ -10,6 +10,8 @@
   and kits in scripts.
 - [Render geometry](render-geometry.md): how a block gives a renderer its triangles and attributes, and how a
   renderer keeps them up to date.
+- [Several materials in one mesh](mesh-materials.md): how a block gives a material for each triangle, and how a
+  renderer draws them in groups.
 - [Instances](render-instances.md): how a block gives a few meshes and the many places to draw them at, how a
   renderer reads them, and how one is picked.
 - [List, struct and bytes values](values.md): the three compound value types and their defs, what `coerce`
@@ -57,6 +59,8 @@ above, and the files are in git history (see the task list).
   offer a choice, and payload sockets registered by name, both for UberTopo's procedural graphs. Built.
 - [Instances in render geometry](plans/2026-12-24-render-instances.md): a block gives a few meshes and a list of the
   places to draw them at, for UberTopo's generators, with picking by instance. Both stages are built.
+- [Several materials in one mesh](plans/2026-12-24-mesh-materials.md): material numbers for triangles, names for the
+  numbers, and triangles sorted by material for a renderer. Stage 1 (meshes) is built; stage 2 is instances and scripts.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
   alone.

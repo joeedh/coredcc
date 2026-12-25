@@ -108,7 +108,7 @@ A module uses those above it, and no others.
 - `render_geometry.h` and `geometry_buffers.h`: `RenderGeometry`, the capability that gives a renderer a
   block's triangles, and `GeometryBuffers`, what the renderer keeps ([render-geometry.md](render-geometry.md)).
   `geometry_tangents.h` computes tangents for it with MikkTSpace, which is in `extern/mikktspace` with a
-  small change (its `README.md`).
+  small change (its `README.md`). `material_groups.h` sorts triangles by material ([mesh-materials.md](mesh-materials.md)).
 - `render_instances.h` and `instance_buffers.h`: `RenderInstances`, the capability that gives a few meshes and
   the places to draw them at, and `InstanceBuffers`, what the renderer keeps of the list
   ([render-instances.md](render-instances.md)). `instance_index.h`: `InstanceIndex`, with which a block finds

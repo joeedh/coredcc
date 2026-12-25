@@ -158,7 +158,8 @@ then.
     **Built (2026-12-24),** [the plan](plans/2026-12-24-render-instances.md) with both stages: the list and the
     meshes, and picking ([render-instances.md](render-instances.md));
   - several materials in one mesh of render geometry: a generated building has brick and glass (the strategy's K1).
-    No plan yet;
+    [The plan](plans/2026-12-24-mesh-materials.md): stage 1, meshes, is **built (2026-12-24)**
+    ([mesh-materials.md](mesh-materials.md)). Stage 2, instances and scripts, is open;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own
