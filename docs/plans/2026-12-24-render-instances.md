@@ -1,7 +1,7 @@
 # Instances in render geometry
 
 - **Status:** draft 2, 2026-12-24, after one pressure test (section 10). Approved by the owner on 2026-12-24, with
-  both points of section 9 as recommended. Nothing built yet.
+  both points of section 9 as recommended. **Stage 1 is built** (2026-12-24, section 11). Stage 2, picking, is not.
 - **What it is for:** a block can say "draw these 4 meshes at these 100,000 places". Today it can only give one mesh.
 - **Decided before this plan** (strategy, decision 15): instances are part of coredcc's render-geometry capability, as a
   list of transforms over a prototype's mesh. forgedcc's renderer and Unreal read the same list.
@@ -156,17 +156,22 @@ struct InstanceList {
 
 ## 5. Costs to reach
 
-For 100,000 instances of 4 prototypes, RelWithDebInfo, on an idle machine, measured by `tests/bench`. The last column is from the
-pressure test's own program, on a machine that was fully loaded.
+For 100,000 instances of 4 prototypes, RelWithDebInfo, on an idle machine, measured by `tests/bench`. The third column is
+from the pressure test's own program, on a machine that was fully loaded. The last one is from five runs of
+`node tools/bench.mjs geometry -- --only instances` on 2026-12-24. Other builds ran during the last three of them.
 
-| What | Target | Measured |
-|---|---|---|
-| Nothing changed | 50 ns | |
-| Reading and checking a new list | 15 ms | 10 to 11 ms |
-| Building `InstanceIndex`, at the first pick after a change | 60 ms, in parallel | 64 ms |
-| Instances visited by a click along a row of a grid | 50 | 33 |
-| The time of that click, without the prototypes' own search | 1 ms | |
-| Memory for an instance in `InstanceBuffers` | 110 bytes: 72 for the list and about 33 to find keys | calculated |
+| What | Target | Pressure test | Built |
+|---|---|---|---|
+| Nothing changed | 50 ns | | 57 ns in the two quiet runs, 36 to 67 ns in all |
+| Reading and checking a new list, the first | 15 ms | 10 to 11 ms | 10 to 11 ms in the quiet runs, 19 to 30 ms in the others |
+| Reading and checking a new list, the memory being there | 15 ms | | 3.8 ms in the quiet runs, up to 7.8 ms |
+| Building `InstanceIndex`, at the first pick after a change | 60 ms, in parallel | 64 ms | stage 2 |
+| Instances visited by a click along a row of a grid | 50 | 33 | stage 2 |
+| The time of that click, without the prototypes' own search | 1 ms | | stage 2 |
+| Memory for an instance in `InstanceBuffers` | 110 bytes: 72 for the list and about 33 to find keys | calculated | 101 bytes, with no material for each instance (4 more) |
+
+- **"Nothing changed" misses its target a little.** It is a lookup of the block's interface and one call, the same as for
+  a block's mesh, which took 69 ns in the same bench (`--only poll --blocks 1`).
 
 ## 6. Left out, and how it fits later
 
@@ -246,4 +251,28 @@ mirrored normals outward (read, not run); the precision; the determinant is enou
 | An index in 30 ms | 64 ms in parallel under load | 60 ms, and only at a pick |
 
 **Not settled:** whether anything outside UberTopo's content hash changes a mesh; whether `InstanceList` can be bound as a slot's
-argument (stage 1 begins with that); Unreal and WebAssembly; undo with a real Transient block, since none exists yet.
+argument (it can: section 11); Unreal and WebAssembly; undo with a real Transient block, since none exists yet.
+
+## 11. Stage 1, as built
+
+How to use it is in [render-instances.md](../render-instances.md).
+
+- **`InstanceList` can be bound as a slot's argument.** It has a descriptor without members, as `GeometrySink` has.
+  So a script couldn't read it, which fits section 6.
+- **`Hash128` has a descriptor now,** since `instanceKey` returns one by value.
+- **Two headers instead of one:** `scene/render_instances.h` is what a block needs, and `scene/instance_buffers.h` what a
+  renderer needs. `RenderGeometry` and `GeometryBuffers` are divided in the same way.
+- **A document of its own,** `docs/render-instances.md`, because `docs/render-geometry.md` is near the limit for its size.
+- **Refused as well,** beyond section 3: an origin that isn't finite, and a prototype whose bounds aren't finite. An empty
+  box is allowed.
+- **`GeometryBuffers::update` for a prototype also refuses,** with nothing touched, instances that have no list, a number
+  outside the list, and a `Context` of another Library than the instances were read from.
+- **Added:** `instanceMaterial(list, place)`, the rule for materials in one place, and
+  `InstanceBuffers::changed()` and `clearChanged()`, as `GeometryBuffers` has. `changed()` only says that a list was read
+  or dropped.
+- **`testapp.BoxRow`** is registered in the test app's host. Nothing in the app makes one yet.
+- **Tests:** `tests/scene/test_scene_instances.cc` has all that section 7 lists.
+- **For stage 2:**
+  - `InstanceBuffers::find`, `instanceMatrix` and the slot `instanceKey` are there. `instanceKey` gives the key 0 for a place
+    outside the list.
+  - `BoxRow`'s `Spatial` has bounds that contain its instances, and no domains yet.

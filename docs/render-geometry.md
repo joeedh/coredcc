@@ -8,6 +8,7 @@ A3. All of it is built, and reviewed
   (`scene/render_geometry.h`).
 - `GeometryBuffers` is what a renderer keeps for one block (`scene/geometry_buffers.h`).
 - The renderer owns the arrays. The block writes into them through a `GeometrySink`.
+- A block that draws a few meshes at many places gives instances: [render-instances.md](render-instances.md).
 
 ## What a block gives
 - **Vertices:** positions, three `float` each, in the block's own space. The block decides what a vertex is: a
@@ -287,7 +288,7 @@ which one that is. It is said per block, kept with the block, and so saved, undo
   - Objects don't have it. An object type that carries its own geometry uses the command.
 - **By command:** `core.attribute.setActive(block=…, role=UV|COLOR|NORMAL, set="…")`. An empty `set` clears,
   an omitted `role` is `UV`, and nothing is remembered between runs.
-  - `block` has to carry geometry. For an object with a data block that is the data block:
+  - `block` has to carry geometry or instances. For an object with a data block that is the data block:
     `geometryOwner` names it.
   - It doesn't ask whether the block has such a set. A name the block doesn't have shows as a missing
     attribute (`attributeSource` says `Default`, or `Computed` for a normal).
@@ -411,6 +412,7 @@ The mesh is a grid of a million triangles with shared vertices.
 
 ## Limits
 - Triangles only: no lines or points.
+- One mesh for a block. More, and the same one at many places, are [instances](render-instances.md).
 - One material for a block's triangles: no slots.
 - `float` attributes only.
 - From a script, object types only (above).

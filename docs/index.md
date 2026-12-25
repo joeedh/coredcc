@@ -10,6 +10,8 @@
   and kits in scripts.
 - [Render geometry](render-geometry.md): how a block gives a renderer its triangles and attributes, and how a
   renderer keeps them up to date.
+- [Instances](render-instances.md): how a block gives a few meshes and the many places to draw them at, and how a
+  renderer reads them.
 - [List, struct and bytes values](values.md): the three compound value types and their defs, what `coerce`
   takes, and which parts of coredcc handle them so far.
 - [Schemas in files](schemas.md): payloads written as fields of a schema, the `SCHM` and `KITS` chunks, renames
@@ -54,7 +56,7 @@ above, and the files are in git history (see the task list).
 - [Enum sockets](plans/2026-12-24-enum-sockets.md): graph sockets that hold one of a list of names, so that a group can
   offer a choice, and payload sockets registered by name, both for UberTopo's procedural graphs. Built.
 - [Instances in render geometry](plans/2026-12-24-render-instances.md): a block gives a few meshes and a list of the
-  places to draw them at, for UberTopo's generators, with picking by instance. Approved, not built yet.
+  places to draw them at, for UberTopo's generators, with picking by instance. Stage 1 is built, picking is not.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
   alone.
