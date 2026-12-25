@@ -211,15 +211,22 @@ export function invoke(ctx: Context, invocation: string): Record<string, Value> 
 export function invokeAt(ctx: Context, prefix: string, invocation: string): Record<string, Value> {
   return take(cd.invokeAt(ctx, prefix, invocation), (bag) => bagToJs(ctx, bag))
 }
+/** Takes back the last step of the history: a command, or a whole `undoGroup`. While an interactive command is
+ * open, cancels that instead. Throws if there is nothing to undo, inside an undo group, and from a slot. It can
+ * return without having undone anything: `historyNotice` then says why. */
 export function undo(ctx: Context) {
   check(cd.undo(ctx))
 }
+/** Does the last undone step again. Running a command drops what could be redone. Throws if there is nothing to
+ * redo, inside an undo group, and from a slot. `historyNotice` says why if it returned without redoing. */
 export function redo(ctx: Context) {
   check(cd.redo(ctx))
 }
+/** Whether `undo` has something to take back. */
 export function canUndo(ctx: Context): boolean {
   return take(cd.canUndo(ctx), (x) => x)
 }
+/** Whether `redo` has a step to do again. */
 export function canRedo(ctx: Context): boolean {
   return take(cd.canRedo(ctx), (x) => x)
 }
@@ -253,6 +260,8 @@ export function historyNotice(ctx: Context): string | null {
   const s = take(cd.historyNotice(ctx), String)
   return s === '' ? null : s
 }
+/** Where the undo history is now, for a host that follows it with a history of its own. All 0 when it can't be
+ * followed. */
 export function historyState(ctx: Context): HistoryState {
   return take(cd.historyState(ctx), (v) => ({serial: v.serial, undoId: v.undoId, redoId: v.redoId, oldestId: v.oldestId}))
 }

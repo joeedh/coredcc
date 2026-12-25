@@ -60,6 +60,7 @@ export type NamedValue = Value | string[]
 export class FloatValue {
   constructor(readonly value: number) {}
 }
+/** A Float value: `float(1)`, where the bare number 1 is an Int. A number with a fraction needs no `float`. */
 export const float = (value: number) => new FloatValue(value)
 
 /** A rotation, xyzw. Written to a Quat, an array of 4 numbers does as well. */
@@ -69,6 +70,7 @@ export class QuatValue {
     this.value = [x, y, z, w]
   }
 }
+/** A rotation as a quaternion, with w last. A bare array of 4 numbers is a vector, unless it is written to a Quat. */
 export const quat = (x: number, y: number, z: number, w: number) => new QuatValue(x, y, z, w)
 
 /** A list, whatever its length and items: `list([1, 2, 3])` is three Ints, where the bare array
@@ -76,6 +78,8 @@ export const quat = (x: number, y: number, z: number, w: number) => new QuatValu
 export class ListValue<T extends Writable | undefined = Writable | undefined> {
   constructor(readonly items: ArrayLike<T>) {}
 }
+/** A list value: `list([1, 2, 3])` is three Ints, where the bare array is a vector. Needed for lists of 2 to 4,
+ * or 16, numbers; any other array is a list already. */
 export const list = <T extends Writable | undefined>(items: ArrayLike<T>) => new ListValue<T>(items)
 
 /** A value scripts can write. A whole number is an Int (use `float()` for a Float); null is
