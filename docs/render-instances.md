@@ -98,14 +98,14 @@ for (int32_t p = 0; p < int32_t(instances.list().prototypes.size()); p++) {
 
 ## What it costs
 Measured on 2026-12-24 with `node tools/bench.mjs geometry -- --only instances` (clang, RelWithDebInfo, one thread), for
-100,000 instances of 4 prototypes. Other builds ran on the machine at times, so there is a range.
+100,000 instances of 4 prototypes, in eight runs. The machine wasn't idle during all of them, so there is a range.
 
 | What | Time |
 |---|---|
-| The first list, read and checked | 10 to 30 ms |
+| The first list, read and checked | 9 to 30 ms |
 | Another list, read and checked | 4 to 8 ms |
-| The list not changed | 36 to 67 ns |
-| A prototype that the buffers hold already | 5 to 10 ns |
+| The list not changed | 36 to 72 ns |
+| A prototype that the buffers hold already | 5 to 11 ns |
 
 - An instance takes 101 bytes: 68 in the list, and 33 to find its key. A material for each instance adds 4.
 
