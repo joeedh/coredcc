@@ -2,10 +2,11 @@
  * pickScene, pickRegion and nearestInScene answer is the same as for a native one with
  * the same triangles. The script makes the calls that scripts can make: numbers in
  * vectors, and AnyBvh. */
-#include "../scene/pick_doc.h"
+#include "../scene/town_doc.h"
 #include "fake_host.h"
 
 #include "coredcc/bind/foreign_command.h"
+#include "coredcc/bind/scene_facades.h"
 #include "coredcc/bvh/any_source.h"
 
 #include <new>
@@ -283,11 +284,39 @@ void testErrors()
   test_assert(host.live() == 0 && host.allReleasedOnce());
 }
 
+/* A script gets the key of the instance that was hit as text. */
+void testInstanceKey()
+{
+  TownDoc d;
+  const BlockHandle data = d.townBlock();
+  Town &t = d.town(data);
+  t.prototype({ball(double3(), 1.0)});
+  t.add(0, double3(4, 0, 0));
+  t.add(0, double3());
+  t.list.keys[1] = Hash128{0xab, 0x0123456789abcdefull};
+  d.placed("town", identity(), data);
+  d.placed("other", identity(), d.geoBlock("other", {ball(double3(0, 0, -3), 1.0)}));
+  View v;
+  v.viewport[2] = v.viewport[3] = 100;
+  v.ortho = true;
+  v.view = litestl::math::lookAt(double3(0, 0, 10), double3(), double3(0, 1, 0));
+  v.proj = litestl::math::orthographic(
+      -5.0, 5.0, -5.0, 5.0, 0.0, 100.0, v.depthRange, false);
+  const sc::PickResult r = sc::pick(*d.ctx, v, 50, 50, PickOptions());
+  test_assert(r.status.ok() && r.value.size() == 2);
+  test_assert(r.value.at(0).instance == 1 && r.value.at(1).instance == -1);
+  test_assert(
+      !strcmp(r.value.at(0).instanceKey.c_str(), "0123456789abcdef00000000000000ab"));
+  test_assert(
+      !strcmp(r.value.at(1).instanceKey.c_str(), "00000000000000000000000000000000"));
+}
+
 } // namespace
 
 int main()
 {
   testSame();
   testErrors();
+  testInstanceKey();
   return test_end();
 }

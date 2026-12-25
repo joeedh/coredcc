@@ -7,6 +7,8 @@
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/pick_scene.h"
 
+#include <cinttypes>
+#include <cstdio>
 #include <string>
 
 namespace coredcc::script {
@@ -286,6 +288,13 @@ Status notifyChanged(Context &ctx, const string &block)
   return Status();
 }
 
+static string hexOf(const Hash128 &key)
+{
+  char text[33];
+  snprintf(text, sizeof(text), "%016" PRIx64 "%016" PRIx64, key.hi, key.lo);
+  return string(text);
+}
+
 PickResult
 pick(Context &ctx, const View &view, double x, double y, const PickOptions &options)
 {
@@ -322,6 +331,7 @@ pick(Context &ctx, const View &view, double x, double y, const PickOptions &opti
     p.viewDistance = h.viewDistance;
     p.point = h.point;
     p.instance = h.instance;
+    p.instanceKey = hexOf(h.instanceKey);
     p.normal = h.normal;
     p.u = h.u;
     p.v = h.v;
@@ -346,6 +356,7 @@ const lbt::Struct<PickedObject> *PickedObject::defineBindings()
     BIND_STRUCT_MEMBER(st, viewDistance);
     BIND_STRUCT_MEMBER(st, point);
     BIND_STRUCT_MEMBER(st, instance);
+    BIND_STRUCT_MEMBER(st, instanceKey);
     BIND_STRUCT_MEMBER(st, normal);
     BIND_STRUCT_MEMBER(st, u);
     BIND_STRUCT_MEMBER(st, v);

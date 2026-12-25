@@ -487,8 +487,11 @@ export interface PickedObject {
   /** From the near plane, along the view direction, in world units. */
   viewDistance: number
   point: number[]
-  /** -1 for none. */
+  /** For a hit on an instance: its place in the block's list as it is now. -1 for none. */
   instance: number
+  /** What names that instance in every version of the list, as 32 hexadecimal digits: store this, not
+   * `instance`. All 0 for none. */
+  instanceKey: string
   /** Of unit length, or 0 where there is none. */
   normal: number[]
   /** Where `point` is on a triangle or a segment. */
@@ -568,6 +571,7 @@ export function pick(ctx: Context, view: ViewSpec, x: number, y: number, options
           viewDistance: p.viewDistance,
           point: readVec3(p.point),
           instance: p.instance,
+          instanceKey: p.instanceKey,
           normal: readVec3(p.normal),
           u: p.u,
           v: p.v,
