@@ -25,6 +25,9 @@ std::string createBox(coredcc::Context &ctx, double half);
 /** Writes a box around the origin, for RenderGeometry::fill: 24 vertices, each face its
  * own four, with `normal` and `uv`. It writes no material numbers. */
 coredcc::Status fillBox(coredcc::GeometrySink &sink, const coredcc::double3 &half);
+/** Writes the material numbers of such a box after fillBox: 0 for its faces across z, and
+ * 1 for the other four. */
+coredcc::Status writeBoxMaterials(coredcc::GeometrySink &sink);
 /** A corner of the same box: `face` is axis * 2, and 1 more for the positive side. The
  * corners 0 to 3 are counter-clockwise from outside. */
 coredcc::double3 boxCorner(int face, int corner, const coredcc::double3 &half);

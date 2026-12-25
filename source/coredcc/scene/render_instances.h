@@ -29,15 +29,25 @@ inline constexpr uint32_t kInstancesMax = uint32_t(1) << 22;
 
 /** A mesh that a block draws at several places. */
 struct InstancePrototype {
-  /** Stands for the mesh. Within one block type, equal keys mean that fillPrototype gives
-   * equal meshes, in every block and at any time. So a mesh never changes: a prototype
-   * that changes gets another key. Two keys for equal meshes are allowed, and so is one
-   * key twice in a list. Not 0. */
+  /** Stands for the mesh: its triangles with their material numbers. Within one block
+   * type, equal keys mean that fillPrototype gives equal meshes, in every block and at
+   * any time. So a mesh never changes: a prototype that changes gets another key.
+   *
+   * - Equal triangles with other material numbers are another mesh, and need another key.
+   * - The key doesn't stand for `materials`: two prototypes with one key may have
+   * different ones, and share the mesh.
+   * - Two keys for equal meshes are allowed, and so is one key twice in a list. Not 0. */
   Hash128 key;
   /** Around the mesh, in the prototype's own space. Empty for a mesh of no vertices. */
   Box3d bounds;
-  /** An index into InstanceList::materials, or -1 for none. */
-  int32_t material = -1;
+  /** For each material number of the mesh, an index into InstanceList::materials, or -1
+   * for none.
+   *
+   * - A mesh of one material writes no numbers, which makes them all 0, and has one entry
+   * here.
+   * - A number past the end has no material, which isn't an error. So empty means none
+   * for the whole mesh. */
+  litestl::util::Vector<int32_t> materials;
 };
 
 /**
@@ -65,8 +75,8 @@ struct InstanceList {
    * it is the same one, while its place may change with every version. Not 0, and no two
    * are equal. */
   litestl::util::Vector<Hash128> keys;
-  /** Empty, or indices into `materials`. Each overrides its prototype's; -1 leaves the
-   * prototype's. */
+  /** Empty, or indices into `materials`. Each replaces all of its prototype's, also for
+   * triangles that have none there; -1 leaves the prototype's. */
   litestl::util::Vector<int32_t> material;
 
   /** Instances. */
@@ -86,8 +96,12 @@ struct InstanceList {
  * A negative determinant of the two together reverses the winding of the triangles.
  */
 mat4d instanceMatrix(const InstanceList &list, size_t place);
-/** The material of the instance at `place`: its own, else its prototype's, else -1. */
-int32_t instanceMaterial(const InstanceList &list, size_t place);
+/**
+ * The material of the instance at `place`, for its triangles with the material number
+ * `number`: the instance's own, else its prototype's for that number, else -1, which
+ * leaves the object's own. A prototype has nothing for kGeometryNoMaterial.
+ */
+int32_t instanceMaterial(const InstanceList &list, size_t place, uint32_t number);
 /** Around all instances, in the block's space: for Spatial::localBounds, which has to
  * contain them. It needs no InstanceIndex. Instances whose box is empty or isn't finite
  * don't count, as they can't be found by InstanceIndex. */

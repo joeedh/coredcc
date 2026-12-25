@@ -106,6 +106,8 @@ struct BoxRowShape {
     return prototype == 0 ? double3(row.half, row.half, row.half)
                           : double3(row.half * 0.5, row.half, row.half * 2.0);
   }
+  /* The tall box is stone, with timber across its ends (writeBoxMaterials). */
+  static constexpr int32_t kTall = 1;
   /* Of all that fill and the instances are made from. */
   double contentVersion() const
   {
@@ -208,10 +210,13 @@ struct BoxRowShape {
     for (int32_t p = 0; p < 2; p++) {
       const double3 half = boxHalf(p);
       InstancePrototype prototype;
-      prototype.key = meshKey(half);
+      prototype.key = meshKey(half, p == kTall);
       prototype.bounds.include(-half[0], -half[1], -half[2]);
       prototype.bounds.include(half[0], half[1], half[2]);
-      prototype.material = p;
+      prototype.materials.append(0);
+      if (p == kTall) {
+        prototype.materials.append(1);
+      }
       out.prototypes.append(prototype);
     }
     out.origin = double3(0.0, 0.0, plankHalf()[2]);
@@ -235,7 +240,8 @@ struct BoxRowShape {
   }
   Status fillPrototype(int32_t prototype, GeometrySink &sink) const
   {
-    return fillBox(sink, boxHalf(prototype));
+    CDCC_TRY(fillBox(sink, boxHalf(prototype)));
+    return prototype == kTall ? writeBoxMaterials(sink) : Status();
   }
   /* The number of the box, from 1. */
   Hash128 instanceKey(int32_t place) const
@@ -243,12 +249,14 @@ struct BoxRowShape {
     return place >= 0 && place < count() ? Hash128{uint64_t(place) + 1, 0} : Hash128();
   }
 
-  /* A box's mesh is made from its half-size alone, so rows of one size share meshes. */
-  static Hash128 meshKey(const double3 &half)
+  /* A box's mesh is made from its half-size, and from whether it has material numbers. So
+   * rows of one size share meshes. */
+  static Hash128 meshKey(const double3 &half, bool numbers)
   {
-    const float size[3] = {float(half[0]), float(half[1]), float(half[2])};
+    const float of[4] = {
+        float(half[0]), float(half[1]), float(half[2]), numbers ? 1.0f : 0.0f};
     return sipHash128(LocalId{0x6f78, 0x726f77},
-                      {reinterpret_cast<const uint8_t *>(size), sizeof(size)});
+                      {reinterpret_cast<const uint8_t *>(of), sizeof(of)});
   }
 
   static lbt::Struct<BoxRowShape> *defineBindings()
