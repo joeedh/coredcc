@@ -134,14 +134,17 @@ void declareParentReported(Runtime &rt, TypeId blockType);
  * Geometry that can be found by position. All coordinates are the block's own.
  *
  * - `localBounds`: a box around the geometry; empty for none.
- * - `domains`: bit d is set for each ElementDomain d it has.
+ * - `domains`: bit d is set for each ElementDomain d it has. Instance is for a block that
+ * gives instances (RenderInstances), and whose `elementsInRegion` can name them.
  * - `closestElements`: gives the sink the elements of `query.domain()` within
  * `query.radius()` of `query.point()`, or at least those that are nearest in the world.
- * Others may be given too.
+ * Others may be given too. Nothing for the domain Instance.
  * - `pick` (optional): gives the sink the shapes that may be near a pixel. Without it,
- * the bounds are what can be picked.
+ * the bounds are what can be picked. InstanceIndex::pick gives those of instances.
  * - `elementsInRegion` (optional): the elements of a domain that may be in a region.
- * Without it, a region selects the object, by its bounds.
+ * Without it, a region selects the object, by its bounds. For Instance: places in the
+ * list (InstanceIndex::inRegion). For the other domains, only the block's own elements,
+ * never those of its prototypes: a number alone wouldn't say which instance is meant.
  *
  * None of them may change anything.
  */

@@ -12,8 +12,18 @@
 namespace coredcc {
 
 /** Kinds of elements. None is an object's bounds, which aren't an element. A mask of
- * domains has bit d set for the domain d. */
-enum class ElementDomain : int32_t { None = -1, Point = 0, Edge = 1, Face = 2 };
+ * domains has bit d set for the domain d.
+ *
+ * Instance is for regions (pickRegion, Spatial::elementsInRegion): the elements are
+ * places in the block's list of instances (RenderInstances). A click asks for the other
+ * domains, and finds the instance in PickHit::instance and instanceKey. */
+enum class ElementDomain : int32_t {
+  None = -1,
+  Point = 0,
+  Edge = 1,
+  Face = 2,
+  Instance = 3
+};
 
 /** The bit of `d` in a mask of domains; 0 for None. */
 inline uint32_t domainBit(ElementDomain d)

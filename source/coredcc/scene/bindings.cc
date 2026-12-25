@@ -61,7 +61,8 @@ litestl::binding::Binder<coredcc::ElementDomain>::bind()
                                 {{"None", int(ElementDomain::None)},
                                  {"Point", int(ElementDomain::Point)},
                                  {"Edge", int(ElementDomain::Edge)},
-                                 {"Face", int(ElementDomain::Face)}});
+                                 {"Face", int(ElementDomain::Face)},
+                                 {"Instance", int(ElementDomain::Instance)}});
   return e;
 }
 

@@ -5,6 +5,7 @@
  * scene/pick_scene.h asks the objects of a scene.
  */
 
+#include "coredcc/base/sip_hash.h"
 #include "coredcc/base/status.h"
 #include "coredcc/bvh/ray.h"
 #include "coredcc/draw/view.h"
@@ -38,6 +39,9 @@ public:
   {
     return planes_;
   }
+  /** The same half-spaces for a prototype that is at `matrix` in the object's space
+   * (instanceMatrix): in the prototype's own space. */
+  RegionQuery placed(const mat4d &matrix) const;
 
   /* For scripts. */
   int32_t planeCount() const
@@ -148,6 +152,25 @@ public:
             const mat4d &world,
             double maxViewDistance = (std::numeric_limits<double>::infinity)(),
             bool nearSurfaces = true);
+
+  /**
+   * The query for a prototype that is at `matrix` in the object's space (instanceMatrix),
+   * in the prototype's own space: as if an object of its own were there. Give what a
+   * PickSink for it finds to PickSink::add.
+   *
+   * It keeps this query's limits, and may have narrower ones: see the constructor.
+   */
+  PickQuery placed(const mat4d &matrix,
+                   double maxViewDistance = (std::numeric_limits<double>::infinity)(),
+                   bool nearSurfaces = true) const;
+  /** What was asked for. */
+  const PickOptions &options() const
+  {
+    return options_;
+  }
+  /** The distance behind the near plane, in world units, that nothing in `box` (in the
+   * object's space, and not empty) is below. */
+  double leastViewDistance(const Box3d &box) const;
 
   const RegionQuery &region() const
   {
@@ -265,8 +288,12 @@ struct PickHit {
    */
   ElementDomain domain = ElementDomain::None;
   int32_t element = -1;
-  /** The instance, as the object reported it, or -1. */
+  /** The instance, as the object reported it, or -1: its place in the list that the block
+   * gives now (RenderInstances). `element` is the prototype's own number then. */
   int32_t instance = -1;
+  /** From pickScene: the instance's key, which names it also in a list that was read
+   * before. 0 without an instance, and if the block has no RenderInstances. */
+  Hash128 instanceKey;
   /** Logical pixels from the cursor to what is seen of the shape, beyond its own pixel
    * radius. 0 if it covers the cursor. */
   double distance = 0.0;
@@ -300,7 +327,7 @@ namespace detail {
 /** A hit, with what its rank also depends on. */
 struct PickCandidate {
   PickHit hit;
-  /** The object's, in the scene's order. */
+  /** The object's, in the scene's order. In a PickSink: the instance's, or 0. */
   int32_t place = 0;
   /** 0 for points, 1 for segments and thin solids, 2 for the rest. */
   int32_t dimension = 2;
@@ -378,6 +405,12 @@ public:
   void capsule(const double3 &a, const double3 &b, double radius);
   /** The surface of a box. */
   void box(const Box3d &box);
+  /**
+   * What `other` found, for the instance at `place`. Its query is one that this sink's
+   * query placed (PickQuery::placed). Nothing is lost by it: this sink ends as if it had
+   * been given the same shapes in the object's space.
+   */
+  void add(const PickSink &other, int32_t place);
 
   /* Many at once, for scripts: the numbers of one shape after those of another (a point
    * has 3, a segment 6, a triangle 9, a capsule 7: its ends and its radius), and the

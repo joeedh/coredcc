@@ -11,6 +11,7 @@ namespace coredcc {
 
 class Context;
 class Scene;
+struct RenderInstances;
 struct Spatial;
 
 /** Which objects picking and the other queries of a scene look at. */
@@ -49,8 +50,12 @@ public:
     return *scene_;
   }
   /** An object's Spatial as it is now: its data block's, or its own. Null if the filter
-   * leaves it out, it has none, or something threw. */
-  Spatial spatial(BlockHandle object, const PickFilter &filter);
+   * leaves it out, it has none, or something threw. `from` is set to the block that has
+   * it. */
+  Spatial
+  spatial(BlockHandle object, const PickFilter &filter, BlockHandle *from = nullptr);
+  /** The instances of a block, or null. May throw. */
+  RenderInstances instances(BlockHandle block) const;
   /** Whether a foreign call threw since the last time. */
   bool thrown();
   /** The first exception. */
