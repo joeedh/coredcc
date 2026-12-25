@@ -10,7 +10,7 @@ is [here](plans/2026-12-24-render-instances.md).
 - `InstanceIndex` finds the instances near a pixel or in a region, for the block's `Spatial` (`scene/instance_index.h`).
 
 ## What a block gives
-- **Prototypes:** the meshes. Each has a key, a box in its own space, and optionally a material.
+- **Prototypes:** the meshes. Each has a key, a box in its own space, and optionally materials.
 - **Instances:** for each one a transform, the number of its prototype, a key, and optionally a material.
 - **Materials:** names, such as `timber`. What a name refers to is the host's matter.
 - **An origin,** in doubles, which is added to every instance's position. Put it near the middle of the instances: the
@@ -29,17 +29,24 @@ is [here](plans/2026-12-24-render-instances.md).
 ### Keys
 - **A prototype's key stands for its mesh.** Within one block type, equal keys mean equal meshes, whatever attributes are
   asked for, in every block and at any time.
+  - The mesh is its triangles with their material numbers. Equal triangles with other numbers need another key.
+  - The key doesn't stand for the prototype's materials. Two prototypes may have one key and different materials, and a
+    renderer keeps one mesh for both.
   - A mesh with a key never changes. A prototype that changes gets another key.
   - A hash of all that the mesh is made from is such a key (`base/sip_hash.h`).
-  - Two keys for equal meshes are allowed, and cost memory. One key may be in the list twice, for example with two
-    materials.
+  - Two keys for equal meshes are allowed, and cost memory. One key may be in the list twice.
 - **An instance's key names the instance** for as long as the block says that it is the same one. Its place in the list may
   change with every version. A selection should store the key.
 - A key is 128 bits. 0 isn't a key.
 
 ### Materials
-- An instance's number overrides its prototype's, and -1 leaves the prototype's. `instanceMaterial(list, place)` applies
-  this rule. If it gives -1, the object's own material is used.
+- **A prototype's `materials`** has an entry for each material number that its mesh writes
+  ([mesh-materials.md](mesh-materials.md)): an index into the list's `materials`, or -1 for none.
+  - A mesh of one material writes no numbers, and its prototype has one entry.
+  - A number past the end of the list has no material. That isn't an error.
+- **An instance's own material** replaces all of its prototype's, also for triangles that have none there. -1 leaves the
+  prototype's.
+- **`instanceMaterial(list, place, number)`** applies these rules. If it gives -1, the object's own material is used.
 
 ## Implementing it
 ```cpp
@@ -63,7 +70,8 @@ registerImpl<RenderInstances, MyRow>(rt, "acme.Row");
   asks only that.
 - `Spatial::localBounds` has to contain the instances. `instanceBounds(list)` gives their box. It needs no index, and the
   scene asks for bounds after every change, also when nobody picks.
-- The example is `testapp/box_row.cc`: a plank of its own, and boxes on it, half of them mirrored.
+- The example is `testapp/box_row.cc`: a plank of its own, and boxes on it, half of them mirrored. The tall boxes are of
+  two materials.
 - Scripts can't implement it.
 
 ## Using it
@@ -89,6 +97,8 @@ for (int32_t p = 0; p < int32_t(instances.list().prototypes.size()); p++) {
   `key`, and the names after `resolveGeometryName`. Drop those that no list uses any more.
   - The names belong to it because two blocks can share a prototype and have different active UV sets. Then `uv` means
     `uv:a` in one and `uv:b` in the other.
+- **To draw an instance:** one draw for each group of the mesh's `groupedIndices()`, with the material
+  `instanceMaterial(list, place, group.material)`. The mesh itself has no names, since they are the list's.
 - **`GeometryBuffers::update(ctx, instances, prototype)`** fills the mesh of one prototype.
   - If the buffers hold that table and key already, under the same names, it returns at once and asks no block. So the
     first block that uses a mesh fills it for all.
@@ -163,8 +173,8 @@ Measured on 2026-12-24 with `node tools/bench.mjs geometry -- --only instances` 
 - An instance takes 101 bytes: 68 in the list, and 33 to find its key. A material for each instance adds 4.
 
 ## Limits
-- One material for each prototype's mesh. A mesh with two materials is given as two prototypes. Its triangles may have
-  material numbers already ([mesh-materials.md](mesh-materials.md)), and stage 2 of that plan gives them materials.
+- An instance can't have another material for one of its mesh's numbers only: its own replaces all of them. Give a second
+  prototype with the same key and other materials for that.
 - No attributes for each instance, such as a color.
 - No instances from scripts.
 - A pick doesn't give several instances of one block that are behind each other.
