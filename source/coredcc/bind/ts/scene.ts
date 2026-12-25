@@ -709,6 +709,7 @@ export class Bvh {
 export function enableDrivers(ctx: Context) {
   check(cd.enableDrivers(ctx))
 }
+/** Takes the drivers away again: graphs no longer drive the document's objects. Nothing if it has none. */
 export function disableDrivers(ctx: Context) {
   check(cd.disableDrivers(ctx))
 }
@@ -726,6 +727,8 @@ export interface DriverDiagnostic {
   node: string
   message: string
 }
+/** What can't work in the graphs that drive objects, after bringing them up to date. Empty if all is well. Throws
+ * unless drivers are enabled (`enableDrivers`). */
 export function driverDiagnostics(ctx: Context): DriverDiagnostic[] {
   return take(cd.driverDiagnostics(ctx), (s) =>
     (JSON.parse(s) as {graph: string; node: string; message: string}[]).map((d) => ({

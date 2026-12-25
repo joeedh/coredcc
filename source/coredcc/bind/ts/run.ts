@@ -24,7 +24,8 @@ import {
 export interface RunOptions {
   /** A path prefix, as a layout's `command` element has (see invokeAt). Without one, none. */
   prefix?: string
-  /** Inputs that aren't given have their last-used values: by default. */
+  /** Whether inputs that aren't given have the values of the command's last run, where those are remembered
+   * (see `run`). True by default; with false they have their defaults. */
   lastUsed?: boolean
   /** For `run`: the gesture the run belongs to, from `beginGesture`, as `set` takes one. `cancelGesture`
    * takes the run back, and runs of a command defined with `folds` under one gesture are one undo step.
@@ -63,9 +64,17 @@ function reason(s: Status): string | undefined {
   }
 }
 
-/** Runs command `id`, returning its outputs. Inputs are JS values, so nothing has to be quoted;
- * those that are undefined aren't given, and null is given as unset (an empty pointer, say). From a
- * command's exec, a sub-command. */
+/**
+ * Runs command `id`, returning its outputs. Inputs are JS values, so nothing has to be quoted. From a
+ * command's exec, a sub-command.
+ *
+ * - **An input that isn't given can have the value of an earlier run,** not its default: a command's inputs
+ *   are remembered when it has run. Pass `{lastUsed: false}` as `opts` to get the defaults, or give every
+ *   input that matters. Pointers, lists, structs, bytes, inputs taken from the context and those a command
+ *   marks so are never remembered.
+ * - An undefined input isn't given. A null one is given as unset (an empty pointer, say), and no
+ *   remembered value takes its place.
+ */
 export function run(
   ctx: Context,
   id: string,

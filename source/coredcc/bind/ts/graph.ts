@@ -160,6 +160,7 @@ export class NodeExecContext {
 export class PayloadInput {
   constructor(readonly socketType: string) {}
 }
+/** An input of a node type that takes a payload of `socketType`: `inputs: {mesh: payload('my.Mesh')}`. */
 export const payload = (socketType: string) => new PayloadInput(socketType)
 
 /** A param with items: one of them for `enumParam({A: 0, B: 1}, 'A')`, any of them (single bits)
@@ -175,8 +176,11 @@ const itemOf = (items: Record<string, number | bigint>, key: string) => {
   if (!Object.hasOwn(items, key)) throw new TypeError(`there is no item '${key}'`)
   return BigInt(items[key])
 }
+/** A node type's param that is one of `items`, by name: `enumParam({A: 0, B: 1}, 'A')`. `value` is the default. */
 export const enumParam = (items: Record<string, number | bigint>, value: string) =>
   new ItemParam(items, itemOf(items, value), false)
+/** A node type's param that is any of `items`, each a single bit: `flagsParam({X: 1, Y: 2}, ['X'])`. `value` is
+ * the default: the names that are set. */
 export const flagsParam = (items: Record<string, number | bigint>, value: string[] = []) =>
   new ItemParam(items, value.reduce((bits, key) => bits | itemOf(items, key), 0n), true)
 
@@ -187,6 +191,8 @@ export class PointerParam {
     readonly weak: boolean
   ) {}
 }
+/** A node type's param that points to a block of the api struct `target`. With `{weak: true}` it doesn't keep the
+ * block. */
 export const pointerParam = (target: string, opts: {weak?: boolean} = {}) =>
   new PointerParam(target, opts.weak ?? false)
 
@@ -326,6 +332,7 @@ export function newGraph(ctx: Context, name: string, kind = ''): PropValue {
 export function addGraphNode(ctx: Context, path: string, type: string, x = 0, y = 0): number {
   return take(cd.graphAddNode(ctx, path, type, x, y), Number)
 }
+/** Removes a node and its links, undoably. `path` is the graph's, and `node` the id that `addGraphNode` gave. */
 export function removeGraphNode(ctx: Context, path: string, node: number) {
   check(cd.graphRemoveNode(ctx, path, BigInt(node)))
 }
@@ -341,6 +348,7 @@ export function addGraphLink(
 ): number {
   return take(cd.graphLink(ctx, path, BigInt(from), fromSocket, BigInt(to), toSocket), Number)
 }
+/** Removes a link, undoably. `link` is the id that `addGraphLink` gave. */
 export function removeGraphLink(ctx: Context, path: string, link: number) {
   check(cd.graphUnlink(ctx, path, BigInt(link)))
 }
@@ -366,6 +374,7 @@ export interface LinkDiagnostic {
   message: string
   interior: boolean
 }
+/** The links of the graph at `path` that don't work, each with the reason. Empty if all do. */
 export function graphDiagnostics(ctx: Context, path: string): LinkDiagnostic[] {
   return take(cd.graphDiagnostics(ctx, path), (s) => JSON.parse(s) as LinkDiagnostic[])
 }
