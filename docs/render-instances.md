@@ -163,7 +163,8 @@ Measured on 2026-12-24 with `node tools/bench.mjs geometry -- --only instances` 
 - An instance takes 101 bytes: 68 in the list, and 33 to find its key. A material for each instance adds 4.
 
 ## Limits
-- One material for each prototype's mesh. A mesh with two materials is given as two prototypes.
+- One material for each prototype's mesh. A mesh with two materials is given as two prototypes. Its triangles may have
+  material numbers already ([mesh-materials.md](mesh-materials.md)), and stage 2 of that plan gives them materials.
 - No attributes for each instance, such as a color.
 - No instances from scripts.
 - A pick doesn't give several instances of one block that are behind each other.

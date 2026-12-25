@@ -8,6 +8,7 @@ A3. All of it is built, and reviewed
   (`scene/render_geometry.h`).
 - `GeometryBuffers` is what a renderer keeps for one block (`scene/geometry_buffers.h`).
 - The renderer owns the arrays. The block writes into them through a `GeometrySink`.
+- A mesh may have several materials: [mesh-materials.md](mesh-materials.md).
 - A block that draws a few meshes at many places gives instances: [render-instances.md](render-instances.md).
 
 ## What a block gives
@@ -184,8 +185,8 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
 - **One `GeometryBuffers` is for one block of one Library.** Given another block, a block of another Library,
   or a block whose implementation changed, it fills everything again. Buffers of a document that was closed
   are dropped with it.
-- **An update from no vertices, or to none, is a fill of everything,** whatever `changes` could say: what a
-  block gives can't be told from an empty fill.
+- **An update from no vertices or no triangles, or to none, is a fill of everything,** whatever `changes` could
+  say: what a block gives can't be told from an empty fill.
 - **What `update` leaves true:**
   - whole triangles, and every index below the vertex count;
   - every value finite;
@@ -388,9 +389,8 @@ The mesh is a grid of a million triangles with shared vertices.
 - **`attributeSource(i)`** says where an attribute came from: `Given` (the block wrote it), `Computed` (normals from
   the triangles, tangents from MikkTSpace) or `Default`. `attributeGiven` is true for `Given` only. With no vertices,
   every attribute is `Default` and nothing is missing.
-- **Hosts.** forgedcc's extractor keeps one `GeometryBuffers` per carrying block and maps it to its `RenderMesh`: the
-  mesh's own version grows only when `changed()` is true, `changedAll()` means a full upload, and `clearChanged()`
-  runs after the cache syncs. A selection click changes no mesh.
+- **Hosts.** forgedcc's extractor makes a new `GeometryBuffers` for each read of a block, so each of its reads is a fill
+  of everything. It asks for the version first, and reads only a block whose version changed.
 - **The contract set for UberTopo's implementation** (2026-12-03):
   - `version()` covers everything `fill` reads. It can go down after an undo, so it is compared only for equality.
   - `changes(since)` answers from what the block keeps for its last answered version: the cache generation, each
@@ -413,7 +413,7 @@ The mesh is a grid of a million triangles with shared vertices.
 ## Limits
 - Triangles only: no lines or points.
 - One mesh for a block. More, and the same one at many places, are [instances](render-instances.md).
-- One material for a block's triangles: no slots.
+- One material for a triangle, and several for a mesh ([mesh-materials.md](mesh-materials.md)). Scripts can't give them yet.
 - `float` attributes only.
 - From a script, object types only (above).
 - A renderer written in a script has no `GeometryBuffers`: they are C++'s.
