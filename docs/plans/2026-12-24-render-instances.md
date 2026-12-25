@@ -157,21 +157,21 @@ struct InstanceList {
 ## 5. Costs to reach
 
 For 100,000 instances of 4 prototypes, RelWithDebInfo, on an idle machine, measured by `tests/bench`. The third column is
-from the pressure test's own program, on a machine that was fully loaded. The last one is from five runs of
-`node tools/bench.mjs geometry -- --only instances` on 2026-12-24. Other builds ran during the last three of them.
+from the pressure test's own program, on a machine that was fully loaded. The last one is from eight runs of
+`node tools/bench.mjs geometry -- --only instances` on 2026-12-24. The machine wasn't idle during all of them.
 
 | What | Target | Pressure test | Built |
 |---|---|---|---|
-| Nothing changed | 50 ns | | 57 ns in the two quiet runs, 36 to 67 ns in all |
-| Reading and checking a new list, the first | 15 ms | 10 to 11 ms | 10 to 11 ms in the quiet runs, 19 to 30 ms in the others |
-| Reading and checking a new list, the memory being there | 15 ms | | 3.8 ms in the quiet runs, up to 7.8 ms |
+| Nothing changed | 50 ns | | 36 to 72 ns, 58 ns in the middle |
+| Reading and checking a new list, the first | 15 ms | 10 to 11 ms | 9 to 12 ms in five runs, 19 to 30 ms in three |
+| Reading and checking a new list, the memory being there | 15 ms | | 3.8 to 7.8 ms |
 | Building `InstanceIndex`, at the first pick after a change | 60 ms, in parallel | 64 ms | stage 2 |
 | Instances visited by a click along a row of a grid | 50 | 33 | stage 2 |
 | The time of that click, without the prototypes' own search | 1 ms | | stage 2 |
 | Memory for an instance in `InstanceBuffers` | 110 bytes: 72 for the list and about 33 to find keys | calculated | 101 bytes, with no material for each instance (4 more) |
 
 - **"Nothing changed" misses its target a little.** It is a lookup of the block's interface and one call, the same as for
-  a block's mesh, which took 69 ns in the same bench (`--only poll --blocks 1`).
+  a block's mesh, which took 69 to 82 ns in the same bench (`--only poll --blocks 1`).
 
 ## 6. Left out, and how it fits later
 
