@@ -19,8 +19,8 @@
 - **The floating-point rule is easy to break by accident:** one `/arch:` flag on the wrong target changes
   UberTopo's results without failing a build (§5). Only forgedcc's check guards it.
 - **Crashes.** An abort in the kernel takes the window's document with it.
-- **From G2 on, a generator's output can't be seen whole** (§7) until forgedcc draws instances. That plan is being written
-  (2026-12-25).
+- **From G2 on, a generator's output can't be seen whole** (§7) until forgedcc draws instances. That plan waits for the
+  owner's approval (2026-12-25).
 - **A general surface intersector reverses UberTopo's own earlier research advice,** and what certifying an
   edge costs is not measured (its OI-NS-1). The parametric face changes what every reader of a face's
   triangulation sees.
