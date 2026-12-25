@@ -1,6 +1,6 @@
 # Several materials in one mesh
 
-- **Status:** draft 2, 2026-12-24, after a pressure test (section 12). Not approved, nothing built.
+- **Status:** approved by the owner on 2026-12-24, with names and with scripts (section 11), after a pressure test (section 12). Not built yet.
 - **What it is for:** a mesh can say which of its triangles are brick, glass or roof. Today a mesh has one material.
 - **Who needs it first:** UberTopo's first generator, a simple building (built 2026-12-24). Its bodies keep a material for
   each face, by name. This is one of the two things missing before such a building can be seen in forgedcc (strategy, milestone K1).
@@ -220,13 +220,17 @@ its `GeometryBuffers`, which isn't so: it makes new ones for each read. Stage 1 
   face's triangles, and gives the body's names. Its complex block for modeling has no materials yet, and can get them later in the same way.
 - **forgedcc** (Track C) needs a plan of its own:
   - **What a name means.** Recommended: the material slot of an object or its data gets a list of pairs, a name and a material. A
-    name without a pair takes the slot's single material, as today. Assigning by name survives when a generator runs again, and
+    name without a pair takes the slot's single material, as today, unless the next point applies. Assigning by name survives when a generator runs again, and
     a list by number doesn't.
+  - **A name without a pair** could first look for a material of the document with the same name, and only then take the slot's single
+    material. A new building then gets its brick as soon as the document has a material called `brick`. The owner liked this on 2026-12-24.
   - An object becomes several draws with one id, for pictures, shadows and the id image.
   - The cut view fills a cut wall with the object's material, and has to choose one.
 - **Unreal:** the groups are its mesh sections.
 
 ## 11. For the owner
+
+Both were decided on 2026-12-24 as recommended.
 
 1. **Names, and not references to material blocks.** A generator writes `brick`, and the host decides what brick looks like. I
    recommend it: UberTopo works without a document, and a building can get other materials without being made again. The cost is
