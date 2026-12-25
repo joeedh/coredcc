@@ -128,6 +128,14 @@ from [P3](plans/2026-11-24-p3-objects-bvh.md) and [P5c](plans/2026-11-25-p5c-sce
   more than `slope` (2) times the reach at that depth. A hit's distance doesn't count its own pixel radius.
 - One hit per object (its best), or one per domain with `everyDomain`. With `maxHits` 1, candidates go front to back, and
   each object's query gets the best depth so far.
+- The rule for stopping is `detail::PickSoFar` (`pick_order.h`). `pickScene` uses it for objects, and `InstanceIndex` for
+  the instances of one block ([render-instances.md](render-instances.md), "Picking").
+  - One object has one hit, so a block can stop with any `maxHits`: at the deeper of its occluder's reach and its
+    frontmost hit that covers the cursor. Another object can only bring a nearer occluder, which hides more.
+  - A thin hit of a block doesn't end its search for surfaces that are only near the cursor, unless one hit is wanted in
+    all or `occlusion` is off. Another object can hide the thin one, and then such a surface is the block's hit.
+- The keys of instances are asked for right after an object's `pick`, from the block whose `Spatial` answered. If that
+  throws, the object has no hits and hides nothing.
 - Sphere and capsule distance is exact, in pixels, from the cursor to the outline of the solid clipped by the near
   plane (`outline.cc`):
   - 2D GJK on the projected, clipped solid, which is convex. It stops when the certified gap is under 0.01 px, or at 0

@@ -2,11 +2,12 @@
 
 How a block says "draw these few meshes at these many places", and how a renderer reads it. It adds to
 [render geometry](render-geometry.md), where one block gives one mesh. The plan, with the reasons and the pressure test,
-is [here](plans/2026-12-24-render-instances.md). Picking an instance is its second stage and isn't built.
+is [here](plans/2026-12-24-render-instances.md).
 
 - `RenderInstances` is a capability that any block type may implement (`scene/render_instances.h`).
 - `InstanceBuffers` is what a renderer keeps of one block's list (`scene/instance_buffers.h`).
 - The meshes are kept in `GeometryBuffers`, one for each prototype that is in use.
+- `InstanceIndex` finds the instances near a pixel or in a region, for the block's `Spatial` (`scene/instance_index.h`).
 
 ## What a block gives
 - **Prototypes:** the meshes. Each has a key, a box in its own space, and optionally a material.
@@ -54,12 +55,14 @@ registerImpl<RenderInstances, MyRow>(rt, "acme.Row");
   grows by appending can hold up to twice the memory.
 - **`fillPrototype`** writes one mesh through the sink that `RenderGeometry::fill` uses, and is always asked for
   everything. A renderer may ask again at any time, for example when a material needs another UV set.
-- **`instanceKey`** is for picking. It has to agree with the list.
+- **`instanceKey`** is for picking: `pickScene` and `pickRegion` ask it for each instance that they found. It has to agree
+  with the list.
 - **A block may implement `RenderGeometry` too,** for triangles of its own. The two have separate versions. Both are
   implemented by one C++ struct, as all capabilities of a type are.
 - **Instances belong on the data block.** An object may carry them itself, but if its data block has a `Spatial`, picking
   asks only that.
-- `Spatial::localBounds` has to contain the instances.
+- `Spatial::localBounds` has to contain the instances. `instanceBounds(list)` gives their box. It needs no index, and the
+  scene asks for bounds after every change, also when nobody picks.
 - The example is `testapp/box_row.cc`: a plank of its own, and boxes on it, half of them mirrored.
 - Scripts can't implement it.
 
@@ -96,6 +99,51 @@ for (int32_t p = 0; p < int32_t(instances.list().prototypes.size()); p++) {
   - Everything after the fill is the same as for a block: checks, computed normals, tangents, what changed.
 - **Active UV sets:** `core.attribute.setActive` takes a block that has instances and no triangles of its own.
 
+## Picking
+### What a caller gets
+- **A hit on an instance** (`PickHit` of `pickScene`) has:
+  - `element`: the prototype's own number of the face, edge or point;
+  - `instance`: the instance's place in the block's list as it is now;
+  - `instanceKey`: its key. Scripts get it as 32 hexadecimal digits.
+- **Store the key, never the place.** The renderer may still hold an older list, in which the place is another instance.
+  `InstanceBuffers::find(key)` gives the place in the list that was drawn, to highlight it.
+- A hit on the block's own shapes has the instance -1 and the key 0. So does a hit on a block without instances. A block
+  that names an instance and has no `RenderInstances` gives the key 0.
+- **One hit for each object,** or one for each domain with `everyDomain`. Of several instances behind each other, the
+  first is found.
+- **A region:** `pickRegion` with `ElementDomain::Instance` gives places in `RegionHit::elements` and their keys in
+  `RegionHit::instanceKeys`. An instance is in the region if its prototype's box may be, turned as the instance is. So it
+  finds slightly more than a test of every triangle would.
+- To click on an instance, ask for faces and read `instanceKey`. `Instance` is a domain for regions only.
+
+### What a block does
+```cpp
+void pick(const PickQuery &query, PickSink &sink) const
+{
+  pickOwnShapes(query, sink);              /* first: what they hide isn't looked at below */
+  index().pick(query, sink, [&](int32_t prototype, const PickQuery &placed, PickSink &found) {
+    pickPrototype(prototype, placed, found); /* as if the prototype were the whole block */
+  });
+}
+Vector<int32_t> elementsInRegion(const RegionQuery &query, ElementDomain domain) const
+{
+  return domain == ElementDomain::Instance ? index().inRegion(query)
+                                           : ownElements(query, domain);
+}
+```
+- **`index()` builds an `InstanceIndex`** at the first pick, and again at the first pick after the list has changed. Move
+  the list into `build`: it keeps the transforms, and drops the keys and materials.
+- **`domains()`** has the bit of `Instance`, if `elementsInRegion` answers for it.
+- **`InstanceIndex::pick`** calls the function for the instances near the pixel, the nearest first, and stops when no other
+  can have the block's hit. With `everyDomain` it asks all that are near, unless `maxHits` is 1.
+  - The function works in the prototype's own space, so all instances share one search structure. `placed` turns the
+    normals of mirrored instances outward.
+- **Without an index,** `PickQuery::placed(matrix)` gives the query for shapes at another place in the block, and
+  `PickSink::add(found, place)` takes over what the sink for that query found.
+- For the domains `Point`, `Edge` and `Face`, `elementsInRegion` gives only the block's own elements. A prototype's face
+  number wouldn't say which instance is meant.
+- If the slot `instanceKey` throws, the object has no hit, as if its `pick` had thrown.
+
 ## What it costs
 Measured on 2026-12-24 with `node tools/bench.mjs geometry -- --only instances` (clang, RelWithDebInfo, one thread), for
 100,000 instances of 4 prototypes, in eight runs. The machine wasn't idle during all of them, so there is a range.
@@ -106,11 +154,17 @@ Measured on 2026-12-24 with `node tools/bench.mjs geometry -- --only instances` 
 | Another list, read and checked | 4 to 8 ms |
 | The list not changed | 36 to 72 ns |
 | A prototype that the buffers hold already | 5 to 11 ns |
+| The index for picking, built | 49 to 54 ms |
+| A click along a row of a grid, from 5 steps above it: 7 instances visited | 0.02 to 0.03 ms |
+| The same from 1.5 steps above: 674 visited, all near the pixel and in front of the hit | 2.1 to 2.8 ms |
 
+- The last three are from `--only picks`, in two or three runs: boxes with 12 triangles each, and a radius of 10 pixels. The
+  index is built on several threads.
 - An instance takes 101 bytes: 68 in the list, and 33 to find its key. A material for each instance adds 4.
 
 ## Limits
 - One material for each prototype's mesh. A mesh with two materials is given as two prototypes.
 - No attributes for each instance, such as a color.
 - No instances from scripts.
-- A hit doesn't say yet which instance it was (stage 2 of the plan).
+- A pick doesn't give several instances of one block that are behind each other.
+- `nearestInScene` (snapping) doesn't know instances: `NearHit` has no place for one.

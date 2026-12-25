@@ -111,7 +111,8 @@ A module uses those above it, and no others.
   small change (its `README.md`).
 - `render_instances.h` and `instance_buffers.h`: `RenderInstances`, the capability that gives a few meshes and
   the places to draw them at, and `InstanceBuffers`, what the renderer keeps of the list
-  ([render-instances.md](render-instances.md)).
+  ([render-instances.md](render-instances.md)). `instance_index.h`: `InstanceIndex`, with which a block finds
+  the instances near a pixel or in a region.
 - `active_attributes.h`: which named set of a block a bare `uv`, `color` or `normal` means, and the command
   that sets it ([render-geometry.md](render-geometry.md), "Active attributes").
 - `custom_properties.h`: custom properties, the `custom` collection and `core.customProperty.*`
@@ -132,7 +133,8 @@ A module uses those above it, and no others.
   - `evaluator_batch.cc` evaluates with `evaluateMany`; `evaluator_util.h` has the shared helpers.
 - `transform.h`: `TransformModel`, for transform types. `models.h` has the built-in ones.
 - `overrides.h`: `OverrideProvider`, for channels that something else drives.
-- `pick.h`: picking. `commands.h`: `core.object.*` and `core.scene.*`.
+- `pick.h`: picking. `pick_order.h` (internal) is the order in which objects and instances are asked, and
+  when that stops. `commands.h`: `core.object.*` and `core.scene.*`.
 - `children.h` (internal): how the commands find the objects below others through the relations index, and
   which blocks they read anyway (`declareParentReported`).
 

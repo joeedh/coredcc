@@ -1,7 +1,7 @@
 # Instances in render geometry
 
 - **Status:** draft 2, 2026-12-24, after one pressure test (section 10). Approved by the owner on 2026-12-24, with
-  both points of section 9 as recommended. **Stage 1 is built** (2026-12-24, section 11). Stage 2, picking, is not.
+  both points of section 9 as recommended. **Both stages are built** (2026-12-24, sections 11 and 12).
 - **What it is for:** a block can say "draw these 4 meshes at these 100,000 places". Today it can only give one mesh.
 - **Decided before this plan** (strategy, decision 15): instances are part of coredcc's render-geometry capability, as a
   list of transforms over a prototype's mesh. forgedcc's renderer and Unreal read the same list.
@@ -165,13 +165,19 @@ from the pressure test's own program, on a machine that was fully loaded. The la
 | Nothing changed | 50 ns | | 36 to 72 ns, 58 ns in the middle |
 | Reading and checking a new list, the first | 15 ms | 10 to 11 ms | 9 to 12 ms in five runs, 19 to 30 ms in three |
 | Reading and checking a new list, the memory being there | 15 ms | | 3.8 to 7.8 ms |
-| Building `InstanceIndex`, at the first pick after a change | 60 ms, in parallel | 64 ms | stage 2 |
-| Instances visited by a click along a row of a grid | 50 | 33 | stage 2 |
-| The time of that click, without the prototypes' own search | 1 ms | | stage 2 |
+| Building `InstanceIndex`, at the first pick after a change | 60 ms, in parallel | 64 ms | 49 to 54 ms |
+| Instances visited by a click along a row of a grid | 50 | 33 | 7 of 19 near the pixel, from 5 above the grid; 674 of 1,137 from 1.5 above |
+| The time of that click, without the prototypes' own search | 1 ms | | 0.01 ms; 0.8 to 1.0 ms when 1,100 instances are visited |
 | Memory for an instance in `InstanceBuffers` | 110 bytes: 72 for the list and about 33 to find keys | calculated | 101 bytes, with no material for each instance (4 more) |
 
 - **"Nothing changed" misses its target a little.** It is a lookup of the block's interface and one call, the same as for
   a block's mesh, which took 69 to 82 ns in the same bench (`--only poll --blocks 1`).
+- **The two rows about a click** are from `node tools/bench.mjs geometry -- --only picks`, with boxes of 0.6 in a grid with a
+  step of 1, and a radius of 10 pixels. Three runs for the index and the time of whole clicks, one for the time
+  without the search.
+- **A very flat view misses the target for visits.** From 1.5 above the grid the ray first hits a box about 240 steps away,
+  and 674 instances in front of it are within 10 pixels of the ray. Each of them might have hidden that box, so the
+  nearest first can't leave them out. The whole click takes 2.1 to 2.8 ms there, with the 12 triangles of each box.
 
 ## 6. Left out, and how it fits later
 
@@ -276,3 +282,37 @@ How to use it is in [render-instances.md](../render-instances.md).
   - `InstanceBuffers::find`, `instanceMatrix` and the slot `instanceKey` are there. `instanceKey` gives the key 0 for a place
     outside the list.
   - `BoxRow`'s `Spatial` has bounds that contain its instances, and no domains yet.
+
+## 12. Stage 2, as built
+
+How to use it is in [render-instances.md](../render-instances.md), "Picking".
+
+- **The rule for stopping** is `detail::PickSoFar` in `scene/pick_order.h`, with the sorting that belongs to it.
+  `pickScene` and `InstanceIndex::pick` both use it. For objects it is what it was.
+- **A block may stop with any `maxHits`,** because one object has one hit. Only `everyDomain` with `maxHits` other than 1
+  makes it ask everything near the pixel.
+- **The case where stopping early lost a hit:** a block has a thin hit in front, and farther back a surface that is only
+  near the cursor. In the block alone the thin hit comes first, so `pickScene`'s rule, taken as it was, would stop looking for
+  such surfaces. But another object can hide the thin hit, and then the surface is the block's hit.
+  - So a thin hit ends that search only if one hit is wanted in all, or if `occlusion` is off.
+  - `testHiddenByOthers` has this case, with the other object in front, behind and absent.
+- **Beyond section 4:**
+  - `PickQuery::placed` also takes `nearSurfaces`, the second limit that a query has.
+  - `RegionQuery::placed`, `PickQuery::options` and `PickQuery::leastViewDistance`, which the index needs.
+  - Of hits that are equal in all that ranks them, the block's own is kept, or that of the first instance in the list.
+    Otherwise the result would depend on the order in which the instances are asked.
+- **A key that can't be read:** if `instanceKey` throws, the object has no hits and hides nothing, as when `pick` throws.
+- **The key comes from the block whose `Spatial` answered.** That can be the object itself, when its data block has
+  no `Spatial`.
+- **Not for scripts:** `placed` and `add` aren't bound, since scripts can't give instances. Scripts read
+  `PickedObject.instanceKey`.
+- **`testapp.BoxRow`** can be picked now: the faces of its plank and of its boxes, and boxes in a region.
+- **Tests:** `tests/scene/test_scene_instance_pick.cc`. It compares with an object of its own at each place, as section 7
+  says, also with flat matrices, far from the world's origin, and with other objects around the instances.
+- **Picking without instances** costs what it did, by `node tools/bench.mjs scene` (100,000 objects). The machine wasn't
+  idle, so `--against` never found the quiet that it waits for, and single runs are compared.
+
+  | Best time of a pick | Before, one run | After, four runs |
+  |---|---|---|
+  | Radius 10, 36 objects near | 0.10 ms | 0.10 to 0.15 ms |
+  | Radius 200, 7,078 objects near | 58 ms | 31 to 60 ms |

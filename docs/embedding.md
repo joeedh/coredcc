@@ -774,6 +774,9 @@ Check check(const GraphDef &root)
   the same says so (`radiusDevicePixels`).
 - `pickScene` answers for the last `evaluateScene`. A `pick` slot is called while nothing may change.
 - To find the first hit only, as a hover does, set `maxHits` to 1: objects behind it aren't asked.
+- **A hit on an instance** has `PickHit::instanceKey`. Store the key, not `instance`, which is a place in a list that
+  changes. `pickRegion` with `ElementDomain::Instance` gives places and keys
+  ([render-instances.md](render-instances.md), "Picking").
 
 ## UberTopo face BVHs
 UberTopo is the first host with its own spatial trees. Its `FaceBvh` is specialized and
