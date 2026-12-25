@@ -182,9 +182,11 @@ Status GeometrySink::begin(uint32_t vertexCount, uint32_t indexCount)
      * attribute can be for each of them (four floats). */
     const size_t attributes = size_t(buffers_.attributeCount());
     const bool more = vertexCount > buffers_.vertexCount_;
+    const bool numbers = !all_ && buffers_.materials_.size() != 0;
     if (!memoryFor({more ? size_t(vertexCount) * 12 : 0,
                     indexCount > buffers_.indexCount_ ? size_t(indexCount) * 4 : 0,
-                    more ? size_t(vertexCount) * 16 * attributes : 0}))
+                    more ? size_t(vertexCount) * 16 * attributes : 0,
+                    numbers ? size_t(indexCount) / 3 * 4 : 0}))
     {
       return fail(StatusCode::OutOfRange, "no memory for that many vertices or indices");
     }
@@ -194,6 +196,10 @@ Status GeometrySink::begin(uint32_t vertexCount, uint32_t indexCount)
   buffers_.indexCount_ = indexCount;
   buffers_.positions_.resize(size_t(vertexCount) * 3);
   buffers_.indices_.resize(indexCount);
+  /* In a fill of everything the first number written makes room for them. */
+  if (!all_ && buffers_.materials_.size() != 0) {
+    buffers_.materials_.resize(indexCount / 3);
+  }
   attributesWritten_.resize(size_t(buffers_.attributeCount()));
   for (int i = 0; i < buffers_.attributeCount(); i++) {
     GeometryBuffers::Attribute &a = buffers_.attributes_[i];
@@ -238,6 +244,40 @@ GeometrySink::attributeOut(int attribute, uint32_t first, uint32_t count)
   noteWrite(attributeRuns(attribute), first, count);
   attributesWritten_[attribute] += size_t(count) * n;
   return {a.values.data() + size_t(first) * n, size_t(count) * n};
+}
+
+Status GeometrySink::beginMaterials()
+{
+  if (beganMaterials_) {
+    return Status();
+  }
+  litestl::util::Vector<uint32_t> &numbers = buffers_.materials_;
+  const size_t triangles = buffers_.indexCount_ / 3;
+  if (all_) {
+    if (triangles > numbers.size() && !memoryFor({triangles * 4})) {
+      return fail(StatusCode::OutOfRange, "no memory for that many material numbers");
+    }
+    numbers.reserve_exact(triangles);
+    numbers.resize(triangles);
+  } else if (numbers.size() == 0) {
+    return fail(StatusCode::FailedPrecondition,
+                "material numbers appeared: changes has to say all for that");
+  }
+  beganMaterials_ = true;
+  return Status();
+}
+
+std::span<uint32_t> GeometrySink::materialsOut(uint32_t first, uint32_t count)
+{
+  const uint32_t triangles = buffers_.indexCount_ / 3;
+  if (!fits(first, count, triangles, "material numbers outside the triangles").ok() ||
+      count == 0 || !beginMaterials().ok())
+  {
+    return {};
+  }
+  noteWrite(materialRuns_, first, count);
+  materialsWritten_ += count;
+  return {buffers_.materials_.data() + first, size_t(count)};
 }
 
 Status GeometrySink::writePositions(uint32_t first, std::span<const float> values)
@@ -291,6 +331,21 @@ GeometrySink::writeAttribute(int attribute, uint32_t first, std::span<const floa
   if (!values.empty()) {
     std::memcpy(out.data(), values.data(), values.size_bytes());
   }
+  return Status();
+}
+
+Status GeometrySink::writeMaterials(uint32_t first, std::span<const uint32_t> numbers)
+{
+  CDCC_TRY(fits(first,
+                numbers.size(),
+                buffers_.indexCount_ / 3,
+                "material numbers outside the triangles"));
+  if (numbers.empty()) {
+    return Status();
+  }
+  CDCC_TRY(beginMaterials());
+  const std::span<uint32_t> out = materialsOut(first, uint32_t(numbers.size()));
+  std::memcpy(out.data(), numbers.data(), numbers.size_bytes());
   return Status();
 }
 
@@ -369,6 +424,11 @@ Status GeometryChangeSink::indices(uint32_t first, uint32_t count)
   return add(indexRuns_, first, count, indexCount_);
 }
 
+Status GeometryChangeSink::materials(uint32_t firstTriangle, uint32_t count)
+{
+  return add(materialRuns_, firstTriangle, count, indexCount_ / 3);
+}
+
 Status
 GeometryChangeSink::attribute(std::string_view name, uint32_t first, uint32_t count)
 {
@@ -381,6 +441,38 @@ GeometryChangeSink::attribute(std::string_view name, uint32_t first, uint32_t co
   /* Not asked for: nothing the caller holds changed. */
   anyRun_ = true;
   return Status();
+}
+
+Status MaterialNames::add(std::string_view name)
+{
+  if (names_.size() >= kGeometryMaxMaterials) {
+    Status s = Status::error(StatusCode::OutOfRange,
+                             ("MaterialNames: more than " +
+                              std::to_string(kGeometryMaxMaterials) + " materials")
+                                 .c_str());
+    if (error_.ok()) {
+      error_ = s;
+    }
+    return s;
+  }
+  names_.append(litestl::util::string(std::string(name)));
+  return Status();
+}
+
+void MaterialNames::clear()
+{
+  names_.clear();
+  error_ = Status();
+}
+
+lbt::Struct<MaterialNames> *MaterialNames::defineBindings()
+{
+  static lbt::Struct<MaterialNames> *st = nullptr;
+  if (!st) {
+    litestl::alloc::PermanentGuard guard;
+    st = new lbt::Struct<MaterialNames>("coredcc::MaterialNames", sizeof(MaterialNames));
+  }
+  return st;
 }
 
 lbt::Struct<GeometrySink> *GeometrySink::defineBindings()
@@ -447,6 +539,27 @@ Result<double> geometryVersion(Runtime &rt, const RenderGeometry &geometry)
 {
   return detail::askVersion(
       rt, "geometryVersion: ", [&geometry] { return geometry.version(); });
+}
+
+Status geometryMaterialNames(Runtime &rt,
+                             const RenderGeometry &geometry,
+                             MaterialNames &out)
+{
+  out.clear();
+  if (rt.hasStickyError()) {
+    return Status::error(
+        StatusCode::FailedPrecondition,
+        "geometryMaterialNames: a sticky error is pending; take it first");
+  }
+  if (!geometry || !geometry.hasMaterialNames()) {
+    return Status();
+  }
+  geometry.materialNames(out);
+  Status status = rt.hasStickyError() ? rt.takeStickyError() : out.error();
+  if (!status.ok()) {
+    out.clear();
+  }
+  return status;
 }
 
 } // namespace coredcc

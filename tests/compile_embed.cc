@@ -115,6 +115,7 @@
 #include "coredcc/scene/instance_buffers.h"
 #include "coredcc/scene/instance_index.h"
 #include "coredcc/scene/kept_worlds.h"
+#include "coredcc/scene/material_groups.h"
 #include "coredcc/scene/nearest.h"
 #include "coredcc/scene/object.h"
 #include "coredcc/scene/outline.h"

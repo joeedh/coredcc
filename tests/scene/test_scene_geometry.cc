@@ -656,6 +656,19 @@ void testBox()
     expect(b.attribute(2)[v * 2] == 0.0f, "a set the box doesn't have");
   }
 
+  /* Two materials. The caps are its last triangles and the first group. */
+  test_assert(b.materialNames().size() == 2 && b.materialName(0) == "cap" &&
+              b.materialName(1) == "side" && b.materialName(2).empty());
+  const GroupedIndices grouped = b.groupedIndices();
+  test_assert(grouped.changedAll && grouped.groups.size() == 2);
+  test_assert(grouped.groups[0].material == 0 && grouped.groups[0].firstIndex == 0 &&
+              grouped.groups[0].indexCount == 12);
+  test_assert(grouped.groups[1].material == 1 && grouped.groups[1].firstIndex == 12 &&
+              grouped.groups[1].indexCount == 24);
+  for (uint32_t i = 0; i < 36; i++) {
+    expect(grouped.indices[i] == b.indices()[int((i + 24) % 36)], "a box's sorted index");
+  }
+
   /* Normals computed from the box's triangles are the box's own. */
   GeometryBuffers plain;
   initWith(plain, {attribute("normal:mine", 3)});

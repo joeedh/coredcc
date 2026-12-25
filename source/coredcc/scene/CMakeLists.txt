@@ -31,6 +31,7 @@ coredcc_library(coredcc_scene
     instance_buffers.cc
     instance_index.cc
     kept_worlds.cc
+    material_groups.cc
     matrix.cc
     membership_commands.cc
     nearest.cc

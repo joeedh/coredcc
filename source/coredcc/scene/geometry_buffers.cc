@@ -84,8 +84,65 @@ Status GeometryBuffers::retarget(int attribute, std::string_view name)
   return Status();
 }
 
+std::string_view GeometryBuffers::materialName(uint32_t number) const
+{
+  if (number >= materialNames_.size()) {
+    return {};
+  }
+  const litestl::util::string &name = materialNames_[int(number)];
+  return std::string_view(name.c_str(), name.size());
+}
+
+GroupedIndices GeometryBuffers::groupedIndices()
+{
+  if (sortDue_) {
+    sortDue_ = false;
+    sorted_ = groupByMaterial({indices_.data(), indices_.size()},
+                              {materials_.data(), materials_.size()},
+                              groups_,
+                              sortedIndices_);
+  }
+  const litestl::util::Vector<uint32_t> &indices = sorted_ ? sortedIndices_ : indices_;
+  GroupedIndices out;
+  out.indices = {indices.data(), indices.size()};
+  out.groups = {groups_.data(), groups_.size()};
+  /* The runs are of the block's array. They are enough only if the uploader holds that
+   * array, and is to go on holding it. */
+  out.changedAll = changedAll_ || uploadedStale_ ||
+                   (trianglesChanged_ && (sorted_ || uploadedSorted_));
+  if (!out.changedAll) {
+    out.changed = {changedIndices_.data(), changedIndices_.size()};
+  }
+  return out;
+}
+
+void GeometryBuffers::trianglesChanged()
+{
+  trianglesChanged_ = true;
+  sortDue_ = true;
+}
+
+void GeometryBuffers::takeNames(const MaterialNames &names)
+{
+  bool same = names.count() == materialNames_.size();
+  for (size_t i = 0; i < names.count() && same; i++) {
+    same = names.names()[int(i)] == materialNames_[int(i)];
+  }
+  if (!same) {
+    materialNames_ = names.names();
+    materialNamesChanged_ = true;
+    changed_ = true;
+  }
+}
+
 void GeometryBuffers::clearChanged()
 {
+  /* While a sort is due, the last change was never told to the uploader. */
+  uploadedStale_ = sortDue_;
+  uploadedSorted_ = sorted_;
+  trianglesChanged_ = false;
+  materialNamesChanged_ = false;
+  changedMaterials_.resize(0);
   changed_ = false;
   changedAll_ = false;
   resized_ = false;
@@ -113,6 +170,8 @@ void GeometryBuffers::clear()
     a.fallback = TangentFallback::None;
   }
   scratchNormals_.resize(0);
+  materials_.resize(0);
+  materialNames_.clear();
 }
 
 Status GeometryBuffers::fail(Status status,
@@ -122,6 +181,10 @@ Status GeometryBuffers::fail(Status status,
 {
   /* An uploader has something to drop only if there was something. */
   const bool had = valid_;
+  if (had) {
+    trianglesChanged();
+    materialNamesChanged_ = materialNamesChanged_ || materialNames_.size() != 0;
+  }
   clear();
   valid_ = false;
   changed_ = changed_ || had;
@@ -180,16 +243,24 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
   {
     return error_;
   }
+  /* The names belong to the version: read also when no triangle changed. */
+  MaterialNames names;
+  if (Status named = geometryMaterialNames(rt, geometry, names); !named.ok()) {
+    return fail(std::move(named), block, geometry.table(), version);
+  }
   /* From no vertices there is nothing to compare with: which attributes the block has is
-   * only known from a fill of everything. */
-  if (!refillNext_ && same && valid_ && vertexCount_ != 0 && geometry.hasChanges()) {
+   * only known from a fill of everything. The same goes for no triangles and numbers. */
+  if (!refillNext_ && same && valid_ && vertexCount_ != 0 && indexCount_ != 0 &&
+      geometry.hasChanges())
+  {
     bool refill = false;
-    Status changed = updateChanged(rt, geometry, refill);
+    Status changed = updateChanged(rt, geometry, names, refill);
     if (!refill) {
       if (!changed.ok()) {
         return fail(std::move(changed), block, geometry.table(), version);
       }
       version_ = version;
+      takeNames(names);
       return Status();
     }
   }
@@ -197,7 +268,7 @@ Status GeometryBuffers::update(Context &ctx, BlockHandle block)
   beginFill();
   GeometrySink sink(*this);
   Status status = geometry.fill(sink);
-  return endFill(rt, std::move(status), sink, block, geometry.table(), version);
+  return endFill(rt, std::move(status), sink, names, block, geometry.table(), version);
 }
 
 Status GeometryBuffers::update(Context &ctx,
@@ -252,6 +323,7 @@ Status GeometryBuffers::update(Context &ctx,
   return endFill(rt,
                  std::move(status),
                  sink,
+                 MaterialNames(), /* a prototype has numbers only */
                  instances.block(),
                  source.table(),
                  instances.version());
@@ -269,6 +341,7 @@ void GeometryBuffers::beginFill()
 Status GeometryBuffers::endFill(Runtime &rt,
                                 Status status,
                                 const GeometrySink &sink,
+                                const MaterialNames &names,
                                 BlockHandle block,
                                 const IfaceTable *table,
                                 double version)
@@ -280,7 +353,7 @@ Status GeometryBuffers::endFill(Runtime &rt,
     status = sink.error_;
   }
   if (status.ok()) {
-    status = finish(sink);
+    status = finish(sink, names.count());
   }
   if (!status.ok()) {
     return fail(std::move(status), block, table, version);
@@ -293,11 +366,14 @@ Status GeometryBuffers::endFill(Runtime &rt,
   valid_ = true;
   changed_ = true;
   changedAll_ = true;
+  trianglesChanged();
+  takeNames(names);
   return Status();
 }
 
 Status GeometryBuffers::updateChanged(Runtime &rt,
                                       const RenderGeometry &geometry,
+                                      const MaterialNames &names,
                                       bool &refill)
 {
   GeometryChangeSink told(*this);
@@ -306,8 +382,11 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
     return rt.takeStickyError();
   }
   CDCC_TRY(told.error_);
-  /* To no vertices is a fill of everything too: nothing is given by an empty block. */
-  if (told.all_ || (told.resized_ && told.vertexCount_ == 0)) {
+  /* To no vertices or no triangles is a fill of everything too: nothing is given by an
+   * empty block. */
+  if (told.all_ ||
+      (told.resized_ && (told.vertexCount_ == 0 || told.indexCount_ == 0)))
+  {
     refill = true;
     return Status();
   }
@@ -332,7 +411,18 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
     sink.indexRuns_.append(GeometryRun{oldIndices, indices - oldIndices});
   }
   joinRuns(sink.indexRuns_);
-  bool any = sink.positionRuns_.size() != 0 || sink.indexRuns_.size() != 0;
+  /* A block without numbers isn't asked for any. */
+  if (materials_.size() != 0) {
+    addRuns(sink.materialRuns_, told.materialRuns_);
+    for (const GeometryRun &r : sink.indexRuns_) {
+      /* Every triangle that the run touches. */
+      const uint32_t first = r.first / 3;
+      sink.materialRuns_.append(GeometryRun{first, (r.first + r.count + 2) / 3 - first});
+    }
+    joinRuns(sink.materialRuns_);
+  }
+  bool any = sink.positionRuns_.size() != 0 || sink.indexRuns_.size() != 0 ||
+             sink.materialRuns_.size() != 0;
   sink.attributeRuns_.resize(size_t(attributeCount()));
   for (int i = 0; i < attributeCount(); i++) {
     /* An attribute the block doesn't have isn't asked for. */
@@ -347,6 +437,11 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
     any = any || runs.size() != 0;
   }
 
+  /* Numbers that aren't written now may have lost their names, or need one now. */
+  const bool renumbered =
+      names.count() != 0 &&
+      (materialNames_.size() == 0 || names.count() < materialNames_.size());
+
   if (any) {
     Status status = geometry.fill(sink);
     if (rt.hasStickyError()) {
@@ -358,10 +453,13 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
     /* Smaller, and nothing else: there is nothing to ask the block for. */
     CDCC_TRY(sink.begin(vertices, indices));
   } else {
-    /* Nothing the caller holds changed. */
-    return Status();
+    /* Nothing the caller holds changed, except maybe names. */
+    return renumbered ? checkMaterials(names.count()) : Status();
   }
-  CDCC_TRY(finishChanged(sink, oldVertices, oldIndices));
+  CDCC_TRY(finishChanged(sink, oldVertices, oldIndices, names.count()));
+  if (renumbered) {
+    CDCC_TRY(checkMaterials(names.count()));
+  }
 
   changed_ = true;
   resized_ = resized_ || sized;
@@ -369,6 +467,13 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
   joinRuns(changedPositions_);
   addRuns(changedIndices_, sink.indexRuns_);
   joinRuns(changedIndices_);
+  addRuns(changedMaterials_, sink.materialRuns_);
+  joinRuns(changedMaterials_);
+  if (sink.indexRuns_.size() != 0 || sink.materialRuns_.size() != 0 ||
+      indexCount_ != oldIndices)
+  {
+    trianglesChanged();
+  }
   for (int i = 0; i < attributeCount(); i++) {
     addRuns(attributes_[i].changed, sink.attributeRuns_[i]);
     joinRuns(attributes_[i].changed);
@@ -382,6 +487,7 @@ Status GeometryBuffers::updateChanged(Runtime &rt,
   }
   if (indexCount_ < oldIndices) {
     clipRuns(changedIndices_, indexCount_);
+    clipRuns(changedMaterials_, indexCount_ / 3);
   }
   return Status();
 }

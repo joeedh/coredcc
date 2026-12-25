@@ -119,7 +119,14 @@ struct BoxShape {
   }
   Status fill(GeometrySink &sink) const
   {
-    return fillBox(sink, double3(box.half, box.half, box.half));
+    CDCC_TRY(fillBox(sink, double3(box.half, box.half, box.half)));
+    /* Two triangles for each face: x, y, z. So the caps come last, though they are 0. */
+    const uint32_t numbers[12] = {1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0};
+    return sink.writeMaterials(0, numbers);
+  }
+  void materialNames(MaterialNames &out) const
+  {
+    CDCC_CHECK(out.add("cap").ok() && out.add("side").ok(), "testapp: box materials");
   }
   static lbt::Struct<BoxShape> *defineBindings()
   {
@@ -130,6 +137,7 @@ struct BoxShape {
     BIND_STRUCT_METHOD(st, drawOverlay, MARGS("view", "state", "out"));
     BIND_STRUCT_METHOD(st, version, MARGS());
     BIND_STRUCT_METHOD(st, fill, MARGS("sink"));
+    BIND_STRUCT_METHOD(st, materialNames, MARGS("out"));
     return st;
   }
 };
