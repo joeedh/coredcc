@@ -137,22 +137,49 @@ static_assert(sizeof(BoxShape) == sizeof(Box), "the capabilities read the Box as
 
 } // namespace
 
+static constexpr float kU[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
+static constexpr float kV[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
+/* u x v is the axis, so the order of kU and kV is counter-clockwise from its far side. */
+static int cornerOf(int face, int c)
+{
+  return (face & 1) != 0 ? c : 3 - c;
+}
+
+double3 boxCorner(int face, int corner, const double3 &half)
+{
+  const int axis = face / 2, u = (axis + 1) % 3, v = (axis + 2) % 3;
+  const int k = cornerOf(face, corner);
+  double3 p;
+  p[axis] = (face & 1) != 0 ? half[axis] : -half[axis];
+  p[u] = double(kU[k]) * half[u];
+  p[v] = double(kV[k]) * half[v];
+  return p;
+}
+
+void pickBox(PickSink &sink, const double3 &half)
+{
+  for (int face = 0; face < 6; face++) {
+    const double3 a = boxCorner(face, 0, half), c = boxCorner(face, 2, half);
+    sink.element(ElementDomain::Face, face);
+    sink.triangle(a, boxCorner(face, 1, half), c);
+    sink.triangle(a, c, boxCorner(face, 3, half));
+  }
+}
+
 Status fillBox(GeometrySink &sink, const double3 &half)
 {
-  static constexpr float kU[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
-  static constexpr float kV[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
   float positions[72], normals[72], uvs[48];
   uint32_t indices[36];
   for (int face = 0; face < 6; face++) {
-    const int axis = face / 2, u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const int axis = face / 2;
     const float sign = (face & 1) != 0 ? 1.0f : -1.0f;
     for (int c = 0; c < 4; c++) {
-      /* u x v is the axis, so this order is counter-clockwise from its far side. */
-      const int k = sign > 0.0f ? c : 3 - c;
+      const int k = cornerOf(face, c);
+      const double3 corner = boxCorner(face, c, half);
       float *p = positions + (face * 4 + c) * 3;
-      p[axis] = sign * float(half[axis]);
-      p[u] = kU[k] * float(half[u]);
-      p[v] = kV[k] * float(half[v]);
+      for (int i = 0; i < 3; i++) {
+        p[i] = float(corner[i]);
+      }
       float *n = normals + (face * 4 + c) * 3;
       n[0] = n[1] = n[2] = 0.0f;
       n[axis] = sign;

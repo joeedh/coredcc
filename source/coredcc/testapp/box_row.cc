@@ -2,9 +2,11 @@
 
 #include "coredcc/api/ref_text.h"
 #include "coredcc/api/struct.h"
+#include "coredcc/base/assert.h"
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/base/iface/registry.h"
 #include "coredcc/base/sip_hash.h"
+#include "coredcc/bvh/kernels.h"
 #include "coredcc/lib/block_io.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/scene/capabilities.h"
@@ -19,6 +21,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace testapp {
 
@@ -124,10 +127,63 @@ struct BoxRowShape {
   }
   uint32_t domains() const
   {
-    return 0;
+    return domainBit(ElementDomain::Face) | domainBit(ElementDomain::Instance);
   }
-  void closestElements(const NearQuery &, NearSink &) const
+  /* A side of the plank, as a flat box. */
+  Box3d side(int face) const
   {
+    Box3d b;
+    for (int c : {0, 2}) {
+      const double3 p = boxCorner(face, c, plankHalf());
+      b.include(p[0], p[1], p[2]);
+    }
+    return b;
+  }
+  /* The plank's faces. */
+  void closestElements(const NearQuery &query, NearSink &sink) const
+  {
+    for (int face = 0; face < 6 && query.domain() == ElementDomain::Face; face++) {
+      sink.add(face, bvh::closestOnBox(query.point(), side(face)));
+    }
+  }
+  const InstanceIndex &index() const
+  {
+    if (const double version = instancesVersion(); row.indexVersion != version) {
+      InstanceList list;
+      Status s = readInstances(list);
+      s = s.ok() ? row.index.build(std::move(list)) : s;
+      CDCC_ASSERT(s.ok(), "testapp: the index of a box row");
+      row.indexVersion = version;
+    }
+    return row.index;
+  }
+  /* The plank first: what it hides isn't asked for then. */
+  void pick(const PickQuery &query, PickSink &sink) const
+  {
+    pickBox(sink, plankHalf());
+    index().pick(
+        query, sink, [this](int32_t prototype, const PickQuery &, PickSink &found) {
+          pickBox(found, boxHalf(prototype));
+        });
+  }
+  litestl::util::Vector<int32_t> elementsInRegion(const RegionQuery &query,
+                                                  ElementDomain domain) const
+  {
+    if (domain == ElementDomain::Instance) {
+      return index().inRegion(query);
+    }
+    litestl::util::Vector<int32_t> faces;
+    for (int face = 0; face < 6 && domain == ElementDomain::Face; face++) {
+      const Box3d box = side(face);
+      const auto planes = query.planes();
+      if (std::none_of(planes.begin(), planes.end(), [&](const BvhPlane &p) {
+            return bvh::boxOutside(box.min, box.max, p);
+          }))
+      {
+        faces.append(face);
+      }
+    }
+    return faces;
   }
 
   /* RenderGeometry: the plank. */
@@ -201,6 +257,8 @@ struct BoxRowShape {
     BIND_STRUCT_METHOD(st, localBounds, MARGS());
     BIND_STRUCT_METHOD(st, domains, MARGS());
     BIND_STRUCT_METHOD(st, closestElements, MARGS("query", "sink"));
+    BIND_STRUCT_METHOD(st, pick, MARGS("query", "sink"));
+    BIND_STRUCT_METHOD(st, elementsInRegion, MARGS("query", "domain"));
     BIND_STRUCT_METHOD(st, version, MARGS());
     BIND_STRUCT_METHOD(st, fill, MARGS("sink"));
     BIND_STRUCT_METHOD(st, instancesVersion, MARGS());
