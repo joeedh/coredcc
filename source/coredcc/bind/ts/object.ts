@@ -20,7 +20,7 @@
  *   the record of the command that deleted it leaving the history (`clearHistory`, eviction). It can run
  *   inside `invoke` or `clearHistory`, where coredcc calls are Busy. Not at exit after the foreign host is
  *   gone.
- * - `renderGeometry` gives a renderer the object's triangles (geometry.ts).
+ * - `renderGeometry` gives a renderer the object's triangles, with their materials (geometry.ts).
  */
 import {getBindingBackend} from '@litestl/typescript-runtime'
 import type {Box3d} from 'coredcc-gen/coredcc/Box3d'
@@ -28,6 +28,7 @@ import type {ObjectBytesSink} from 'coredcc-gen/coredcc/ObjectBytesSink'
 import type {ScriptBytes} from 'coredcc-gen/coredcc/ScriptBytes'
 import type {ChannelBlock} from 'coredcc-gen/coredcc/ChannelBlock'
 import type {Context} from 'coredcc-gen/coredcc/Context'
+import type {MaterialNames} from 'coredcc-gen/coredcc/MaterialNames'
 import * as cd from 'coredcc-gen/coredcc/functions'
 import type {Status} from 'coredcc-gen/coredcc/Status'
 import {StatusCode} from 'coredcc-gen/coredcc/StatusCode'
@@ -120,7 +121,8 @@ class ObjectAdapter {
   setLocks(key: number, locks: number): Status | undefined {
     return this.statusOf(() => void sync('setLocks', this.spec.setLocks!(key, locks) as void))
   }
-  /* A throw here, and in geometryChanges, fails the update that asked: C++ takes the error it leaves. */
+  /* A throw here, in geometryChanges and in geometryMaterialNames fails the update that asked: C++ takes the
+   * error it leaves. */
   geometryVersion(key: number): number {
     return inSlot(() => {
       const version = sync('renderGeometry.version', this.spec.renderGeometry!.version(key))
@@ -143,6 +145,16 @@ class ObjectAdapter {
     } finally {
       sink.close()
     }
+  }
+  geometryMaterialNames(key: number, out: MaterialNames) {
+    inSlot(() => {
+      const names = sync('renderGeometry.materialNames', this.spec.renderGeometry!.materialNames!(key))
+      if (!Array.isArray(names)) throw new TypeError('renderGeometry.materialNames returned no array')
+      for (let i = 0; i < names.length; i++) {
+        if (typeof names[i] !== 'string') throw new TypeError(`renderGeometry.materialNames: name ${i} isn't a string`)
+        check(cd.materialNamesAdd(out, names[i]))
+      }
+    })
   }
   save(key: number, out: ObjectBytesSink): Status | undefined {
     return this.statusOf(() => {
@@ -192,6 +204,7 @@ export function defineObjectType(ctx: Context, spec: ObjectTypeSpec) {
     if (typeof geometry.version !== 'function') throw bad('version')
     if (typeof geometry.fill !== 'function') throw bad('fill')
     if (geometry.changes !== undefined && typeof geometry.changes !== 'function') throw bad('changes')
+    if (geometry.materialNames !== undefined && typeof geometry.materialNames !== 'function') throw bad('materialNames')
   }
   if ((spec.save === undefined) !== (spec.load === undefined)) {
     throw new TypeError(`defineObjectType: ${spec.id}: save and load come together`)
@@ -200,7 +213,9 @@ export function defineObjectType(ctx: Context, spec: ObjectTypeSpec) {
   if (!Number.isInteger(version) || version < 1 || version > 0xffffffff) {
     throw new TypeError(`defineObjectType: ${spec.id}: version is a whole number, 1 or more`)
   }
-  const geometrySlots = !geometry ? [] : ['geometryVersion', 'geometryFill', ...(geometry.changes ? ['geometryChanges'] : [])]
+  const geometrySlots = !geometry ? [] : ['geometryVersion', 'geometryFill']
+  if (geometry?.changes) geometrySlots.push('geometryChanges')
+  if (geometry?.materialNames) geometrySlots.push('geometryMaterialNames')
   const slots = ['read', 'writeChannels', ...optional.filter((s) => spec[s] !== undefined), ...geometrySlots].join(' ')
   const handle = getBindingBackend().foreignHandle(new ObjectAdapter(spec))
   check(cd.registerForeignObjectType(ctx, spec.id, spec.transformType, handle, slots, version))

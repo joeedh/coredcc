@@ -2,7 +2,7 @@
  * type may have, a fill through the facades, the script's failures (a throw in each slot,
  * a short write, a bad version) failing the update without leaving a sticky error, a type
  * without `geometryChanges` refilling everything, and one with it filling runs (A3, stage
- * G3). */
+ * G3). Then material numbers and their names (docs/mesh-materials.md). */
 #include "../scene/command_doc.h"
 #include "fake_host.h"
 
@@ -31,11 +31,14 @@ struct Model {
   std::vector<float> positions = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1};
   std::vector<uint32_t> indices = {0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3};
   std::vector<float> uvs = {0, 0, 1, 0, 0, 1, 1, 1};
+  /* One for each triangle, and what they are called. Written if there are any. */
+  std::vector<uint32_t> materials;
+  std::vector<const char *> names;
   double version = 1;
-  int versions = 0, fills = 0, changes = 0;
+  int versions = 0, fills = 0, changes = 0, named = 0;
   /* What `fill` saw asked of it, the last time. */
   bool sawAll = false;
-  std::vector<uint32_t> sawPositionRuns, sawUvRuns, sawIndexRuns;
+  std::vector<uint32_t> sawPositionRuns, sawUvRuns, sawIndexRuns, sawMaterialRuns;
   std::string sawNames;
   Status readRunsShort;
 
@@ -44,8 +47,9 @@ struct Model {
   bool shortWrite = false;
   bool withBounds = false;
   double boundsMax = 1;
-  /* What `changes` tells: a moved vertex, a `uv` of one vertex, or everything. */
-  int movedVertex = -1, uvVertex = -1;
+  /* What `changes` tells: a moved vertex, a `uv` of one vertex, the number of one
+   * triangle, or everything. */
+  int movedVertex = -1, uvVertex = -1, paintedTriangle = -1;
   bool tellAll = false;
 
   bool thrown(const char *slot, string *err) const
@@ -79,6 +83,7 @@ struct Model {
     sawPositionRuns = runsOf(sink, sc::kGeometryPositions);
     sawIndexRuns = runsOf(sink, sc::kGeometryIndices);
     sawUvRuns = runsOf(sink, uv);
+    sawMaterialRuns = runsOf(sink, sc::kGeometryMaterials);
     uint32_t one[1];
     readRunsShort = sc::geometrySinkReadRuns(sink, sc::kGeometryPositions, one);
 
@@ -96,6 +101,9 @@ struct Model {
     if (sawAll) {
       CDCC_TRY(sc::geometrySinkWritePositions(sink, 0, positions));
       CDCC_TRY(sc::geometrySinkWriteIndices(sink, 0, indices));
+      if (!materials.empty()) {
+        CDCC_TRY(sc::geometrySinkWriteMaterials(sink, 0, materials));
+      }
       return sc::geometrySinkWriteAttribute(sink, uv, 0, uvs);
     }
     for (size_t i = 0; i + 1 < sawPositionRuns.size(); i += 2) {
@@ -112,6 +120,11 @@ struct Model {
       const uint32_t first = sawIndexRuns[i], count = sawIndexRuns[i + 1];
       CDCC_TRY(sc::geometrySinkWriteIndices(
           sink, first, std::span<const uint32_t>(indices.data() + first, count)));
+    }
+    for (size_t i = 0; i + 1 < sawMaterialRuns.size(); i += 2) {
+      const uint32_t first = sawMaterialRuns[i], count = sawMaterialRuns[i + 1];
+      CDCC_TRY(sc::geometrySinkWriteMaterials(
+          sink, first, std::span<const uint32_t>(materials.data() + first, count)));
     }
     return Status();
   }
@@ -157,7 +170,18 @@ struct Model {
         /* A name the caller didn't ask for is ignored. */
         must(sc::geometryChangesAttribute(sink, "paint", 0, 1));
       }
+      if (paintedTriangle >= 0) {
+        must(sink.materials(uint32_t(paintedTriangle), 1));
+      }
       return true;
+    };
+    o.methods["geometryMaterialNames"] = [this](void **args, void *, string *err) {
+      named++;
+      MaterialNames &out = *static_cast<MaterialNames *>(args[1]);
+      for (const char *name : names) {
+        must(sc::materialNamesAdd(out, name));
+      }
+      return !thrown("geometryMaterialNames", err);
     };
     return o;
   }
@@ -166,6 +190,8 @@ struct Model {
 const char *kPlain = "read writeChannels";
 const char *kFills = "read writeChannels geometryVersion geometryFill";
 const char *kChanges = "read writeChannels geometryVersion geometryFill geometryChanges";
+const char *kNames = "read writeChannels geometryVersion geometryFill geometryChanges "
+                     "geometryMaterialNames";
 
 /* A document with the type `js.o` registered with `slots`, one object of it, and the
  * buffers a renderer would keep: `normal`, `uv` and `color`. */
@@ -227,7 +253,9 @@ static void test_registration()
     for (const char *slots : {"read writeChannels geometryVersion",
                               "read writeChannels geometryFill",
                               "read writeChannels geometryChanges",
-                              "read writeChannels geometryVersion geometryChanges"})
+                              "read writeChannels geometryVersion geometryChanges",
+                              "read writeChannels geometryMaterialNames",
+                              "read writeChannels geometryVersion geometryMaterialNames"})
     {
       const fakehost::lf::Handle h = host.add(model.make());
       const Status s = sc::registerForeignObjectType(*d.ctx, "js.o", kTrsTransform, h, slots, 1);
@@ -437,6 +465,66 @@ static void test_changes()
   test_assert(model.sawAll && g.changedAll());
 }
 
+/* A mesh of two materials, whose numbers and names the script gives. */
+static void test_materials()
+{
+  fakehost::Host host;
+  Model model;
+  model.materials = {0, 1, 0, 0};
+  model.names = {"brick", "glass"};
+  GeometryDoc o(host, model, kNames);
+  GeometryBuffers &g = o.g;
+  must(o.update());
+  test_assert(g.materialNames().size() == 2 && g.materialName(1) == "glass");
+  test_assert(g.materials().size() == 4 && g.materials()[1] == 1 && model.named == 1);
+  test_assert(g.groupedIndices().groups.size() == 2);
+  test_assert(g.groupedIndices().groups[0].indexCount == 9);
+  g.clearChanged();
+  must(o.update());
+  test_assert(!g.changed() && model.named == 1);
+
+  /* One triangle painted: its number is asked for, and nothing else. */
+  model.version = 2;
+  model.materials[3] = 1;
+  model.paintedTriangle = 3;
+  must(o.update());
+  test_assert(!model.sawAll && (model.sawMaterialRuns == std::vector<uint32_t>{3, 1}));
+  test_assert(model.sawPositionRuns.empty() && model.sawIndexRuns.empty());
+  test_assert(g.changedMaterials().size() == 1 && g.changedMaterials()[0].first == 3);
+  test_assert(!g.changedAll() && !g.materialNamesChanged() && g.materials()[3] == 1);
+
+  /* A throw fails the update, also after some names, and isn't asked for again. */
+  model.version = 3;
+  model.throwIn = "geometryMaterialNames";
+  const int fills = model.fills, named = model.named;
+  o.fails(StatusCode::Internal, "geometryMaterialNames boom");
+  test_assert(g.materialNames().size() == 0 && g.materials().size() == 0);
+  o.fails(StatusCode::Internal, "geometryMaterialNames boom");
+  test_assert(model.fills == fills && model.named == named + 1);
+  model.throwIn = nullptr;
+  model.version = 4;
+  must(o.update());
+  test_assert(g.materialNames().size() == 2);
+}
+
+/* A type whose script has no such slot draws, with numbers that have no names. */
+static void test_without_names()
+{
+  fakehost::Host host;
+  Model model;
+  GeometryDoc o(host, model, kChanges);
+  must(o.update());
+  test_assert(o.g.valid() && o.g.materials().size() == 0);
+  test_assert(o.g.groupedIndices().groups.size() == 1);
+  model.version = 2;
+  model.tellAll = true;
+  model.materials = {5, 0, 5, 0};
+  must(o.update());
+  test_assert(o.g.valid() && o.g.materialNames().size() == 0 && model.named == 0);
+  test_assert(o.g.materials().size() == 4 && o.g.materials()[2] == 5);
+  test_assert(o.g.groupedIndices().groups.size() == 2);
+}
+
 int main()
 {
   test_registration();
@@ -445,5 +533,7 @@ int main()
   test_failures();
   test_version_probe();
   test_changes();
+  test_materials();
+  test_without_names();
   return test_end();
 }

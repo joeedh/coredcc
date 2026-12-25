@@ -28,6 +28,9 @@ const GeometryRuns &runsOf(const GeometrySink &sink, int32_t array)
   if (array == kGeometryIndices) {
     return sink.indexRuns();
   }
+  if (array == kGeometryMaterials) {
+    return sink.materialRuns();
+  }
   /* None, for an attribute that doesn't exist. */
   return sink.attributeRuns(array);
 }
@@ -45,6 +48,13 @@ Status
 geometrySinkWriteIndices(GeometrySink &sink, uint32_t first, std::span<const uint32_t> values)
 {
   return sink.writeIndices(first, values);
+}
+
+Status geometrySinkWriteMaterials(GeometrySink &sink,
+                                  uint32_t first,
+                                  std::span<const uint32_t> numbers)
+{
+  return sink.writeMaterials(first, numbers);
 }
 
 Status geometrySinkWriteAttribute(GeometrySink &sink,
@@ -104,6 +114,11 @@ Status geometryChangesAttribute(GeometryChangeSink &sink,
                                 uint32_t count)
 {
   return sink.attribute(view(name), first, count);
+}
+
+Status materialNamesAdd(MaterialNames &names, const string &name)
+{
+  return names.add(view(name));
 }
 
 namespace {
@@ -201,6 +216,7 @@ void addGeometryBindings(litestl::binding::BindingManager *mgr)
   litestl::alloc::PermanentGuard guard;
   mgr->add(Bind<GeometrySink>());
   mgr->add(Bind<GeometryChangeSink>());
+  mgr->add(Bind<MaterialNames>());
   BIND_FACADE(mgr,
               "coredcc::geometrySinkWritePositions",
               script::geometrySinkWritePositions,
@@ -209,6 +225,10 @@ void addGeometryBindings(litestl::binding::BindingManager *mgr)
               "coredcc::geometrySinkWriteIndices",
               script::geometrySinkWriteIndices,
               MARGS("sink", "first", "values"));
+  BIND_FACADE(mgr,
+              "coredcc::geometrySinkWriteMaterials",
+              script::geometrySinkWriteMaterials,
+              MARGS("sink", "first", "numbers"));
   BIND_FACADE(mgr,
               "coredcc::geometrySinkWriteAttribute",
               script::geometrySinkWriteAttribute,
@@ -233,6 +253,8 @@ void addGeometryBindings(litestl::binding::BindingManager *mgr)
               "coredcc::geometryChangesAttribute",
               script::geometryChangesAttribute,
               MARGS("sink", "name", "first", "count"));
+  BIND_FACADE(
+      mgr, "coredcc::materialNamesAdd", script::materialNamesAdd, MARGS("names", "name"));
   BIND_FACADE(mgr,
               "coredcc::activeAttribute",
               script::activeAttribute,

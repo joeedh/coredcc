@@ -503,6 +503,7 @@ lbt::Struct<GeometryChangeSink> *GeometryChangeSink::defineBindings()
     BIND_STRUCT_METHOD(st, resize, MARGS("vertexCount", "indexCount"));
     BIND_STRUCT_METHOD(st, vertices, MARGS("first", "count"));
     BIND_STRUCT_METHOD(st, indices, MARGS("first", "count"));
+    BIND_STRUCT_METHOD(st, materials, MARGS("firstTriangle", "count"));
   }
   return st;
 }
