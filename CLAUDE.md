@@ -36,8 +36,10 @@ Ninja Multi-Config with `-debug` and `-release` (RelWithDebInfo) build/test pres
 
 ### Gates
 A skipped test is a failure in both.
-- **Time limit:** at most 10 minutes of local test runs in any hour, and the time to build them counts. Prefer
-  single tests (`ctest -R`) while working, and leave room for the pre-commit gate.
+- **Time limit** (the owner, changed 2026-12-25): at most 10 minutes of running the permanent unit tests in any hour, for
+  each session. Prefer single tests (`ctest -R`) while working, and leave room for the pre-commit gate.
+  - Builds, experiments, throwaway prototypes and measurements don't count.
+  - At the limit, carry on with other work and never wait for the hour to end. Say which tests didn't run.
 - **Pre-commit:** `node tools/gate.mjs pre-commit`, before committing anything but documentation. Run it
   by hand; it is not a git hook. Builds and tests clang RelWithDebInfo (`native-clang-release`), with 5
   compile jobs or `--jobs N`. Logs are in `build/gate/`.
