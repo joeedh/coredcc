@@ -22,6 +22,7 @@
 #include "coredcc/lib/library.h"
 #include "coredcc/scene/commands.h"
 #include "coredcc/scene/geometry_buffers.h"
+#include "coredcc/testapp/box_row.h"
 #include "coredcc/testapp/boxes.h"
 #include "coredcc/testapp/fields.h"
 #include "coredcc/testapp/items.h"
@@ -389,6 +390,7 @@ private:
     CDCC_CHECK(registerToolBuiltins(rt_).ok(), "testapp: registering tools");
     CDCC_CHECK(registerEcho(rt_).ok(), "testapp: registering its echo command");
     registerBoxes(rt_);
+    registerBoxRow(rt_);
     registerFieldsBlocks(rt_);
     registerNotes(rt_);
     PointerAccessor scene;

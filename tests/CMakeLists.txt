@@ -58,6 +58,10 @@ coredcc_test(test_scene_active_resolve SOURCES scene/test_scene_active_resolve.c
   DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_geometry_tangents SOURCES scene/test_scene_geometry_tangents.cc
   DEPS coredcc_bind coredcc_scene coredcc_mikktspace)
+coredcc_test(test_scene_instances
+  SOURCES scene/test_scene_instances.cc "${PROJECT_SOURCE_DIR}/source/coredcc/testapp/box_row.cc"
+    "${PROJECT_SOURCE_DIR}/source/coredcc/testapp/boxes.cc"
+  DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_queries SOURCES scene/test_scene_queries.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_rank SOURCES scene/test_scene_rank.cc DEPS coredcc_bind coredcc_scene)
 coredcc_test(test_scene_io SOURCES scene/test_scene_io.cc DEPS coredcc_scene)
@@ -276,7 +280,7 @@ coredcc_test(test_bind_host_gate SOURCES bind/test_bind_host_gate.cc DEPS coredc
 if(NOT EMSCRIPTEN)
   set(_ta "${PROJECT_SOURCE_DIR}/source/coredcc/testapp")
   coredcc_test(test_optional_inventory
-    SOURCES bind/test_optional_inventory.cc "${_ta}/boxes.cc" "${_ta}/fields.cc" "${_ta}/host.cc" "${_ta}/items.cc" "${_ta}/notes.cc"
+    SOURCES bind/test_optional_inventory.cc "${_ta}/box_row.cc" "${_ta}/boxes.cc" "${_ta}/fields.cc" "${_ta}/host.cc" "${_ta}/items.cc" "${_ta}/notes.cc"
     DEPS coredcc_bind binding_generators)
   # The path goes in the test's environment, not in a compile definition: the build cache
   # is shared between checkouts, and an object file would carry another checkout's path.
