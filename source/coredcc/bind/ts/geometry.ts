@@ -1,10 +1,11 @@
 /**
  * Render geometry from a script (docs/render-geometry.md, bind/geometry_facades.h): what the `fill` and
- * `changes` of an object type's `renderGeometry` write to. Exported by index.ts, whose rules hold here too.
+ * `changes` of an object type's `renderGeometry` write to, and its materials (docs/mesh-materials.md).
+ * Exported by index.ts, whose rules hold here too.
  *
  * - A sink is valid during the call it was handed to only: later calls throw a TypeError.
- * - Positions and attributes are Float32Arrays, and indices a Uint32Array. With the N-API addon they are read
- *   where they are; with the WASM module they are copied in, value by value.
+ * - Positions and attributes are Float32Arrays; indices and material numbers are Uint32Arrays. With the N-API
+ *   addon they are read where they are; with the WASM module they are copied in, value by value.
  * - Each method throws a ScriptError for what coredcc refuses (a run outside the sizes, values that aren't
  *   whole vertices). The update that asked fails with that error, whether or not the script catches it.
  */
@@ -16,14 +17,17 @@ import type {Context} from 'coredcc-gen/coredcc/Context'
 
 import {check, take, type Ref} from './core.ts'
 
-/** A run of vertices, or of indices. */
+/** A run of vertices, of indices, or of triangles (material numbers). */
 export interface GeometryRun {
   first: number
   count: number
 }
 
+/** The material number of a triangle that has no material. The object's own is used for it. */
+export const kGeometryNoMaterial = 0xffffffff
+
 /** What an object type's `renderGeometry` is: triangles for a renderer, kept in the script's own state. None
- * of the three may change anything: every coredcc call that takes the context is Busy inside them, reads too. */
+ * of the four may change anything: every coredcc call that takes the context is Busy inside them, reads too. */
 export interface RenderGeometrySpec {
   /** A whole number above 0, at most 2^53. Equal versions mean equal content: a counter that only grows does
    * that. It is asked each frame, so it has to be cheap. */
@@ -33,10 +37,18 @@ export interface RenderGeometrySpec {
   /** Says what changed since the version `since`. Without it, and when it calls `sink.all()`, a new version is
    * a fill of everything. */
   changes?(key: number, since: number, sink: GeometryChangeSink): void
+  /** What the material numbers are called, such as `brick`: the first name is number 0's. What a name refers to
+   * is the renderer's matter; an empty one leaves the object's own material.
+   *
+   * - The names belong to the version, as the triangles do: they are asked for at each new one, before `fill`.
+   * - When there are names, every number written has to have one, or be `kGeometryNoMaterial`. No names is the
+   *   same as no `materialNames`: the numbers are then kept as they are. */
+  materialNames?(key: number): readonly string[]
 }
 
 const kPositions = -1
 const kIndices = -2
+const kMaterials = -3
 
 /* A count or an index that C++ takes as uint32: a wrong one would wrap there. */
 function whole(what: string, n: number): number {
@@ -79,7 +91,7 @@ export class GeometrySink {
   attributeComponentCount(attribute: number | string): number {
     return this.sink.attributeComponentCount(this.indexOf(attribute))
   }
-  /** Whether everything is wanted. When not, the three lists of runs say what is. */
+  /** Whether everything is wanted. When not, the lists of runs say what is. */
   get wantsAll(): boolean {
     return this.sink.wantsAll()
   }
@@ -88,6 +100,10 @@ export class GeometrySink {
   }
   get indexRuns(): GeometryRun[] {
     return this.runs(kIndices)
+  }
+  /** Runs of triangles whose material numbers are wanted. None if the last fill of everything wrote none. */
+  get materialRuns(): GeometryRun[] {
+    return this.runs(kMaterials)
   }
   /** None for an attribute that isn't wanted. */
   attributeRuns(attribute: number | string): GeometryRun[] {
@@ -105,8 +121,15 @@ export class GeometrySink {
   }
   /** From index `first`. A triangle is counter-clockwise seen from the front. */
   writeIndices(first: number, values: Uint32Array) {
-    if (tagOf(values) !== '[object Uint32Array]') throw new TypeError('writeIndices takes a Uint32Array')
-    check(cd.geometrySinkWriteIndices(this.sink, whole('first', first), values))
+    check(cd.geometrySinkWriteIndices(this.sink, whole('first', first), numbers('writeIndices', values)))
+  }
+  /** (optional) A material number for each triangle, from triangle `first`: an index into what `materialNames`
+   * gives, or `kGeometryNoMaterial`. A mesh of one material writes none, and all of its triangles are number 0.
+   *
+   * A mesh has numbers from a fill of everything that wrote some to the next. A fill of runs can't be the first
+   * to write them: `changes` calls `all` for that. */
+  writeMaterials(first: number, values: Uint32Array) {
+    check(cd.geometrySinkWriteMaterials(this.sink, whole('first', first), numbers('writeMaterials', values)))
   }
   /** An attribute's values, from vertex `first`. One the type doesn't have is left alone: coredcc computes
    * normals and tangents, and fills the others with their defaults.
@@ -160,6 +183,11 @@ function floats(what: string, values: Float32Array): Float32Array {
   return values
 }
 
+function numbers(what: string, values: Uint32Array): Uint32Array {
+  if (tagOf(values) !== '[object Uint32Array]') throw new TypeError(`${what} takes a Uint32Array`)
+  return values
+}
+
 /** What `changes` tells. Every run is in the numbering the geometry has now. Telling nothing means the
  * version changed and the geometry didn't. */
 export class GeometryChangeSink {
@@ -194,6 +222,10 @@ export class GeometryChangeSink {
   }
   indices(first: number, count: number) {
     check(this.sink.indices(whole('first', first), whole('count', count)))
+  }
+  /** The material numbers of these triangles. Ignored if the last fill of everything wrote none. */
+  materials(firstTriangle: number, count: number) {
+    check(this.sink.materials(whole('firstTriangle', firstTriangle), whole('count', count)))
   }
 }
 

@@ -298,7 +298,7 @@ public:
   }
   void clear();
 
-  /** Opaque: scripts don't give names yet. */
+  /** Opaque: a script adds names through a facade (bind/geometry_facades.h). */
   static litestl::binding::types::Struct<MaterialNames> *defineBindings();
 
 private:

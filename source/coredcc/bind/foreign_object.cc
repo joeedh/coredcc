@@ -136,8 +136,9 @@ struct ForeignObject {
   void invalidate(uint32_t)
   {
   }
-  /* RenderGeometry: the script's. One struct serves every script type, so `changes` is
-   * always there, and says all for a type whose script has none. */
+  /* RenderGeometry: the script's. One struct serves every script type, so `changes` and
+   * `materialNames` are always there. Where the script doesn't have them, `changes` says
+   * all, and `materialNames` gives no names, which is the same as no slot. */
   double version() const
   {
     return type->model.geometryVersion(key);
@@ -152,6 +153,12 @@ struct ForeignObject {
       type->model.geometryChanges(key, since, sink);
     } else {
       sink.all();
+    }
+  }
+  void materialNames(MaterialNames &out) const
+  {
+    if (type->model.hasGeometryMaterialNames()) {
+      type->model.geometryMaterialNames(key, out);
     }
   }
 
@@ -174,6 +181,7 @@ struct ForeignObject {
       BIND_STRUCT_METHOD(st, version, MARGS());
       BIND_STRUCT_METHOD(st, fill, MARGS("sink"));
       BIND_STRUCT_METHOD(st, changes, MARGS("since", "sink"));
+      BIND_STRUCT_METHOD(st, materialNames, MARGS("out"));
     }
     return st;
   }
@@ -476,12 +484,11 @@ Status registerWith(Runtime &rt,
   const auto has = [&names](const char *slot) {
     return std::find(names.begin(), names.end(), slot) != names.end();
   };
-  if (has("geometryVersion") != has("geometryFill") ||
-      (has("geometryChanges") && !has("geometryFill")))
-  {
+  const bool extra = has("geometryChanges") || has("geometryMaterialNames");
+  if (has("geometryVersion") != has("geometryFill") || (extra && !has("geometryFill"))) {
     return error(StatusCode::InvalidArgument,
                  where + "geometryVersion and geometryFill come together, and "
-                         "geometryChanges only with them");
+                         "geometryChanges and geometryMaterialNames only with them");
   }
   if (has("save") != has("load")) {
     return error(StatusCode::InvalidArgument, where + "save and load come together");

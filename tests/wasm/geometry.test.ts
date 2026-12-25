@@ -7,14 +7,15 @@ import assert from 'node:assert/strict'
 import {afterEach, beforeEach, test} from 'node:test'
 
 import * as cdcc from 'coredcc-script'
-import {GeometryChangeSink, GeometrySink, Ref, ScriptError, Session, StatusCode, type Context, type GeometryRun, type ObjectTypeSpec} from 'coredcc-script'
+import {GeometryChangeSink, GeometrySink, kGeometryNoMaterial, Ref, ScriptError, Session, StatusCode, type Context, type GeometryRun, type ObjectTypeSpec} from 'coredcc-script'
 import * as cd from 'coredcc-gen/coredcc/functions'
 import type {Host} from 'coredcc-gen/testapp/Host'
 import * as app from 'coredcc-gen/testapp/functions'
 
 import {backend, isNapi} from './fixture.ts' /* loads the module or the addon */
 
-/** What testapp::geometryUpdate reports. Runs are pairs: first, count. */
+/** What testapp::geometryUpdate reports. Runs are pairs: first, count. A group is a material number, its first
+ * index and its index count. */
 interface Report {
   code: StatusCode
   message: string
@@ -30,6 +31,12 @@ interface Report {
   indices: number[][]
   attributes: {name: string; given: boolean; changed: number[][]}[]
   bounds: (number | string)[]
+  names: string[]
+  namesChanged: boolean
+  materials: number[][]
+  groups: number[][]
+  groupedAll: boolean
+  grouped: number[][]
   skipped: number
   approximated: number
 }
@@ -40,6 +47,9 @@ interface Mesh {
   positions: Float32Array
   indices: Uint32Array
   uvs: Float32Array
+  /** A number for each triangle, and what the numbers are called. */
+  materials?: Uint32Array
+  names?: string[]
 }
 
 /* 0.1 isn't a float: what arrives has to be the float nearest to it, as the array holds it. */
@@ -54,13 +64,15 @@ let session: Session
 let ctx: Context
 let host: Host
 let meshes: Map<number, Mesh>
-let calls: {version: number; fill: number; changes: number; since: number[]}
-/** What the next `fill`, `version` and `changes` do instead of the usual. */
+let calls: {version: number; fill: number; changes: number; since: number[]; names: number}
+/** What the next `fill`, `version`, `changes` and `materialNames` do instead of the usual. */
 let inFill: ((key: number, sink: GeometrySink) => unknown) | undefined
 let inVersion: ((key: number) => unknown) | undefined
 let inChanges: ((key: number, since: number, sink: GeometryChangeSink) => void) | undefined
+let inNames: ((key: number) => unknown) | undefined
 /** What the last `fill` was asked for. */
 let asked: {all: boolean; positions: GeometryRun[]; indices: GeometryRun[]; uv: GeometryRun[]; normal: GeometryRun[]}
+let askedMaterials: GeometryRun[]
 let lastSink: GeometrySink | undefined
 
 /** Writes what the sink asks for, as a script that keeps whole arrays would. */
@@ -70,11 +82,13 @@ const fillFrom = (mesh: Mesh, sink: GeometrySink) => {
     sink.writePositions(0, mesh.positions)
     sink.writeIndices(0, mesh.indices)
     sink.writeAttribute('uv', 0, mesh.uvs)
+    if (mesh.materials) sink.writeMaterials(0, mesh.materials)
     return
   }
   for (const r of sink.positionRuns) sink.writePositions(r.first, mesh.positions.subarray(r.first * 3, (r.first + r.count) * 3))
   for (const r of sink.attributeRuns('uv')) sink.writeAttribute('uv', r.first, mesh.uvs.subarray(r.first * 2, (r.first + r.count) * 2))
   for (const r of sink.indexRuns) sink.writeIndices(r.first, mesh.indices.subarray(r.first, r.first + r.count))
+  for (const r of sink.materialRuns) sink.writeMaterials(r.first, mesh.materials!.subarray(r.first, r.first + r.count))
 }
 
 const base = (id: string): ObjectTypeSpec => ({
@@ -91,7 +105,17 @@ const fill = (key: number, sink: GeometrySink) => {
   calls.fill++
   lastSink = sink
   asked = {all: sink.wantsAll, positions: sink.positionRuns, indices: sink.indexRuns, uv: sink.attributeRuns('uv'), normal: sink.attributeRuns('normal')}
+  askedMaterials = sink.materialRuns
   return (inFill ? inFill(key, sink) : fillFrom(meshes.get(key)!, sink)) as void
+}
+const changes = (key: number, since: number, sink: GeometryChangeSink) => {
+  calls.changes++
+  calls.since.push(since)
+  inChanges?.(key, since, sink)
+}
+const materialNames = (key: number) => {
+  calls.names++
+  return (inNames ? inNames(key) : meshes.get(key)!.names) as string[]
 }
 
 beforeEach(() => {
@@ -99,8 +123,8 @@ beforeEach(() => {
   session = new Session(host, app.context(host) as Context)
   ctx = session.ctx
   meshes = new Map()
-  calls = {version: 0, fill: 0, changes: 0, since: []}
-  inFill = inVersion = inChanges = undefined
+  calls = {version: 0, fill: 0, changes: 0, since: [], names: 0}
+  inFill = inVersion = inChanges = inNames = undefined
   lastSink = undefined
   cdcc.defineTransformType(ctx, {
     id: 'host.one',
@@ -108,21 +132,11 @@ beforeEach(() => {
     evaluate: (_state, parent) => ({world: parent.world, rotation: parent.rotation, localScale: [1, 1, 1]}),
     setWorld: () => [0],
   })
-  /* Three types: without geometry, with fills only, and with `changes`. */
+  /* Four types: without geometry, with fills only, with `changes`, and with names for its materials too. */
   cdcc.defineObjectType(ctx, base('host.plain'))
   cdcc.defineObjectType(ctx, {...base('host.mesh'), renderGeometry: {version, fill}})
-  cdcc.defineObjectType(ctx, {
-    ...base('host.live'),
-    renderGeometry: {
-      version,
-      fill,
-      changes(key, since, sink) {
-        calls.changes++
-        calls.since.push(since)
-        inChanges?.(key, since, sink)
-      },
-    },
-  })
+  cdcc.defineObjectType(ctx, {...base('host.live'), renderGeometry: {version, fill, changes}})
+  cdcc.defineObjectType(ctx, {...base('host.painted'), renderGeometry: {version, fill, changes, materialNames}})
 })
 afterEach(() => {
   if (!session.disposed) session[Symbol.dispose]()
@@ -298,9 +312,12 @@ test('renderGeometry needs version and fill', () => {
   assert.throws(() => cdcc.defineObjectType(ctx, type({version})), /host\.bad: renderGeometry\.fill must be a function/)
   assert.throws(() => cdcc.defineObjectType(ctx, type({fill})), /renderGeometry\.version must be a function/)
   assert.throws(() => cdcc.defineObjectType(ctx, type({version, fill, changes: 1})), /renderGeometry\.changes must be a function/)
+  assert.throws(() => cdcc.defineObjectType(ctx, type({version, fill, materialNames: ['brick']})), /renderGeometry\.materialNames must be a function/)
+  assert.throws(() => cdcc.defineObjectType(ctx, type({materialNames})), /renderGeometry\.version must be a function/)
   assert.throws(() => cdcc.defineObjectType(ctx, type(7)), /renderGeometry must be an object/)
   /* C++ refuses the slots too, for a host that registers without this layer. */
-  for (const slots of ['geometryVersion', 'geometryFill', 'geometryChanges', 'geometryVersion geometryChanges']) {
+  const wrong = ['geometryVersion', 'geometryFill', 'geometryChanges', 'geometryVersion geometryChanges', 'geometryMaterialNames', 'geometryVersion geometryMaterialNames']
+  for (const slots of wrong) {
     const handle = backend.foreignHandle({})
     const s = cd.registerForeignObjectType(ctx, 'host.bad', 'host.one', handle, `read writeChannels ${slots}`, 1)
     try {
@@ -402,6 +419,133 @@ test('with changes, the script is asked for the runs it listed', () => {
   /* A run coredcc refuses throws in `changes`, which has no Status to return: the message is kept. */
   mesh.version = 12
   fails(o, StatusCode.Internal, /OutOfRange: GeometryChangeSink: a run outside the sizes/)
+})
+
+/** An object of host.painted: brick, but for its second triangle, which is glass. */
+const makePainted = (key: number): [Ref, Mesh] => {
+  const o = make('host.painted', key)
+  const mesh = Object.assign(meshes.get(key)!, {materials: new Uint32Array([0, 1, 0, 0]), names: ['brick', 'glass']})
+  return [o, mesh]
+}
+
+test('a script mesh of two materials: numbers, names, and groups to draw', () => {
+  const [o, mesh] = makePainted(1)
+  let r = update(o)
+  assert.equal(r.code, StatusCode.Ok, r.message)
+  assert.deepEqual([r.names, r.namesChanged, r.changedAll, askedMaterials], [['brick', 'glass'], true, true, []])
+  assert.deepEqual(values(o, 'materials'), [0, 1, 0, 0])
+  /* Three triangles of brick, then the one of glass. */
+  assert.deepEqual([r.groups, r.groupedAll], [[[0, 0, 9], [1, 9, 3]], true])
+  assert.deepEqual(values(o, 'indices'), Array.from(mesh.indices))
+  assert.deepEqual(values(o, 'grouped'), [0, 2, 1, 0, 3, 2, 1, 2, 3, 0, 1, 3])
+  /* Nothing is asked for while the version stays. */
+  assert.deepEqual([update(o).changed, calls.names, calls.fill], [false, 1, 1])
+
+  /* The last triangle is painted: its number is asked for, and nothing else. */
+  mesh.version = 2
+  mesh.materials![3] = 1
+  inChanges = (_key, _since, sink) => sink.materials(3, 1)
+  r = update(o)
+  assert.deepEqual(asked, {all: false, positions: [], indices: [], uv: [], normal: []})
+  assert.deepEqual([askedMaterials, r.materials, r.indices, r.positions], [[{first: 3, count: 1}], [[3, 1]], [], []])
+  assert.deepEqual([r.changed, r.changedAll, r.namesChanged, r.groups], [true, false, false, [[0, 0, 6], [1, 6, 6]]])
+  assert.deepEqual(values(o, 'grouped'), [0, 2, 1, 0, 3, 2, 0, 1, 3, 1, 2, 3])
+
+  /* Other names for the same numbers: nothing is filled. */
+  mesh.version = 3
+  mesh.names = ['brick', '', 'roof']
+  inChanges = undefined
+  const fills = calls.fill
+  r = update(o)
+  assert.deepEqual([r.changed, r.namesChanged, r.names, r.materials, calls.fill], [true, true, ['brick', '', 'roof'], [], fills])
+
+  /* A triangle that has no material: the last group. */
+  mesh.version = 4
+  mesh.materials![0] = kGeometryNoMaterial
+  inChanges = (_key, _since, sink) => sink.materials(0, 1)
+  assert.deepEqual(update(o).groups, [[0, 0, 3], [1, 3, 6], [kGeometryNoMaterial, 9, 3]])
+
+  /* No names is the same as no `materialNames`: the numbers stay, and need none. */
+  mesh.version = 5
+  mesh.names = []
+  mesh.materials = new Uint32Array([7, 7, 0, 0])
+  inChanges = (_key, _since, sink) => sink.all()
+  r = update(o)
+  assert.deepEqual([r.names, r.namesChanged, r.groups], [[], true, [[0, 0, 6], [7, 6, 6]]])
+})
+
+test('a type without materialNames draws, with numbers and without', () => {
+  const o = make('host.live', 1)
+  const mesh = meshes.get(1)!
+  let r = update(o)
+  assert.deepEqual([r.valid, r.names, r.namesChanged, r.groups], [true, [], false, [[0, 0, 12]]])
+  assert.deepEqual([values(o, 'materials'), values(o, 'grouped')], [[], Array.from(mesh.indices)])
+
+  /* A mesh that has no numbers isn't asked for any; the first come with a fill of everything. */
+  mesh.version = 2
+  inChanges = (_key, _since, sink) => sink.materials(0, 4)
+  r = update(o)
+  assert.deepEqual([r.changed, calls.fill], [false, 1])
+  mesh.version = 3
+  mesh.materials = new Uint32Array([3, 0, 3, 0])
+  inChanges = (_key, _since, sink) => sink.all()
+  r = update(o)
+  assert.deepEqual([r.valid, r.names, r.groups, calls.names], [true, [], [[0, 0, 6], [3, 6, 6]], 0])
+  assert.deepEqual(values(o, 'materials'), [3, 0, 3, 0])
+})
+
+test('materials that are wrong fail the update', () => {
+  const [o, mesh] = makePainted(1)
+  assert.equal(update(o).valid, true)
+  /* A throw in `materialNames` fails it as one in `fill` does: it isn't asked again for that version. */
+  mesh.version = 2
+  inNames = () => {
+    throw new Error('names boom')
+  }
+  fails(o, StatusCode.Internal, /names boom/)
+  const [names, fills] = [calls.names, calls.fill]
+  fails(o, StatusCode.Internal, /names boom/)
+  assert.deepEqual([calls.names, calls.fill], [names, fills])
+
+  const wrong: [RegExp, unknown][] = [
+    [/materialNames returned no array/, undefined],
+    [/materialNames returned no array/, 'brick'],
+    [/materialNames: name 1 isn't a string/, ['brick', 7]],
+    [/materialNames: name 0 isn't a string/, [, 'glass']],
+    [/MaterialNames: more than 65536 materials/, Array(65537).fill('brick')],
+    [/synchronous/, Promise.resolve(['brick', 'glass'])],
+    /* The mesh has a triangle of number 1. */
+    [/material/, ['brick']],
+  ]
+  for (const [re, list] of wrong) {
+    mesh.version++
+    inNames = () => list
+    const r = update(o)
+    assert.notEqual(r.code, StatusCode.Ok)
+    assert.match(r.message, re)
+    assert.deepEqual([r.valid, r.names, r.groups], [false, [], []])
+  }
+  inNames = undefined
+  mesh.version++
+  assert.deepEqual(update(o).names, ['brick', 'glass'])
+
+  /* What `fill` and `changes` can get wrong. */
+  mesh.version++
+  inChanges = (_key, _since, sink) => sink.all()
+  inFill = (_key, sink) => (sink.begin(4, 12), sink.writeMaterials(0, [0, 0, 0, 0] as never))
+  fails(o, StatusCode.Internal, /writeMaterials takes a Uint32Array/)
+  mesh.version++
+  inFill = (_key, sink) => (fillFrom(mesh, sink), sink.writeMaterials(2, new Uint32Array(3)))
+  fails(o, StatusCode.OutOfRange, /GeometrySink: /)
+  mesh.version++
+  inFill = undefined
+  assert.equal(update(o).valid, true)
+  mesh.version++
+  inChanges = (_key, _since, sink) => sink.materials(4, 1)
+  fails(o, StatusCode.Internal, /a run outside the sizes/)
+  /* Kept past its call, a sink throws. */
+  assert.throws(() => lastSink!.writeMaterials(0, new Uint32Array(4)), /valid during the call/)
+  assert.throws(() => lastSink!.materialRuns, /valid during the call/)
 })
 
 test('inside fill, coredcc is Busy: the script keeps its geometry itself', () => {

@@ -46,6 +46,7 @@
 #endif
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -514,7 +515,8 @@ BlockHandle objectOf(Host &h, const litestl::util::string &object)
                                                                     : BlockHandle();
 }
 
-void writeRuns(JsonWriter &w, const GeometryRuns &runs)
+/* `Runs`: GeometryRuns, or a span of runs. */
+template <typename Runs> void writeRuns(JsonWriter &w, const Runs &runs)
 {
   w.beginArray();
   for (const GeometryRun &r : runs) {
@@ -533,6 +535,10 @@ void writeRuns(JsonWriter &w, const GeometryRuns &runs)
  * attribute's `changed`), which attributes were `given`, `bounds`, `skipped`,
  * `approximated`, and `invalid`, the message of GeometryBuffers::validate. The changed
  * lists are cleared after they are read, as an uploader would.
+ *
+ * Of the materials: the `names`, `namesChanged`, the changed triangles `materials`, and
+ * what a renderer draws. `groups` has the number, the first index and the index count of
+ * each, and `groupedAll` and `grouped` say what to upload of the indices in that order.
  */
 litestl::util::string geometryUpdate(Host &h, const litestl::util::string &object)
 {
@@ -577,6 +583,24 @@ litestl::util::string geometryUpdate(Host &h, const litestl::util::string &objec
     w.number(k < 3 ? g.bounds().min[k] : g.bounds().max[k - 3]);
   }
   w.endArray();
+  w.key("names").beginArray();
+  for (const litestl::util::string &name : g.materialNames()) {
+    w.string(name.c_str());
+  }
+  w.endArray();
+  w.key("namesChanged").boolean(g.materialNamesChanged());
+  w.key("materials");
+  writeRuns(w, g.changedMaterials());
+  const GroupedIndices grouped = g.groupedIndices();
+  w.key("groups").beginArray();
+  for (const MaterialGroup &group : grouped.groups) {
+    w.beginArray().unsignedInteger(group.material).unsignedInteger(group.firstIndex);
+    w.unsignedInteger(group.indexCount).endArray();
+  }
+  w.endArray();
+  w.key("groupedAll").boolean(grouped.changedAll);
+  w.key("grouped");
+  writeRuns(w, grouped.changed);
   w.key("skipped").unsignedInteger(g.skipped());
   w.key("approximated").unsignedInteger(g.approximated());
   w.endObject();
@@ -610,20 +634,30 @@ int32_t geometryUpdateAll(Host &h)
   return failed;
 }
 
-/** One array of those buffers as a JSON list: `positions`, `indices`, or an attribute by
- * its name. `null` for a name they don't have. */
+/** One array of those buffers as a JSON list: `positions`, `indices`, `materials` (the
+ * numbers), `grouped` (the indices by material), or an attribute by its name. `null` for
+ * a name they don't have. */
 litestl::util::string
 geometryValues(Host &h, const litestl::util::string &object, const litestl::util::string &what)
 {
-  const GeometryBuffers &g = h.geometryOf(objectOf(h, object));
+  GeometryBuffers &g = h.geometryOf(objectOf(h, object));
   const std::string_view name(what.c_str());
   JsonWriter w;
-  if (name == "indices") {
+  const auto whole = [&w](std::span<const uint32_t> numbers) {
     w.beginArray();
-    for (uint32_t i : g.indices()) {
-      w.unsignedInteger(i);
+    for (uint32_t n : numbers) {
+      w.unsignedInteger(n);
     }
     return litestl::util::string(w.endArray().take().c_str());
+  };
+  if (name == "indices") {
+    return whole({g.indices().data(), g.indices().size()});
+  }
+  if (name == "materials") {
+    return whole({g.materials().data(), g.materials().size()});
+  }
+  if (name == "grouped") {
+    return whole(g.groupedIndices().indices);
   }
   const litestl::util::Vector<float> *values = name == "positions" ? &g.positions() : nullptr;
   for (int i = 0; i < g.attributeCount() && !values; i++) {

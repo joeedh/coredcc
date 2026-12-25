@@ -121,7 +121,7 @@ struct ObjectModel : IfaceRef {
     return CDCC_CALL(setLocks, key, locks);
   }
   /** RenderGeometry's slots, told which object. The first two come together, and
-   * `geometryChanges` only with them. */
+   * `geometryChanges` and `geometryMaterialNames` only with them. */
   bool hasGeometry() const
   {
     return CDCC_HAS(geometryVersion) && CDCC_HAS(geometryFill);
@@ -141,6 +141,14 @@ struct ObjectModel : IfaceRef {
   void geometryChanges(double key, double since, GeometryChangeSink &sink) const
   {
     CDCC_CALL(geometryChanges, key, since, sink);
+  }
+  bool hasGeometryMaterialNames() const
+  {
+    return CDCC_HAS(geometryMaterialNames);
+  }
+  void geometryMaterialNames(double key, MaterialNames &names) const
+  {
+    CDCC_CALL(geometryMaterialNames, key, names);
   }
   /** Saving (see "Files" above): `save` and `load` come together. */
   bool hasSave() const
@@ -171,6 +179,7 @@ struct ObjectModel : IfaceRef {
     BIND_OPTIONAL_METHOD(st, geometryVersion, MARGS("key"));
     BIND_OPTIONAL_METHOD(st, geometryFill, MARGS("key", "sink"));
     BIND_OPTIONAL_METHOD(st, geometryChanges, MARGS("key", "since", "sink"));
+    BIND_OPTIONAL_METHOD(st, geometryMaterialNames, MARGS("key", "names"));
     BIND_OPTIONAL_METHOD(st, save, MARGS("key", "out"));
     BIND_OPTIONAL_METHOD(st, load, MARGS("bytes", "version"));
   }
@@ -185,12 +194,12 @@ namespace coredcc::script {
  * objects have the transform type `transformType`, with the script object `model`, which
  * implements the space-separated ObjectModel slots in `slots`: `read`, `writeChannels`
  * and optionally `localBounds`, `release`, `setParent`, `setFlags`, `setLocks`, the
- * three of render geometry, and `save` with `load`. `version` (1 or more) is what `save`
+ * four of render geometry, and `save` with `load`. `version` (1 or more) is what `save`
  * writes; `load` gets that or an older one.
  *
  * - InvalidArgument for `geometryVersion` without `geometryFill` or the reverse, for
- * `geometryChanges` without them, for `save` without `load` or the reverse, and for a
- * version of 0.
+ * `geometryChanges` or `geometryMaterialNames` without them, for `save` without `load` or
+ * the reverse, and for a version of 0.
  * - Under strict kits, FailedPrecondition outside a kit, before anything is registered.
  * - Takes one count of `model`, whatever the outcome, and releases it on failure, else
  * with the Runtime.
