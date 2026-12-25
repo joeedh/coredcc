@@ -164,10 +164,11 @@ the second was built, as far as straight edges need, and coredcc's parts of the 
      can have several materials too, and scripts can give them.
    - **What a name refers to is the host's matter** (the owner, 2026-12-24). A generator needs no document, and a building
      gets other materials without being made again.
-   - **forgedcc's part has a plan** that the owner approved (2026-12-24, its `docs/plans/2026-12-24-object-materials.md`),
-     and is being built. A name means the first of these that exists: the material given for it on the object, the one given
+   - **forgedcc's part is built** (2026-12-25, its `docs/plans/2026-12-24-object-materials.md`; the guide is its
+     `docs/materials.md`). A name means the first of these that exists: the material given for it on the object, the one given
      on the object's data, the document's only material with that name, the object's or its data's single material.
-   - **What is left after it:** UberTopo's block for generated output gives its bodies' numbers and names.
+   - **What is left:** UberTopo's block for generated output gives its bodies' numbers and names. Complexes modelled by hand
+     have no names yet, and nothing is planned for them.
 
 **What else follows**
 - **An agent authors a generator as it does a shading network** (milestone 3): it edits a `GraphDef` from a

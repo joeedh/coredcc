@@ -175,9 +175,9 @@ built** (2026-12-21): the layout commands, and the first half of B3 (UberTopo `0
 5. The renderer's pipeline, which forgedcc calls C5: passes, effects, lights, accumulated frames, the cut view and
    subsurface scattering (§8, "Framebuffer effects"). **Done** (2026-12-22).
 
-From UberTopo's designs of 2026-12-20 (§7). Only the first is scheduled:
+From UberTopo's designs of 2026-12-20 (§7). The first is done, and the others aren't scheduled:
 - Several materials in one object: what a material's name means, and drawing them (§7). K1 needs it, and coredcc's part is
-  built. forgedcc's plan is approved (2026-12-24) and being built, in four stages.
+  built. **Done** (2026-12-25, forgedcc PRs #92, #93, #94 and #99).
 - Drawing instances, from G2 on. coredcc's part is built (§7), so a plan can start.
 - Import commands for STEP and IGES, when UberTopo's readers exist.
 
@@ -237,9 +237,9 @@ them on 2026-12-20 (decision 16):
 - **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
   with an equal result, and shows in a forgedcc render.
   - **G1 itself is done** (2026-12-24), and gives the same building from its text without coredcc.
-  - To be seen, it still needs two things: the block that shows a graph's output (UberTopo and forgedcc; approved, built
-    after plan 6), and several materials in one object (forgedcc; being built). The render tessellation it needs is built (B3's first half). One
-    building needs one placement, so K1 can do without instances; G2 can't.
+  - To be seen, it still needs the block that shows a graph's output (UberTopo and forgedcc; approved, built after plan 6).
+    Several materials in one object are built (2026-12-25), and so is the render tessellation it needs (B3's first half).
+    One building needs one placement, so K1 can do without instances; G2 can't.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
   rendered. That is the first four steps of the patch-surface design, after the owner approves it.
