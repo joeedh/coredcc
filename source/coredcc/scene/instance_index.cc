@@ -54,6 +54,9 @@ Status InstanceIndex::build(InstanceList list, BvhOptions options)
   list_.keys = {};
   list_.material = {};
   list_.materials = {};
+  for (InstancePrototype &p : list_.prototypes) {
+    p.materials = {};
+  }
   return Status();
 }
 

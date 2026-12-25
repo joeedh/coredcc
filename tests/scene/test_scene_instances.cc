@@ -109,13 +109,13 @@ struct Placed {
     return st;
   }
 
-  void prototype(uint64_t key, int32_t material = -1)
+  void prototype(uint64_t key, std::initializer_list<int32_t> materials = {})
   {
     InstancePrototype p;
     p.key = Hash128{key, 7};
     p.bounds.include(0.0, 0.0, 0.0);
     p.bounds.include(double(key), double(key), 0.0);
-    p.material = material;
+    p.materials = materials;
     list.prototypes.append(p);
   }
   void add(uint32_t prototype, Hash128 key, float x = 0.0f)
@@ -194,7 +194,7 @@ struct PlacedDoc : IoDoc {
     Placed &p = placed(h);
     p.list.materials.append("timber");
     p.list.materials.append("stone");
-    p.prototype(1, 1);
+    p.prototype(1, {1});
     p.prototype(2);
     p.add(0, Hash128{11, 0}, 1.0f);
     p.add(1, Hash128{12, 0}, 2.0f);
@@ -304,10 +304,14 @@ static void test_refusals()
          l.material.append(1);
          l.material.append(2);
        }},
-      {"prototype 1 has the material 5",
-       [](InstanceList &l) { l.prototypes[1].material = 5; }},
-      {"prototype 1 has the material -2",
-       [](InstanceList &l) { l.prototypes[1].material = -2; }},
+      {"prototype 1 has the material 5 for the number 0, with 2 materials",
+       [](InstanceList &l) { l.prototypes[1].materials = {5}; }},
+      {"prototype 1 has the material -2 for the number 0, with 2 materials",
+       [](InstanceList &l) { l.prototypes[1].materials = {-2, 7}; }},
+      {"prototype 1 has the material 2 for the number 2, with 2 materials",
+       [](InstanceList &l) { l.prototypes[1].materials = {1, -1, 2, 0}; }},
+      {"prototype 0 has the material 1 for the number 0, with 0 materials",
+       [](InstanceList &l) { l.materials = {}; }},
       {"prototype 0 has the key 0",
        [](InstanceList &l) { l.prototypes[0].key = Hash128(); }},
       {"prototype 0 has bounds that aren't finite",
@@ -351,7 +355,7 @@ static void test_refusals()
 }
 
 /* What is odd and allowed: keys that share a half, a prototype twice, any finite matrix,
- * an empty prototype, a material that is none. */
+ * an empty prototype, a material that is none, and more of them than the mesh has. */
 static void test_allowed()
 {
   PlacedDoc d;
@@ -360,6 +364,7 @@ static void test_allowed()
   p.prototype(1);
   p.prototype(1);
   p.list.prototypes[1].bounds = Box3d();
+  p.list.prototypes[1].materials = {-1, -1, -1, -1, -1, -1};
   for (uint64_t i = 0; i < 5000; i++) {
     p.add(uint32_t(i % 2), Hash128{1, i});
     p.add(uint32_t(i % 2), Hash128{i + 2, 1});
@@ -431,17 +436,69 @@ static void test_matrix()
   test_assert(z == 3 + 9 + 100 + 1200 + 13);
   test_assert(c[3] == 0 && c[7] == 0 && c[11] == 0 && c[15] == 1);
 
+}
+
+/* Which material an instance's triangles have. */
+static void test_materials()
+{
+  InstanceList list;
   InstancePrototype p;
-  p.material = 1;
+  p.materials = {1, -1, 2};
   list.prototypes.append(p);
-  p.material = -1;
+  p.materials = {};
   list.prototypes.append(p);
-  list.prototype.append(0);
-  list.prototype.append(1);
-  test_assert(instanceMaterial(list, 0) == 1 && instanceMaterial(list, 1) == -1);
-  list.material.append(-1);
-  list.material.append(0);
-  test_assert(instanceMaterial(list, 0) == 1 && instanceMaterial(list, 1) == 0);
+  for (uint32_t prototype : {0, 0, 1, 1}) {
+    list.prototype.append(prototype);
+  }
+  const uint32_t numbers[5] = {0, 1, 2, 3, kGeometryNoMaterial};
+  const auto are = [&](size_t place, std::initializer_list<int32_t> want) {
+    const uint32_t *number = numbers;
+    for (int32_t material : want) {
+      if (instanceMaterial(list, place, *number++) != material) {
+        return false;
+      }
+    }
+    return true;
+  };
+  /* The prototype's. A number it has nothing for leaves the object's own. */
+  for (size_t place : {0, 1}) {
+    test_assert(are(place, {1, -1, 2, -1, -1}));
+    test_assert(are(place + 2, {-1, -1, -1, -1, -1}));
+  }
+  /* An instance's own is for all of its triangles; -1 leaves the prototype's. */
+  for (int32_t material : {-1, 0, -1, 3}) {
+    list.material.append(material);
+  }
+  test_assert(are(0, {1, -1, 2, -1, -1}) && are(1, {0, 0, 0, 0, 0}));
+  test_assert(are(2, {-1, -1, -1, -1, -1}) && are(3, {3, 3, 3, 3, 3}));
+}
+
+/* A key stands for the mesh and not for its materials: one mesh, twice in the list with
+ * different materials, is filled once. */
+static void test_one_mesh_two_materials()
+{
+  PlacedDoc d;
+  const BlockHandle h = d.block();
+  Placed &p = d.placed(h);
+  p.prototype(1, {0});
+  p.add(2, Hash128{14, 0});
+  InstanceBuffers b;
+  must(b.update(*d.ctx, h));
+  test_assert(b.list().prototypes[0].key == b.list().prototypes[2].key);
+  Mesh m;
+  must(m.update(*d.ctx, b, 0));
+  m.clearChanged();
+  must(m.update(*d.ctx, b, 2));
+  test_assert(p.fills == 1 && !m.changed());
+  test_assert(instanceMaterial(b.list(), 0, 0) == 1);
+  test_assert(instanceMaterial(b.list(), 3, 0) == 0);
+
+  /* Other materials are another list, and the mesh stays. */
+  p.list.prototypes[2].materials = {};
+  p.versionValue = 2.0;
+  must(b.update(*d.ctx, h));
+  must(m.update(*d.ctx, b, 2));
+  test_assert(instanceMaterial(b.list(), 3, 0) == -1 && p.fills == 1);
 }
 
 static void test_prototypes()
@@ -711,6 +768,27 @@ static void test_box_row()
     around.include(box.max[0], box.max[1], box.max[2]);
   }
   test_assert(mirrored == 2);
+
+  /* The small box is timber. The tall one is stone, with timber across its ends. */
+  const GroupedIndices small = meshes[0].groupedIndices();
+  const GroupedIndices tall = meshes[1].groupedIndices();
+  test_assert(small.groups.size() == 1 && small.groups[0].material == 0);
+  test_assert(tall.groups.size() == 2 && tall.groups[0].indexCount == 12 &&
+              tall.groups[1].indexCount == 24);
+  test_assert(meshes[1].materialNames().size() == 0);
+  const auto named = [&](size_t place, const MaterialGroup &group) {
+    const int32_t material = instanceMaterial(list, place, group.material);
+    return std::string(material < 0 ? "" : list.materials[material].c_str());
+  };
+  test_assert(named(0, small.groups[0]) == "timber");
+  test_assert(named(1, tall.groups[0]) == "timber");
+  test_assert(named(1, tall.groups[1]) == "stone");
+  for (uint32_t i = 0; i < 12; i++) {
+    const uint32_t corner = tall.indices[tall.groups[0].firstIndex + i];
+    const float z = meshes[1].positions()[int(corner) * 3 + 2];
+    test_assert(double(z) == meshes[1].bounds().min[2] ||
+                double(z) == meshes[1].bounds().max[2]);
+  }
   test_assert(past(around, d.lib->query<Spatial>(h).localBounds()) <= 1e-6);
 
   /* A row of another length has the same meshes; one of another size hasn't. */
@@ -738,6 +816,8 @@ int main()
   test_allowed();
   test_errors_of_the_block();
   test_matrix();
+  test_materials();
+  test_one_mesh_two_materials();
   test_prototypes();
   test_failed_fill();
   test_names();

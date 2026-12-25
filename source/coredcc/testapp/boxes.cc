@@ -120,9 +120,7 @@ struct BoxShape {
   Status fill(GeometrySink &sink) const
   {
     CDCC_TRY(fillBox(sink, double3(box.half, box.half, box.half)));
-    /* Two triangles for each face: x, y, z. So the caps come last, though they are 0. */
-    const uint32_t numbers[12] = {1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0};
-    return sink.writeMaterials(0, numbers);
+    return writeBoxMaterials(sink);
   }
   void materialNames(MaterialNames &out) const
   {
@@ -172,6 +170,13 @@ void pickBox(PickSink &sink, const double3 &half)
     sink.triangle(a, boxCorner(face, 1, half), c);
     sink.triangle(a, c, boxCorner(face, 3, half));
   }
+}
+
+Status writeBoxMaterials(GeometrySink &sink)
+{
+  /* Two triangles for each face: x, y, z. So the caps come last, though they are 0. */
+  const uint32_t numbers[12] = {1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0};
+  return sink.writeMaterials(0, numbers);
 }
 
 Status fillBox(GeometrySink &sink, const double3 &half)

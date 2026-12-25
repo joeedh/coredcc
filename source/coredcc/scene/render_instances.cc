@@ -33,12 +33,14 @@ mat4d instanceMatrix(const InstanceList &list, size_t place)
   return out;
 }
 
-int32_t instanceMaterial(const InstanceList &list, size_t place)
+int32_t instanceMaterial(const InstanceList &list, size_t place, uint32_t number)
 {
   if (list.material.size() != 0 && list.material[int(place)] >= 0) {
     return list.material[int(place)];
   }
-  return list.prototypes[int(list.prototype[int(place)])].material;
+  const litestl::util::Vector<int32_t> &materials =
+      list.prototypes[int(list.prototype[int(place)])].materials;
+  return number < materials.size() ? materials[int(number)] : -1;
 }
 
 Box3d instanceBounds(const InstanceList &list)

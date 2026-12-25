@@ -19,9 +19,10 @@ bool isMaterial(int32_t material, size_t size)
   return material == -1 || (material >= 0 && size_t(material) < size);
 }
 
-std::string materialProblem(int32_t material, size_t size)
+/* `of` says which one, if there can be several. */
+std::string materialProblem(int32_t material, size_t size, const std::string &of = "")
 {
-  return "has the material " + std::to_string(material) + ", with " +
+  return "has the material " + std::to_string(material) + of + ", with " +
          std::to_string(size) + " materials";
 }
 
@@ -34,7 +35,7 @@ Status instancesError(StatusCode code, const std::string &what)
 
 void InstanceBuffers::clear()
 {
-  /* The arrays keep their memory for the next list. */
+  /* The list's own arrays keep their memory for the next list. */
   list_.origin = double3(0.0, 0.0, 0.0);
   list_.prototypes.clear();
   list_.materials.clear();
@@ -138,8 +139,12 @@ std::string InstanceBuffers::problem()
     if (!p.bounds.allFinite()) {
       return who + "has bounds that aren't finite";
     }
-    if (!isMaterial(p.material, materials)) {
-      return who + materialProblem(p.material, materials);
+    for (size_t number = 0; number < p.materials.size(); number++) {
+      const int32_t material = p.materials[int(number)];
+      if (!isMaterial(material, materials)) {
+        const std::string of = " for the number " + std::to_string(number);
+        return who + materialProblem(material, materials, of);
+      }
     }
   }
 

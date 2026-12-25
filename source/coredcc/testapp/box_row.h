@@ -2,7 +2,8 @@
 
 /* The test app's row of boxes, `testapp.BoxRow`: a block with instances (RenderInstances)
  * and triangles of its own (RenderGeometry). The triangles are a plank; the instances are
- * boxes on it, small and tall in turn, and half of them are mirrored. A click finds a
+ * boxes on it, small and tall in turn, and half of them are mirrored. A small box is
+ * `timber`; a tall one is `stone`, with `timber` across its two ends. A click finds a
  * face of the plank or of one box, and a region finds boxes (Spatial). */
 #include "coredcc/api/context.h"
 #include "coredcc/lib/library.h"

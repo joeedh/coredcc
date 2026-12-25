@@ -162,7 +162,7 @@ struct Painted {
     out.materials.append("timber");
     InstancePrototype p;
     p.key = Hash128{uint64_t(versionValue), 7};
-    p.material = 0;
+    p.materials.append(0);
     out.prototypes.append(p);
     return Status();
   }
