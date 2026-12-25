@@ -2,9 +2,11 @@
 
 /* The test app's row of boxes, `testapp.BoxRow`: a block with instances (RenderInstances)
  * and triangles of its own (RenderGeometry). The triangles are a plank; the instances are
- * boxes on it, small and tall in turn, and half of them are mirrored. */
+ * boxes on it, small and tall in turn, and half of them are mirrored. A click finds a
+ * face of the plank or of one box, and a region finds boxes (Spatial). */
 #include "coredcc/api/context.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/scene/instance_index.h"
 
 #include <cstdint>
 #include <string>
@@ -17,6 +19,10 @@ struct BoxRow {
   /* Of a small box: half its edge. */
   double half = 0.25;
   int32_t count = 6;
+
+  /* For picking: made when it is first asked for, for this instancesVersion. */
+  mutable coredcc::InstanceIndex index;
+  mutable double indexVersion = 0.0;
 };
 
 /** Registers the block type, its capabilities and its struct (`half`, `count`). */
