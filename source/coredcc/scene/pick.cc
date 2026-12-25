@@ -1,6 +1,8 @@
 #include "coredcc/scene/pick.h"
 
+#include "coredcc/base/assert.h"
 #include "coredcc/bvh/kernels.h"
+#include "coredcc/scene/pick_order.h"
 
 #include "litestl/math/transform.h"
 #include "litestl/util/map.h"
@@ -37,24 +39,40 @@ double3 unitOr0(const double3 &v)
   return length > 0.0 && bvh::finite(length) ? v * (1.0 / length) : double3();
 }
 
+/* Of a half-space, in the space that `world` comes from. Moved out as the view's are, so
+ * that rounding excludes nothing. */
+BvhPlane planeIn(const mat4d &world, const BvhPlane &p)
+{
+  const double *m = world;
+  const double4 local = planeToLocal(world, double4(p.n[0], p.n[1], p.n[2], p.w));
+  double terms = 0.0;
+  for (int k = 0; k < 3; k++) {
+    terms += std::fabs(m[12 + k] * p.n[k]);
+  }
+  BvhPlane out;
+  out.n = double3(local[0], local[1], local[2]);
+  out.w = local[3] + terms * 1e-12;
+  return out;
+}
+
 } // namespace
 
 /* ---- regions ---- */
 
 RegionQuery::RegionQuery(const ViewRegion &region, const mat4d &world)
 {
-  const double *m = world;
   for (int i = 0; i < ViewRegion::kPlanes; i++) {
-    const BvhPlane &p = region.planes[i];
-    const double4 local = planeToLocal(world, double4(p.n[0], p.n[1], p.n[2], p.w));
-    double terms = 0.0;
-    for (int k = 0; k < 3; k++) {
-      terms += std::fabs(m[12 + k] * p.n[k]);
-    }
-    planes_[i].n = double3(local[0], local[1], local[2]);
-    planes_[i].w =
-        local[3] + terms * 1e-12; /* as the view's: rounding excludes nothing */
+    planes_[i] = planeIn(world, region.planes[i]);
   }
+}
+
+RegionQuery RegionQuery::placed(const mat4d &matrix) const
+{
+  RegionQuery out;
+  for (int i = 0; i < ViewRegion::kPlanes; i++) {
+    out.planes_[i] = planeIn(matrix, planes_[i]);
+  }
+  return out;
 }
 
 double3 RegionQuery::planeNormal(int32_t i) const
@@ -164,6 +182,38 @@ PickQuery::PickQuery(const PickCursor &cursor,
     }
     hasRay_ = ray_.valid();
   }
+}
+
+PickQuery PickQuery::placed(const mat4d &matrix,
+                            double maxViewDistance,
+                            bool nearSurfaces) const
+{
+  if (!cursor_) {
+    return PickQuery();
+  }
+  return PickQuery(*cursor_,
+                   world_ * matrix,
+                   std::fmin(maxViewDistance_, maxViewDistance),
+                   nearSurfaces && surfaceRadius_ >= radius_);
+}
+
+double PickQuery::leastViewDistance(const Box3d &box) const
+{
+  if (!cursor_) {
+    return 0.0;
+  }
+  /* The front row's numbers are sums of these, which may cancel. */
+  const double *m = world_;
+  double size = 0.0;
+  for (int k = 0; k < 3; k++) {
+    double reach = std::fabs(m[12 + k]);
+    for (int i = 0; i < 3; i++) {
+      reach += std::fabs(m[i * 4 + k]) *
+               std::fmax(std::fabs(box.min[i]), std::fabs(box.max[i]));
+    }
+    size += std::fabs(cursor_->front_[k]) * reach;
+  }
+  return detail::leastViewDistance(map_.front, box, size);
 }
 
 double PickQuery::pixelSizeAt(const double3 &p) const
@@ -288,7 +338,10 @@ void PickSink::keep(const detail::PickCandidate &c)
              (!a.hit.thin || a.hit.viewDistance <= b.hit.viewDistance);
     }
     if (!a.hit.thin || a.dimension == b.dimension) {
-      return a.hit.viewDistance <= b.hit.viewDistance;
+      /* Equals: the first instance, as pickScene takes the first object. */
+      return a.hit.viewDistance != b.hit.viewDistance
+                 ? a.hit.viewDistance < b.hit.viewDistance
+                 : a.place <= b.place;
     }
     return a.dimension < b.dimension && a.hit.viewDistance <= b.hit.viewDistance;
   };
@@ -432,6 +485,17 @@ void PickSink::box(const Box3d &box)
         triangle(c[side], c[side | v], c[side | u | v]);
       }
     }
+  }
+}
+
+void PickSink::add(const PickSink &other, int32_t place)
+{
+  CDCC_ASSERT(query_.cursor_ == other.query_.cursor_,
+              "PickSink::add: the queries are of two picks");
+  occluder_.include(other.occluder_);
+  for (detail::PickCandidate c : other.kept_) {
+    c.hit.instance = c.place = place;
+    keep(c);
   }
 }
 

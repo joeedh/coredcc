@@ -28,6 +28,8 @@ namespace coredcc {
  * - Objects that are only parents of members, or whose channels don't fit, can't be
  * picked.
  * - While it runs, setValue, commands and evaluateScene are Busy, and it is too.
+ * - A hit on an instance has its key, which the block that was asked gives
+ * (RenderInstances::instanceKey).
  * - The first exception of a foreign capability is returned, with the hits of the other
  * objects. With another error, there are none.
  */
@@ -44,8 +46,11 @@ Status pickScene(Context &ctx,
 struct RegionHit {
   BlockHandle object;
   /** Its elements, as the object names them, in no particular order. Empty if objects
-   * were asked for. */
+   * were asked for. For the domain Instance: places in its block's list of instances. */
   litestl::util::Vector<int32_t> elements;
+  /** For the domain Instance, the key of each of `elements` (see PickHit::instanceKey).
+   * Empty for the others. */
+  litestl::util::Vector<Hash128> instanceKeys;
 };
 
 /**
@@ -56,7 +61,7 @@ struct RegionHit {
  * - With `domain` None: objects. Those whose Spatial has `elementsInRegion`, if it
  * finds an element of any of its domains; the others, if their bounds may be there.
  * - With a domain: elements, of the objects whose Spatial has `elementsInRegion` and that
- * domain.
+ * domain. For Instance they are instances, with their keys.
  * - What is found isn't outside any single plane, but may be outside of the region all
  * the same, as the Spatial decides. Things that are hidden by others are found.
  */

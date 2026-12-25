@@ -88,6 +88,10 @@ struct InstanceList {
 mat4d instanceMatrix(const InstanceList &list, size_t place);
 /** The material of the instance at `place`: its own, else its prototype's, else -1. */
 int32_t instanceMaterial(const InstanceList &list, size_t place);
+/** Around all instances, in the block's space: for Spatial::localBounds, which has to
+ * contain them. It needs no InstanceIndex. Instances whose box is empty or isn't finite
+ * don't count, as they can't be found by InstanceIndex. */
+Box3d instanceBounds(const InstanceList &list);
 
 /**
  * Meshes drawn at many places. None of the slots may change anything, and all are called

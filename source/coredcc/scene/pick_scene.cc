@@ -1,12 +1,13 @@
 #include "coredcc/scene/pick_scene.h"
 
 #include "coredcc/scene/capabilities.h"
+#include "coredcc/scene/pick_order.h"
+#include "coredcc/scene/render_instances.h"
 #include "coredcc/scene/scene.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <limits>
 
 namespace coredcc {
 
@@ -14,59 +15,51 @@ using litestl::util::Vector;
 
 namespace {
 
-constexpr double kNoLimit = (std::numeric_limits<double>::infinity)();
-
-/* An object whose bounds are near the pixel. */
-struct Near {
-  int place = 0;
-  /* Nothing of it is nearer to the near plane. */
-  double viewDistance = 0.0;
-};
-
-double leastViewDistance(const double4 &front, const Box3d &box)
+/* The keys of the instances at `places` of the block whose Spatial named them; 0 where
+ * the block has none. False if something threw. */
+bool keysOf(detail::SceneQuery &scope,
+            BlockHandle block,
+            const Vector<int32_t> &places,
+            Vector<Hash128> &keys)
 {
-  double sum = front[3], size = std::fabs(front[3]);
-  for (int i = 0; i < 3; i++) {
-    const double a = front[i] * box.min[i], b = front[i] * box.max[i];
-    sum += std::fmin(a, b);
-    size += std::fmax(std::fabs(a), std::fabs(b));
+  const RenderInstances instances = scope.instances(block);
+  if (scope.thrown()) {
+    return false;
   }
-  return sum - size * 1e-12;
-}
-
-/* What has been found so far, if only the first hit is wanted. */
-struct Best {
-  const PickOptions &options;
-  detail::Occluder occluder;
-  /* The frontmost hit that covers the cursor. Something else may be in front of it. */
-  double covered = kNoLimit;
-  bool thin = false;
-
-  /* Behind this is nothing that comes first: a thin shape is behind the occluder there,
-   * and what covers comes after the frontmost that does. Without an occluder there is no
-   * such view distance. */
-  double maxViewDistance() const
-  {
-    return options.maxHits == 1 ? std::fmax(occluder.behind, covered) : kNoLimit;
-  }
-  /* Surfaces that only are near come after a hit that covers, and after a thin shape,
-   * unless that is hidden by something that isn't a hit. */
-  bool nearSurfaces() const
-  {
-    const bool thinIsFirst = thin && (options.domains == ~0u || !options.occlusion);
-    return options.maxHits != 1 || !(covered < kNoLimit || thinIsFirst);
-  }
-  void include(const PickSink &sink)
-  {
-    occluder.include(sink.occluder());
-    for (const detail::PickCandidate &c : sink.kept()) {
-      thin = thin || c.hit.thin;
-      if (c.hit.covers()) {
-        covered = std::fmin(covered, c.hit.viewDistance);
-      }
+  keys.ensure_capacity(places.size());
+  for (int32_t place : places) {
+    keys.append(instances ? instances.instanceKey(place) : Hash128());
+    if (scope.thrown()) {
+      return false;
     }
   }
-};
+  return true;
+}
+
+/* Sets PickHit::instanceKey of the candidates from `first` on. False if something
+ * threw. */
+bool addKeys(detail::SceneQuery &scope,
+             BlockHandle block,
+             Vector<detail::PickCandidate> &found,
+             int first)
+{
+  Vector<int32_t> places;
+  for (int i = first; i < int(found.size()); i++) {
+    if (found[i].hit.instance >= 0) {
+      places.append(found[i].hit.instance);
+    }
+  }
+  Vector<Hash128> keys;
+  if (places.size() > 0 && !keysOf(scope, block, places, keys)) {
+    return false;
+  }
+  for (int i = first, k = 0; k < int(keys.size()); i++) {
+    if (found[i].hit.instance >= 0) {
+      found[i].hit.instanceKey = keys[k++];
+    }
+  }
+  return true;
+}
 
 } // namespace
 
@@ -90,33 +83,29 @@ Status pickScene(Context &ctx,
   const PickCursor cursor(view, x, y, options);
   const double4 &plane = view.nearPlane();
   const double4 front = plane * (1.0 / std::hypot(plane[0], plane[1], plane[2]));
-  Vector<Near> candidates;
+  Vector<detail::NearPlace> candidates;
   CDCC_TRY(scene.bvh().boxes().region(cursor.region().planes, [&](int place) {
     ObjectEval e;
     if (scene.evaluated(scene.bvh().object(place), e)) {
-      Near n;
+      detail::NearPlace n;
       n.place = place;
-      n.viewDistance = leastViewDistance(front, e.bounds);
+      n.viewDistance = detail::leastViewDistance(front, e.bounds);
       candidates.append(n);
     }
     return true;
   }));
-  std::sort(candidates.data(),
-            candidates.data() + candidates.size(),
-            [](const Near &a, const Near &b) {
-              return a.viewDistance != b.viewDistance ? a.viewDistance < b.viewDistance
-                                                      : a.place < b.place;
-            });
+  detail::sortNearestFirst(candidates);
 
-  Best best{options, {}};
+  detail::PickSoFar best{options};
   Vector<detail::PickCandidate> found;
-  for (const Near &n : candidates) {
+  for (const detail::NearPlace &n : candidates) {
     if (n.viewDistance > best.maxViewDistance()) {
       break; /* so are those after it */
     }
     const BlockHandle object = scene.bvh().object(n.place);
+    BlockHandle asked;
     ObjectEval e;
-    const Spatial s = scope.spatial(object, filter);
+    const Spatial s = scope.spatial(object, filter, &asked);
     if (!s || !scene.evaluated(object, e)) {
       continue;
     }
@@ -131,10 +120,15 @@ Status pickScene(Context &ctx,
     } else {
       sink.box(e.localBounds);
     }
+    const int first = int(found.size());
     for (detail::PickCandidate c : sink.kept()) {
       c.place = n.place;
       c.hit.object = object;
       found.append(std::move(c));
+    }
+    if (!addKeys(scope, asked, found, first)) {
+      found.resize(size_t(first));
+      continue;
     }
     best.include(sink);
   }
@@ -170,8 +164,9 @@ Status pickRegion(Context &ctx,
   for (int place : places) {
     RegionHit hit;
     hit.object = scene.bvh().object(place);
+    BlockHandle asked;
     ObjectEval e;
-    const Spatial s = scope.spatial(hit.object, filter);
+    const Spatial s = scope.spatial(hit.object, filter, &asked);
     if (!s || !scene.evaluated(hit.object, e)) {
       continue;
     }
@@ -195,6 +190,9 @@ Status pickRegion(Context &ctx,
           hit.elements = std::move(elements);
         }
       }
+    }
+    if (take && domain == ElementDomain::Instance) {
+      take = keysOf(scope, asked, hit.elements, hit.instanceKeys);
     }
     if (take) {
       hits.append(std::move(hit));

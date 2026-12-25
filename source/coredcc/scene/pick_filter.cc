@@ -2,6 +2,7 @@
 
 #include "coredcc/api/context.h"
 #include "coredcc/scene/capabilities.h"
+#include "coredcc/scene/render_instances.h"
 #include "coredcc/scene/scene.h"
 
 #include <string>
@@ -64,7 +65,12 @@ bool SceneQuery::thrown()
   return true;
 }
 
-Spatial SceneQuery::spatial(BlockHandle h, const PickFilter &filter)
+RenderInstances SceneQuery::instances(BlockHandle block) const
+{
+  return lib_->query<RenderInstances>(block);
+}
+
+Spatial SceneQuery::spatial(BlockHandle h, const PickFilter &filter, BlockHandle *from)
 {
   if (filter.accept && !filter.accept(h)) {
     return Spatial();
@@ -87,13 +93,17 @@ Spatial SceneQuery::spatial(BlockHandle h, const PickFilter &filter)
   {
     return Spatial();
   }
-  Spatial s =
-      info.data.isNull() ? Spatial() : lib_->query<Spatial>(lib_->find(info.data));
+  BlockHandle block = info.data.isNull() ? BlockHandle() : lib_->find(info.data);
+  Spatial s = info.data.isNull() ? Spatial() : lib_->query<Spatial>(block);
   if (thrown()) {
     return Spatial();
   }
   if (!s) {
+    block = h;
     s = lib_->query<Spatial>(h);
+  }
+  if (from) {
+    *from = block;
   }
   return thrown() ? Spatial() : s;
 }

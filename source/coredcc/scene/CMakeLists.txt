@@ -27,6 +27,7 @@ coredcc_library(coredcc_scene
     geometry_tangents.cc
     host_channels.cc
     instance_buffers.cc
+    instance_index.cc
     kept_worlds.cc
     matrix.cc
     membership_commands.cc

@@ -41,6 +41,28 @@ int32_t instanceMaterial(const InstanceList &list, size_t place)
   return list.prototypes[int(list.prototype[int(place)])].material;
 }
 
+Box3d instanceBounds(const InstanceList &list)
+{
+  Box3d out;
+  const size_t n = list.count();
+  if (list.transforms.size() != n * 12) {
+    return out;
+  }
+  for (size_t i = 0; i < n; i++) {
+    const uint32_t p = list.prototype[int(i)];
+    if (p >= list.prototypes.size()) {
+      continue;
+    }
+    const mat4d m = instanceMatrix(list, i);
+    const Box3d box =
+        transformBox(list.prototypes[int(p)].bounds, static_cast<const double *>(m));
+    if (box.allFinite() && !box.empty()) {
+      out.include(box);
+    }
+  }
+  return out;
+}
+
 InstanceOwner instanceOwner(const Library &lib, BlockHandle object)
 {
   const detail::Carrier<RenderInstances> c =
