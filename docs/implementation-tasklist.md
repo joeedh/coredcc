@@ -155,7 +155,8 @@ then.
       UberTopo's part (the plan's section 6) is UberTopo#14, open on 2026-12-24.
   - a group instance on a pinned version of its definition;
   - instances in the render-geometry capability (the strategy's decision 15, 2026-12-20); G2 is its first user.
-    [Its plan](plans/2026-12-24-render-instances.md) is approved (2026-12-24) and not built yet;
+    [Its plan](plans/2026-12-24-render-instances.md) is approved (2026-12-24). Stage 1, the list and the meshes, is
+    built ([render-instances.md](render-instances.md)); stage 2, picking, is not;
   - the skeletal system, which the owner placed in coredcc and will design later (the strategy's decision 14).
 - **An own field of an object from a writer that doesn't write its own fields present** (the object schema's
   last review, 2026-12-12). When a record has one field named like an own field (`flags`, `parent`) and no own

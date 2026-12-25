@@ -109,6 +109,9 @@ A module uses those above it, and no others.
   block's triangles, and `GeometryBuffers`, what the renderer keeps ([render-geometry.md](render-geometry.md)).
   `geometry_tangents.h` computes tangents for it with MikkTSpace, which is in `extern/mikktspace` with a
   small change (its `README.md`).
+- `render_instances.h` and `instance_buffers.h`: `RenderInstances`, the capability that gives a few meshes and
+  the places to draw them at, and `InstanceBuffers`, what the renderer keeps of the list
+  ([render-instances.md](render-instances.md)).
 - `active_attributes.h`: which named set of a block a bare `uv`, `color` or `normal` means, and the command
   that sets it ([render-geometry.md](render-geometry.md), "Active attributes").
 - `custom_properties.h`: custom properties, the `custom` collection and `core.customProperty.*`
