@@ -1,12 +1,13 @@
 /* The render-geometry capability (docs/render-geometry.md): what a renderer pays to fill
  * its buffers from a block, to ask many blocks whether they changed, to take a small
- * change, to have tangents computed, and to keep a list of instances. Not a test: run it
- * on an idle machine, with the tool, which builds it first.
+ * change, to have tangents computed, to keep a list of instances, and to pick one. Not a
+ * test: run it on an idle machine, with the tool, which builds it first.
  *
  *   node tools/bench.mjs geometry [-- [--side N] [--blocks N] [--instances N]
  *       [--only PART]]
  *
- * One line per case, in ms. Parts: fill, poll, change, tangents, instances. */
+ * One line per case, in ms. Parts: fill, poll, change, tangents, instances,
+ * picks. */
 #include "coredcc/api/context.h"
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/base/iface/registry.h"
@@ -15,6 +16,7 @@
 #include "coredcc/lib/registry.h"
 #include "coredcc/scene/geometry_buffers.h"
 #include "coredcc/scene/instance_buffers.h"
+#include "coredcc/scene/instance_index.h"
 #include "coredcc/scene/render_geometry.h"
 #include "coredcc/scene/render_instances.h"
 
@@ -27,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -134,7 +137,9 @@ struct Mesh {
   }
 };
 
-/* Instances of four prototypes with no triangles, with hashed keys: bench.Crowd. */
+/* Instances of four prototypes with no triangles, with hashed keys: bench.Crowd. For
+ * picking, each is a box of 0.6 in a grid with a step of 1. */
+constexpr double kCrowdHalf = 0.3;
 struct Crowd {
   static constexpr const char *kProvider = "bench::CrowdProvider";
   InstanceList list;
@@ -145,6 +150,8 @@ struct Crowd {
     for (uint64_t p = 0; p < 4; p++) {
       InstancePrototype prototype;
       prototype.key = Hash128{p + 1, 0};
+      prototype.bounds.include(-kCrowdHalf, -kCrowdHalf, -kCrowdHalf);
+      prototype.bounds.include(kCrowdHalf, kCrowdHalf, kCrowdHalf);
       list.prototypes.append(prototype);
     }
     for (uint32_t i = 0; i < many; i++) {
@@ -529,6 +536,90 @@ void instances(uint32_t many)
   report("a prototype held already, in nanoseconds", held2 / polls * 1e6);
 }
 
+/* ---- picking an instance ---- */
+
+/* The twelve triangles of a box. */
+void pickCrowdBox(PickSink &sink)
+{
+  for (int face = 0; face < 6; face++) {
+    const int axis = face / 2;
+    double3 n, u, v;
+    n[axis] = face % 2 != 0 ? kCrowdHalf : -kCrowdHalf;
+    u[(axis + 1) % 3] = kCrowdHalf;
+    v[(axis + 2) % 3] = kCrowdHalf;
+    sink.element(ElementDomain::Face, face);
+    sink.triangle(n - u - v, n + u - v, n + u + v);
+    sink.triangle(n - u - v, n + u + v, n - u + v);
+  }
+}
+
+void picks(uint32_t many)
+{
+  const Crowd crowd(many);
+  InstanceIndex index;
+  double best = 1e30;
+  for (int i = 0; i < 9; i++) {
+    InstanceList list = crowd.list;
+    best = std::min(best, timeOf([&] { must(index.build(std::move(list))); }));
+  }
+  report(std::to_string(many) + " instances, InstanceIndex built, best of 9", best);
+
+  /* Along a row of boxes. A flat view has many of them near the pixel and in front of
+   * what it hits. */
+  struct Case {
+    const char *what;
+    double y, height, reach;
+  };
+  for (const Case &c : {Case{"along a row, from 5 above", 150.0, 5.0, 50.0},
+                        Case{"along a row, from 1.5 above", 150.0, 1.5, 300.0},
+                        Case{"between two rows, from 1.5 above", 150.5, 1.5, 300.0}})
+  {
+    View v;
+    v.viewport[2] = 1920.0;
+    v.viewport[3] = 1080.0;
+    v.view = litestl::math::lookAt(
+        double3(-5.0, c.y, c.height), double3(c.reach, c.y, 0.0), double3(0.0, 0.0, 1.0));
+    v.proj =
+        litestl::math::perspective(1.0, 16.0 / 9.0, 0.1, 10000.0, v.depthRange, false);
+    ViewMath view;
+    must(view.set(v));
+    PickOptions options;
+    options.radius = 10.0;
+    const PickCursor cursor(view, 960.0, 540.0, options);
+    mat4d world;
+    world.identity();
+    const PickQuery query(cursor, world, std::numeric_limits<double>::infinity(), true);
+    int visited = 0;
+    const auto click = [&] {
+      PickSink sink(query);
+      visited = 0;
+      index.pick(query, sink, [&](int32_t, const PickQuery &, PickSink &found) {
+        visited++;
+        pickCrowdBox(found);
+      });
+      if (sink.kept().size() != 1) {
+        exit(1);
+      }
+    };
+    /* What the index itself costs. Nothing is found, so it visits all that are near. */
+    int near = 0;
+    const auto empty = [&] {
+      PickSink sink(query);
+      near = 0;
+      index.pick(query, sink, [&](int32_t, const PickQuery &, PickSink &) { near++; });
+    };
+    best = 1e30;
+    double none = 1e30;
+    for (int i = 0; i < 99; i++) {
+      best = std::min(best, timeOf(click));
+      none = std::min(none, timeOf(empty));
+    }
+    report(std::string("a click ") + c.what + ", best of 99", best);
+    report("  with nothing in the prototypes, all near ones visited", none);
+    printf("    %d instances visited of %d near the pixel\n", visited, near);
+  }
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -562,6 +653,9 @@ int main(int argc, char **argv)
   }
   if (want("instances")) {
     instances(uint32_t(crowd));
+  }
+  if (want("picks")) {
+    picks(uint32_t(crowd));
   }
   return 0;
 }
