@@ -126,10 +126,13 @@ the second was built, as far as straight edges need, and coredcc's parts of the 
        a block that isn't there.
      - The first building is drawn as one mesh. Instances come later, in the same block.
      - A graph that fails shows nothing, and the block says which node failed and why.
-     - It is built after UberTopo's plan 6 (power lines), in UberTopo and forgedcc, and needs nothing new from coredcc.
+     - **Built** (2026-12-25): UberTopo's part is merged (UberTopo#21), and forgedcc's waits for the owner to merge it
+       (forgedcc#101, its `docs/plans/2026-12-25-generated-output.md`). It needed nothing new from coredcc.
      - **Open:** what shows the tiles of a large world.
-   - **Wanted, not asked for:** a function that a host sets and coredcc calls before it evaluates a scene. Without it, a
-     script that picks after an edit gets the answer for the last update, and the block's state says so.
+   - **Two things wanted of coredcc** (`forgedcc-procedural`, 2026-12-25; neither is urgent or has a plan):
+     - A function that a host sets and coredcc calls before it evaluates a scene. Without it, a script that picks after an
+       edit gets the answer for the last update, and the block's state says so.
+     - Calls for graphs that take a group's inputs by name. A script has to use numbers now.
 2. **Render tessellation (B3).** Its first half is built (UberTopo `0ae8701`, its plan
    `2026-12-20-b3-render-geometry.md`), and is enough for a building with straight edges.
    - The second half, a finer tessellation of curved faces, has no plan.

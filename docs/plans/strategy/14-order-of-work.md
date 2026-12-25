@@ -102,6 +102,8 @@ From UberTopo's designs of 2026-12-20 (§7). Each gets a plan when its first use
   registered by name at run time, which UberTopo asked for.
 - Commands to copy, paste and group nodes. The bridge spike found them missing and didn't need them.
 - A group instance on a pinned version of its definition.
+- Two things that generated objects would like (§7): a call to the host before a scene is evaluated, and a group's inputs
+  by name.
 - Instances in the render-geometry capability (decision 15). G2 is its first user. **Built (2026-12-24):**
   [its plan](../2026-12-24-render-instances.md).
 - Several materials in one mesh of render geometry (§7). K1 is its first user. **Built (2026-12-24):**
@@ -237,9 +239,9 @@ them on 2026-12-20 (decision 16):
 - **K1. A generated building.** G1 is authored as a `GraphDef` from a script, runs from IR text without coredcc
   with an equal result, and shows in a forgedcc render.
   - **G1 itself is done** (2026-12-24), and gives the same building from its text without coredcc.
-  - To be seen, it still needs the block that shows a graph's output (UberTopo and forgedcc; approved, built after plan 6).
-    Several materials in one object are built (2026-12-25), and so is the render tessellation it needs (B3's first half).
-    One building needs one placement, so K1 can do without instances; G2 can't.
+  - **The rest is built** (2026-12-25): a script makes the building in a forgedcc document, and it is drawn with its
+    materials. K1 is reached when the owner has merged forgedcc#101.
+  - One building needs one placement, so K1 does without instances; G2 can't.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
   rendered. That is the first four steps of the patch-surface design, after the owner approves it.
