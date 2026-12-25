@@ -1,18 +1,22 @@
 /* The render-geometry capability (docs/render-geometry.md): what a renderer pays to fill
  * its buffers from a block, to ask many blocks whether they changed, to take a small
- * change, and to have tangents computed. Not a test: run it on an idle machine, with the
- * tool, which builds it first.
+ * change, to have tangents computed, and to keep a list of instances. Not a test: run it
+ * on an idle machine, with the tool, which builds it first.
  *
- *   node tools/bench.mjs geometry [-- [--side N] [--blocks N] [--only PART]]
+ *   node tools/bench.mjs geometry [-- [--side N] [--blocks N] [--instances N]
+ *       [--only PART]]
  *
- * One line per case, in ms. Parts: fill, poll, change, tangents. */
+ * One line per case, in ms. Parts: fill, poll, change, tangents, instances. */
 #include "coredcc/api/context.h"
 #include "coredcc/base/iface/owned.h"
 #include "coredcc/base/iface/registry.h"
+#include "coredcc/base/sip_hash.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/registry.h"
 #include "coredcc/scene/geometry_buffers.h"
+#include "coredcc/scene/instance_buffers.h"
 #include "coredcc/scene/render_geometry.h"
+#include "coredcc/scene/render_instances.h"
 
 #include "litestl/binding/binding.h"
 #include "litestl/util/alloc.h"
@@ -58,6 +62,7 @@ void report(const std::string &name, double ms)
 /* Triangles with a `uv`, and normals if it has them: bench.Mesh. It says which vertex
  * moved since the version before, or everything. */
 struct Mesh {
+  static constexpr const char *kProvider = "bench::MeshProvider";
   std::vector<float> positions, uvs, normals;
   std::vector<uint32_t> indices;
   double versionValue = 1.0;
@@ -129,6 +134,70 @@ struct Mesh {
   }
 };
 
+/* Instances of four prototypes with no triangles, with hashed keys: bench.Crowd. */
+struct Crowd {
+  static constexpr const char *kProvider = "bench::CrowdProvider";
+  InstanceList list;
+  double versionValue = 1.0;
+
+  explicit Crowd(uint32_t many)
+  {
+    for (uint64_t p = 0; p < 4; p++) {
+      InstancePrototype prototype;
+      prototype.key = Hash128{p + 1, 0};
+      list.prototypes.append(prototype);
+    }
+    for (uint32_t i = 0; i < many; i++) {
+      const float x = float(i % 316), y = float(i / 316);
+      for (float v : {1.0f, 0.0f, 0.0f, x, 0.0f, 1.0f, 0.0f, y, 0.0f, 0.0f, 1.0f, 0.0f}) {
+        list.transforms.append(v);
+      }
+      list.prototype.append(i % 4);
+      list.keys.append(sipHash128(
+          LocalId{1, 2}, {reinterpret_cast<const uint8_t *>(&i), sizeof(i)}));
+    }
+  }
+  double instancesVersion() const
+  {
+    return versionValue;
+  }
+  /* As a block with arrays of its own would write them. */
+  Status readInstances(InstanceList &out) const
+  {
+    const size_t n = list.count();
+    for (const InstancePrototype &p : list.prototypes) {
+      out.prototypes.append(p);
+    }
+    out.transforms.reserve_exact(n * 12);
+    out.transforms.resize(n * 12);
+    std::memcpy(out.transforms.data(), list.transforms.data(), n * 12 * sizeof(float));
+    out.prototype.reserve_exact(n);
+    out.prototype.resize(n);
+    std::memcpy(out.prototype.data(), list.prototype.data(), n * sizeof(uint32_t));
+    out.keys.reserve_exact(n);
+    out.keys.resize(n);
+    std::memcpy(out.keys.data(), list.keys.data(), n * sizeof(Hash128));
+    return Status();
+  }
+  Status fillPrototype(int32_t, GeometrySink &sink) const
+  {
+    return sink.begin(0, 0);
+  }
+  Hash128 instanceKey(int32_t place) const
+  {
+    return list.keys[place];
+  }
+  static lbt::Struct<Crowd> *defineBindings()
+  {
+    auto *st = new lbt::Struct<Crowd>("bench::Crowd", sizeof(Crowd));
+    BIND_STRUCT_METHOD(st, instancesVersion, MARGS());
+    BIND_STRUCT_METHOD(st, readInstances, MARGS("out"));
+    BIND_STRUCT_METHOD(st, fillPrototype, MARGS("prototype", "sink"));
+    BIND_STRUCT_METHOD(st, instanceKey, MARGS("place"));
+    return st;
+  }
+};
+
 /* A square of `side` by `side` quads with shared vertices: 2 * side * side triangles. */
 void addGrid(Mesh &m, int side)
 {
@@ -170,7 +239,7 @@ void addFans(Mesh &m, uint32_t corners, uint32_t triangles)
   }
 }
 
-struct MeshProvider {
+template <class T> struct ProviderOf {
   void *data(const Datablock &b) const
   {
     return b.clientData();
@@ -180,11 +249,11 @@ struct MeshProvider {
   }
   void destroy(const Datablock &b)
   {
-    delete static_cast<Mesh *>(b.clientData());
+    delete static_cast<T *>(b.clientData());
   }
-  static lbt::Struct<MeshProvider> *defineBindings()
+  static lbt::Struct<ProviderOf> *defineBindings()
   {
-    auto *st = new lbt::Struct<MeshProvider>("bench::MeshProvider", sizeof(MeshProvider));
+    auto *st = new lbt::Struct<ProviderOf>(T::kProvider, sizeof(ProviderOf));
     BIND_STRUCT_METHOD(st, data, MARGS("block"));
     BIND_STRUCT_METHOD(st, forEachRef, MARGS("block", "visitor"));
     BIND_STRUCT_METHOD(st, destroy, MARGS("block"));
@@ -199,22 +268,28 @@ struct Doc {
 
   Doc()
   {
-    must(registerImpl<BlockProvider, MeshProvider>(rt, "bench.Mesh#provider"));
-    MeshProvider *p = litestl::alloc::New<MeshProvider>("provider");
-    Result<Owned<BlockProvider>> owned = own<BlockProvider>(rt, "bench.Mesh#provider", p);
-    must(owned.status());
-    Result<ClientId> client = rt.ext<ClientRegistry>().add("bench");
-    must(client.status());
-    BlockTypeInfo info;
-    info.name = "bench.Mesh";
-    info.client = *client;
-    info.storage = BlockStorage::Transient;
-    must(rt.ext<BlockTypeRegistry>().add(info, std::move(owned).value()).status());
-    must(registerImpl<RenderGeometry, Mesh>(rt, "bench.Mesh"));
+    must(rt.ext<ClientRegistry>().add("bench").status());
+    addType<RenderGeometry, Mesh>("bench.Mesh");
+    addType<RenderInstances, Crowd>("bench.Crowd");
     lib = std::make_unique<Library>(&rt);
     lib->setQuarantine(false);
     lib->setAuditRelations(false);
     ctx = std::make_unique<Context>(&rt, lib.get(), PointerRef());
+  }
+  /** A block type whose data is a T, which is its implementation of I too. */
+  template <class I, class T> void addType(const std::string &name)
+  {
+    const std::string impl = name + "#provider";
+    must(registerImpl<BlockProvider, ProviderOf<T>>(rt, impl));
+    Result<Owned<BlockProvider>> owned = own<BlockProvider>(
+        rt, impl, litestl::alloc::New<ProviderOf<T>>("provider"));
+    must(owned.status());
+    BlockTypeInfo info;
+    info.name = name.c_str();
+    info.client = ClientId::of("bench");
+    info.storage = BlockStorage::Transient;
+    must(rt.ext<BlockTypeRegistry>().add(info, std::move(owned).value()).status());
+    must(registerImpl<I, T>(rt, name));
   }
   BlockHandle add(Mesh *&mesh)
   {
@@ -404,17 +479,69 @@ void tangents(int side)
   }
 }
 
+/* ---- instances: a list read, and one that hasn't changed ---- */
+
+void instances(uint32_t many)
+{
+  Doc d;
+  Crowd *crowd = new Crowd(many);
+  Result<BlockHandle> made = d.lib->create(TypeId::of("bench.Crowd"), "c", crowd);
+  must(made.status());
+  const BlockHandle h = *made;
+  const std::string what = std::to_string(many) + " instances of 4 prototypes, ";
+  InstanceBuffers b;
+  const size_t before = litestl::alloc::getMemorySize();
+  report(what + "first list", timeOf([&] { must(b.update(*d.ctx, h)); }));
+  const size_t held = litestl::alloc::getMemorySize() - before;
+  printf("  %-58s %10.1f\n", "  bytes held, for each instance", double(held) / many);
+  double best = 1e30;
+  for (int i = 0; i < 9; i++) {
+    crowd->versionValue += 1.0;
+    best = std::min(best, timeOf([&] { must(b.update(*d.ctx, h)); }));
+  }
+  report(what + "another list, best of 9", best);
+  InstanceList copy;
+  best = 1e30;
+  for (int i = 0; i < 9; i++) {
+    /* Empty, with its memory kept, as InstanceBuffers gives it. */
+    copy.prototypes.clear();
+    copy.transforms.clear();
+    copy.prototype.clear();
+    copy.keys.clear();
+    best = std::min(best, timeOf([&] { must(crowd->readInstances(copy)); }));
+  }
+  report("  of it, the block writing the list", best);
+  const int polls = 1000000;
+  const double ms = timeOf([&] {
+    for (int i = 0; i < polls; i++) {
+      must(b.update(*d.ctx, h));
+    }
+  });
+  report("the list not changed, in nanoseconds", ms / polls * 1e6);
+  GeometryBuffers mesh;
+  init(mesh, {"uv", "normal"});
+  must(mesh.update(*d.ctx, b, 0));
+  const double held2 = timeOf([&] {
+    for (int i = 0; i < polls; i++) {
+      must(mesh.update(*d.ctx, b, 0));
+    }
+  });
+  report("a prototype held already, in nanoseconds", held2 / polls * 1e6);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
-  int side = 707, blocks = 10000;
+  int side = 707, blocks = 10000, crowd = 100000;
   const char *only = nullptr;
   for (int i = 1; i + 1 < argc; i += 2) {
     if (!strcmp(argv[i], "--side")) {
       side = atoi(argv[i + 1]);
     } else if (!strcmp(argv[i], "--blocks")) {
       blocks = atoi(argv[i + 1]);
+    } else if (!strcmp(argv[i], "--instances")) {
+      crowd = atoi(argv[i + 1]);
     } else if (!strcmp(argv[i], "--only")) {
       only = argv[i + 1];
     }
@@ -432,6 +559,9 @@ int main(int argc, char **argv)
   }
   if (want("tangents")) {
     tangents(side);
+  }
+  if (want("instances")) {
+    instances(uint32_t(crowd));
   }
   return 0;
 }
