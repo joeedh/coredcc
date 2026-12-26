@@ -176,7 +176,7 @@ built** (2026-12-21): the layout commands, and the first half of B3 (UberTopo `0
    `docs/plans/2026-12-20-c4b-image-textures.md`).
    - **Normal and height maps** are the session `forgedcc-normal-maps`'s work. The owner approved its plan on 2026-12-26
      (forgedcc#120, `docs/plans/2026-12-26-normal-and-height-maps.md`): nodes that bend the normal, without moving the
-     surface, in three stages. The owner's texture sets for them are forgedcc's submodule
+     surface, in three stages. Stage 1, normal maps, is merged (forgedcc#123). The owner's texture sets for them are forgedcc's submodule
      `extern/pbr-materials` (forgedcc#119).
 5. The renderer's pipeline, which forgedcc calls C5: passes, effects, lights, accumulated frames, the cut view and
    subsurface scattering (§8, "Framebuffer effects"). **Done** (2026-12-22).
@@ -249,7 +249,7 @@ them on 2026-12-20 (decision 16):
   - **Lasting names for faces, and rooms in the cut view:** **built** (2026-12-26; UberTopo#24, forgedcc#108).
   - One building needs one placement, so K1 does without instances; G2 can't.
   - **For drawing copies** (forgedcc's `docs/plans/2026-12-25-draw-instances.md`; stages 1 to 4, the renderer, reading lists from documents,
-    which copy is at a pixel, and the cut view, are built: forgedcc#109, #111, #113 and #117), from Track B on 2026-12-26:
+    which copy is at a pixel, and the cut view, are built: forgedcc#109, #111, #113 and #117; stage 5, bounced light, is being planned, and the owner decided on 2026-12-26 that copies always share their mesh there), from Track B on 2026-12-26:
     - A generated face's key is `PLACEMENT/FACE`. So a face picked on a copy can be named from the copy's key. Stage 3 gives the copy's key
       but not the face: that needs a capability in coredcc that turns a hit into a reference, and UberTopo's block has to implement it.
     - `generated_spaces()` counts faces through all placements. A cut of copies needs the spaces of each prototype. forgedcc's cut can use them
