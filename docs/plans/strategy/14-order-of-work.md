@@ -243,7 +243,7 @@ them on 2026-12-20 (decision 16):
     materials (UberTopo#21, forgedcc#101).
   - **Lasting names for faces, and rooms in the cut view:** **built** (2026-12-26; UberTopo#24, forgedcc#108).
   - One building needs one placement, so K1 does without instances; G2 can't.
-  - **For drawing copies** (forgedcc's `docs/plans/2026-12-25-draw-instances.md`, being built), from Track B on 2026-12-26:
+  - **For drawing copies** (forgedcc's `docs/plans/2026-12-25-draw-instances.md`; stage 1, the renderer, is built: forgedcc#109), from Track B on 2026-12-26:
     - A generated face's key is `PLACEMENT/FACE`. So a face picked on a copy can be named from the copy's key (stage 3), where
       the plan says that it has no path.
     - `generated_spaces()` counts faces through all placements. A cut of copies needs the spaces of each prototype (stage 4).
