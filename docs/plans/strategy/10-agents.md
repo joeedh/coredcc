@@ -31,9 +31,10 @@
 
 ### C++ plugins (before the window)
 The owner's, on 2026-12-22. The system is designed and built at some point before the frontend shell (§14, milestone 4).
-The plan is [C++ plugins](../2026-12-26-cpp-plugins.md); its stages 1 and 2, replacing commands and
-building and loading plugins, stage 3, UberTopo's build handler, and stage 4, forgedcc as a host, are built (coredcc#25 and #26, UberTopo#26,
-forgedcc#114). The headless mode's and the MCP server's methods, stage 5, are being built. The owner approved it on 2026-12-26: only commands at first, only on a machine that built the host, loaded again by
+The plan is [C++ plugins](../2026-12-26-cpp-plugins.md); all five stages
+are built: replacing commands, and building and loading plugins (coredcc#25 and #26), UberTopo's build handler (UberTopo#26), forgedcc as a
+host (forgedcc#114), and the methods of the headless mode and the MCP server (forgedcc#116). The guide for clients is forgedcc's
+`docs/plugins.md`. A trial with a model comes next. The owner approved the plan on 2026-12-26: only commands at first, only on a machine that built the host, loaded again by
 each session, and compiled by coredcc's TypeScript library.
 - **What they are for:**
   - Agents implement missing functionality quickly, when they need it. What proves useful can then be added to
