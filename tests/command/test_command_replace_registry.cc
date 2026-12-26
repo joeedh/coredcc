@@ -74,20 +74,18 @@ static void test_checks()
   test_assert(refused(s.reg.replace(CommandDef("test.add")).status(),
                       StatusCode::InvalidArgument,
                       "no implementation"));
-  test_assert(refused(replaceNativeCommand<AddTen>(
-                          s.rt,
-                          CommandDef("test.add")
-                              .input(PropertyDef::intProp("a"))
-                              .input(PropertyDef::intProp("a")))
+  test_assert(refused(replaceNativeCommand<AddTen>(s.rt,
+                                                   CommandDef("test.add")
+                                                       .input(PropertyDef::intProp("a"))
+                                                       .input(PropertyDef::intProp("a")))
                           .status(),
                       StatusCode::AlreadyExists,
                       "input"));
-  test_assert(refused(
-      replaceNativeCommand<AddTen>(
-          s.rt, CommandDef("test.add").flags(CommandFlags::Interactive))
-          .status(),
-      StatusCode::InvalidArgument,
-      "redo slot"));
+  test_assert(refused(replaceNativeCommand<AddTen>(
+                          s.rt, CommandDef("test.add").flags(CommandFlags::Interactive))
+                          .status(),
+                      StatusCode::InvalidArgument,
+                      "redo slot"));
   test_assert(s.replaceAdd()->generation() == 2 && s.clean());
 }
 
@@ -125,18 +123,18 @@ static void test_retired_run()
   };
   test_assert(refused(s.runAdd(1).status(), "'test.add' was replaced"));
   test_assert(refused(s.ex.canRun(s.ctx, *s.add, s.add->newInputs()), "was replaced"));
-  test_assert(refused(
-      s.ex.beginInteractive(s.ctx, *s.add, s.add->newInputs()), "isn't interactive"));
+  test_assert(refused(s.ex.beginInteractive(s.ctx, *s.add, s.add->newInputs()),
+                      "isn't interactive"));
   g_bodies[0] = [&](Context &ctx) { return runSubOf(ctx, *s.add); };
   test_assert(refused(s.run(s.plain, 0), "'test.add' was replaced"));
   /* An instance made elsewhere is discarded, as in every refused run. */
   g_log.clear();
   Result<Owned<Command>> made = s.add->instantiate(s.rt);
   test_assert(made.ok());
-  test_assert(refused(s.ex.runInstance(
-                          s.ctx, *s.add, std::move(made).value(), s.add->newInputs())
-                          .status(),
-                      "was replaced"));
+  test_assert(
+      refused(s.ex.runInstance(s.ctx, *s.add, std::move(made).value(), s.add->newInputs())
+                  .status(),
+              "was replaced"));
   test_assert(g_log == "discard;");
   test_assert(s.reg.remove("test.add").ok());
   test_assert(refused(s.ex.run(s.ctx, *now, now->newInputs()).status(), "was removed"));
@@ -234,10 +232,13 @@ static void test_busy()
     test_assert(other.endGroup(ctx).ok());
     test_assert(other.beginInteractive(ctx, *s.drag, s.drag->newInputs()).ok());
     expectBusy(s, "an interactive command (test.drag) is open");
-    test_assert(other.updateInteractive(ctx, [&](Context &, Command &) {
-      expectBusy(s, "a command is running");
-      return Status();
-    }).ok());
+    test_assert(other
+                    .updateInteractive(ctx,
+                                       [&](Context &, Command &) {
+                                         expectBusy(s, "a command is running");
+                                         return Status();
+                                       })
+                    .ok());
     test_assert(other.cancel(ctx).ok());
     test_assert(other.beginInteractive(ctx, *s.drag, s.drag->newInputs()).ok());
   } /* the executor cancels the drag, and is no longer asked */

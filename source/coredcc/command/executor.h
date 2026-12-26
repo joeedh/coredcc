@@ -125,10 +125,11 @@ public:
    * the drag), for commands made by runInstance (setValueUndo: their state isn't in
    * the inputs), for a record that folded other runs (CommandRecord::folded: undoing the
    * step and running once would undo all its runs but one), when `newInputs` lacks a
-   * required input or field (as `run` would refuse it), for a command that was replaced or
-   * removed since it ran (CommandDef::retired) or whose old run couldn't be put back
-   * because a sub-command of it was, and when the old run's undo preflight refuses (a HistoryLost answer is returned as an error, with no
-   * barrier set).
+   * required input or field (as `run` would refuse it), and when the old run's undo
+   * preflight refuses (a HistoryLost answer is returned as an error, with no barrier set).
+   * Also refused, with FailedPrecondition, when the command was replaced or removed since
+   * it ran (CommandDef::retired), and when a sub-command was that would have to run again
+   * to put the old run back.
    *
    * If undoing the old run fails and rolls forward, it stays at the head, applied, and
    * the error is returned; if it fails and can't be rolled forward, it is dropped.

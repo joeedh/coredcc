@@ -62,7 +62,8 @@ static void test_rerun_head()
     }
     const Status r = s.ex.rerunHead(s.ctx, std::move(in));
     test_assert(r.code() == StatusCode::FailedPrecondition);
-    test_assert(hasMsg(r, removed ? "'test.add' was removed" : "'test.add' was replaced"));
+    test_assert(
+        hasMsg(r, removed ? "'test.add' was removed" : "'test.add' was replaced"));
     /* The new version's inputs don't make the old step the new command's either. */
     if (now) {
       test_assert(s.ex.rerunHead(s.ctx, now->newInputs()).code() ==
@@ -137,7 +138,8 @@ static void expectRefusedRedo(Replacing &s, bool removed)
   for (int i = 0; i < 2; i++) {
     const Status r = s.ex.redo(s.ctx);
     test_assert(r.code() == StatusCode::FailedPrecondition);
-    test_assert(hasMsg(r, removed ? "'test.add' was removed" : "'test.add' was replaced"));
+    test_assert(
+        hasMsg(r, removed ? "'test.add' was removed" : "'test.add' was replaced"));
     test_assert(s.w.tool.count == 4 && s.history.canRedo() && !s.history.canUndo());
     test_assert(std::equal(std::begin(execs), std::end(execs), g_bodyExecs));
   }
@@ -296,7 +298,8 @@ static void test_undo_redo()
   /* The old step still shows what it was. */
   const CommandRecord &first = s.history.at(0);
   test_assert(&first.def() == old && old->retired() && old->generation() == 1);
-  test_assert(std::string(old->name().c_str()) == "test.add" && first.inputs().get("amount")->asInt() == 2);
+  test_assert(std::string(old->name().c_str()) == "test.add" &&
+              first.inputs().get("amount")->asInt() == 2);
   /* And after a removal, both. */
   test_assert(s.reg.remove("test.add").ok() && now->retired());
   test_assert(s.ex.undo(s.ctx).ok() && s.ex.undo(s.ctx).ok() && s.w.tool.count == 4);
