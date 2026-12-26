@@ -140,7 +140,7 @@ void FUnrealHistory::push(RecordPtr Rec)
 		const coredcc::StableRef* A = Head.prefix();
 		const coredcc::StableRef* B = Rec->prefix();
 		const bool SamePrefix = (!A && !B) || (A && B && *A == *B);
-		if (Key != 0 && Head.gesture() == Rec->gesture() && Head.subCount() == 0 && Head.command().hasFold() &&
+		if (Key != 0 && Head.gesture() == Rec->gesture() && !Head.retiredFold(*Rec) && Head.subCount() == 0 && Head.command().hasFold() &&
 			Head.command().foldKey() == Key && SamePrefix && Head.command().foldFrom(Rec->command()))
 		{
 			Head.adoptBags(*Rec);

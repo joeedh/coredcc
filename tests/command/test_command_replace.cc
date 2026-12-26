@@ -79,20 +79,44 @@ static void test_rerun_head()
  * run the new sub-command. So it is refused at once, and the step stays. */
 static void test_rerun_head_sub()
 {
+  for (const bool deep : {false, true}) {
+    Replacing s;
+    /* A head with a redo slot, but its sub-command would run again. */
+    const CommandDef *head = deep ? s.withRedo : s.plain;
+    g_bodies[0] = [&](Context &ctx) {
+      return deep ? runSubOf(ctx, *s.plain, 1) : Replacing::subAdd(ctx);
+    };
+    g_bodies[1] = Replacing::subAdd;
+    test_assert(s.run(head, 0).ok() && s.w.tool.count == 5);
+    s.replaceAdd();
+    PropertyBag in = head->newInputs();
+    test_assert(in.set("body", PropValue::ofInt(2)).ok());
+    const Status r = s.ex.rerunHead(s.ctx, std::move(in));
+    test_assert(r.code() == StatusCode::FailedPrecondition &&
+                hasMsg(r, "'test.add' was replaced"));
+    test_assert(s.w.tool.count == 5 && s.history.size() == 1 && g_bodyExecs[2] == 0);
+    test_assert(s.ex.undo(s.ctx).ok() && s.w.tool.count == 4 && s.clean());
+  }
+}
+
+/* A head that is put back through redo slots, by the old sub-command's own code, runs
+ * again with the new version, also when that fails. */
+static void test_rerun_head_redo_slots()
+{
   Replacing s;
-  bool fail = false;
+  const int blocks = s.w.lib.size();
   g_bodies[0] = [&](Context &ctx) {
-    CDCC_TRY(Replacing::subAdd(ctx));
-    return fail ? Status::error(StatusCode::Internal, "no") : Status();
+    return runSubOf(ctx, *s.reg.find("test.createMesh"));
   };
-  test_assert(s.run(s.plain, 0).ok() && s.w.tool.count == 5);
-  s.replaceAdd();
-  fail = true;
-  const Status r = s.ex.rerunHead(s.ctx, s.plain->newInputs());
-  test_assert(r.code() == StatusCode::FailedPrecondition &&
-              hasMsg(r, "'test.add' was replaced"));
-  test_assert(s.w.tool.count == 5 && s.history.size() == 1 && g_bodyExecs[0] == 1);
-  test_assert(s.ex.undo(s.ctx).ok() && s.w.tool.count == 4 && s.clean());
+  test_assert(s.run(s.withRedo, 0).ok() && s.w.lib.size() == blocks + 1);
+  const CommandDef *old = s.reg.find("test.createMesh");
+  checked(replaceNativeCommand<Refuse>(s.rt, CommandDef("test.createMesh")));
+  PropertyBag in = s.withRedo->newInputs();
+  test_assert(in.set("body", PropValue::ofInt(0)).ok());
+  test_assert(hasMsg(s.ex.rerunHead(s.ctx, std::move(in)), "nothing selected"));
+  test_assert(g_bodyExecs[0] == 2 && s.history.size() == 1);
+  test_assert(&s.history.at(0).sub(0).def() == old && s.w.lib.size() == blocks + 1);
+  test_assert(s.ex.undo(s.ctx).ok() && s.clean());
 }
 
 /* ---- redo by running exec again ---- */
@@ -143,11 +167,11 @@ static void test_redo_replaced_sub()
       test_assert(s.run(s.withRedo, 0).ok());
       expectRefusedRedo(s, removed);
     }
-    { /* in a group, after a step that isn't concerned */
+    { /* in a group, after a step that isn't concerned: it doesn't run again either */
       Replacing s;
       g_bodies[0] = Replacing::subAdd;
       test_assert(s.ex.beginGroup(s.ctx, "group").ok());
-      test_assert(s.runFold(0).ok() && s.run(s.plain, 0).ok());
+      test_assert(s.run(s.plain, 2).ok() && s.run(s.plain, 0).ok());
       test_assert(s.ex.endGroup(s.ctx).ok());
       expectRefusedRedo(s, removed);
     }
@@ -190,6 +214,33 @@ static void test_redo_failed_sub()
                 hasMsg(r, "'test.add' was replaced"));
     test_assert(s.w.tool.count == 4 && s.clean());
   }
+}
+
+/* One that canRun refused counts too. And a redo whose exec fails leaves the record as it
+ * was, with what its last good run tried. */
+static void test_redo_refused_sub()
+{
+  Replacing s;
+  const CommandDef def("test.no");
+  checked(addNativeCommand<Refuse>(s.rt, def));
+  bool fail = false;
+  g_bodies[0] = [&](Context &ctx) {
+    if (fail) {
+      return Status::error(StatusCode::Internal, "no");
+    }
+    test_assert(!runSubOf(ctx, *s.reg.find("test.no")).ok());
+    setCount(ctx, 5);
+    return Status();
+  };
+  test_assert(s.run(s.plain, 0).ok() && s.ex.undo(s.ctx).ok());
+  fail = true;
+  test_assert(s.ex.redo(s.ctx).code() == StatusCode::Internal && s.history.canRedo());
+  fail = false;
+  checked(replaceNativeCommand<Refuse>(s.rt, def));
+  const Status r = s.ex.redo(s.ctx);
+  test_assert(r.code() == StatusCode::FailedPrecondition &&
+              hasMsg(r, "'test.no' was replaced"));
+  test_assert(g_bodyExecs[0] == 2 && s.clean());
 }
 
 /* An undo that fails half-way redoes what it had undone, without a preflight. That can't
@@ -322,8 +373,10 @@ int main()
   test_fold();
   test_rerun_head();
   test_rerun_head_sub();
+  test_rerun_head_redo_slots();
   test_redo_replaced_sub();
   test_redo_failed_sub();
+  test_redo_refused_sub();
   test_roll_forward();
   test_undo_redo();
   test_undo_redo_slots();

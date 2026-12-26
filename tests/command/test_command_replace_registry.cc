@@ -29,8 +29,8 @@ static void test_lists()
   test_assert(s.add->implType() == TypeId::of("test.add#impl"));
   test_assert(two->implType() == TypeId::of("test.add#impl@2"));
 
-  /* A def made from a registered one is a new one. */
-  const CommandDef *three = checked(replaceNativeCommand<AddTen>(s.rt, *two));
+  /* A def made from a retired one is a new one. */
+  const CommandDef *three = checked(replaceNativeCommand<AddCount>(s.rt, *s.add));
   test_assert(three->generation() == 3 && !three->retired() && two->retired());
 
   /* Out of the lists; the order of the others stays. */
@@ -194,6 +194,9 @@ struct Meddler {
   }
   void discard()
   {
+    if (world) {
+      meddle();
+    }
   }
   static lbt::Struct<Meddler> *defineBindings()
   {
@@ -216,6 +219,9 @@ static void test_busy()
   /* A history that is driven without its executor. */
   test_assert(s.history.undo(s.ctx).ok() && s.history.redo(s.ctx).ok());
   test_assert(Meddler::tries == 6);
+  /* A new step drops the undone one, and discards it. */
+  test_assert(s.ex.undo(s.ctx).ok() && s.runAdd(1).ok() && s.ex.undo(s.ctx).ok());
+  test_assert(Meddler::tries == 8);
   /* A sub-command, seen from another executor's point of view: all of the Runtime's
    * executors count. */
   LinearHistory history;
@@ -235,6 +241,7 @@ static void test_busy()
     test_assert(other.cancel(ctx).ok());
     test_assert(other.beginInteractive(ctx, *s.drag, s.drag->newInputs()).ok());
   } /* the executor cancels the drag, and is no longer asked */
+  test_assert(s.reg.executors()->all.size() == 1);
   test_assert(s.ex.beginGroup(s.ctx, "group").ok());
   expectBusy(s, "a group is open");
   test_assert(s.ex.endGroup(s.ctx).ok());
