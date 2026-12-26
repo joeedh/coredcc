@@ -62,7 +62,7 @@ above, and the files are in git history (see the task list).
 - [Several materials in one mesh](plans/2026-12-24-mesh-materials.md): material numbers for triangles, names for the
   numbers, and triangles sorted by material for a renderer. Both stages are built: meshes, then instances and scripts.
 - [C++ plugins](plans/2026-12-26-cpp-plugins.md): compiling a few C++ functions and loading them as commands while a host runs, and
-  replacing them. Draft 2, pressure-tested, not approved.
+  replacing them. Draft 2, pressure-tested, approved (2026-12-26).
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
   alone.
