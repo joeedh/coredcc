@@ -917,8 +917,9 @@ undo code of its own (`retired plan 2026-12-02-block-snapshot-undo`).
   list between them, and a fold would then make one undo take the host's change back too. A script command with
   `folds` gets both from its wrapper (`bind/snapshot_command.cc`).
 - **Folding and gestures:** `CommandRecord::tryFold` refuses records of different gestures (`CommandRecord::gesture`,
-  0 for none), whatever their fold keys say, so `cancelGesture` finds every run it was given. A history of its own
-  that folds (the Unreal spike's `UnrealHistory`) checks it too.
+  0 for none), whatever their fold keys say, so `cancelGesture` finds every run it was given. It also refuses a
+  step of a command that was replaced or removed (`CommandRecord::retiredFold`), whose object may have another
+  layout. A history of its own that folds (the Unreal spike's `UnrealHistory`) checks both too.
 - **`rerunHead` refuses a folded record** (`CommandRecord::folded`, set by `adoptBags`) with FailedPrecondition:
   undoing the step and running the last inputs once would undo every run but one.
 - **`SnapshotAudit` finds blocks that a command changes and doesn't list** (`command/snapshot_audit.h`). Turn it on in
@@ -957,6 +958,32 @@ undo code of its own (`retired plan 2026-12-02-block-snapshot-undo`).
 - **The audit misses** blocks a command deletes directly and record-level changes (name, attachment set), and skips
   objects that wait for their transform type.
 - **Open:** no built-in command uses `BlockSnapshot` yet. Building `SnapshotUndo` on `SnapshotStore` is undecided.
+
+## Replacing and removing commands
+`CommandRegistry::replace(def)` and `remove(id)` change what is registered while the host runs, for code that is
+compiled and loaded again. `replaceNativeCommand<Impl>(rt, def)` is `addNativeCommand` for a replacement.
+- **Refused, changing nothing:**
+  - `Busy` while a command runs, a group or an interactive command is open in any executor of the Runtime, or a
+    graph evaluates;
+  - `FailedPrecondition` unless the kit in scope owns the command ([kits](kits.md#who-owns-what));
+  - `NotFound` for an id that isn't registered, and `InvalidArgument` for an alias.
+- **The old def is retired** (`CommandDef::retired`), and kept until the Runtime ends. Look a command up by its id each
+  time: running a retired def is refused. `CommandDef::generation` counts the defs of an id, across removals too.
+- **The code of a retired command must stay loaded.** The history still calls its slots, its `discard` and the
+  callbacks of its inputs.
+- **A changed class needs another C++ name,** such as a namespace of its own, because types are told apart by name.
+- **What a step of a retired command can do:**
+  - undo, and redo through its `redo` slot, with the old code;
+  - redo by running its old `exec` again, unless a sub-command that this would run was replaced or removed too. Then
+    the redo is refused before anything changes. A sub-command that failed or was refused in the first run counts;
+  - no `rerunHead`, and no folding. `rerunHead` is also refused when a failed run couldn't be put back, because a
+    sub-command of the head would have to run again and was replaced or removed.
+- **Last-used values** go to the new def by name. What its inputs can't take is dropped. After a removal the store
+  keeps them as a line of text until the id is registered again.
+- **Names:** the implementation is `<id>#impl@<generation>` and the struct of the last-used values
+  `coredcc.CommandDefaults:<id>@<generation>`, both from generation 2 on. A path that was resolved before
+  the change gives an error; resolve it again.
+- **Not replaced by this:** the typed commands generated for scripts. Generate them again from `apiCatalog`.
 
 ## Lists of pointers that a block keeps
 A block type may keep a list or struct with pointers to other blocks inside, as a property of a bag

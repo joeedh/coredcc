@@ -130,6 +130,8 @@ How coredcc names things that scripts and hosts see. New code follows these rule
   adds `:<id>`, as in `coredcc.CommandDefaults:<command>` and `coredcc.TransformChannels:<type>`.
   `coredcc.ToolSettingsCheck:<tool>#<hash>` also has the hash of the settings' names and kinds.
 - **Implementations** are registered as `<id>#impl` (commands, tools) or `<id>#kernel` (node types).
+- **A command that was replaced, or registered again after a removal,** adds `@<generation>` to these names, from
+  2 on: `<id>#impl@2` and `coredcc.CommandDefaults:<command>@2`.
 - **Reserved node type namespaces:** `core.`, `graph.`, `scene.`, `math.`, `vec.`, `mat4.`, `value.` and
   `elements.`, in any case. `registerForeignNodeType` refuses them, and refuses a bare `graph` too.
 - **To rename a stored type name** (a block, attachment, slot, transform, node or socket type), register the old

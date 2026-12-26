@@ -33,7 +33,7 @@ Status CommandExecutor::busyIfActive(const char *what) const
   const auto error = [what](const std::string &why) {
     return Status::error(StatusCode::Busy, (std::string(what) + ": " + why).c_str());
   };
-  if (running() || slotDepth_ > 0) {
+  if (slotDepth_ > 0) { /* or exec runs, which Runtime::blockLatch shows */
     return error("a command is running");
   }
   if (open_) {

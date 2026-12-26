@@ -1,7 +1,7 @@
 # C++ plugins
 
 - **Status:** draft 2, 2026-12-26, after one pressure test (section 12). Approved by the owner on 2026-12-26, with all four
-  recommendations of section 11. Stage 1 is being built.
+  recommendations of section 11. Stage 1 is built (section 13).
 - **What it is for:** an agent writes a few C++ functions, forgedcc compiles and loads them while it runs, and the agent uses them as commands.
   It can then replace them with a better version, without losing the document or its undo history.
 - **Written by** `forge-planner`, from the owner's outline of 2026-12-22 (strategy, [§10](strategy/10-agents.md)) and an experiment in forgedcc
@@ -85,9 +85,10 @@ Today a registry can only add, and a record in the history keeps a pointer to it
   | | After its command was replaced or removed |
   |---|---|
   | Undo, and redo through a `redo` slot | Works, with the old code. This is why images stay (section 4) |
-  | Redo by running `exec` again | Works, unless a sub-command of the step has been replaced or removed since. Then it is refused before anything changes: the new code would give another result |
-  | `rerunHead` | Refused, with a message that the command was replaced |
-  | Folding a new step into it | Never: `tryFold` compares the defs first. Without that, new code reads an old object |
+  | Redo by running `exec` again | Works, unless a sub-command that it would run again has been replaced or removed since, also one that failed in the first run. Then it is refused before anything changes: the new code would give another result |
+  | `rerunHead` | Refused, with a message that the command was replaced. Also refused if the old run couldn't be put back after a failure, because a sub-command of it was replaced |
+  | Folding a new step into it | Never: `tryFold` refuses two defs of which one is retired. Without that, new code reads an old object |
+  | Running the old def | Refused: look the command up again |
 
 - **Last-used values** (`LastUsedStore`) have a bag in the old def's shape, and reading or writing it through another def stops the process.
   - On a replacement, values are carried over by name into a bag of the new def. A value that the new input can't take is dropped.
@@ -194,8 +195,10 @@ Each is a pull request by a fresh builder agent, and the owner merges it.
 
 ## 10. What the plan depends on
 1. Stored pointers to a `CommandDef` are in the records, in `LastUsedStore` and in its structs' accessors, and nowhere else.
+   (Stage 1 found a fourth, in `SnapshotCommand`, which only compares it.)
 2. An old record can be undone, redone and discarded without the registry.
 3. A record knows its sub-commands and their defs, so a redo that runs `exec` again can be refused before it begins.
+   (Not those that failed: stage 1 added them.)
 4. A type in a namespace of its own for each build is never taken for another build's.
 5. litestl's bindings of a plugin's type (`defineBindings`) can be made a second time under the same name.
 6. The host's flags compile a plugin outside the build tree.
@@ -234,3 +237,31 @@ A fresh agent tried to prove draft 1 wrong. It built two versions of a plugin di
 
 **Not checked:** forgedcc with exports (start, render, delay-loaded DLLs), removal, groups, the retired structs' accessors, Debug and MSVC builds, paths with spaces, and two sessions that build at once.
 Stages 1, 2 and 4 test them. Draft 2's changes weren't tested again, except the comparison in folding, which worked.
+
+## 13. Stage 1 as built (2026-12-26)
+**In coredcc**
+- `CommandRegistry::replace`, `remove`, `checkReplace` and `nextImplName` (`command/replace.cc`), `replaceNativeCommand` beside
+  `addNativeCommand`, `CommandDef::generation` and `retired`, and `KitRegistry::releaseOwner`.
+- The guide is [embedding](../embedding.md#replacing-and-removing-commands). Tests: `test_command_replace`, `test_command_replace_registry`,
+  `test_command_replace_values`, `test_bind_replace` and a case in `test_bind_catalog`.
+- Each guard was taken out once, to see that a test fails without it.
+
+**What was wrong in the plan**
+- **Claim 1:** `SnapshotCommand` (script commands with `snapshotUndo`) also keeps a def's pointer. It only compares it, and retired defs are never freed, so that is safe.
+- **Claim 3:** a sub-command that failed, or that `canRun` refused, isn't in the record. An `exec` that went on without it would take another way with a new version that works.
+  A record now also notes the defs of those, and of what they had run.
+
+**What the plan didn't say**
+- **Two commands that are both registered may still fold,** as before. The plan's "compares the defs" would have ended that for commands that share a fold key on purpose, so the check is that the
+  defs differ and one is retired. A history that folds by itself must check it too (`CommandRecord::retiredFold`); the Unreal spike's does now, and wasn't compiled.
+- **A retired def can't be run.** C++ code that kept the pointer gets an error.
+- **`rerunHead` and sub-commands:** if the new run fails, the old one is put back by a redo. Where that would run a replaced sub-command, `rerunHead` is refused at once.
+- **An undo that fails halfway** redoes what it had undone. If that would run a replaced sub-command, it stops there: the error says so, and the step is dropped, as every step that can't be put back.
+- **`Busy` looks at all executors of the Runtime.** They enter themselves in a list when they are made, so running a command costs nothing more.
+- **A refused `replaceNativeCommand` doesn't use up the implementation's name,** because the def is checked first. Stage 2's loader can check all defs with `checkReplace` before it changes anything.
+- **An alias isn't accepted** by `replace` and `remove`; the error names the current id.
+
+**Left as it is**
+- **coredcc's own commands** can't usefully be replaced: some run each other under fixed implementation names (`core.property.set#impl`). Only the kit `core` could try.
+- **A sub-command that wasn't registered at the first run** and is by the time of the redo runs then. This was so before.
+- **An `exec` that only asks `canRun` about another command** isn't covered: the record notes sub-commands that were run.

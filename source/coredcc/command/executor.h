@@ -276,9 +276,9 @@ public:
   {
     return int(stack_.size()) > 0;
   }
-  /** Busy, saying why, while a command or one of its slots runs, or an interactive command
-   * or a group is open: when CommandRegistry can't replace or remove a command. `what`
-   * begins the message. */
+  /** Busy, saying why, while a slot other than exec runs, or an interactive command or a
+   * group is open. For CommandRegistry, which can't replace or remove a command then, and
+   * finds a running exec by Runtime::blockLatch. `what` begins the message. */
   Status busyIfActive(const char *what) const;
   /**
    * The record whose exec runs now: the innermost when sub-commands nest, and the record
