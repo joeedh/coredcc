@@ -131,6 +131,7 @@ Result<PluginImage> openPluginImage(std::string_view path, const std::string &ho
   if (!image) {
     return error(StatusCode::FailedPrecondition, plugin + " can't be loaded: " + why);
   }
+  /* No FreeLibrary from here on, also for an error: see image.h. */
   const auto entryFn = reinterpret_cast<PluginEntryFn>(
       reinterpret_cast<void *>(GetProcAddress(image, "coredccPlugin")));
   if (!entryFn) {
