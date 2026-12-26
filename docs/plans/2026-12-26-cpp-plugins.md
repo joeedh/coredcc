@@ -1,6 +1,7 @@
 # C++ plugins
 
-- **Status:** draft 2, 2026-12-26, after one pressure test (section 12). Not approved. Nothing is built.
+- **Status:** draft 2, 2026-12-26, after one pressure test (section 12). Approved by the owner on 2026-12-26, with all four
+  recommendations of section 11. Stage 1 is being built.
 - **What it is for:** an agent writes a few C++ functions, forgedcc compiles and loads them while it runs, and the agent uses them as commands.
   It can then replace them with a better version, without losing the document or its undo history.
 - **Written by** `forge-planner`, from the owner's outline of 2026-12-22 (strategy, [§10](strategy/10-agents.md)) and an experiment in forgedcc
@@ -202,7 +203,7 @@ Each is a pull request by a fresh builder agent, and the owner merges it.
 8. Exporting all symbols changes nothing else: no slower start, and the delay-loaded DLLs still work.
 9. The front ends can load plugins before the document is opened, with a new message in the protocol between front and worker.
 
-## 11. For the owner
+## 11. For the owner (all four answered yes, 2026-12-26)
 1. **Is a first version with only commands enough?** I recommend it. Commands cover new operators, and a document never depends on a plugin.
 2. **Is it enough that plugins work only on a machine that built forgedcc?** I recommend it for now, since that is how forgedcc is used today.
 3. **Must a client load its plugins again in each new session?** I recommend it. After a crash within a session it happens by itself.
