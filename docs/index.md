@@ -8,6 +8,7 @@
   cycles, foreach caches), why, and what it costs.
 - [Kits](kits.md): units of code that register things under one id: loading them, who owns what, strict mode,
   and kits in scripts.
+- [C++ plugins](plugins.md): writing, building and loading commands while a host runs, and what a host has to do for it.
 - [Render geometry](render-geometry.md): how a block gives a renderer its triangles and attributes, and how a
   renderer keeps them up to date.
 - [Several materials in one mesh](mesh-materials.md): how a block gives a material for each triangle, and how a
@@ -62,7 +63,7 @@ above, and the files are in git history (see the task list).
 - [Several materials in one mesh](plans/2026-12-24-mesh-materials.md): material numbers for triangles, names for the
   numbers, and triangles sorted by material for a renderer. Both stages are built: meshes, then instances and scripts.
 - [C++ plugins](plans/2026-12-26-cpp-plugins.md): compiling a few C++ functions and loading them as commands while a host runs, and
-  replacing them. Approved (2026-12-26). Stage 1, replacing and removing commands, is built.
+  replacing them. Approved (2026-12-26). Stage 1, replacing and removing commands, and stage 2, building and loading, are built.
 - [Integration test app](plans/2026-11-19-test-app.md)
 - [Faster CI gates](plans/2026-12-01-ci-speed.md): a build cache in CI, and tests that time themselves no longer run
   alone.

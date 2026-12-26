@@ -1,7 +1,7 @@
 # C++ plugins
 
 - **Status:** draft 2, 2026-12-26, after one pressure test (section 12). Approved by the owner on 2026-12-26, with all four
-  recommendations of section 11. Stage 1 is built (section 13).
+  recommendations of section 11. Stages 1 and 2 are built (sections 13 and 14).
 - **What it is for:** an agent writes a few C++ functions, forgedcc compiles and loads them while it runs, and the agent uses them as commands.
   It can then replace them with a better version, without losing the document or its undo history.
 - **Written by** `forge-planner`, from the owner's outline of 2026-12-22 (strategy, [§10](strategy/10-agents.md)) and an experiment in forgedcc
@@ -265,3 +265,57 @@ Stages 1, 2 and 4 test them. Draft 2's changes weren't tested again, except the 
 - **coredcc's own commands** can't usefully be replaced: some run each other under fixed implementation names (`core.property.set#impl`). Only the kit `core` could try.
 - **A sub-command that wasn't registered at the first run** and is by the time of the redo runs then. This was so before.
 - **An `exec` that only asks `canRun` about another command** isn't covered: the record notes sub-commands that were run.
+
+## 14. Stage 2 as built (2026-12-26)
+The guide is [plugins](../plugins.md), for plugin authors and for hosts.
+
+**In coredcc**
+- **The build description:** `cmake/plugin_host.mjs`, run after each link by `coredcc_plugin_host` (`cmake/CoredccPluginHost.cmake`), which another host can call for its image.
+- **The builder:** `source/coredcc/bind/ts/plugin_build/`, an entry point of its own. Plain Node runs it without a bundler.
+- **The loader:** `source/coredcc/plugin/` (`plugin.h`, `registry.h`), and `loadPlugin`, `removePlugin` and `plugins` for scripts.
+- **Tests:** `test_plugin_registry` (plugins linked into the test, in every configuration), `plugin_build` (`tests/plugin/compile`, compiles and loads), and
+  `tests/wasm/plugin.test.ts` (a host that can't load any). `tools/gate.mjs` requires `plugin_build` in `native-clang-release`.
+
+**What the plan didn't say, or said otherwise**
+- **`buildPlugin` has two more options:** `folder`, where builds are kept, and `kits`, whose handlers are used. `id` only checks: the id is in the source, in `COREDCC_PLUGIN`.
+- **The build id is written into the image after the link,** over a marker. An image without one can't load plugins, and that is how every other build (MSVC, Debug, wasm, static
+  addons) says so.
+- **"A header is newer than an object that read it"** compares with the time when that object's compile started, from ninja's log. The object's own time is seconds later, and an edit in
+  between would be missed. The build then passes with a message, and the image refuses plugins.
+- **A static initializer that crashes doesn't end the process:** Windows catches it, and `loadPlugin` returns an error. One that calls `abort` does end it.
+- **The precompiled header's text has a path that doesn't change,** beside the kept folders, since the compiler looks for the file again at each use. It is made without time stamps.
+- **The namespace is checked at compile time** by its name's beginning, `coredcc_plugin_`. The precompiled header can't have the name itself, which is another one in each build.
+- **Handlers' libraries** count for the kept build by their hash.
+- **An implementation is checked before anything changes** (`detail::checkImplements`), and `CommandRegistry::checkIdle` gives `Busy` before the setup function runs.
+- **No debug information** is made. It can be an option when somebody needs it.
+
+**Measured**
+On an Intel Core Ultra 9 386H, with `tests/plugin/compile/counter.cc` (two commands). The machine was about 20 % busy, with another build of two compilers.
+
+| | Limit | Measured |
+|---|---|---|
+| An unchanged plugin | 50 ms | about 12 ms: `buildPlugin` 7 to 11 ms, `loadPlugin` about 2 ms |
+| A changed plugin of one file, not optimized, precompiled header made | 6 s | 1.2 to 1.4 s |
+| The first plugin after a build of the host, with the precompiled header | — | 6.2 s |
+| Optimized, precompiled header made | — | 4.1 s (8.5 s with it) |
+
+- A precompiled header is 35 MB, one each for optimized and not. The DLL is 390 KB when it isn't optimized.
+- `coredcc_shared` exports 12,390 symbols (the limit is 50,000), and its description has the hashes of 441 headers.
+- The test `plugin_build` takes 15 to 30 s.
+- These are coredcc's headers alone. UberTopo's will make the precompiled header and each compile slower (section 5).
+
+**For stage 3 (UberTopo)**
+- Call `addPluginBuildHandler('ubertopo', {headers: [...]})` from a module that doesn't need the bindings, since the builder may run in a process that never loads coredcc. The host's flags
+  have the include folders already, if `FLAGS_FROM` names a file that is compiled with UberTopo's.
+- Every header that the handler adds to the precompiled header makes the first build slower. A header that the host's image wasn't compiled with isn't checked against it.
+
+**For stage 4 (forgedcc)**
+- **A `.node` target is a CMake `MODULE`,** which gets no exports and no import library from `WINDOWS_EXPORT_ALL_SYMBOLS`. Make the `.def` file with `cmake -E __create_def`, link with `/implib:`,
+  and pass that file as `IMPORT_LIBRARY`.
+- **The image must be loaded under the name in the import library** (`forgedcc.node`). A copy under another name is refused, with a message.
+- **Its own calls:** `FLAGS_FROM` a file with UberTopo's include folders; one `folder` for kept builds of the image; `readBuildDescription` in the process that compiles.
+- **Not tested here:** the TypeScript `loadPlugin` on a host that can load. coredcc's addons are linked statically and export nothing, so the tests call the functions behind it from C++.
+
+**Left as it is**
+- A new header that hides another one of the same name, in a folder that comes earlier, isn't noticed by the kept build until something else changes.
+- Kept builds stay loaded in a process that runs for long. They aren't deleted while they are.

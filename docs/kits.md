@@ -45,6 +45,7 @@ The plan is A1: kits.
   the name they were registered with (a node type's without the `node:` of its id).
 - **The first registration decides.** A payload or enum socket type that two kits add belongs to
   the first; put a shared type in a kit both depend on. Replacing a node type's kernel doesn't change its owner.
+- **A loaded [C++ plugin](plugins.md) is the kit `plugin.<id>`,** and its commands are the kit's.
 - **Only a command can be replaced or removed** (`CommandRegistry::replace`, `remove`; [embedding](embedding.md#replacing-and-removing-commands)),
   and only by its owner, with the owner's scope open. With no scope open, only a command that nobody owns can be.
   Replacing it keeps the owner. Removing it gives the id up, and the next registration decides again.

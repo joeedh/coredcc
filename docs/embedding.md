@@ -962,6 +962,7 @@ undo code of its own (`retired plan 2026-12-02-block-snapshot-undo`).
 ## Replacing and removing commands
 `CommandRegistry::replace(def)` and `remove(id)` change what is registered while the host runs, for code that is
 compiled and loaded again. `replaceNativeCommand<Impl>(rt, def)` is `addNativeCommand` for a replacement.
+[C++ plugins](plugins.md) do all of this for code that a host compiles while it runs.
 - **Refused, changing nothing:**
   - `Busy` while a command runs, a group or an interactive command is open in any executor of the Runtime, or a
     graph evaluates;
@@ -1263,3 +1264,6 @@ coredcc. In Unreal, that's the one coredcc module. A second DLL that registers a
 implementation builds its own copy of the interface descriptor. It is then rejected
 ("registered twice"), or its struct parameters fail as "different C++ types with the
 same name". Stable, name-based keys are tracked for the Unreal spike (P4).
+
+A DLL that links to the image that has coredcc, uses its exported symbols and is never unloaded may register
+implementations. [C++ plugins](plugins.md) are such DLLs.

@@ -60,6 +60,9 @@ Design and measurements: retired plan 2026-12-16-tests-on-a-shared-library.
 - **Export count:** a DLL holds 65,535 exports; MSVC RelWithDebInfo had 43,281 on 2026-12-16. The build of
   `coredcc_shared` fails past 55,000 (`cmake/CoredccExportCount.cmake`). The way out is then to export only
   what the tests import, about 1,700 symbols (the plan's "Results").
+- **It is also the host of the plugin tests:** in RelWithDebInfo with clang-cl, `coredcc_plugin_host` writes a build id
+  into it after each link, and `coredcc_shared.plugin-host.json` beside it ([plugins.md](plugins.md)). "Build it again"
+  in that step's output means that a header was edited during the build; the test `plugin_build` is skipped then.
 - **Measured** (2026-12-16, RelWithDebInfo, clang, 255 tests): executables plus PDBs 7.11 GB static, 1.63 GB shared;
   a median test's PDB 28.2 MB to 6.3 MB. Debug: 7.49 GB to 1.76 GB. An edit to one library source relinks every
   test either way (256 executables: 9.7 s shared, 16.3 s static).
@@ -89,11 +92,11 @@ Design: retired plan 2026-11-28-p6a-napi-addon.
 
 | Gate | When | What |
 |---|---|---|
-| `node tools/gate.mjs pre-commit` | by hand, before a commit of anything but documentation. It is not a git hook | builds and tests `native-clang-release`, with `napi_load` and `spike_napi` required |
+| `node tools/gate.mjs pre-commit` | by hand, before a commit of anything but documentation. It is not a git hook | builds and tests `native-clang-release`, with `napi_load`, `plugin_build` and `spike_napi` required |
 | `node tools/gate.mjs ci` | by GitHub, after a push to master and for a pull request | builds and tests the four native presets, `wasm-st-debug` and `wasm-mt-debug`; builds the benchmarks |
 
 - **They fail** if a test fails, times out, is skipped, is disabled or can't run, and if the script tests
-  (`spike_ts`, `testapp`, and natively `napi_load`, `spike_napi`, `napi_load_nw`, `testapp_napi`) a step requires
+  (`spike_ts`, `testapp`, and natively `napi_load`, `plugin_build`, `spike_napi`, `napi_load_nw`, `testapp_napi`) a step requires
   aren't there. Missing dependencies are a failure.
 - **The N-API tests in CI:** `native-clang-debug` runs all four. The other native jobs run `napi_load` and leave
   out `napi-node` and `napi-nw`, which need the script dependencies only that job installs.
