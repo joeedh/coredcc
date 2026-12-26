@@ -68,12 +68,19 @@ Status CommandRegistry::checkChange(std::string_view id, const char *what) const
                              "', whose scope isn't the open one (KitScope)"
                        : "no kit owns it, and a kit's scope is open");
   }
-  CDCC_TRY(rt_.busyIfEvaluating(call.c_str()));
+  return checkIdle(call.c_str());
+}
+
+Status CommandRegistry::checkIdle(const char *what) const
+{
+  CDCC_TRY(rt_.busyIfEvaluating(what));
   for (const CommandExecutor *ex : executors_->all) {
-    CDCC_TRY(ex->busyIfActive(call.c_str()));
+    CDCC_TRY(ex->busyIfActive(what));
   }
   /* A slot of a record that a history undoes or redoes without an executor. */
-  return rt_.blockLatch() ? error(StatusCode::Busy, "a command is running") : Status();
+  return rt_.blockLatch() ? Status::error(StatusCode::Busy,
+                                          (std::string(what) + ": a command is running").c_str())
+                          : Status();
 }
 
 Status CommandRegistry::checkReplace(const CommandDef &def) const

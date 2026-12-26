@@ -103,6 +103,12 @@ private:
 
 namespace detail {
 
+/** Whether `impl` has every slot that `iface` needs: addImpl's check of one interface,
+ * without registering anything. `implName` is for the message. */
+Status checkImplements(const lbt::_StructBase *iface,
+                       const lbt::_StructBase *impl,
+                       std::string_view implName);
+
 template <class T> struct BaseOf {
   using type = void;
 };
