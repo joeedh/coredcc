@@ -13,6 +13,7 @@
 #include "coredcc/bind/graph_facades.h"
 #include "coredcc/bind/input_spec.h"
 #include "coredcc/bind/kit_facades.h"
+#include "coredcc/bind/plugin_facades.h"
 #include "coredcc/bind/layout_facades.h"
 #include "coredcc/bind/library_facades.h"
 #include "coredcc/bind/path_reader.h"
@@ -682,6 +683,7 @@ void addBindings(litestl::binding::BindingManager *mgr)
   addGeometryBindings(mgr);
   addValueBindings(mgr);
   addKitBindings(mgr);
+  addPluginBindings(mgr);
 }
 
 litestl::binding::BindingManager *bindings()

@@ -19,6 +19,7 @@ coredcc_library(coredcc_bind
     manager.cc
     meta.cc
     path_reader.cc
+    plugin_facades.cc
     run_facades.cc
     scene_facades.cc
     script_table.cc
@@ -29,6 +30,7 @@ coredcc_library(coredcc_bind
     coredcc_drive
     coredcc_graph
     coredcc_layout
+    coredcc_plugin
     coredcc_scene
     coredcc_tool
 )

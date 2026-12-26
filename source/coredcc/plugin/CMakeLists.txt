@@ -1,0 +1,9 @@
+coredcc_library(coredcc_plugin
+  SOURCES
+    host_build.cc
+    image.cc
+    registry.cc
+    setup.cc
+  DEPS
+    coredcc_command
+)
