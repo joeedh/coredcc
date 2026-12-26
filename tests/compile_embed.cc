@@ -97,6 +97,9 @@
 #include "coredcc/parse/invocation.h"
 #include "coredcc/parse/path.h"
 #include "coredcc/parse/path_cache.h"
+#include "coredcc/plugin/host_build.h"
+#include "coredcc/plugin/plugin.h"
+#include "coredcc/plugin/registry.h"
 #include "coredcc/props/bag.h"
 #include "coredcc/props/def.h"
 #include "coredcc/props/kind.h"
@@ -224,6 +227,7 @@ int main()
     test_assert(!coredcc::AnyBvh().build(rt, coredcc::AnyBvhSource()).ok());
     test_assert(coredcc::registerTransformTypes(rt).ok());
     test_assert(!coredcc::ViewMath().set(coredcc::View()).ok());
+    test_assert(rt.ext<coredcc::PluginRegistry>().size() == 0);
     test_assert(rt.validateAll().ok());
   }
   return test_end();

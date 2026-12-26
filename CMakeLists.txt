@@ -22,6 +22,7 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CoredccHelpers)
+include(CoredccPluginHost)
 
 # The N-API addons (coredcc.node and the test app's), in coredcc's own native builds.
 set(_coredcc_napi_default OFF)
@@ -114,6 +115,7 @@ add_subdirectory(source/coredcc)
 
 if(COREDCC_TEST_SHARED AND COREDCC_BUILD_TESTS)
   coredcc_define_test_dll()
+  coredcc_plugin_host(coredcc_shared FLAGS_FROM coredcc_plugin_objects setup.cc)
 endif()
 
 if(COREDCC_BUILD_TESTS)
