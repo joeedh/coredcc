@@ -197,8 +197,22 @@ test('a build for another build of the host is refused before its code runs', as
 test('a cancelled build ends its processes and leaves nothing', async () => {
   const stop = new AbortController()
   const file = plugin('cancelled', 1, '7')
-  const running = build(file, {signal: stop.signal})
-  await new Promise((go) => setTimeout(go, 700))
+  /* Many times longer to compile than the test waits, on any machine. */
+  const numbers = Array.from({length: 200}, (_, i) => `slow<${i}>`).join(' + ')
+  const slow = `
+constexpr unsigned count(unsigned n) { for (unsigned i = 0; i < 200000; i++) n = n * 31 + i; return n; }
+template <unsigned N> constexpr unsigned slow = count(N);
+extern const unsigned kSlow = ${numbers};
+`
+  writeFileSync(file, readFileSync(file, 'utf8') + slow)
+  let ended = false
+  const running = build(file, {signal: stop.signal}).finally(() => (ended = true))
+  running.catch(() => {})
+  /* Until the compiler has its arguments, and then a little longer, so that it runs. */
+  const compiling = () => builds().some((name) => name.startsWith('tmp-') && existsSync(join(kept, name, 's0.rsp')))
+  while (!ended && !compiling()) await new Promise((go) => setTimeout(go, 10))
+  await new Promise((go) => setTimeout(go, 300))
+  assert.ok(!ended, 'the build ended before it was cancelled')
   const at = performance.now()
   stop.abort(new Error('enough'))
   await assert.rejects(running, /enough/)

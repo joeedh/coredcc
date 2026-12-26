@@ -214,6 +214,9 @@ Status PluginRegistry::remove(std::string_view id)
   CommandRegistry &commands = rt_.ext<CommandRegistry>();
   CDCC_TRY(commands.checkIdle("removePlugin"));
   KitScope scope(rt_, slot->kit);
+  /* Nothing here can fail: `owns` says that the command is registered and this kit's, and
+   * the rest is what checkIdle checked. If a mistake in coredcc made it fail all the same,
+   * a second call would pass over those that are gone. */
   for (const std::string &command : slot->plugin.commands) {
     if (owns(slot->kit, command)) {
       CDCC_TRY(commands.remove(command));
