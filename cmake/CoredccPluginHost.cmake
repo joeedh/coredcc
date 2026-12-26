@@ -11,7 +11,7 @@
 #   its flags and include folders.
 # - IMPORT_LIBRARY is for a target that has none in CMake, such as a MODULE.
 # - OUTPUT is <image without its extension>.plugin-host.json unless given. It has local paths,
-#   so it belongs in the build folder.
+#   so it belongs in the build folder. <OUTPUT>.manifest is what the step keeps for the next link.
 # - The target property COREDCC_PLUGIN_HOST_DESCRIPTION then has the description's path.
 #
 # It does nothing, and says why, except on Windows with clang-cl and Ninja, and Node on the
@@ -49,6 +49,7 @@ function(coredcc_plugin_host target)
   endif()
   get_property(multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
   set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/plugin_host.mjs")
+  set(script_parts "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/plugin_host_ninja.mjs")
   list(GET ARG_FLAGS_FROM 0 flags_target)
   list(GET ARG_FLAGS_FROM 1 flags_source)
   set(command "${COREDCC_NODE}" "${script}"
@@ -69,6 +70,6 @@ function(coredcc_plugin_host target)
   # Another configuration has an empty command, which CMake leaves out.
   add_custom_command(TARGET ${target} POST_BUILD VERBATIM COMMAND_EXPAND_LISTS
     COMMAND "$<$<CONFIG:RelWithDebInfo>:${command}>")
-  set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${script}")
+  set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${script}" "${script_parts}")
   set_property(TARGET ${target} PROPERTY COREDCC_PLUGIN_HOST_DESCRIPTION "${ARG_OUTPUT}")
 endfunction()

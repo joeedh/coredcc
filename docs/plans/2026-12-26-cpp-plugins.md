@@ -349,6 +349,12 @@ Pull request forgedcc#114. The guide is forgedcc's `docs/plugins.md`.
 
 - `forgedcc.node` grew from 21.4 to 27.5 MB. Each load of a plugin takes 2.6 ms and 0.3 MB.
 - **Each link of `forgedcc.node` takes about 11 s longer.** The exports are 0.7 s of that. The rest is `cmake/plugin_host.mjs`, which starts ninja several times, and ninja reads forgedcc's large manifest each time.
+- **Since then the script takes 0.45 s instead of 10.3 s** (medians of 6; 3.1 s for the first link after the manifest changed). For `coredcc_shared` it is 0.3 s instead of 5.2 s.
+  - Ninja's five starts took 8.2 s, reading what it printed and hashing the headers 1.8 s.
+  - Which object read which header now comes from ninja's own file, `.ninja_deps`. Ninja is asked if that file isn't as expected.
+  - The list of objects and the compile command are kept under a hash of the manifest's contents. Hashes of headers aren't kept: reading all 866 takes 0.1 s.
+  - **Found, not changed:** a header that is edited after its objects were compiled, and gets its old time stamp back, isn't compiled again by ninja. The next link then takes
+    its new hash for the one it was compiled with. The old script did the same.
 
 ## 17. Stage 5 as built, forgedcc (2026-12-26)
 Pull request forgedcc#116.

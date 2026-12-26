@@ -5,14 +5,16 @@
 //
 // Everything about the build comes from ninja: the image's object files, the headers that each
 // of them read, when each was compiled, and the command line of one of them.
+// plugin_host_ninja.mjs gets it, and says what is kept between links.
 //
 // Without a description the image has no build id either, and refuses plugins. That is what is
 // left, without failing the build, when a header changed while the build ran.
 import {createHash, randomBytes} from 'node:crypto'
-import {spawnSync} from 'node:child_process'
 import {closeSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync} from 'node:fs'
-import {basename, dirname, join, relative, resolve} from 'node:path'
+import {basename, dirname, join, resolve} from 'node:path'
 import {parseArgs} from 'node:util'
+
+import {askManifest, depsFromLog, depsFromNinja, ninjaOf, slashes, startTimes} from './plugin_host_ninja.mjs'
 
 const {values: opts} = parseArgs({
   options: {
@@ -30,7 +32,6 @@ const {values: opts} = parseArgs({
     output: {type: 'string'},
   },
 })
-const slashes = (path) => path.replaceAll('\\', '/')
 const buildDir = resolve(opts['build-dir'])
 const image = resolve(opts.image)
 const output = resolve(opts.output)
@@ -71,53 +72,15 @@ if (bytes.indexOf(marker, markerAt + 1) >= 0) fail(`${image} has coredcc_plugin 
 
 /* ---- what ninja knows ---- */
 
-const manifest = opts.config ? `build-${opts.config}.ninja` : 'build.ninja'
-/* -n: the outer ninja is running, and this one must not write its logs. */
-function ninja(args) {
-  const r = spawnSync(opts.ninja, ['-f', manifest, '-n', '-t', ...args], {cwd: buildDir, encoding: 'utf8', maxBuffer: 1 << 30})
-  if (r.error || r.status !== 0) fail(`ninja -t ${args[0]}: ${r.error?.message ?? r.stderr}`)
-  return r.stdout
-}
-
-const objects = ninja(['inputs', slashes(relative(buildDir, image))])
-  .split(/\r?\n/)
-  .map(slashes)
-  .filter((line) => line.endsWith('.obj'))
-if (objects.length === 0) fail('ninja lists no object files for it')
-
-/** For each object, the files it was compiled from. Asked for in parts, since a command line
- * holds 32,767 characters. */
-function depsOf(objects) {
-  const deps = new Map()
-  for (let i = 0; i < objects.length; ) {
-    const part = []
-    for (let room = 24000; i < objects.length && (part.length === 0 || room > objects[i].length); i++) {
-      room -= objects[i].length + 1
-      part.push(objects[i])
-    }
-    let files
-    for (const line of ninja(['deps', ...part]).split(/\r?\n/)) {
-      const head = /^(.+?): (?:#deps|deps not found)/.exec(line)
-      if (head) {
-        if (!line.includes('(VALID)')) fail(`ninja has no up-to-date dependencies of ${head[1]}`)
-        deps.set(slashes(head[1]), (files = []))
-      } else if (line.startsWith('    ')) {
-        files.push(slashes(resolve(buildDir, line.trim())))
-      }
-    }
-  }
-  return deps
-}
-
-/** When each output's command started, in ms since 1970: ninja's log has 100 ns steps since
- * about 2001 there. */
-function startTimes() {
-  const starts = new Map()
-  for (const line of readFileSync(join(buildDir, '.ninja_log'), 'utf8').split('\n')) {
-    const [, , time, path] = line.split('\t')
-    if (path) starts.set(slashes(path), Number(BigInt(time) / 10000n) + 978296800000)
-  }
-  return starts
+const ninja = ninjaOf(opts.ninja, buildDir, opts.config ? `build-${opts.config}.ninja` : 'build.ninja')
+const asked = {image, target: opts['flags-target'], source: opts['flags-source']}
+let objects, commandLine, deps
+try {
+  ;({objects, command: commandLine} = askManifest(ninja, asked, `${output}.manifest`))
+  if (objects.length === 0) fail('ninja lists no object files for it')
+  deps = depsFromLog(buildDir, objects) ?? depsFromNinja(ninja, objects)
+} catch (e) {
+  fail(e.message)
 }
 
 /* ---- the headers ---- */
@@ -127,16 +90,22 @@ const system = [...folders, dirname(dirname(opts.compiler))].map((dir) => slashe
 const isSource = (path) => /\.(c|cc|cpp|cxx)$/i.test(path)
 const isSystem = (path) => system.some((dir) => path.toLowerCase().startsWith(dir))
 
-const starts = startTimes()
+/* Read before its time is: an edit in between then makes it newer, and isn't taken for what was
+ * compiled. */
+function readHeader(path) {
+  const hash = createHash('sha256').update(readFileSync(path)).digest('hex')
+  return {hash, time: statSync(path).mtimeMs}
+}
+
+const starts = startTimes(buildDir)
 const headers = new Map()
 let newer = ''
-for (const [object, files] of depsOf(objects)) {
+for (const [object, files] of deps) {
   const started = starts.get(object) ?? statSync(join(buildDir, object)).mtimeMs
   for (const path of files) {
     let header = headers.get(path)
     if (header === undefined) {
-      const wanted = !isSource(path) && !isSystem(path)
-      header = wanted ? {time: statSync(path).mtimeMs, hash: createHash('sha256').update(readFileSync(path)).digest('hex')} : null
+      header = isSource(path) || isSystem(path) ? null : readHeader(path)
       headers.set(path, header)
     }
     if (header && header.time > started) newer = path
@@ -180,13 +149,12 @@ function splitCommand(line) {
   return args
 }
 
-const flagsObject = objects.find((o) => o.includes(`/${opts['flags-target']}.dir/`) && o.endsWith(`/${opts['flags-source']}.obj`))
-if (!flagsObject) fail(`it has no object of ${opts['flags-source']} in ${opts['flags-target']}`)
+if (!commandLine) fail(`it has no object of ${asked.source} in ${asked.target}`)
 /* A compile cache may be in front of the compiler. */
-const command = splitCommand(ninja(['commands', '-s', flagsObject]).trim())
+const command = splitCommand(commandLine)
 const compilerName = basename(opts.compiler).toLowerCase()
 const compilerAt = command.findIndex((arg) => basename(slashes(arg)).toLowerCase() === compilerName)
-if (compilerAt < 0) fail(`no ${compilerName} in the command of ${flagsObject}`)
+if (compilerAt < 0) fail(`no ${compilerName} in the command that compiles ${asked.source}`)
 
 /* What belongs to that one file or to CMake: outputs, dependency files, a precompiled header,
  * and /WX, since a plugin shouldn't fail for an unused parameter. */
