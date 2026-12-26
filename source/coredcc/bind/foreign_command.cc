@@ -506,7 +506,7 @@ registerWith(Runtime &rt, const CommandDef &def, lf::Handle factory, const strin
   for (const std::string &n : names) {
     present.push_back(n.c_str());
   }
-  const std::string impl = cmd + "#impl";
+  const std::string impl = reg.nextImplName(cmd);
   CDCC_TRY(registerForeign<Command>(
       rt,
       impl,

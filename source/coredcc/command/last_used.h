@@ -36,6 +36,11 @@ struct Invocation;
  *   values set after that override the kept ones input by input, and the others stay.
  * - `serialize` writes the lines of commands that still aren't registered after its
  *   own, as they were read.
+ * - When a command is replaced or removed (CommandRegistry), its values become such a
+ *   line. So the new def reads them by name, and drops those it can't take, and a
+ *   removed command finds them again when it returns.
+ * - A retired def is ignored: `remember`, `apply` and `forget` do nothing, `get` and
+ *   `itemStruct` give nothing, and `set` is refused.
  */
 class LastUsedStore {
 public:
@@ -70,8 +75,9 @@ public:
   /** Adds the `commandDefaults` collection (keyed by command id) to `root`. */
   void addCollectionTo(ApiStruct &root, std::string_view memberName = kMember);
 
-  /** The struct of `commandDefaults` items of `def`'s, which is registered on first use.
-   * Null unless addCollectionTo was called. */
+  /** The struct of `commandDefaults` items of `def`'s, which is registered on first use:
+   * `coredcc.CommandDefaults:<id>`, and `...:<id>@<generation>` for a def that came after
+   * another one of its id. Null unless addCollectionTo was called. */
   StructId itemStruct(const CommandDef &def);
   /** The parent of those structs. */
   static StructId baseStruct();
@@ -79,12 +85,17 @@ public:
   Status validate() const;
 
 private:
+  friend class CommandRegistry;
   /* The command's inputs, of which those that are remembered are set. The bag is what a
    * `commandDefaults` item points to: dynamic inputs are resolved with it. */
   struct Entry : PropertyBag {
     const CommandDef *command = nullptr;
   };
   void changed();
+  /* CommandRegistry's, before it retires `def`: its values become a kept line. */
+  void putAway(const CommandDef &def);
+  /* An entry as an invocation, or an empty string if nothing in it is set. */
+  std::string lineOf(const Entry &e) const;
   void destroyEntries();
   Entry &entry(const CommandDef &def);
   const Entry *findEntry(const CommandDef &def) const;
@@ -98,6 +109,8 @@ private:
   Runtime &rt_;
   litestl::util::Vector<Entry *> entries_;
   litestl::util::Map<uint64_t, Entry *> byId_;
+  /* Of retired defs. Empty, but a path that was resolved before still points to them. */
+  litestl::util::Vector<Entry *> retired_;
   /* A line of a command that wasn't registered at load, as written. */
   struct Unknown {
     std::string command;

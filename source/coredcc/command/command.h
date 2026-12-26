@@ -17,11 +17,21 @@
 #include "litestl/util/vector.h"
 
 #include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace coredcc {
+
+class CommandExecutor;
+namespace detail {
+/* The executors of a Runtime, which CommandRegistry asks whether anything runs. Shared,
+ * so an executor that outlives the Runtime can still take itself out. */
+struct ExecutorList {
+  std::vector<const CommandExecutor *> all;
+};
+} // namespace detail
 
 /**
  * One run of a command. The executor owns it (`Owned<Command>`) and keeps its input and
@@ -287,6 +297,18 @@ public:
   {
     return folds_;
   }
+  /** Which def of its id it is: 1 for the first that was registered, and one more for
+   * each later one, also after a removal. 0 for a def that isn't registered. */
+  int generation() const
+  {
+    return generation_;
+  }
+  /** It was replaced or removed (CommandRegistry::replace, remove). It can't be run or
+   * registered, and is kept for the history's records of it. */
+  bool retired() const
+  {
+    return retired_;
+  }
   TypeId implType() const
   {
     return implType_;
@@ -324,6 +346,7 @@ public:
   static const litestl::binding::types::Struct<CommandDef> *defineBindings();
 
 private:
+  friend class CommandRegistry;
   CommandId id_;
   litestl::util::string name_;
   litestl::util::string uiName_;
@@ -333,18 +356,31 @@ private:
   bool script_ = false;
   bool snapshotUndo_ = false;
   bool folds_ = false;
+  bool retired_ = false;
+  int generation_ = 0;
   TypeId implType_;
   litestl::util::Vector<PropertyDef, 1> inputs_;
   litestl::util::Vector<PropertyDef, 1> outputs_;
   CommandFactory factory_;
 };
 
-/** Registered commands. A Runtime extension. */
+/**
+ * Registered commands. A Runtime extension.
+ *
+ * Commands can be replaced and removed while the host runs. What a retired def (one that
+ * was replaced or removed) still does:
+ * - Pointers to it stay valid until the Runtime ends, so the history's records show it.
+ * - A step of it is undone, and redone through its `redo` slot, by its own code. That
+ *   code, and the code of its inputs' callbacks, must stay loaded.
+ * - A redo that would run a retired sub-command again is refused (record.h), and so are
+ *   `rerunHead` of its step, folding a newer step into it, and running it.
+ */
 class CommandRegistry {
 public:
   static constexpr const char *kExtName = "coredcc.CommandRegistry";
 
-  explicit CommandRegistry(Runtime *rt) : rt_(*rt)
+  explicit CommandRegistry(Runtime *rt)
+      : rt_(*rt), executors_(std::make_shared<detail::ExecutorList>())
   {
   }
   ~CommandRegistry();
@@ -365,6 +401,36 @@ public:
    * Interactive command needs `redo`, and `foldKey` comes with `foldFrom`. */
   static Status
   checkSlots(const CommandDef &def, bool hasRedo, bool hasFoldKey, bool hasFoldFrom);
+  /**
+   * Puts `def` in the place of the command registered under its id, which is retired.
+   * - The checks are `add`'s, and that the id is registered (NotFound), under its own
+   *   name rather than an alias (InvalidArgument).
+   * - FailedPrecondition unless the kit in scope owns the command. A command that no kit
+   *   owns is replaced with no kit in scope.
+   * - Busy while a command runs, a group or an interactive command is open in any of the
+   *   Runtime's executors, or a graph evaluates.
+   * - The implementation needs a name that wasn't used (`nextImplName`).
+   * - Last-used values are carried over by name (LastUsedStore). Aliases stay.
+   * A refusal changes nothing.
+   */
+  Result<const CommandDef *> replace(CommandDef def);
+  /** replace's checks but for the implementation, as checkDef is for `add`. */
+  Status checkReplace(const CommandDef &def) const;
+  /** Takes the command `id` out of the lists and retires its def, under replace's
+   * conditions. Its owner gives it up, so any kit may register the id again. Last-used
+   * values are kept as text until then. */
+  Status remove(std::string_view id);
+  /** The name to register the implementation of `id`'s next def under: `<id>#impl`, and
+   * from generation 2 on `<id>#impl@<generation>`. */
+  std::string nextImplName(std::string_view id) const;
+  /** For messages about a retired def: "'mesh.extrude' was replaced", or "was removed" if
+   * nothing is registered under its id now. */
+  std::string whatBecameOf(const CommandDef &def) const;
+  /** Used by CommandExecutor. */
+  const std::shared_ptr<detail::ExecutorList> &executors() const
+  {
+    return executors_;
+  }
   /** By id, or by an old id (addAlias). */
   const CommandDef *find(CommandId id) const;
   const CommandDef *find(std::string_view id) const;
@@ -394,11 +460,24 @@ private:
     std::string old, current;
   };
   const Alias *aliasOf(uint64_t id) const;
+  /* The checks that `add` and `replace` share. */
+  Status checkImpl(const CommandDef &def) const;
+  static Status checkBags(const CommandDef &def);
+  /* That `id` is registered and may be replaced or removed now. */
+  Status checkChange(std::string_view id, const char *what) const;
+  /* A registered copy of `def`, of the id's next generation. */
+  CommandDef *store(CommandDef def);
+  int generationsOf(CommandId id) const;
 
   Runtime &rt_;
   litestl::util::Vector<CommandDef *> defs_;
   litestl::util::Map<uint64_t, CommandDef *> byId_;
+  /* How many defs each id has had. */
+  litestl::util::Map<uint64_t, int> generations_;
+  /* Replaced and removed, oldest first: records and accessors point to them. */
+  std::vector<CommandDef *> retired_;
   std::vector<Alias> aliases_;
+  std::shared_ptr<detail::ExecutorList> executors_;
 };
 
 struct InvocationArg;
@@ -415,20 +494,30 @@ Status unknownInput(const CommandDef &def, const InvocationArg &arg);
 template <class Impl>
 Result<const CommandDef *> addNativeCommand(Runtime &rt, CommandDef def);
 
+/**
+ * As addNativeCommand, for a def that replaces the command registered under its id
+ * (CommandRegistry::replace). `Impl` may be the class of an earlier version. A changed
+ * class needs another C++ name (its own namespace, say): coredcc tells types apart by
+ * their names.
+ */
+template <class Impl>
+Result<const CommandDef *> replaceNativeCommand(Runtime &rt, CommandDef def);
+
 } // namespace coredcc
 
 #include "coredcc/base/iface/registry.h"
 
 namespace coredcc {
 
-template <class Impl>
-Result<const CommandDef *> addNativeCommand(Runtime &rt, CommandDef def)
+namespace detail {
+
+/* Registers Impl under the id's next implementation name, and gives `def` that and the
+ * factory. The def is checked already: a failure after registerImpl would leave the name
+ * taken. */
+template <class Impl> Status setNativeImpl(Runtime &rt, CommandDef &def)
 {
-  const std::string impl = std::string(def.name().c_str()) + "#impl";
-  /* Check first: a failed add after registerImpl would leave the impl name taken. */
-  if (Status s = rt.ext<CommandRegistry>().checkDef(def); !s.ok()) {
-    return s;
-  }
+  const std::string impl =
+      rt.ext<CommandRegistry>().nextImplName(def.name().c_str());
   const lbt::_StructBase *desc = nullptr;
   {
     litestl::alloc::PermanentGuard guard; /* as registerImpl does */
@@ -442,19 +531,31 @@ Result<const CommandDef *> addNativeCommand(Runtime &rt, CommandDef def)
     }
     return false;
   };
-  if (Status s =
-          CommandRegistry::checkSlots(def, has("redo"), has("foldKey"), has("foldFrom"));
-      !s.ok())
-  {
-    return s;
-  }
-  if (Status s = registerImpl<Command, Impl>(rt, impl); !s.ok()) {
-    return s;
-  }
+  CDCC_TRY(CommandRegistry::checkSlots(
+      def, has("redo"), has("foldKey"), has("foldFrom")));
+  CDCC_TRY((registerImpl<Command, Impl>(rt, impl)));
   def.impl(impl, [impl](Runtime &r) {
     return own<Command>(r, impl, litestl::alloc::New<Impl>("coredcc::Command"));
   });
+  return Status();
+}
+
+} // namespace detail
+
+template <class Impl>
+Result<const CommandDef *> addNativeCommand(Runtime &rt, CommandDef def)
+{
+  CDCC_TRY(rt.ext<CommandRegistry>().checkDef(def));
+  CDCC_TRY(detail::setNativeImpl<Impl>(rt, def));
   return rt.ext<CommandRegistry>().add(std::move(def));
+}
+
+template <class Impl>
+Result<const CommandDef *> replaceNativeCommand(Runtime &rt, CommandDef def)
+{
+  CDCC_TRY(rt.ext<CommandRegistry>().checkReplace(def));
+  CDCC_TRY(detail::setNativeImpl<Impl>(rt, def));
+  return rt.ext<CommandRegistry>().replace(std::move(def));
 }
 
 } // namespace coredcc

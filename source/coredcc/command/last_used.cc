@@ -51,6 +51,32 @@ constexpr const char *kItemBase = "coredcc.CommandDefaults";
 LastUsedStore::~LastUsedStore()
 {
   destroyEntries();
+  for (Entry *e : retired_) {
+    litestl::alloc::Delete(e);
+  }
+}
+
+void LastUsedStore::putAway(const CommandDef &def)
+{
+  adoptKept(def);
+  changed(); /* paths and watchers look the command up again */
+  Entry *const *found = byId_.lookup_ptr(def.id().value);
+  if (!found) {
+    return;
+  }
+  Entry *e = *found;
+  if (std::string line = lineOf(*e); !line.empty()) {
+    unknown_.append(Unknown{def.name().c_str(), std::move(line)});
+  }
+  e->resetAll();
+  for (int i = 0; i < int(entries_.size()); i++) {
+    if (entries_[i] == e) {
+      entries_.remove_at(i);
+      break;
+    }
+  }
+  byId_.remove(def.id().value);
+  retired_.append(e);
 }
 
 LastUsedStore::Entry &LastUsedStore::entry(const CommandDef &def)
@@ -69,6 +95,9 @@ LastUsedStore::Entry &LastUsedStore::entry(const CommandDef &def)
 
 const LastUsedStore::Entry *LastUsedStore::findEntry(const CommandDef &def) const
 {
+  if (def.retired()) {
+    return nullptr; /* the entry of its id is another def's, of another shape */
+  }
   /* Reading a kept line moves values within the store without changing them. */
   const_cast<LastUsedStore *>(this)->adoptKept(def);
   Entry *const *e = byId_.lookup_ptr(def.id().value);
@@ -129,6 +158,9 @@ void LastUsedStore::remember(const CommandDef &def, const PropertyBag &inputs)
   /* An input given as unset (givenUnset) isn't recorded, so the value remembered before
    * stays, and the next run that doesn't give the input gets it back (plan 13, OQ-O10).
    * The bag's "given as unset" state would let this become a policy: erase on unset. */
+  if (def.retired()) {
+    return;
+  }
   for (int i : inputs.setOrder()) {
     if (inputs.wasSet(i) && storable(inputs.def(i))) {
       set(def, inputs.def(i).apiName().c_str(), inputs.value(i)).ignore(); /* coerced */
@@ -169,6 +201,12 @@ Status LastUsedStore::put(const CommandDef &def,
                           const PropValue &value,
                           bool notify)
 {
+  if (def.retired()) {
+    return Status::error(StatusCode::FailedPrecondition,
+                         (std::string("last-used value '") + std::string(input) +
+                          "': " + rt_.ext<CommandRegistry>().whatBecameOf(def))
+                             .c_str());
+  }
   const PropertyDef *in = def.findInput(input);
   if (!in) {
     return Status::error(
@@ -195,6 +233,9 @@ Status LastUsedStore::put(const CommandDef &def,
 
 void LastUsedStore::forget(const CommandDef &def)
 {
+  if (def.retired()) {
+    return;
+  }
   adoptKept(def); /* a kept line of the command's goes too */
   if (Entry **e = byId_.lookup_ptr(def.id().value)) {
     (*e)->resetAll();
@@ -224,24 +265,30 @@ void LastUsedStore::destroyEntries()
   byId_.clear();
 }
 
+std::string LastUsedStore::lineOf(const Entry &e) const
+{
+  std::string args;
+  for (int i = 0; i < e.size(); i++) {
+    if (!e.wasSet(i)) {
+      continue;
+    }
+    Result<std::string> lit = formatLiteral(rt_, e.resolvedDef(i), e.value(i));
+    if (lit.ok()) {
+      args += (args.empty() ? "" : " ") + std::string(e.def(i).apiName().c_str()) + "=" +
+              *lit;
+    }
+  }
+  return args.empty() ? args
+                      : std::string(e.command->name().c_str()) + "(" + args + ")";
+}
+
 std::string LastUsedStore::serialize() const
 {
   const_cast<LastUsedStore *>(this)->adoptAllKept(); /* so each command has one line */
   std::string out;
   for (const Entry *e : entries_) {
-    std::string args;
-    for (int i = 0; i < e->size(); i++) {
-      if (!e->wasSet(i)) {
-        continue;
-      }
-      Result<std::string> lit = formatLiteral(rt_, e->resolvedDef(i), e->value(i));
-      if (lit.ok()) {
-        args += (args.empty() ? "" : " ") + std::string(e->def(i).apiName().c_str()) +
-                "=" + *lit;
-      }
-    }
-    if (!args.empty()) {
-      out += std::string(e->command->name().c_str()) + "(" + args + ")\n";
+    if (const std::string line = lineOf(*e); !line.empty()) {
+      out += line + "\n";
     }
   }
   for (const Unknown &u : unknown_) {
@@ -318,10 +365,13 @@ StructId LastUsedStore::baseStruct()
 StructId LastUsedStore::itemStruct(const CommandDef &def)
 {
   ApiRegistry &reg = rt_.ext<ApiRegistry>();
-  if (!reg.find(baseStruct())) {
+  if (def.retired() || !reg.find(baseStruct())) {
     return StructId();
   }
-  const std::string name = std::string(kItemBase) + ":" + def.name().c_str();
+  std::string name = std::string(kItemBase) + ":" + def.name().c_str();
+  if (def.generation() > 1) {
+    name += "@" + std::to_string(def.generation()); /* a struct can't change */
+  }
   const StructId id = StructId::of(name);
   if (reg.find(id)) {
     return id;
@@ -334,12 +384,16 @@ StructId LastUsedStore::itemStruct(const CommandDef &def)
       continue;
     }
     const std::string input = in.apiName().c_str();
+    const CommandDef *command = &def; /* registered, so it stays, if only as retired */
+    /* What a retired one's accessor reads: a value that no reader takes for this input's,
+     * so each gives an error. Undefined would be a valid answer of an Optional one. */
+    const PropValue none =
+        in.kind() == PropKind::Bool ? PropValue::ofInt(0) : PropValue::ofBool(false);
     ValueAccessor a;
-    a.get = [input](const PointerRef &self, Context &) {
+    a.get = [command, input, none](const PointerRef &self, Context &) {
       const PropertyBag &bag = *static_cast<const PropertyBag *>(self.data);
-      return bag.value(bag.indexOf(input));
+      return command->retired() ? none : bag.value(bag.indexOf(input));
     };
-    const CommandDef *command = &def; /* registered, so it stays */
     a.set = [this, command, input](const PointerRef &, Context &, const PropValue &v) {
       return set(*command, input, v);
     };

@@ -395,6 +395,20 @@ void KitRegistry::recordOwner(std::string_view registry, std::string_view name)
   (kit ? kit->owned_ : unowned_).push_back(std::move(entry));
 }
 
+void KitRegistry::releaseOwner(std::string_view registry, std::string_view name)
+{
+  const string key = ownerKey(registry, name);
+  Kit *const *found = owners_.lookup_ptr(key);
+  if (!found) {
+    return;
+  }
+  std::vector<Kit::OwnedEntry> &list = *found ? (*found)->owned_ : unowned_;
+  std::erase_if(list, [&](const Kit::OwnedEntry &entry) {
+    return entry.registry == registry && entry.name == name;
+  });
+  owners_.remove(key);
+}
+
 const Kit *KitRegistry::ownerOf(std::string_view registry, std::string_view name) const
 {
   Kit *const *found = owners_.lookup_ptr(ownerKey(registry, name));
