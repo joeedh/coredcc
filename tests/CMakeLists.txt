@@ -204,6 +204,10 @@ coredcc_test(test_command_rerun_context SOURCES command/test_command_rerun_conte
 coredcc_test(test_command_replace SOURCES command/test_command_replace.cc DEPS coredcc_command)
 coredcc_test(test_command_replace_registry SOURCES command/test_command_replace_registry.cc DEPS coredcc_command)
 coredcc_test(test_command_replace_values SOURCES command/test_command_replace_values.cc DEPS coredcc_command)
+coredcc_test(test_plugin_registry SOURCES plugin/test_plugin_registry.cc DEPS coredcc_plugin)
+if(COREDCC_TEST_SHARED)
+  add_subdirectory(plugin/compile)
+endif()
 coredcc_test(test_command_groups SOURCES command/test_command_groups.cc DEPS coredcc_command)
 coredcc_test(test_command_preflight SOURCES command/test_command_preflight.cc DEPS coredcc_command)
 coredcc_test(test_command_roll_forward SOURCES command/test_command_roll_forward.cc DEPS coredcc_command)
@@ -322,7 +326,8 @@ coredcc_test(test_bind_scene_bulk SOURCES bind/test_bind_scene_bulk.cc DEPS core
 coredcc_test(test_bind_spatial SOURCES bind/test_bind_spatial.cc DEPS coredcc_bind)
 if(WIN32)
   coredcc_test(test_compile_embed SOURCES compile_embed.cc DEPS
-    coredcc_bvh coredcc_draw coredcc_scene coredcc_command coredcc_layout coredcc_graph)
+    coredcc_bvh coredcc_draw coredcc_scene coredcc_command coredcc_layout coredcc_graph
+    coredcc_plugin)
 endif()
 
 # Only coredcc's own tools build the benchmarks. A host has its own (ubertopo has a bench_bvh).

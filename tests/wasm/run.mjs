@@ -1,4 +1,4 @@
-// Runs the TS suites (spike.test.ts, the P1f TS spike, ui.test.ts, scene.test.ts, drive.test.ts, tool.test.ts, object.test.ts, geometry.test.ts, values.test.ts, inputs.test.ts, context.test.ts, kit.test.ts, custom.test.ts, fields.test.ts, snapshot.test.ts, attachments.test.ts, object_save.test.ts and undo_group.test.ts) against the test app's wasm-st module, node
+// Runs the TS suites (spike.test.ts, the P1f TS spike, ui.test.ts, scene.test.ts, drive.test.ts, tool.test.ts, object.test.ts, geometry.test.ts, values.test.ts, inputs.test.ts, context.test.ts, kit.test.ts, custom.test.ts, fields.test.ts, snapshot.test.ts, attachments.test.ts, object_save.test.ts, undo_group.test.ts and plugin.test.ts) against the test app's wasm-st module, node
 // variant, or against its N-API addon (source/coredcc/testapp):
 //
 //   node run.mjs (--module <coredcc_testapp_node.mjs> | --addon <coredcc_testapp.node>) [--out <scratch dir>]
@@ -26,8 +26,10 @@ const runtime = join(litestl, 'binding/typescriptRuntime/index.ts')
 const script = join(root, 'source/coredcc/bind/ts/index.ts')
 const genPaths = join(root, 'source/coredcc/bind/ts/gen_paths.ts')
 const genScript = join(root, 'source/coredcc/bind/ts/gen.ts')
+/* An entry point of its own, which plain Node runs (tests/plugin/compile): only type-checked here. */
+const pluginBuild = [join(root, 'source/coredcc/bind/ts/plugin_build/index.ts'), join(root, 'tests/plugin/compile/build.test.ts')]
 
-const suites = ['spike.test.ts', 'ui.test.ts', 'scene.test.ts', 'drive.test.ts', 'tool.test.ts', 'object.test.ts', 'geometry.test.ts', 'values.test.ts', 'inputs.test.ts', 'context.test.ts', 'kit.test.ts', 'custom.test.ts', 'fields.test.ts', 'snapshot.test.ts', 'attachments.test.ts', 'object_save.test.ts', 'undo_group.test.ts']
+const suites = ['spike.test.ts', 'ui.test.ts', 'scene.test.ts', 'drive.test.ts', 'tool.test.ts', 'object.test.ts', 'geometry.test.ts', 'values.test.ts', 'inputs.test.ts', 'context.test.ts', 'kit.test.ts', 'custom.test.ts', 'fields.test.ts', 'snapshot.test.ts', 'attachments.test.ts', 'object_save.test.ts', 'undo_group.test.ts', 'plugin.test.ts']
 /* Not a suite: the child process of spike.test.ts's teardown test. */
 const helpers = ['teardown.ts']
 
@@ -138,7 +140,7 @@ writeFileSync(
           'coredcc-gen/*': [join(gen, '*')],
         },
       },
-      files: [...suites.map((s) => join(here, s)), ...helpers.map((s) => join(here, s)), join(here, 'gen_paths.ts'), join(here, 'paths.types.ts'), join(here, 'inputs.types.ts'), join(here, 'enums.types.ts'), genScript],
+      files: [...suites.map((s) => join(here, s)), ...helpers.map((s) => join(here, s)), join(here, 'gen_paths.ts'), join(here, 'paths.types.ts'), join(here, 'inputs.types.ts'), join(here, 'enums.types.ts'), genScript, ...pluginBuild],
       include: [join(gen, '**', '*.ts')],
     },
     null,
