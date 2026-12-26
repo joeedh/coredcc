@@ -18,11 +18,12 @@ A module uses those above it, and no others.
 | `api/` | `coredcc_api` | `lib`, `props`, `parse` | datapaths: structs, resolving, change notifications | 5 |
 | `command/` | `coredcc_command` | `api` | commands, the executor, undo | 6 |
 | `layout/` | `coredcc_layout` | `command` | descriptions of UIs | 12 |
+| `plugin/` | `coredcc_plugin` | `command` | C++ plugins, loaded while a host runs | — |
 | `graph/` | `coredcc_graph` | `command` | the dependency graph | 7 |
 | `scene/` | `coredcc_scene` | `command`, `bvh`, `draw` | objects, transforms, scenes, picking | 8, 9 |
 | `drive/` | `coredcc_drive` | `graph`, `scene` | graphs that drive objects: `SceneDrivers` | 7, 8 |
 | `tool/` | `coredcc_tool` | `scene`, `layout`, `draw` | input events, tools, gizmos, element transforms, strokes | 11 |
-| `bind/` | `coredcc_bind` | `drive`, `graph`, `layout`, `scene`, `tool` | bindings for scripts | 13 |
+| `bind/` | `coredcc_bind` | `drive`, `graph`, `layout`, `plugin`, `scene`, `tool` | bindings for scripts | 13 |
 | `testapp/` | `coredcc_testapp` | `bind` | the test app's backend. Not part of the library | — |
 
 `scene/` and `graph/` don't know each other. `drive/` connects them.
@@ -93,6 +94,12 @@ A module uses those above it, and no others.
 - `block_snapshot.h`: `BlockSnapshot`, the undo of changes to existing blocks by their bytes. `snapshot_store.h`:
   the content-addressed chunks it keeps them in. `snapshot_audit.h`: a check for tests that a command lists every
   block it changes.
+
+### `plugin/`
+- `plugin.h`: what a plugin includes: `PluginSetup` and `COREDCC_PLUGIN`. `registry.h`: `PluginRegistry`, loading and
+  replacing plugins. `host_build.h`: the build id of the host's image. See [plugins.md](plugins.md).
+- `image.h` (internal): getting a plugin's DLL into the process, after its build id was compared.
+- Building one is `bind/ts/plugin_build/`; the host's build description is written by `cmake/plugin_host.mjs`.
 
 ### `layout/`
 - `xml.h` reads layouts, `builder.h` makes them in C++, and `validate.h` checks them against a Context's struct.
