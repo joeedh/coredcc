@@ -152,10 +152,9 @@ field is still for later. The rest of this section and the next is the record fr
   - §11 says a kit's forgedcc part can bring render passes. Nothing registers one yet.
 - **Shadows were one sun's,** from one orthographic map (2048 square by default) fitted to the receivers in view
   and filtered by 3×3 taps. No cascades, and no shadows from point lights.
-  - **Known limit with large objects** (reported by Track B on 2026-12-26, no plan yet): the map covers the whole of every object that is
-    partly in view. A generated tile of 2 km is one object, so a texel of the map is about 1 m wide, however close the camera is. With a
-    low sun, lanes and ground show dark scallops. They are gone without the sun's shadows, and weaker on a tile of 500 m.
-  - Likely fix, to be tried first: fit the map to the part of the ground that the camera sees, or use several maps by distance (cascades).
+  - **Large objects had too coarse a map. Fixed** (2026-12-26, forgedcc#131, `docs/plans/2026-12-26-sun-shadows-on-large-objects.md`): where a
+    texel would be too long on the ground, the one map is split into four of 1024 by distance, in the same memory. The setting `sunShadowSplit`
+    is "auto", "always" or "never". With 10,000 objects a frame takes about 10 ms more; making that faster is the plan's stage 3, not built.
 
 ### Shadows and accumulated frames
 Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" covers it.

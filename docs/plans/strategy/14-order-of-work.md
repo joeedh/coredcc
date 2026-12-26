@@ -262,7 +262,7 @@ them on 2026-12-20 (decision 16):
       something. The cut has to treat the two alike.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
   - **Sizes to plan with** (Track B, 2026-12-26): a 2 km tile has about 323,000 triangles on smooth hills and 773,000 on bumpy ground.
-    forgedcc's shadow map from the sun is too coarse for a tile that size (§8, "Known limit with large objects").
+    forgedcc's shadows from the sun suit a tile that size since forgedcc#131 (§8).
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
   rendered. That is the first four steps of the patch-surface design, after the owner approves it.
 - **K4. An imported STEP or IGES file,** which is that design's last step.
