@@ -20,7 +20,7 @@
   UberTopo's results without failing a build (§5). Only forgedcc's check guards it.
 - **Crashes.** An abort in the kernel takes the window's document with it.
 - **From G2 on, a generator's output can't be seen whole** (§7) until its block gives its copies through `RenderInstances`, which
-  is Track B's work. forgedcc draws such lists since 2026-12-26 (forgedcc#109 and #111; its plan is
+  is Track B's work. forgedcc draws such lists since 2026-12-26 (forgedcc#109, #111 and #113; its plan is
   `docs/plans/2026-12-25-draw-instances.md` there). The cut view leaves copies out until its stage 4,
   and bounced light until its stage 5.
 - **A general surface intersector reverses UberTopo's own earlier research advice,** and what certifying an
