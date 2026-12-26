@@ -247,6 +247,11 @@ them on 2026-12-20 (decision 16):
     - A generated face's key is `PLACEMENT/FACE`. So a face picked on a copy can be named from the copy's key (stage 3), where
       the plan says that it has no path.
     - `generated_spaces()` counts faces through all placements. A cut of copies needs the spaces of each prototype (stage 4).
+      UberTopo adds a function for one body in K1's stage 5, together with the prototypes' keys, so that both number the faces alike.
+      Region 0, the outside, is the only region that copies share.
+    - The sides of a face are stated in the body's own space. They hold for a mirrored copy only if the renderer keeps its fronts as fronts.
+    - A body that says nothing about solid and empty is `NotStated` alone, and `Unknown` in the block's list if another body states
+      something. The cut has to treat the two alike.
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
   rendered. That is the first four steps of the patch-surface design, after the owner approves it.
