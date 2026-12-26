@@ -111,6 +111,9 @@ CommandRegistry::~CommandRegistry()
   for (CommandDef *d : defs_) {
     litestl::alloc::Delete(d);
   }
+  for (CommandDef *d : retired_) {
+    litestl::alloc::Delete(d);
+  }
 }
 
 namespace {
@@ -181,6 +184,12 @@ Status CommandRegistry::checkDef(const CommandDef &def) const
         StatusCode::AlreadyExists,
         ("command '" + name + "': its id collides with '" + taken + "'").c_str());
   }
+  return checkBags(def);
+}
+
+Status CommandRegistry::checkBags(const CommandDef &def)
+{
+  const std::string name = def.name().c_str();
   CDCC_TRY(checkBag(name, "input", def, true));
   return checkBag(name, "output", def, false);
 }
@@ -208,17 +217,12 @@ Status CommandRegistry::checkSlots(const CommandDef &def,
   return Status();
 }
 
-Result<const CommandDef *> CommandRegistry::add(CommandDef def)
+Status CommandRegistry::checkImpl(const CommandDef &def) const
 {
   const std::string name = def.name().c_str();
   auto fail = [&name](StatusCode code, const std::string &why) {
     return Status::error(code, ("command '" + name + "': " + why).c_str());
   };
-  CDCC_TRY(checkDef(def));
-  Result<CommandId> id = rt_.registerId<IdDomain::Command>(name);
-  if (!id.ok()) {
-    return id.status();
-  }
   if (!def.hasImpl()) {
     return fail(StatusCode::InvalidArgument, "no implementation (CommandDef::impl)");
   }
@@ -230,9 +234,30 @@ Result<const CommandDef *> CommandRegistry::add(CommandDef def)
   auto has = [table](const char *slot) {
     return table->hasSlot(detail::slotOf<Command>(slot).index);
   };
-  CDCC_TRY(checkSlots(def, has("redo"), has("foldKey"), has("foldFrom")));
+  return checkSlots(def, has("redo"), has("foldKey"), has("foldFrom"));
+}
+
+CommandDef *CommandRegistry::store(CommandDef def)
+{
+  const uint64_t id = def.id().value;
   CommandDef *stored =
       litestl::alloc::New<CommandDef>("coredcc::CommandDef", std::move(def));
+  stored->generation_ = generationsOf(stored->id()) + 1;
+  stored->retired_ = false; /* it may be a copy of a retired one */
+  generations_.add_overwrite(id, stored->generation_);
+  return stored;
+}
+
+Result<const CommandDef *> CommandRegistry::add(CommandDef def)
+{
+  const std::string name = def.name().c_str();
+  CDCC_TRY(checkDef(def));
+  Result<CommandId> id = rt_.registerId<IdDomain::Command>(name);
+  if (!id.ok()) {
+    return id.status();
+  }
+  CDCC_TRY(checkImpl(def));
+  CommandDef *stored = store(std::move(def));
   defs_.append(stored);
   byId_.add(id->value, stored);
   rt_.kits().recordOwner(kExtName, name);
@@ -322,6 +347,16 @@ Status CommandRegistry::validate() const
   for (const CommandDef *d : defs_) {
     if (find(d->id()) != d) {
       return Status::error(StatusCode::Internal, "CommandRegistry: a def isn't indexed");
+    }
+    if (d->retired() || d->generation() != generationsOf(d->id())) {
+      return Status::error(StatusCode::Internal,
+                           "CommandRegistry: a def isn't its id's newest");
+    }
+  }
+  for (const CommandDef *d : retired_) {
+    if (!d->retired()) {
+      return Status::error(StatusCode::Internal,
+                           "CommandRegistry: a def was put away and isn't retired");
     }
   }
   return Status();

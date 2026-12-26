@@ -2,6 +2,7 @@
 
 #include "coredcc/lib/library.h"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -180,6 +181,73 @@ Status CommandRecord::checkScene(Context &ctx) const
   return Status();
 }
 
+const CommandDef *CommandRecord::retiredBelow() const
+{
+  for (const CommandDef *def : failedDefs_) {
+    if (def->retired()) {
+      return def;
+    }
+  }
+  for (const CommandRecord *s : subs_) {
+    const CommandDef *def = s->def_->retired() ? s->def_ : s->retiredBelow();
+    if (def) {
+      return def;
+    }
+  }
+  return nullptr;
+}
+
+const CommandDef *CommandRecord::retiredInRedo() const
+{
+  if (!cmd_.get().hasRedo()) {
+    return retiredBelow();
+  }
+  for (const CommandRecord *s : subs_) {
+    if (const CommandDef *def = s->retiredInRedo()) {
+      return def;
+    }
+  }
+  return nullptr;
+}
+
+Status CommandRecord::checkRerun(Context &ctx) const
+{
+  CDCC_TRY(checkScene(ctx));
+  if (const CommandDef *gone = retiredBelow()) {
+    return Status::error(
+        StatusCode::FailedPrecondition,
+        (ctx.runtime().ext<CommandRegistry>().whatBecameOf(*gone) +
+         " since, and redoing this step would run it again, with another result")
+            .c_str());
+  }
+  return Status();
+}
+
+void CommandRecord::noteFailedSub(const Runtime &rt,
+                                  const CommandDef &def,
+                                  const CommandRecord *rec)
+{
+  const auto note = [this](const CommandDef *d) {
+    if (std::find(failedDefs_.begin(), failedDefs_.end(), d) == failedDefs_.end()) {
+      failedDefs_.push_back(d);
+    }
+  };
+  /* Only a registered def lives as long as the history. */
+  const CommandRegistry *reg = rt.findExt<CommandRegistry>();
+  if (reg && reg->find(def.id()) == &def) {
+    note(&def);
+  }
+  if (!rec) {
+    return;
+  }
+  for (const CommandDef *d : rec->failedDefs_) {
+    note(d);
+  }
+  for (const CommandRecord *s : rec->subs_) {
+    noteFailedSub(rt, *s->def_, s);
+  }
+}
+
 Status CommandRecord::checkRedoPass(Context &ctx)
 {
   Command &cmd = cmd_.get();
@@ -187,7 +255,7 @@ Status CommandRecord::checkRedoPass(Context &ctx)
     for (CommandRecord *s : subs_) {
       CDCC_TRY(s->checkRedoPass(ctx));
     }
-  } else if (Status sc = checkScene(ctx); !sc.ok()) {
+  } else if (Status sc = checkRerun(ctx); !sc.ok()) {
     return named(*this, sc, "redone");
   }
   Status s;
@@ -349,7 +417,7 @@ Status detail::withSticky(Context &ctx, Status s)
 Status CommandRecord::rerun(Context &ctx)
 {
   /* Also checked by the preflight; D5's roll-forward and rerunHead's fallback skip it. */
-  if (Status sc = checkScene(ctx); !sc.ok()) {
+  if (Status sc = checkRerun(ctx); !sc.ok()) {
     return named(*this, sc, "redone");
   }
   /* The old sub-commands go once the exec is done, as rerunHead's old record does. Their
@@ -358,6 +426,8 @@ Status CommandRecord::rerun(Context &ctx)
    * document. */
   litestl::util::Vector<CommandRecord *> old;
   std::swap(old, subs_);
+  std::vector<const CommandDef *> oldFailed;
+  std::swap(oldFailed, failedDefs_);
   SceneScope scene(ctx, scene_);
   const bool compare = ranOnce_; /* else this exec sets the reads to compare with */
   /* exec runs its sub-commands again; ctx's executor must collect them. */
@@ -367,6 +437,7 @@ Status CommandRecord::rerun(Context &ctx)
   if (!s.ok()) {
     rollBackSubs(ctx);     /* in the scene they ran in */
     std::swap(old, subs_); /* the record as it was, undone, for the next redo */
+    std::swap(oldFailed, failedDefs_);
     return s;
   }
   const auto addWarning = [&](std::string w) {
@@ -486,6 +557,7 @@ Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
 void CommandRecord::rollBackSubs(Context &ctx)
 {
   for (int i = int(subs_.size()) - 1; i >= 0; i--) {
+    noteFailedSub(ctx.runtime(), *subs_[i]->def_, subs_[i]);
     subs_[i]->undo(ctx, RollForward::Off);
     subs_[i]->discard();
     litestl::alloc::Delete(subs_[i]);
@@ -520,7 +592,7 @@ bool CommandRecord::tryFold(CommandRecord &next)
     return false;
   }
   /* Different gestures never fold, so cancelGesture finds every run it was given. */
-  if (gesture_ != next.gesture_) {
+  if (gesture_ != next.gesture_ || retiredFold(next)) {
     return false;
   }
   const uint64_t key = theirs.foldKey();

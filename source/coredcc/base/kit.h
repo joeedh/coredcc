@@ -117,7 +117,7 @@ enum class KitState : uint8_t {
   Loading,
   Loaded,
   /** Its registration failed. What it registered before that stays, and so does the
-   * kit: registries can't remove. Final for the Runtime. */
+   * kit: only commands can be removed. Final for the Runtime. */
   Failed,
 };
 
@@ -292,8 +292,12 @@ public:
    * kExtName. */
   Status checkOwner(std::string_view registry, std::string_view name) const;
   /** For registries, after adding `name`: the kit in scope owns it, or nobody does
-   * when no kit is in scope. The first record of an entry decides, for good. */
+   * when no kit is in scope. The first record of an entry decides, until the registry
+   * removes the entry (releaseOwner). */
   void recordOwner(std::string_view registry, std::string_view name);
+  /** For registries, after removing `name`: nobody owns it, and the next recordOwner
+   * decides again. */
+  void releaseOwner(std::string_view registry, std::string_view name);
   /** The owner of an entry, or null when it has none. */
   const Kit *ownerOf(std::string_view registry, std::string_view name) const;
   template <class Registry> const Kit *ownerOf(std::string_view name) const

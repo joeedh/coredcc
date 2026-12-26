@@ -221,10 +221,38 @@ void test_defaults()
               shows(json, "\"name\":\"coredcc.CommandDefaults\""));
 }
 
+/* Of a command that was replaced, only the struct of the def that is registered. */
+void test_replaced()
+{
+  World w;
+  Runtime &rt = w.rt;
+  ApiRegistry &reg = rt.ext<ApiRegistry>();
+  LastUsedStore &store = rt.ext<LastUsedStore>();
+  const auto def = [](const char *input) {
+    return CommandDef("test.a").input(PropertyDef::intProp(input));
+  };
+  test_assert(addNativeCommand<Nothing>(rt, def("before")).ok());
+  ApiStruct root("DefaultsRoot");
+  store.addCollectionTo(root);
+  test_assert(reg.add(std::move(root)).ok());
+  Context ctx = w.context();
+  const std::string name = "{\"name\":\"coredcc.CommandDefaults:test.a";
+  test_assert(shows(apiCatalog(ctx), name + "\""));
+  test_assert(replaceNativeCommand<Nothing>(rt, def("after")).ok());
+  std::string json = apiCatalog(ctx);
+  test_assert(shows(json, name + "@2\"") && shows(json, "\"after\""));
+  test_assert(json.find(name + "\"") == json.npos);
+  test_assert(json.find("\"before\"") == json.npos);
+  test_assert(rt.ext<CommandRegistry>().remove("test.a").ok());
+  json = apiCatalog(ctx);
+  test_assert(json.find(name) == json.npos);
+}
+
 } // namespace
 
 int main()
 {
+  test_replaced();
   test_defaults();
   test_small();
   test_scene();

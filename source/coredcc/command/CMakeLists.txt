@@ -11,6 +11,7 @@ coredcc_library(coredcc_command
     executor/executor.cc
     executor/groups.cc
     executor/history.cc
+    executor/interactive.cc
     executor/invoke.cc
     executor/record.cc
     history_block.cc
@@ -19,6 +20,7 @@ coredcc_library(coredcc_command
     list_commands.cc
     literal.cc
     set_property.cc
+    replace.cc
     snapshot_undo.cc
     snapshot_store.cc
     block_snapshot.cc

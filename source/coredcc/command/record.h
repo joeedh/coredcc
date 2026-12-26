@@ -238,7 +238,9 @@ public:
   Status preflightUndo(Context &ctx, UndoPreflight &pass);
   /** The redo preflight (Command::checkRedo), in redo order: the sub-commands oldest
    * first, then this one. Without a `redo` slot, only this one: its redo drops the
-   * sub-commands and runs exec again. */
+   * sub-commands and runs exec again. That is refused (FailedPrecondition) when one of
+   * them, at any depth, was replaced or removed since: a new version would give another
+   * result. So is it if the exec tried one that failed. */
   Status preflightRedo(Context &ctx);
   Status preflightRedo(Context &ctx, UndoPreflight &pass);
   Status exec(Context &ctx);
@@ -299,13 +301,20 @@ public:
   /**
    * Folds `next` into this record if they agree: neither has sub-commands, both have the
    * fold slots, they ran under the same gesture (`gesture()`, 0 for both counts), their
-   * fold keys are equal and not 0, they ran with the same path prefix, and this record's
-   * `foldFrom` accepts. Then this record shows `next`'s bags, and
-   * `next` is discarded (the caller destroys it). Whether anything was undone since this
+   * fold keys are equal and not 0, they ran with the same path prefix, neither ran an old
+   * version of the other's command (retiredFold), and this record's `foldFrom` accepts.
+   * Then this record shows `next`'s bags, and `next` is discarded (the caller destroys it). Whether anything was undone since this
    * record was recorded is the caller's to check: LinearHistory and undo groups fold only
    * when nothing was.
    */
   bool tryFold(CommandRecord &next);
+  /** The defs differ, and one was replaced or removed. Then `foldFrom` must not be called:
+   * two versions of a command can have a class with one name and two layouts. A history
+   * that folds without tryFold checks this too. */
+  bool retiredFold(const CommandRecord &next) const
+  {
+    return def_ != next.def_ && (def_->retired() || next.def_->retired());
+  }
   /** A `core.group` record (CommandExecutor::beginGroup). */
   bool isGroup() const;
   /** Given by a history at the first push (LinearHistory), and kept through folds, undo,
@@ -321,6 +330,17 @@ private:
   friend class detail::BagScope;
   Status checkUndoPass(Context &ctx);
   Status checkRedoPass(Context &ctx);
+  /** A def that was replaced or removed, among those of the commands that a run of this
+   * record's exec started, at any depth; null if there is none. */
+  const CommandDef *retiredBelow() const;
+  /** As retiredBelow, for what a redo of this record would run again. */
+  const CommandDef *retiredInRedo() const;
+  /** Whether the exec can run again: checkScene, then retiredBelow. */
+  Status checkRerun(Context &ctx) const;
+  /** The exec went on, or failed, after a sub-command of `def` that was refused (null
+   * `rec`) or failed, or that this record rolled back. No record of it is kept, but a
+   * re-run may start it again, so its def and those of its own sub-commands are noted. */
+  void noteFailedSub(const Runtime &rt, const CommandDef &def, const CommandRecord *rec);
   /** Whether the locked scene can be put back in `ctx` now; HistoryLost if it never can.
    */
   Status checkScene(Context &ctx) const;
@@ -336,6 +356,8 @@ private:
   PropertyBag inputs_;
   PropertyBag outputs_;
   litestl::util::Vector<CommandRecord *> subs_;
+  /** The defs of sub-commands that aren't in subs_, because they failed; each once. */
+  std::vector<const CommandDef *> failedDefs_;
   /** The executor's. */
   Runtime *rt_ = nullptr;
   bool fromFactory_ = false;

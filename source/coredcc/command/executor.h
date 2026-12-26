@@ -125,8 +125,9 @@ public:
    * the drag), for commands made by runInstance (setValueUndo: their state isn't in
    * the inputs), for a record that folded other runs (CommandRecord::folded: undoing the
    * step and running once would undo all its runs but one), when `newInputs` lacks a
-   * required input or field (as `run` would refuse it), and when the old
-   * run's undo preflight refuses (a HistoryLost answer is returned as an error, with no
+   * required input or field (as `run` would refuse it), for a command that was replaced or
+   * removed since it ran (CommandDef::retired) or whose old run couldn't be put back
+   * because a sub-command of it was, and when the old run's undo preflight refuses (a HistoryLost answer is returned as an error, with no
    * barrier set).
    *
    * If undoing the old run fails and rolls forward, it stays at the head, applied, and
@@ -275,6 +276,10 @@ public:
   {
     return int(stack_.size()) > 0;
   }
+  /** Busy, saying why, while a command or one of its slots runs, or an interactive command
+   * or a group is open: when CommandRegistry can't replace or remove a command. `what`
+   * begins the message. */
+  Status busyIfActive(const char *what) const;
   /**
    * The record whose exec runs now: the innermost when sub-commands nest, and the record
    * itself during a redo that runs its exec again. Null when no exec runs (also in the
@@ -382,6 +387,8 @@ private:
   int pendingEnds_ = 0;
   litestl::util::function<void(const char *msg)> groupMisuseHook_;
   std::unique_ptr<detail::SnapshotAuditor> auditor_;
+  /** The Runtime's executors, this one among them. */
+  std::shared_ptr<detail::ExecutorList> executors_;
 };
 
 /**
