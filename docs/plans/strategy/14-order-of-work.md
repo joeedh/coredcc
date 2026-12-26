@@ -174,6 +174,9 @@ built** (2026-12-21): the layout commands, and the first half of B3 (UberTopo `0
 4. Shading networks. **Done** (2026-12-14, forgedcc's plan `docs/plans/2026-12-13-c4-shading-networks.md`,
    "Results", N1 to N7). Image textures, UV sets and the image block are C4b, **done** too (2026-12-21,
    `docs/plans/2026-12-20-c4b-image-textures.md`).
+   - **Normal and height maps are being planned** by the session `forgedcc-normal-maps` (since 2026-12-26): nodes that
+     bend the normal, without moving the surface. The owner's texture sets for them are forgedcc's submodule
+     `extern/pbr-materials` (forgedcc#119).
 5. The renderer's pipeline, which forgedcc calls C5: passes, effects, lights, accumulated frames, the cut view and
    subsurface scattering (§8, "Framebuffer effects"). **Done** (2026-12-22).
 
