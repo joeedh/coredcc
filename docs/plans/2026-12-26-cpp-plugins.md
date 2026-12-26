@@ -1,0 +1,235 @@
+# C++ plugins
+
+- **Status:** draft 2, 2026-12-26, after one pressure test (section 12). Not approved. Nothing is built.
+- **What it is for:** an agent writes a few C++ functions, forgedcc compiles and loads them while it runs, and the agent uses them as commands.
+  It can then replace them with a better version, without losing the document or its undo history.
+- **Written by** `forge-planner`, from the owner's outline of 2026-12-22 (strategy, [§10](strategy/10-agents.md)) and an experiment in forgedcc
+  (pull request 105, `docs/research/2026-12-25-cpp-plugin-experiment.md`, "the experiment" below).
+- Code was read at coredcc `45e2556` and forgedcc `15cebe6`.
+
+## 1. Why
+- **Scripts can't edit topology finely.** No command adds a vertex, and the owner decided that scripts won't do it. Plugins are where that work goes.
+- **Missing functions can be tried at once.** What proves useful moves into UberTopo, where an operator has the same shape: a C++ function with a thin command.
+
+**Decided by the owner**
+- coredcc gets an API that takes a path to a plugin's sources and compiles them, with the compiler that built the host (2026-12-22).
+- A plugin uses the host's C++ API directly. There is no C API in between (2026-12-22).
+- Kits register build handlers with that API (2026-12-22).
+- A plugin can be unloaded or replaced (2026-12-22).
+- Models don't ask for permission to use plugins (2026-12-25).
+
+**The experiment showed**
+- An UberTopo operator was compiled against a running `forgedcc.node`, loaded in 2 to 5 ms and replaced. The steps of both versions were undone and redone.
+- Undoing a step crashes when the image that made it was taken out of the process. Keeping an image costs about 220 KB.
+- Compiling one plugin takes 11.6 s with optimization and 6.5 s without, on an idle machine. Linking takes under a second.
+  - The pressure test got it down to 3.3 s, without optimization and with a precompiled header (section 4).
+
+## 2. What a user gets
+In the headless mode, and as tools of the MCP server:
+
+| Method | What it does |
+|---|---|
+| `plugin.load` (`path` or `code`, `id?`, `optimize?`) | Compiles the plugin if its sources changed, loads it, or puts it in place of the version that is loaded. Gives its commands with their inputs, or the compiler's errors with file and line |
+| `plugin.list` | The loaded plugins: id, path, commands, number of loads |
+| `plugin.remove` (`id`) | Its commands are gone. Undoing what they did still works |
+| `plugin.info` | Whether plugins work here and if not why, the folders with the headers, and an example's source |
+
+- **A plugin's commands are ordinary commands:** `catalog` lists them, and `command.run`, scripts and undo use them as any other.
+- **A mistake in a plugin can end forgedcc's worker process.** The session survives, as it does after any crash: the document comes back as it was after the last
+  successful request, without its undo history. The plugins are loaded again first. One that crashes while it is loaded is left out, and a notice says so.
+- **A saved document never needs a plugin,** because a plugin of this version has only commands.
+
+**What a plugin looks like.** One `.cc` file, or a folder of them:
+```cpp
+#include "coredcc/plugin/plugin.h"
+#include "ubertopo/dcc/complex_ops.h"
+
+namespace COREDCC_PLUGIN_NAMESPACE {
+
+struct Poke : ubertopo::dcc::EditCommand<double, Poke> { /* as in UberTopo */ };
+
+coredcc::Status setup(coredcc::PluginSetup &p)
+{
+  coredcc::CommandDef def("mytools.poke");
+  def.uiName("Poke").input(/* ... */);
+  return p.command<Poke>(std::move(def));
+}
+
+} // namespace COREDCC_PLUGIN_NAMESPACE
+COREDCC_PLUGIN("mytools", setup)
+```
+- **The namespace is another one for each build.** coredcc knows a C++ type by its name. Without this, a new version's type is taken for the old one's, and
+  code reads an object of another layout. `command<Impl>` doesn't compile for a type outside it.
+
+**Not in this plan**
+- Block, attachment, node, tool, struct and column types from a plugin. Documents hold their data, so replacing and removing them is a much harder problem.
+- Interactive commands from a plugin.
+- Plugins on a machine that didn't build forgedcc, and other compilers than clang (section 8).
+- Loading plugins by themselves when a session starts.
+- Replacing commands that are written in a script. Section 3 makes it possible, and it can follow as a small step.
+
+## 3. coredcc: replacing and removing commands
+Today a registry can only add, and a record in the history keeps a pointer to its `CommandDef`.
+
+- **`CommandRegistry::replace(def)`** makes the checks of `add`, and puts the new def at the old one's place. **`remove(id)`** takes it out of the lists.
+  - The old def is **retired:** the registry keeps it until the Runtime ends, and it says that it is retired. So the pointers in records stay valid, and an old step still shows the name
+    and the inputs it ran with.
+  - Each def has a **generation,** counted for each id and also across removals.
+  - Both are refused as `Busy` while a command or a graph evaluation runs, while a group is open, and during an interactive command.
+  - Only the kit that owns the command may do it: its scope has to be open. A removal gives up the ownership, so that a plugin with another id can take the command over.
+  - Aliases go on pointing to the id.
+- **Implementations:** `addNativeCommand` registers `<id>#impl`, and a name can't be registered twice. From generation 2 on it is `<id>#impl@<generation>`. Old tables stay.
+- **What an old step can still do:**
+
+  | | After its command was replaced or removed |
+  |---|---|
+  | Undo, and redo through a `redo` slot | Works, with the old code. This is why images stay (section 4) |
+  | Redo by running `exec` again | Works, unless a sub-command of the step has been replaced or removed since. Then it is refused before anything changes: the new code would give another result |
+  | `rerunHead` | Refused, with a message that the command was replaced |
+  | Folding a new step into it | Never: `tryFold` compares the defs first. Without that, new code reads an old object |
+
+- **Last-used values** (`LastUsedStore`) have a bag in the old def's shape, and reading or writing it through another def stops the process.
+  - On a replacement, values are carried over by name into a bag of the new def. A value that the new input can't take is dropped.
+  - On a removal, the values become a kept line of text, as for any command that isn't registered. The store has this today, and gives the line back when the command returns.
+  - A retired def is ignored everywhere in the store.
+- **The struct `coredcc.CommandDefaults:<id>`,** made for the first path to last-used values, can't change. From generation 2 on it has its own name, `…:<id>@<generation>`.
+  Accessors of an older one give an error instead of using the retired def.
+- **Scripts** see the change through `apiCatalog`. The generated typed commands aren't made again.
+
+## 4. coredcc: building and loading
+**Building is a part of the TypeScript library, and loading a part of the C++ library.** Node can already start a compiler, read its output, limit its time and end it. In C++ all of that would be
+new code. A host without Node can load plugins but not build them. Windows is the only system that is built and tested now.
+
+### The host's build description
+- **A JSON file beside the host's image,** written after the image is linked. It has what a compile needs, so nothing is searched for at run time:
+  - the paths of the compiler and the linker, and the environment they had;
+  - the flags of one of the host's own files, without its inputs, its outputs and `/WX` (an unused parameter shouldn't stop a plugin), and the include folders;
+  - the image's import library, and the **build id**, a random number for each link, which the image has too;
+  - **the hash of every header of the source folders that the image was compiled with,** from ninja's list of dependencies.
+- **A struct that changed would load without an error and corrupt memory.** So a build is refused, with "build forgedcc again first", if a header that the plugin includes has another hash than
+  in the description.
+  - Time stamps don't do: they miss an edit during the build, and call a restored file changed.
+  - The description isn't written if a header is newer than an object that read it.
+  - A header that the image doesn't include is allowed. Its hash counts for the kept build only.
+- **The host exports its symbols** with `cmake -E __create_def`, as coredcc's tests do for `coredcc_shared`. A DLL holds 65,535, and the build fails above 50,000.
+
+### Building
+- **`buildPlugin(description, {path, id, optimize, signal})`** is a promise. It starts the compiler directly, without CMake, up to 4 files at once. `signal` ends the compiler and what it started.
+- **What it gives:** the DLL's path, or the diagnostics as a list (file, line, column, severity, text), and the compiler's text.
+- **A precompiled header** has coredcc's plugin header and those of the build handlers. It is made once for each build of the host, at the first plugin, which takes 8 to 30 s and 52 MB.
+- **Not optimized by default:** with the precompiled header, a plugin of one file compiles in about 3 s. `optimize: true` takes about twice the processor time, for work on large meshes. Both have the
+  same layouts.
+- **A build is kept** under a hash of the sources, all headers it read, the flags and the build id. Loading an unchanged plugin again compiles nothing.
+  - It is written under a temporary name and then renamed. If another session was first, its file is used.
+  - The hash is in the file's name, so a new version never has to overwrite a DLL that is loaded.
+  - The host names the folder. Builds of another build id, or not used for 30 days, are deleted.
+- **Build handlers:** a kit registers one with `addPluginBuildHandler(kit, handler)`. It gives include folders, definitions, libraries, and headers for the precompiled header.
+  A build uses the handlers of the kits that the plugin names (all by default).
+
+### Loading
+- **The build id is compared before the DLL is loaded,** from a small file beside it. Loading already runs a DLL's static initializers.
+- **The entry point** is one exported C function, which gives the plugin's id and its setup function. `COREDCC_PLUGIN` writes it.
+- **`PluginSetup` collects what the plugin wants to register,** and offers only `command<Impl>(def)`. It doesn't give the Runtime.
+- **All or nothing:** the loader checks every def before it touches the kit or a registry: valid, no other kit's id, not Interactive. Then it adds the new ones, replaces those that are there,
+  and removes those that the new version no longer has. After a failed first load the plugin can be corrected and loaded again.
+- **Each plugin is a kit,** `plugin.<id>`, loaded once. Later versions open its scope again.
+- **An image is never taken out of the process.** Removing a plugin removes its commands. Loading the same build again finds the image that is there.
+- **`PluginRegistry`** has the plugins, each with its path, build, commands and number of loads. In TypeScript: `loadPlugin`, `removePlugin` and `plugins`.
+- **What isn't prevented:** a running command can reach the Runtime through its context and register other things there, which strict mode doesn't catch in every case. The guide forbids it, and
+  also Runtime extensions and interfaces of a plugin's own, which would keep an old version's layout.
+- The comment in `base/iface/iface.h` that allows implementations only in the image that links coredcc is corrected: an image that links to the host's and is never unloaded may have them.
+
+## 5. For the UberTopo session
+- A build handler for the kit `ubertopo`, in its TypeScript library: the include folders and the header to begin with (`ubertopo/dcc/complex_ops.h`).
+- **Nothing is asked about compile time.** Half of it is reading headers, which the precompiled header saves. `Editor` already has `extern template`, and more of it could save little.
+- **Validation:** `EditSession` validates the complex when it commits. A plugin that writes to a complex in another way isn't checked. The guide tells authors to use `EditCommand`, and to call
+  `ubertopo.complex.validate` otherwise.
+
+## 6. forgedcc
+- **`forgedcc.node` exports its symbols** and gets its build description. The experiment measured 25,308 symbols, and 27.4 MB instead of 21.2 MB.
+- **The methods of section 2.** The front process compiles, and only then sends the worker the finished DLL to load.
+  - The worker's time limit doesn't count the compiler, so a slow compile never costs the undo history. A build has its own limit, 5 minutes.
+  - A request can be cancelled while it compiles. The worker can't be interrupted, as today.
+  - Requests still run one at a time, so others wait for the compiler.
+- **After a crash** the supervisor starts a worker, loads the plugins one by one from their kept builds, and then opens the document.
+  - If the worker dies while it loads one, the supervisor starts another without that plugin, and a notice names it.
+  - Both front ends keep the list of plugins, also when the MCP server starts a new supervisor.
+- **What coredcc only warns about** reaches the client, in the answer to the request, where plugins are concerned.
+- **The MCP server** has `plugin_load`, `plugin_list` and `plugin_remove`, and its `guide` tool has the new guide.
+- **A guide,** `docs/plugins.md`: a whole example, what an operator must do about ids and undo, how to read the compiler's errors, what is not allowed.
+- **A trial with a model at the end:** it writes a plugin for a task that scripts can't do, such as a bevel of one corner, and the guide is corrected by what went wrong.
+
+## 7. Stages
+Each is a pull request by a fresh builder agent, and the owner merges it.
+
+| | Repository | What | Needs |
+|---|---|---|---|
+| 1 | coredcc | Replacing and removing commands (section 3) | — |
+| 2 | coredcc | Building and loading (section 4), tested with `coredcc_shared` as the host's image | 1 |
+| 3 | UberTopo | The build handler (section 5), a small change | 2 |
+| 4 | forgedcc | Exports, the build description, the host loads plugins; the experiment's cases as tests | 2, 3 |
+| 5 | forgedcc | Methods, restart, MCP tools, guide, trial | 4 |
+
+## 8. Limits
+- **Only where forgedcc was built,** with the clang preset in RelWithDebInfo. Elsewhere `plugin.info` says why not. MSVC can follow later, since the flags come from the
+  host's build. Debug builds have other layouts and need their own test. A machine without the compiler needs a package of headers, which is its own plan.
+- **A plugin can do anything the process can.** There is no sandbox. A worker that crashes loses the undo history.
+- **Memory:** about 220 KB for each version that was loaded, until the worker ends.
+- **Speed, on an idle machine.** A stage that misses one stops and reports:
+  - loading an unchanged plugin: 50 ms;
+  - a changed plugin of one file, not optimized, with the precompiled header made: 6 s;
+  - starting forgedcc with the exports: at most 50 ms slower.
+
+## 9. Tests
+- **Stage 1:** replace with other inputs, another object size and fewer inputs; undo and redo across it, in groups and as a sub-command; folding, `rerunHead` and a redo with a replaced sub-command; a
+  replacement during a command, a group, an interactive command and an evaluation; last-used values by name, text, path and after removal; another kit's command; taking over a removed one;
+  `validateAll`; strict mode.
+- **Stage 2:** the experiment's cases; a type with the same name and another layout in two versions; a compile error with its line; another build id; a header changed after the build, restored, and not
+  used by the image; cancel; a setup that fails halfway changes nothing and can be tried again; the kept builds; two processes that build the same plugin at once; paths with spaces and other
+  alphabets; a static initializer that crashes.
+- **Stage 4:** the time to start, a render, and the delay-loaded DLLs with the exports.
+- **Stage 5:** through the pipes: load, run, replace, undo, remove; a compile longer than the worker's time limit; cancel; a plugin that crashes in a command, and one that crashes while loading, also at a
+  restart; a save and an open without the plugin.
+
+## 10. What the plan depends on
+1. Stored pointers to a `CommandDef` are in the records, in `LastUsedStore` and in its structs' accessors, and nowhere else.
+2. An old record can be undone, redone and discarded without the registry.
+3. A record knows its sub-commands and their defs, so a redo that runs `exec` again can be refused before it begins.
+4. A type in a namespace of its own for each build is never taken for another build's.
+5. litestl's bindings of a plugin's type (`defineBindings`) can be made a second time under the same name.
+6. The host's flags compile a plugin outside the build tree.
+7. A build id that is new for each link, with the headers' hashes, finds every changed layout.
+8. Exporting all symbols changes nothing else: no slower start, and the delay-loaded DLLs still work.
+9. The front ends can load plugins before the document is opened, with a new message in the protocol between front and worker.
+
+## 11. For the owner
+1. **Is a first version with only commands enough?** I recommend it. Commands cover new operators, and a document never depends on a plugin.
+2. **Is it enough that plugins work only on a machine that built forgedcc?** I recommend it for now, since that is how forgedcc is used today.
+3. **Must a client load its plugins again in each new session?** I recommend it. After a crash within a session it happens by itself.
+4. **May the compiling be done in coredcc's TypeScript library?** The outline says "coredcc gets an API". I recommend TypeScript: Node already has what it takes, and every host that will use it
+   now runs in Node. A host in C++ alone, such as Unreal, could load plugins but not compile them until someone adds that.
+
+## 12. The pressure test (2026-12-26)
+A fresh agent tried to prove draft 1 wrong. It built two versions of a plugin directly against `coredcc_shared`, with a simple `replace`, and read the rest.
+
+**Held**
+- Old defs that are kept, images that are never unloaded, and linking to the host's import library.
+- Undo and redo across two versions ran the right code. Bindings under the same name can be made twice. A plugin compiles outside the build tree, also without the VS environment.
+
+**Broke**
+
+| Draft 1 said | What happened | Draft 2 |
+|---|---|---|
+| Retired defs make everything safe | A new step was folded into an old one and read garbage. `rerunHead` stopped the process | Folding compares defs; `rerunHead` is refused; the last-used store ignores retired defs |
+| A new implementation name is enough for a type with the same name | A Runtime extension of the new version got the old object | A namespace for each build |
+| A redo that runs a replaced sub-command only warns | The result was another one (104 instead of 5), and the headless mode doesn't show the warning | Refused |
+| The worker waits for the compiler, and cancelling works | The time limit ends the worker and with it the undo history, and the worker never hears of a cancellation | The front process compiles |
+| Time stamps find changed headers | They miss some, and block others for good | Hashes from the build's own list |
+| The build id is checked after loading | Static initializers run before that, and `abort` in one ends the process | Checked before loading |
+| Plugins are loaded again after a crash | One that crashes while loading would end the session, and the MCP server forgets the list | One by one, without the guilty one |
+| `extern template` in UberTopo would save most of the time | Headers take 5.2 of 10.4 s. A precompiled header without optimization takes 2.2 s of processor time | The precompiled header, not optimized by default |
+
+**Also changed:** a removal gives up ownership; everything is checked before the kit is loaded; `/WX` is left out; compiling is in TypeScript.
+
+**Not checked:** forgedcc with exports (start, render, delay-loaded DLLs), removal, groups, the retired structs' accessors, Debug and MSVC builds, paths with spaces, and two sessions that build at once.
+Stages 1, 2 and 4 test them. Draft 2's changes weren't tested again, except the comparison in folding, which worked.
