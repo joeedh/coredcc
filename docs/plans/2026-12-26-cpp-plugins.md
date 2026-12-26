@@ -1,7 +1,7 @@
 # C++ plugins
 
 - **Status:** draft 2, 2026-12-26, after one pressure test (section 12). Approved by the owner on 2026-12-26, with all four
-  recommendations of section 11. Stages 1 and 2 are built (sections 13 and 14).
+  recommendations of section 11. All five stages are built (sections 13 to 17), and the trial with a model worked (section 18).
 - **What it is for:** an agent writes a few C++ functions, forgedcc compiles and loads them while it runs, and the agent uses them as commands.
   It can then replace them with a better version, without losing the document or its undo history.
 - **Written by** `forge-planner`, from the owner's outline of 2026-12-22 (strategy, [§10](strategy/10-agents.md)) and an experiment in forgedcc
@@ -319,3 +319,63 @@ On an Intel Core Ultra 9 386H, with `tests/plugin/compile/counter.cc` (two comma
 **Left as it is**
 - A new header that hides another one of the same name, in a folder that comes earlier, isn't noticed by the kept build until something else changes.
 - Kept builds stay loaded in a process that runs for long. They aren't deleted while they are.
+
+## 15. Stage 3 as built, UberTopo (2026-12-26)
+Pull request UberTopo#26. The guide is UberTopo's `docs/plugins.md`.
+- **The handler** is `source/ubertopo/dcc/ts/plugin_build.ts`, an entry point that imports nothing. The host passes coredcc's function in,
+  `addUbertopoBuildHandler(addPluginBuildHandler)`, because UberTopo doesn't know where the host's coredcc is.
+- **`EditSession` checks after every single edit,** not only when it commits as section 5 says. After `on_commit()` it checks once, at the end.
+- **An open mesh is valid,** so a face that a plugin forgets isn't refused. `ubertopo.complex.validate` gives `openEdgeCount`.
+- **`ubertopo/dcc/complex_ops.h` is in the precompiled header** (51.7 MB). With fewer headers a changed plugin takes longer: 2.3 to 2.4 s, or 3.7 to 4.0 s with coredcc's headers alone.
+- **No CI configuration runs the test** `test_dcc_plugin`. It needs Windows, clang-cl and RelWithDebInfo with coredcc on.
+
+## 16. Stage 4 as built, forgedcc (2026-12-26)
+Pull request forgedcc#114. The guide is forgedcc's `docs/plugins.md`.
+- **`forgedcc_plugin_host`** (`cmake/ForgedccPlugins.cmake`) makes the `.def` file, links with an import library and calls `coredcc_plugin_host`. Symbols of the renderer, Dawn and Slang are left out.
+- **Claim 8 holds:** forgedcc starts as fast as before, and the DLLs that it loads late still work.
+- **Loading is refused as `Busy` in `script.run`,** because a script there is one undo group. Clients use the methods of stage 5.
+- **Not covered:** MSVC was only configured on the builder's machine.
+
+**Measured** on an Intel Core Ultra 9 386H, 14 to 60 % busy with other work:
+
+| | Limit | UberTopo's test | `forgedcc.node` |
+|---|---|---|---|
+| An unchanged plugin | 50 ms | 13 to 16 ms | 14 to 27 ms |
+| A changed plugin of one file, not optimized | 6 s | 2.0 s | 1.8 to 2.2 s |
+| The first plugin after a build of the host | — | 9.1 s | 9.4 s |
+| A changed plugin, optimized | — | 5.9 s | 5.7 s |
+| Starting the host with the exports, median of 40 | 50 ms more | — | 139.5 ms, and 139.3 ms before |
+| Exported symbols | 50,000 | 19,459 | 25,358 |
+
+- `forgedcc.node` grew from 21.4 to 27.5 MB. Each load of a plugin takes 2.6 ms and 0.3 MB.
+- **Each link of `forgedcc.node` takes about 11 s longer.** The exports are 0.7 s of that. The rest is `cmake/plugin_host.mjs`, which starts ninja several times, and ninja reads forgedcc's large manifest each time.
+
+## 17. Stage 5 as built, forgedcc (2026-12-26)
+Pull request forgedcc#116.
+- **A method that the plan didn't have:** `cancel` takes back a waiting request, or ends the compiler of a running one. The MCP server does the same when its client cancels a call.
+- **After a new build of forgedcc, plugins aren't compiled again by themselves.** Their source may have been edited since, so the client would get another version without knowing. A notice asks for `plugin.load`.
+- **The text of `code` is kept in a file** beside the image, so that the compiler's errors name a file.
+- **Measured through the pipes, as medians:** 26 ms for an unchanged plugin and 2.1 s for a changed one. A crash costs 0.55 to 0.65 s with two plugins to load again, and 0.49 to 0.55 s without.
+- **Not tested:** a plugin that is a folder of files, through the pipes. A build that can't load plugins was only imitated.
+
+## 18. The trial with a model (2026-12-26)
+Two fresh sessions of Claude Code with Sonnet 5.6, which had only forgedcc's MCP tools.
+
+| Task | Result | Time | Turns | Cost |
+|---|---|---|---|---|
+| A command that cuts off a corner of a solid | done | 7 min | 80 | $1.48 |
+| Catmull-Clark subdivision of a closed solid | done | 12 min | 144 | $2.05 |
+
+Both saved documents were opened again and checked apart from the models' own reports: the meshes are closed, the counts are right, and so is the volume of the first.
+
+**What misled them, now corrected in forgedcc's guide (forgedcc#118)**
+- No tool reads the headers that the guide points to. A script can, through Node's `fs`.
+- A helper named `refuse` clashes with a private member of `EditCommand`.
+- Faces have to be exactly flat, and only a mesh made as `projectable` accepts others.
+- Values such as UVs are lost when a face is made again. Both models wrote about 40 lines to keep them.
+- `split_edge` needs a point exactly on the edge, and it and `split_face` give new ids.
+
+**Found in UberTopo**
+- **Each lookup by key rebuilds the index** of a mesh that was just made or loaded, until its first edit: 22 ms at 6,400 faces. This isn't about plugins. Being fixed.
+- **A write past the editor inside a transaction** can't be undone, but undo reports success. Being fixed.
+- **No editor operation makes an existing mesh `projectable`.** The second model reached a private member to do it. Not planned yet.
