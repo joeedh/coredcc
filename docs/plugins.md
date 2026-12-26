@@ -140,6 +140,10 @@ addPluginBuildHandler('acme.mesh', {
 - **What it does after each link:** it writes `<image>.plugin-host.json`, the build description, and a new build id into both. The description has the
   compiler, the flags of the file named by `FLAGS_FROM`, and the hash of every header that the image was compiled with, from ninja's
   records. It has local paths, so leave it in the build folder.
+- **How long it takes:** about 0.5 s for a host of 624 object files and 866 headers. After CMake has changed ninja's manifest it takes about 3 s, once.
+  - **Kept between links:** the list of the image's object files and the command that has the flags, in `<description>.manifest`. They depend only on
+    the manifest and count only while a hash of its contents is the same. Deleting the file is safe.
+  - **Never kept:** anything about a header. Each link reads every header again, and ninja's records of which object read which.
 - **No description is written if a header changed while the build ran.** The build passes with a message, and the image refuses plugins until
   it is built again.
 - **The build fails above 50,000 exported symbols.** A DLL holds 65,535.
@@ -151,4 +155,6 @@ addPluginBuildHandler('acme.mesh', {
 - `test_plugin_registry`: registering, replacing and refusing, with plugins linked into the test. It runs in every configuration.
 - `plugin_build` (`tests/plugin/compile`): compiles and loads real plugins, with the tests' shared library as the host's image. Only in
   RelWithDebInfo with clang-cl. It needs Node, without `npm ci`.
+- `plugin_host_step` (`tests/plugin/compile/plugin_host.test.mjs`): the step after a host's link, with the real ninja and a project of two small
+  files: what it keeps, and that it finds each changed header. In RelWithDebInfo with clang-cl.
 - `tests/wasm/plugin.test.ts`: the answers of a host that can't load plugins.

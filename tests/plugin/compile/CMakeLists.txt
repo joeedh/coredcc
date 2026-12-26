@@ -6,6 +6,13 @@ get_property(description TARGET coredcc_shared PROPERTY COREDCC_PLUGIN_HOST_DESC
 if(NOT description)
   return()
 endif()
+# The step that writes it, on a project of its own.
+add_test(NAME plugin_host_step CONFIGURATIONS RelWithDebInfo
+  COMMAND "${COREDCC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/plugin_host.test.mjs")
+set_tests_properties(plugin_host_step PROPERTIES
+  ENVIRONMENT "PLUGIN_NINJA=${CMAKE_MAKE_PROGRAM};PLUGIN_OUT=${CMAKE_CURRENT_BINARY_DIR}/out"
+  TIMEOUT 120)
+
 add_executable(test_plugin_host host.cc)
 target_link_libraries(test_plugin_host PRIVATE coredcc_shared $<COMPILE_ONLY:coredcc_bind>)
 coredcc_target_flags(test_plugin_host)

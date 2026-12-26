@@ -99,7 +99,8 @@ A module uses those above it, and no others.
 - `plugin.h`: what a plugin includes: `PluginSetup` and `COREDCC_PLUGIN`. `registry.h`: `PluginRegistry`, loading and
   replacing plugins. `host_build.h`: the build id of the host's image. See [plugins.md](plugins.md).
 - `image.h` (internal): getting a plugin's DLL into the process, after its build id was compared.
-- Building one is `bind/ts/plugin_build/`; the host's build description is written by `cmake/plugin_host.mjs`.
+- Building one is `bind/ts/plugin_build/`; the host's build description is written by `cmake/plugin_host.mjs`
+  (`cmake/plugin_host_ninja.mjs` asks ninja for it).
 
 ### `layout/`
 - `xml.h` reads layouts, `builder.h` makes them in C++, and `validate.h` checks them against a Context's struct.
