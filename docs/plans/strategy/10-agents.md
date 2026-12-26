@@ -30,8 +30,9 @@
   acceptance checks, run headless.
 
 ### C++ plugins (before the window)
-The owner's, on 2026-12-22. No plan is written. The system is designed and built at some point before the
-frontend shell (§14, milestone 4).
+The owner's, on 2026-12-22. The system is designed and built at some point before the frontend shell (§14, milestone 4).
+A plan was written on 2026-12-26 and waits for the owner's answers: `docs/plans/2026-12-26-cpp-plugins.md` on coredcc's branch
+`forgedcc/cpp-plugins`.
 - **What they are for:**
   - Agents implement missing functionality quickly, when they need it. What proves useful can then be added to
     UberTopo's API.
