@@ -185,7 +185,8 @@ From UberTopo's designs of 2026-12-20 (§7). The first is done, and the others a
 - Several materials in one object: what a material's name means, and drawing them (§7). K1 needs it, and coredcc's part is
   built. **Done** (2026-12-25, forgedcc PRs #92, #93, #94 and #99).
 - Drawing instances, from G2 on. coredcc's part is built (§7). forgedcc draws them, says which copy
-  is at a pixel, and cuts them in the cut view (2026-12-26, forgedcc#109, #111, #113 and #117). Copies in bounced light follow.
+  is at a pixel, and cuts them in the cut view (2026-12-26, forgedcc#109, #111, #113 and #117).
+  Copies block, get and give bounced light, and always share their mesh there (2026-12-26, forgedcc#129).
 - Import commands for STEP and IGES, when UberTopo's readers exist.
 
 **Open forgedcc items** (handed out 2026-12-22). forgedcc-1 set eight items aside while building C5 and
@@ -249,7 +250,7 @@ them on 2026-12-20 (decision 16):
   - **Lasting names for faces, and rooms in the cut view:** **built** (2026-12-26; UberTopo#24, forgedcc#108).
   - One building needs one placement, so K1 does without instances; G2 can't.
   - **For drawing copies** (forgedcc's `docs/plans/2026-12-25-draw-instances.md`; stages 1 to 4, the renderer, reading lists from documents,
-    which copy is at a pixel, and the cut view, are built: forgedcc#109, #111, #113 and #117; stage 5, bounced light, is being planned, and the owner decided on 2026-12-26 that copies always share their mesh there), from Track B on 2026-12-26:
+    which copy is at a pixel, the cut view and bounced light, are built: forgedcc#109, #111, #113, #117 and #129), from Track B on 2026-12-26:
     - A generated face's key is `PLACEMENT/FACE`. So a face picked on a copy can be named from the copy's key. Stage 3 gives the copy's key
       but not the face: that needs a capability in coredcc that turns a hit into a reference, and UberTopo's block has to implement it.
     - `generated_spaces()` counts faces through all placements. A cut of copies needs the spaces of each prototype. forgedcc's cut can use them
