@@ -63,8 +63,8 @@ struct StuckUndo : Refuse {
 /* test.add's next version: fewer inputs, and another kind of object. */
 inline CommandDef addTenDef()
 {
-  return CommandDef("test.add").input(
-      PropertyDef::intProp("tens").defaultValue(PropValue::ofInt(1)));
+  return CommandDef("test.add")
+      .input(PropertyDef::intProp("tens").defaultValue(PropValue::ofInt(1)));
 }
 
 inline const CommandDef *checked(const Result<const CommandDef *> &def)

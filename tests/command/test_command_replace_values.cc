@@ -95,8 +95,7 @@ static void test_kept_line()
 {
   Values s;
   test_assert(s.store.load("late.command(amount=3)").ok());
-  const CommandDef def =
-      CommandDef("late.command").input(PropertyDef::intProp("amount"));
+  const CommandDef def = CommandDef("late.command").input(PropertyDef::intProp("amount"));
   checked(addNativeCommand<Refuse>(s.rt, def));
   const CommandDef *two = checked(replaceNativeCommand<Refuse>(s.rt, def));
   test_assert(s.isInt(*two, "amount", 3));
@@ -137,8 +136,9 @@ static void test_retired_ignored()
 static void test_path()
 {
   Values s;
-  test_assert(setValue(s.prefs, "commandDefaults[\"test.add\"].amount", PropValue::ofInt(3))
-                  .ok());
+  test_assert(
+      setValue(s.prefs, "commandDefaults[\"test.add\"].amount", PropValue::ofInt(3))
+          .ok());
   ChangeBus &bus = s.rt.ext<ChangeBus>();
   std::string seen;
   Result<ScopedConnection> watch =
@@ -149,8 +149,7 @@ static void test_path()
                 });
   test_assert(watch.ok() && bus.flush() == 0);
   /* A path that was resolved before, used after: C++ code can hold one. */
-  Result<ResolvedPath> held =
-      resolve(s.prefs, "commandDefaults[\"test.add\"].amount");
+  Result<ResolvedPath> held = resolve(s.prefs, "commandDefaults[\"test.add\"].amount");
   Result<ResolvedPath> mode = resolve(s.prefs, "commandDefaults[\"test.add\"].mode");
   test_assert(held.ok() && mode.ok());
 
@@ -161,15 +160,17 @@ static void test_path()
           .input(PropertyDef::floatProp("amount").defaultValue(PropValue::ofFloat(1)))));
   test_assert(*s.at(".amount") == PropValue::ofFloat(3));
   test_assert(s.at(".mode").status().code() == StatusCode::NotFound);
-  test_assert(setValue(s.prefs, "commandDefaults[\"test.add\"].tens", PropValue::ofString("x"))
-                  .ok());
+  test_assert(
+      setValue(s.prefs, "commandDefaults[\"test.add\"].tens", PropValue::ofString("x"))
+          .ok());
   test_assert(*s.store.get(*now, "tens") == PropValue::ofString("x"));
   test_assert(bus.flush() == 1 && !seen.empty());
 
   /* The struct of the new version has a name of its own, and the old one's accessors
    * don't touch the command any more. */
   const ApiRegistry &api = s.rt.ext<ApiRegistry>();
-  test_assert(s.store.itemStruct(*now) == StructId::of("coredcc.CommandDefaults:test.add@2"));
+  test_assert(s.store.itemStruct(*now) ==
+              StructId::of("coredcc.CommandDefaults:test.add@2"));
   const StructId old = StructId::of("coredcc.CommandDefaults:test.add");
   test_assert(api.findMember(old, "mode") && !api.findMember(old, "tens"));
   for (const ResolvedPath *path : {&*held, &*mode}) {
@@ -185,8 +186,10 @@ static void test_path()
   test_assert(s.at(".amount").status().code() == StatusCode::NotFound);
   bus.flush();
   test_assert(seen.find("gone") != std::string::npos);
-  checked(addNativeCommand<AddTen>(s.rt, addTenDef().input(PropertyDef::intProp("amount"))));
-  test_assert(*s.at(".amount") == PropValue::ofInt(3) && *s.at(".tens") == PropValue::ofInt(1));
+  checked(
+      addNativeCommand<AddTen>(s.rt, addTenDef().input(PropertyDef::intProp("amount"))));
+  test_assert(*s.at(".amount") == PropValue::ofInt(3) &&
+              *s.at(".tens") == PropValue::ofInt(1));
   s.store.clear(); /* the held paths' bag stays */
   test_assert(!getValue(s.prefs, *held).ok() && s.clean());
 }

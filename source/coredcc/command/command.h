@@ -298,13 +298,13 @@ public:
     return folds_;
   }
   /** Which def of its id it is: 1 for the first that was registered, and one more for
-   * each later one, also after a removal. 0 for a def that isn't registered. */
+   * each later one, also after a removal. 0 until it is registered. */
   int generation() const
   {
     return generation_;
   }
-  /** It was replaced or removed (CommandRegistry::replace, remove). It can't be run or
-   * registered, and is kept for the history's records of it. */
+  /** It was replaced or removed (CommandRegistry::replace, remove). It can't be run, and is
+   * kept for the history's records of it. */
   bool retired() const
   {
     return retired_;
