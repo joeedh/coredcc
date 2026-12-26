@@ -25,8 +25,8 @@
  * Every forwarder must have a bound slot: an unbound one aborts on its first call, so
  * tests should call every forwarder.
  *
- * Identity is per binary image: declare interfaces and register implementations inside
- * the image that links coredcc (docs/embedding.md).
+ * Declare interfaces inside the image that links coredcc. Implementations may also be in an
+ * image that links to that one and is never unloaded, as a plugin's are (docs/plugins.md).
  */
 
 #include "coredcc/base/assert.h"

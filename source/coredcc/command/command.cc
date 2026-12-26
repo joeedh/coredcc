@@ -217,6 +217,18 @@ Status CommandRegistry::checkSlots(const CommandDef &def,
   return Status();
 }
 
+Status detail::checkNativeSlots(const CommandDef &def, const lbt::_StructBase *impl)
+{
+  const auto has = [impl](const char *slot) { return impl->findMethod(slot) != nullptr; };
+  return CommandRegistry::checkSlots(def, has("redo"), has("foldKey"), has("foldFrom"));
+}
+
+Status detail::checkNativeImpl(const CommandDef &def, const lbt::_StructBase *impl)
+{
+  CDCC_TRY(checkNativeSlots(def, impl));
+  return checkImplements(ifaceDesc<Command>(), impl, def.name().c_str());
+}
+
 Status CommandRegistry::checkImpl(const CommandDef &def) const
 {
   const std::string name = def.name().c_str();

@@ -420,6 +420,9 @@ public:
    * conditions. Its owner gives it up, so any kit may register the id again. Last-used
    * values are kept as text until then. */
   Status remove(std::string_view id);
+  /** Ok if commands can be replaced and removed now, else `replace`'s Busy. `what` names the
+   * caller in the message. */
+  Status checkIdle(const char *what) const;
   /** The name to register the implementation of `id`'s next def under: `<id>#impl`, and
    * from generation 2 on `<id>#impl@<generation>`. */
   std::string nextImplName(std::string_view id) const;
@@ -511,6 +514,13 @@ namespace coredcc {
 
 namespace detail {
 
+/** What setNativeImpl would refuse, without registering anything: whether the class of
+ * descriptor `impl` has Command's slots, and those that `def` needs. */
+Status checkNativeImpl(const CommandDef &def, const lbt::_StructBase *impl);
+
+/** CommandRegistry::checkSlots of a class. */
+Status checkNativeSlots(const CommandDef &def, const lbt::_StructBase *impl);
+
 /* Registers Impl under the id's next implementation name, and gives `def` that and the
  * factory. The def is checked already: a failure after registerImpl would leave the name
  * taken. */
@@ -523,16 +533,7 @@ template <class Impl> Status setNativeImpl(Runtime &rt, CommandDef &def)
     litestl::alloc::PermanentGuard guard; /* as registerImpl does */
     desc = Impl::defineBindings();
   }
-  auto has = [desc](const char *slot) {
-    for (const lbt::Method *m : desc->methods) {
-      if (strcmp(m->name.c_str(), slot) == 0) {
-        return true;
-      }
-    }
-    return false;
-  };
-  CDCC_TRY(CommandRegistry::checkSlots(
-      def, has("redo"), has("foldKey"), has("foldFrom")));
+  CDCC_TRY(checkNativeSlots(def, desc));
   CDCC_TRY((registerImpl<Command, Impl>(rt, impl)));
   def.impl(impl, [impl](Runtime &r) {
     return own<Command>(r, impl, litestl::alloc::New<Impl>("coredcc::Command"));

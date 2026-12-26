@@ -296,6 +296,17 @@ void deleteAll(Vector<IfaceTable *> &tables)
 
 } // namespace
 
+Status detail::checkImplements(const lbt::_StructBase *iface,
+                               const lbt::_StructBase *impl,
+                               std::string_view implName)
+{
+  Result<IfaceTable *> table = buildNative(iface, impl, implName);
+  if (table.ok()) {
+    litestl::alloc::Delete(*table);
+  }
+  return table.status();
+}
+
 IfaceRegistry::~IfaceRegistry()
 {
   deleteAll(tables_);
