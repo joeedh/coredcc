@@ -241,7 +241,12 @@ them on 2026-12-20 (decision 16):
   - **G1 itself is done** (2026-12-24), and gives the same building from its text without coredcc.
   - **The rest is built** (2026-12-25): a script makes the building in a forgedcc document, and it is drawn with its
     materials (UberTopo#21, forgedcc#101).
+  - **Lasting names for faces, and rooms in the cut view:** UberTopo's half is merged (UberTopo#24), and forgedcc's waits as forgedcc#108.
   - One building needs one placement, so K1 does without instances; G2 can't.
+  - **For drawing copies** (forgedcc's `docs/plans/2026-12-25-draw-instances.md`, being built), from Track B on 2026-12-26:
+    - A generated face's key is `PLACEMENT/FACE`. So a face picked on a copy can be named from the copy's key (stage 3), where
+      the plan says that it has no path.
+    - `generated_spaces()` counts faces through all placements. A cut of copies needs the spaces of each prototype (stage 4).
 - **K2. The whole minimum set,** G1 to G5, with instances drawn. Then the straight skeleton and water.
 - **K3. A trimmed patch.** Two B-spline patches are intersected, imprinted and trimmed, saved, loaded and
   rendered. That is the first four steps of the patch-surface design, after the owner approves it.
