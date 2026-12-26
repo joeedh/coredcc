@@ -23,7 +23,7 @@
   without a window and another process drives it. The protocol will eventually become an MCP server. The session
   forgedcc-agent-harness built it (§13, "Sessions").
   - It is on forgedcc's master (PR #66, 2026-12-23). The guide is forgedcc's `docs/headless.md`, and the plan is
-    `docs/plans/2026-12-23-headless-mode.md`. The MCP server isn't planned yet.
+    `docs/plans/2026-12-23-headless-mode.md`. The MCP server is built too (forgedcc `docs/plans/2026-12-24-mcp-server.md`).
   - Clients can run scripts through the protocol (the owner, 2026-12-23, in that session).
   - Clients will also be able to invoke C++ plugins once that system exists (the owner, the same day, there).
 - **The full harness is put off for now** (the owner, the same day). It is a set of modeling tasks with geometric
@@ -44,9 +44,18 @@ frontend shell (§14, milestone 4).
     intermediate C API is needed.
   - Kits register build handlers with that API, UberTopo's for example, for plugins built against them.
 - **Lifetime:** a plugin can be unloaded or replaced.
+- **Permission:** models don't have to ask before they use plugins (the owner, 2026-12-25, in `forgedcc-agent-harness`).
+  The headless mode and the MCP server get no approval step.
 - **Left for its design,** in the owner's example: how coredcc finds compilers, CMake and the rest. This session
   adds one: what becomes of the commands, types and undo records a plugin registered when it is unloaded or
   replaced.
+- **An experiment shows that it works** (2026-12-25, forgedcc#105, `docs/research/2026-12-25-cpp-plugin-experiment.md`). An UberTopo
+  operator was compiled, loaded into a running forgedcc and replaced, and the steps of both versions were undone and redone.
+  - Its answer to the question above: the code of an unloaded plugin stays in the process (about 220 KB a load), because undoing one of
+    its steps crashes without it.
+  - coredcc would need a way to replace and remove a command. Last-used values also have to survive a command whose inputs changed.
+  - Compiling takes 6 to 12 seconds for one plugin, and is the slow part. Loading takes milliseconds.
+  - Not tried: MSVC, Debug builds, types of blocks or nodes from a plugin, and loading through the headless mode.
 - **From the headless mode's plan, for that design:** a plugin's commands work through the remote protocol without a
   change to it. After a crash the plugins have to be loaded again before the document is.
 - **What already fits it:** an UberTopo operator is a plain C++ function with a thin command (UberTopo
