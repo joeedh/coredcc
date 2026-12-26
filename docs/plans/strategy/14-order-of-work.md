@@ -241,7 +241,7 @@ them on 2026-12-20 (decision 16):
   - **G1 itself is done** (2026-12-24), and gives the same building from its text without coredcc.
   - **The rest is built** (2026-12-25): a script makes the building in a forgedcc document, and it is drawn with its
     materials (UberTopo#21, forgedcc#101).
-  - **Lasting names for faces, and rooms in the cut view:** UberTopo's half is merged (UberTopo#24), and forgedcc's waits as forgedcc#108.
+  - **Lasting names for faces, and rooms in the cut view:** **built** (2026-12-26; UberTopo#24, forgedcc#108).
   - One building needs one placement, so K1 does without instances; G2 can't.
   - **For drawing copies** (forgedcc's `docs/plans/2026-12-25-draw-instances.md`, being built), from Track B on 2026-12-26:
     - A generated face's key is `PLACEMENT/FACE`. So a face picked on a copy can be named from the copy's key (stage 3), where
