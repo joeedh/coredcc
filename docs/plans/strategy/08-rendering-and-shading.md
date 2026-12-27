@@ -154,7 +154,8 @@ field is still for later. The rest of this section and the next is the record fr
   and filtered by 3×3 taps. No cascades, and no shadows from point lights.
   - **Large objects had too coarse a map. Fixed** (2026-12-26, forgedcc#131, `docs/plans/2026-12-26-sun-shadows-on-large-objects.md`): where a
     texel would be too long on the ground, the one map is split into four of 1024 by distance, in the same memory. The setting `sunShadowSplit`
-    is "auto", "always" or "never". With 10,000 objects a frame takes about 10 ms more; making that faster is the plan's stage 3, not built.
+    is "auto", "always" or "never". With 10,000 objects a frame takes about 4 ms more than with one map (10 before forgedcc#134). The plan is done.
+  - **Open:** the four maps aren't blended where they meet, so a shadow's soft edge can widen there in one step.
 
 ### Shadows and accumulated frames
 Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" covers it.
