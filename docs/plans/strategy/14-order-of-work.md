@@ -252,10 +252,13 @@ them on 2026-12-20 (decision 16):
   - **For drawing copies** (forgedcc's `docs/plans/2026-12-25-draw-instances.md`; stages 1 to 4, the renderer, reading lists from documents,
     which copy is at a pixel, the cut view and bounced light, are built: forgedcc#109, #111, #113, #117 and #129), from Track B on 2026-12-26:
     - A generated face's key is `PLACEMENT/FACE`. So a face picked on a copy can be named from the copy's key. Stage 3 gives the copy's key
-      but not the face: that needs a capability in coredcc that turns a hit into a reference, and UberTopo's block has to implement it.
-    - `generated_spaces()` counts faces through all placements. A cut of copies needs the spaces of each prototype. forgedcc's cut can use them
-      since stage 4, but `RenderInstances` has no place for them yet.
-      UberTopo adds a function for one body in K1's stage 5, together with the prototypes' keys, so that both number the faces alike.
+      but not the face. UberTopo adds a function for it (`generated_copy_face_ref`), which forgedcc calls, in its plan
+      `docs/plans/2026-12-26-bodies-as-copies.md` (approved by the owner on 2026-12-26, its PD-040; not built yet).
+      A general capability in coredcc that turns a hit into a reference isn't needed for that. It is worth a plan when a second type of block
+      has both copies and named faces.
+    - `generated_spaces()` counts faces through all placements. A cut of copies would need the spaces of each prototype. forgedcc's cut can use them
+      since stage 4, but `RenderInstances` has no place for them. The same approved plan leaves that for later: a body with a space that is
+      stated empty stays in the object's mesh, so its rooms stay open in a cut. It comes back if a street of equal buildings is ever slow.
       Region 0, the outside, is the only region that copies share.
     - The sides of a face are stated in the body's own space. They hold for a mirrored copy only if the renderer keeps its fronts as fronts.
     - A body that says nothing about solid and empty is `NotStated` alone, and `Unknown` in the block's list if another body states
