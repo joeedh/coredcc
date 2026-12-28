@@ -145,6 +145,9 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
      `2026-12-27-mesh-bands.md`). `cutBands` gives a mesh corners where it should bend, `setPositions` with `split` moves them, and
      `triangulate` splits faces. The guide is forgedcc's `docs/scripting-geometry.md`, "Bending, twisting and smoothing".
      Not built: bands, bend and twist as nodes of the procedural graph.
+   - **How such meshes are drawn: done** (2026-12-28; forgedcc's plan `2026-12-28-shading-bent-meshes.md`). Outlines and cavity follow the
+     real edges of bent faces (forgedcc#146). An object can ask for averaged normals, with `shadeSmooth` or `render.object.setSmoothNormals`,
+     and is drawn flat without that (forgedcc#147; the guide is its `docs/rendering/smooth-shading.md`).
    - **A command can report that it changed nothing,** and then adds no undo step and keeps redo (2026-12-28, coredcc#29; coredcc's
      `docs/embedding.md`, "Runs that changed nothing"). `cutBands`, `triangulate`, `setOccupancy` and `setOccupancyAt` do (UberTopo#44,
      forgedcc#145).
@@ -203,7 +206,7 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
 |---|---|---|---|
 | 1 | The active UV set: `uv` with no name | forgedcc-1 | **Built** (2026-12-22, forgedcc PR #59) |
 | 2 | Geometry from script objects (§8) | forgedcc-2, across the three repositories; forgedcc-1 for the drawing half | **Built** (2026-12-23, forgedcc PR #64 and the script geometry plan) |
-| 3 | Outlines on a coarse curved face | forgedcc-1 | When a command can make such a face |
+| 3 | Outlines on a coarse curved face | forge-planner | **Built** (2026-12-28, forgedcc PR #146) |
 | 4 | Watching CI for `scene_area_soft` | forgedcc-ci-monitor | Now |
 | 5 | C3's items for the next coredcc pin | forgedcc-1 | Due: the pin has moved. Two are left (below) |
 | 6 | The overlay API's plan (§8, "Custom overlays") | forgedcc-1 | Unscheduled; when the owner says |
