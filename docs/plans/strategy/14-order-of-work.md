@@ -141,10 +141,16 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    columns; `box`, `prism`, `extrude` and `cutHole` (2026-12-23, UberTopo `10dd070`); clearance and wall thickness
    (2026-12-22). Overlap between solids is an outline in UberTopo's
    `docs/plans/2026-12-22-clearance-overlap-thickness.md`, and needs a review of its own first.
+   - **Bending, twisting and smoothing a finished mesh: done** (2026-12-28; UberTopo's plans `2026-12-27-bent-faces.md` and
+     `2026-12-27-mesh-bands.md`). `cutBands` gives a mesh corners where it should bend, `setPositions` with `split` moves them, and
+     `triangulate` splits faces. The guide is forgedcc's `docs/scripting-geometry.md`, "Bending, twisting and smoothing".
+     Not built: bands, bend and twist as nodes of the procedural graph.
+   - **A command can report that it changed nothing,** and then adds no undo step and keeps redo (2026-12-28, coredcc#29; coredcc's
+     `docs/embedding.md`, "Runs that changed nothing"). `cutBands`, `triangulate`, `setOccupancy` and `setOccupancyAt` do (UberTopo#44,
+     forgedcc#145).
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
-   generators"). The bridge spike, the evaluator's core, the placement record and G1, a simple building, are done (by
-   forgedcc-procedural; merged on 2026-12-23 and 2026-12-24). G2, barriers and power lines, is next in that tasklist; its
-   plan isn't written.
+   generators"). Its first eight plans are done, up to G4, the vegetation stand (by forgedcc-procedural; merged from 2026-12-23
+   to 2026-12-28). G5, a small fenced site, is next.
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
    Its second step is wanted before the tasklist's water plan.
 

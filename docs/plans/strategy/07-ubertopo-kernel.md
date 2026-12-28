@@ -40,12 +40,12 @@ scripts' batch edits and bulk reads of complexes need none (forgedcc
 
 ### Procedural generators (UberTopo's design of 2026-12-20)
 Read at UberTopo `a94828c`: `docs/design/procedural-generators.md`, `docs/design/procedural-core.md`,
-`docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`. The status below is from
-UberTopo `9ebcf9f` (2026-12-24).
+`docs/procedural-decisions.md` (PD-001 to PD-009) and `docs/plans/procedural-tasklist.md`. The details below are from
+UberTopo `9ebcf9f` (2026-12-24), and which plans are built is from `95522a9` (2026-12-28).
 
 - **Status:** a draft. The owner accepted the set of generators and their order. The lists of nodes are
-  proposals. Of the tasklist's eleven plans, the second to the fifth are built and merged: the bridge spike, the
-  evaluator's core, the placement record and the simple building (G1). The others aren't written.
+  proposals. Of the tasklist's eleven plans, the first eight are built and merged (2026-12-28), up to the vegetation
+  stand (G4). The others aren't written.
 - **The system is general.** Outdoor environments are its first users, and its nodes, evaluator and placement
   record are not to assume them.
 - **Decided by the owner** (2026-12-20, as UberTopo recorded it):
@@ -103,8 +103,10 @@ UberTopo `9ebcf9f` (2026-12-24).
   - A graph turns an outline, a number of storeys and a few sizes into a finished body with walls, windows, a door and
     a roof. It runs from its text without coredcc, with an equal result.
   - With 3 storeys a first run takes 9 ms and an unchanged one 0.2 ms.
-  - It can't be seen in forgedcc yet (below). It asked nothing new of coredcc.
-  - Barriers and power lines (G2, plan 6) come next in the tasklist. G2 is the first that needs instances.
+  - forgedcc shows it since 2026-12-25 (below). It asked nothing new of coredcc.
+- **G2, G3 and G4 are built and merged:** barriers and power lines (2026-12-25, UberTopo#18), a terrain tile with a road
+  (2026-12-26, UberTopo#28), and a vegetation stand (2026-12-28, UberTopo#43). Each has an outcome in UberTopo's `docs/plans/`.
+  forgedcc draws what they make, with repeated parts as copies. The small fenced site (G5, plan 9) is next.
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
