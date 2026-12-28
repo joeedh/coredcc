@@ -151,9 +151,14 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    - **A command can report that it changed nothing,** and then adds no undo step and keeps redo (2026-12-28, coredcc#29; coredcc's
      `docs/embedding.md`, "Runs that changed nothing"). `cutBands`, `triangulate`, `setOccupancy` and `setOccupancyAt` do (UberTopo#44,
      forgedcc#145).
+   - **Moving many corners at once is several times faster** (2026-12-28, UberTopo#48; UberTopo's plan `2026-12-28-faster-set-positions.md`).
+     A temporary search tree for large edits is being built. It helps narrow bands most.
+   - **Sheets that cross each other on purpose,** such as leaves and cloth: approved by the owner on 2026-12-28, built after that tree
+     (UberTopo's plan `2026-12-28-crossing-sheets.md`, not on its master yet). Faces get a mark that allows it, and unmarked ones are still refused. Sheets that cross
+     solids in the same mesh are put off. A warning about crossings when a mesh is made is a small change of its own.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
-   generators"). Its first eight plans are done, up to G4, the vegetation stand (by forgedcc-procedural; merged from 2026-12-23
-   to 2026-12-28). G5, a small fenced site, is next.
+   generators"). Its first nine plans are done, up to G5, a small fenced site (by forgedcc-procedural; merged from 2026-12-23
+   to 2026-12-28, the last as UberTopo#47 and forgedcc#149).
 6. Patch surfaces, in the order of its design (§7, "Patch surfaces"), once the owner approves that design.
    Its second step is wanted before the tasklist's water plan.
 
