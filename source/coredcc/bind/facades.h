@@ -18,6 +18,8 @@
  * - `setValue` and `invoke` only in `exec`, where they run as sub-commands;
  * - `writeValue` only in `exec`, `undo` and `redo`;
  * - `willChange` only in the `exec` of a command with `snapshotUndo`;
+ * - `changedNothing` only in `exec` and `finishInteractive`, and FailedPrecondition
+ *   elsewhere;
  * - `undo` and `redo` never;
  * - reads anywhere but in a graph kernel (graph_facades.h), where all that takes a
  * Context is Busy.
@@ -188,6 +190,14 @@ Status writeValue(Context &ctx, const string &path, const PropValue &value);
  * - InvalidArgument for a path that is in no block.
  */
 Status willChange(Context &ctx, const string &path);
+/**
+ * Says that the running command changed nothing, so its run adds no undo step
+ * (Context::setChangedNothing, whose rules are in command/command.h).
+ * - Only from the `exec` or `finishInteractive` of a script command; FailedPrecondition
+ *   anywhere else.
+ * - An interactive command's claim in its `exec` is ignored: the drag comes after it.
+ */
+Status changedNothing(Context &ctx);
 /** Runs an invocation, `mesh.extrude(distance=2)`, returning its outputs. From a script
  * command's exec it runs as a sub-command. */
 BagResult invoke(Context &ctx, const string &invocation);

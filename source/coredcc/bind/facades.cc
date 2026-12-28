@@ -587,6 +587,19 @@ Status willChange(Context &ctx, const string &path)
   }
   return snap->willChange(ctx, ctx.library()->find(owner.block));
 }
+Status changedNothing(Context &ctx)
+{
+  CDCC_TRY(detail::kernelGate(ctx, "changedNothing"));
+  if (!inForeignSlot(ctx.runtime(),
+                     coredcc::detail::ifaceDesc<Command>(),
+                     {"exec", "finishInteractive"}))
+  {
+    return error(StatusCode::FailedPrecondition,
+                 "changedNothing: only from a command's exec or finishInteractive");
+  }
+  ctx.setChangedNothing(true);
+  return Status();
+}
 BagResult invoke(Context &ctx, const string &invocation)
 {
   if (Status s = slotGate(ctx, "invoke", {"exec"}); !s.ok()) {

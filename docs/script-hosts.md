@@ -415,6 +415,28 @@ cdcc.defineCommand(ctx, {id: 'my.jitter', snapshotUndo: true, inputs: {amount: 1
 - The blocks' types need an `assign` slot. coredcc's own types have one; script object types and UberTopo's
   complexes don't, so a snapshot command can't name them.
 
+## Script commands that changed nothing
+A run that finds its work already done can say so with `cdcc.changedNothing(ctx)`. It succeeds, but adds no undo step
+and leaves what could be redone:
+
+```ts
+exec(ctx: Context) {
+  if (cdcc.get(ctx, path) === wanted) {
+    cdcc.changedNothing(ctx)
+    return
+  }
+  cdcc.willChange(ctx, path)
+  cdcc.write(ctx, path, wanted)
+}
+```
+
+- **Only in `exec`,** or in `finishInteractive` for an interactive command. It throws elsewhere, and an interactive
+  command's `exec` can't claim for the drag that follows: there it is ignored.
+- **Say it only when it is true.** A change made all the same can't be undone. With `snapshotUndo`, coredcc notices a
+  named block that did change, warns, and records the step.
+- **`set`, `invoke` and `run` in the command keep their own undo:** if any of them is recorded, so is the command.
+- The rules are those of C++ commands (`docs/embedding.md`, "Runs that changed nothing").
+
 ## Script commands that fold
 A command defined with `folds: true` makes runs of one gesture one undo step: a nudge repeated by a held key, say
 (`docs/plans/2026-12-17-script-command-folding.md`). The host gives each run the gesture; the script writes no key
@@ -521,6 +543,7 @@ Every transition, what `historyState` shows after it, and what the host does:
 |---|---|---|
 | A command pushes a record | a new `undoId`, above every id before; `redoId` 0 | adds one entry; its own redo side goes, as coredcc's did |
 | A command folds into the head (the sets of one gesture, the runs of one gesture of a command with `folds`) | the same `undoId`, a new serial | nothing |
+| A command that says it changed nothing (`cdcc.changedNothing`, `Context::setChangedNothing`) | nothing changes, the serial included | nothing |
 | `undo` | `undoId` is the record before; `redoId` the one undone | nothing (its entry's undo made the call) |
 | `redo` | the reverse | nothing |
 | An `undo` or `redo` that a command's `checkUndo` or `checkRedo` refuses | nothing changes, the serial included | nothing: the error says which command refused and why |

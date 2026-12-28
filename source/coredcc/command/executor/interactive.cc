@@ -104,6 +104,9 @@ Status CommandExecutor::commit(Context &ctx)
       BagScope scope(ctx, *open_);
       auditor_->beginCommit(ctx);
       f = open_->command().finishInteractive(ctx);
+      if (f.ok()) {
+        open_->noteClaim(ctx);
+      }
       auditor_->end(ctx, *open_, f.ok() && !rt_.hasStickyError());
     }
     auditor_->dropListing();

@@ -183,7 +183,7 @@ Status CommandRecord::checkScene(Context &ctx) const
 
 const CommandDef *CommandRecord::retiredBelow() const
 {
-  for (const CommandDef *def : failedDefs_) {
+  for (const CommandDef *def : droppedDefs_) {
     if (def->retired()) {
       return def;
     }
@@ -223,13 +223,13 @@ Status CommandRecord::checkRerun(Context &ctx) const
   return Status();
 }
 
-void CommandRecord::noteFailedSub(const Runtime &rt,
-                                  const CommandDef &def,
-                                  const CommandRecord *rec)
+void CommandRecord::noteDroppedSub(const Runtime &rt,
+                                   const CommandDef &def,
+                                   const CommandRecord *rec)
 {
   const auto note = [this](const CommandDef *d) {
-    if (std::find(failedDefs_.begin(), failedDefs_.end(), d) == failedDefs_.end()) {
-      failedDefs_.push_back(d);
+    if (std::find(droppedDefs_.begin(), droppedDefs_.end(), d) == droppedDefs_.end()) {
+      droppedDefs_.push_back(d);
     }
   };
   /* Only a registered def lives as long as the history. */
@@ -240,11 +240,11 @@ void CommandRecord::noteFailedSub(const Runtime &rt,
   if (!rec) {
     return;
   }
-  for (const CommandDef *d : rec->failedDefs_) {
+  for (const CommandDef *d : rec->droppedDefs_) {
     note(d);
   }
   for (const CommandRecord *s : rec->subs_) {
-    noteFailedSub(rt, *s->def_, s);
+    noteDroppedSub(rt, *s->def_, s);
   }
 }
 
@@ -270,10 +270,16 @@ Status CommandRecord::checkRedoPass(Context &ctx)
 Status CommandRecord::exec(Context &ctx)
 {
   reads_.reset();
+  saidNothing_ = madeBlocks_ = false;
   Status s;
   {
     BagScope scope(ctx, *this, true);
     s = cmd_.get().exec(ctx);
+    madeBlocks_ = latch_.made.size() > 0;
+    /* An interactive command's edits come after its exec: commit reads its claim. */
+    if (s.ok() && (sub_ || !def_->has(CommandFlags::Interactive))) {
+      noteClaim(ctx);
+    }
   }
   if (!ranOnce_ && s.ok() && !ctx.runtime().hasStickyError()) {
     /* The first run's reads, which every re-run compares with. */
@@ -284,6 +290,16 @@ Status CommandRecord::exec(Context &ctx)
 #endif
   }
   return s;
+}
+
+void CommandRecord::noteClaim(Context &ctx)
+{
+  saidNothing_ = ctx.changedNothing();
+  if (saidNothing_ && madeBlocks_) {
+    ctx.runtime().warn("'" + std::string(def_->name().c_str()) +
+                       "' said that it changed nothing, but it made blocks: the claim is "
+                       "ignored");
+  }
 }
 
 namespace {
@@ -426,8 +442,8 @@ Status CommandRecord::rerun(Context &ctx)
    * document. */
   litestl::util::Vector<CommandRecord *> old;
   std::swap(old, subs_);
-  std::vector<const CommandDef *> oldFailed;
-  std::swap(oldFailed, failedDefs_);
+  std::vector<const CommandDef *> oldDropped;
+  std::swap(oldDropped, droppedDefs_);
   SceneScope scene(ctx, scene_);
   const bool compare = ranOnce_; /* else this exec sets the reads to compare with */
   /* exec runs its sub-commands again; ctx's executor must collect them. */
@@ -437,7 +453,7 @@ Status CommandRecord::rerun(Context &ctx)
   if (!s.ok()) {
     rollBackSubs(ctx);     /* in the scene they ran in */
     std::swap(old, subs_); /* the record as it was, undone, for the next redo */
-    std::swap(oldFailed, failedDefs_);
+    std::swap(oldDropped, droppedDefs_);
     return s;
   }
   const auto addWarning = [&](std::string w) {
@@ -557,7 +573,7 @@ Status CommandRecord::redo(Context &ctx, UndoOutcome *outcome)
 void CommandRecord::rollBackSubs(Context &ctx)
 {
   for (int i = int(subs_.size()) - 1; i >= 0; i--) {
-    noteFailedSub(ctx.runtime(), *subs_[i]->def_, subs_[i]);
+    noteDroppedSub(ctx.runtime(), *subs_[i]->def_, subs_[i]);
     subs_[i]->undo(ctx, RollForward::Off);
     subs_[i]->discard();
     litestl::alloc::Delete(subs_[i]);

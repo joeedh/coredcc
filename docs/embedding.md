@@ -899,6 +899,40 @@ are `keys::*` in `tool/input.h` (`Keys` in TS):
   isn't recorded by any `CreatedBlocks`. Undo would leave the companion behind, and redo would make another. Make
   companions in the command, with `CreatedBlocks` or a sub-command. Nothing checks this rule.
 
+## Runs that changed nothing
+A command can succeed with nothing to do: its result was there already. Recorded, such a run gives the user an undo
+that seems to do nothing, and it drops what could be redone. So a command says it with `ctx.setChangedNothing(true)`:
+
+```cpp
+Status exec(Context &ctx)
+{
+  const int64_t to = ctx.inputs()->get("to")->asInt();
+  before = tool->count;
+  ctx.setChangedNothing(to == before);
+  tool->count = to;
+  return ctx.outputs()->set("was", PropValue::ofInt(before));
+}
+```
+
+- **The run succeeds** and returns its outputs, which must be written as always. Its inputs are remembered as last
+  used, and the command is discarded. The history doesn't change: no step, the same serial, the redo side kept.
+- **Say it only when it is true.** The executor believes it, so a change made all the same can't be undone. In tests,
+  `SnapshotAudit` names each block that such a run changed.
+- **With a `BlockSnapshot`,** pass `snap.size() == 0` after `end(ctx)`, if the command changes nothing but the blocks it
+  lists. When a listed block changed, `end` takes back an earlier claim, with a warning.
+- **Sub-commands make claims of their own.** One that claims isn't kept in its parent's record. If another one is kept,
+  the parent's own claim is ignored and the run is a step, so no sub-command's change loses its undo.
+- **A command that made blocks in its `exec`** is recorded whatever it claims, with a warning.
+- **An interactive command** claims in `finishInteractive`, about the whole drag. A claim in its `exec` is ignored.
+- **In an undo group** the run adds nothing, and a group of only such runs is a group of no commands.
+- **Runs that fold** still do when such a run comes between them.
+- **`UndoBarrier`:** no barrier is set. `NoUndo`: the claim makes no difference.
+- **`rerunHead` keeps its step,** with the same history id and the new inputs, also when the new run claims. If it
+  dropped the step, the last-command panel's next adjustment would change the step before.
+
+The full contract is in `command/command.h` ("A run that changed nothing"); `tests/command/test_command_changed_nothing.cc`
+has each case. Scripts call `cdcc.changedNothing(ctx)` (`docs/script-hosts.md`).
+
 ## Commands that change blocks: `BlockSnapshot`
 `command/block_snapshot.h` undoes a command's changes to existing blocks by their bytes, so the command needs no
 undo code of its own (`retired plan 2026-12-02-block-snapshot-undo`).

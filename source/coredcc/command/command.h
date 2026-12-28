@@ -88,6 +88,31 @@ struct ExecutorList {
  * - `foldKey` (optional; 0 means never) and `foldFrom`: a command pushed with the same
  *   key as the head is folded into it: the head absorbs `next` (downcast with
  *   `next.as<T>()`) and returns true, and `next` is dropped.
+ *
+ * **A run that changed nothing.** A command can succeed with nothing to do, because its
+ * result was there already. Its exec says so with `ctx.setChangedNothing(true)`, anywhere
+ * in the exec; the last value set counts. The run then succeeds and returns its outputs,
+ * and it is discarded instead of recorded: it adds no undo step, and what could be redone
+ * still can be.
+ * - The claim is about this run's own changes to anything its undo would restore. The
+ *   executor believes it. After a false claim, the change can't be undone, and undoing
+ *   an earlier step may fail or lose it. SnapshotAudit finds such changes in tests.
+ * - Sub-commands make claims of their own. A sub-command that claims isn't kept in the
+ *   record. If another one is kept, the claim of the command that ran it is ignored and
+ *   the run is recorded, so nothing that a sub-command changed loses its undo.
+ * - The claim is also ignored, with a warning, when the exec made blocks itself, and
+ *   when a BlockSnapshot finds that a listed block changed (BlockSnapshot::end).
+ * - Interactive commands claim in `finishInteractive`, about the exec and the whole
+ *   drag. A claim in their exec is ignored, unless they run as a sub-command, which has
+ *   no drag.
+ * - The rest of the contract stays. Outputs are written and checked, and `discard` is
+ *   called. `undo` must still work after a claim: it is called when the outputs are
+ *   wrong, and for the runs of the next item.
+ * - Two kinds of run are recorded whatever they claim: that of
+ *   CommandExecutor::rerunHead, which replaces a step, and a redo that runs exec again,
+ *   whose record is in the history already.
+ * - An UndoBarrier command that claims sets no barrier. For a NoUndo command the claim
+ *   makes no difference. The inputs are remembered as last used, as for every run.
  */
 struct Command : IfaceRef {
   Status canRun(Context &ctx) const

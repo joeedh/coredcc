@@ -192,6 +192,7 @@ coredcc_test(test_api_dynamic_meta SOURCES api/test_dynamic_meta.cc DEPS coredcc
 coredcc_test(test_api_change_bus SERIAL SOURCES api/test_change_bus.cc DEPS coredcc_api)
 coredcc_test(test_command_history SOURCES command/test_command_history.cc DEPS coredcc_command)
 coredcc_test(test_command_finish SOURCES command/test_command_finish.cc DEPS coredcc_command)
+coredcc_test(test_command_changed_nothing SOURCES command/test_command_changed_nothing.cc DEPS coredcc_command)
 coredcc_test(test_command_values SOURCES command/test_command_values.cc DEPS coredcc_command)
 coredcc_test(test_command_aspects SOURCES command/test_command_aspects.cc DEPS coredcc_scene coredcc_graph)
 coredcc_test(test_command_fold_gestures SOURCES command/test_command_fold_gestures.cc DEPS coredcc_scene)

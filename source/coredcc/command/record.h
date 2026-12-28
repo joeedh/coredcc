@@ -218,6 +218,15 @@ public:
   {
     return *subs_[i];
   }
+  /**
+   * The run said that it changed nothing (Context::setChangedNothing), and that counts
+   * ("A run that changed nothing", command.h): it made no blocks itself, and none of its
+   * sub-commands is recorded. The executor discards such a run instead of recording it.
+   */
+  bool changedNothing() const
+  {
+    return saidNothing_ && !madeBlocks_ && subs_.size() == 0;
+  }
   /** The gesture it was run under (`runUndoable`), for cancelGesture; 0 for none. */
   uint64_t gesture() const
   {
@@ -240,7 +249,7 @@ public:
    * first, then this one. Without a `redo` slot, only this one: its redo drops the
    * sub-commands and runs exec again. That is refused (FailedPrecondition) when one of
    * them, at any depth, was replaced or removed since: a new version would give another
-   * result. So is it if the exec tried one that failed. */
+   * result. So is it if the exec tried one that failed or changed nothing. */
   Status preflightRedo(Context &ctx);
   Status preflightRedo(Context &ctx, UndoPreflight &pass);
   Status exec(Context &ctx);
@@ -337,10 +346,12 @@ private:
   const CommandDef *retiredInRedo() const;
   /** Whether the exec can run again: checkScene, then retiredBelow. */
   Status checkRerun(Context &ctx) const;
-  /** The exec went on, or failed, after a sub-command of `def` that was refused (null
-   * `rec`) or failed, or that this record rolled back. No record of it is kept, but a
-   * re-run may start it again, so its def and those of its own sub-commands are noted. */
-  void noteFailedSub(const Runtime &rt, const CommandDef &def, const CommandRecord *rec);
+  /** A sub-command of `def` isn't kept: it was refused (null `rec`), it failed, this
+   * record rolled it back, or it changed nothing. A re-run may start it again, so its def
+   * and those of its own sub-commands are noted. */
+  void noteDroppedSub(const Runtime &rt, const CommandDef &def, const CommandRecord *rec);
+  /** Reads the claim of the slot that just ran, inside its BagScope. */
+  void noteClaim(Context &ctx);
   /** Whether the locked scene can be put back in `ctx` now; HistoryLost if it never can.
    */
   Status checkScene(Context &ctx) const;
@@ -356,14 +367,17 @@ private:
   PropertyBag inputs_;
   PropertyBag outputs_;
   litestl::util::Vector<CommandRecord *> subs_;
-  /** The defs of sub-commands that aren't in subs_, because they failed; each once. */
-  std::vector<const CommandDef *> failedDefs_;
+  /** The defs that noteDroppedSub noted; each once. */
+  std::vector<const CommandDef *> droppedDefs_;
   /** The executor's. */
   Runtime *rt_ = nullptr;
   bool fromFactory_ = false;
   bool folded_ = false;
   /** It was started as another command's sub-command. */
   bool sub_ = false;
+  /** changedNothing()'s, of the last exec or finishInteractive. */
+  bool saidNothing_ = false;
+  bool madeBlocks_ = false;
   uint64_t gesture_ = 0;
   uint64_t historyId_ = 0;
   std::optional<StableRef> prefix_;

@@ -404,10 +404,12 @@ Result<PropertyBag> CommandExecutor::finish(Context &, RecordPtr rec)
 {
   PropertyBag outputs = rec->outputs();
   const CommandDef &def = rec->def();
+  /* A run of rerunHead replaces a step, so it is recorded whatever it changed. */
+  const bool nothing = rec->changedNothing() && !keepId_;
   rt_.ext<LastUsedStore>().remember(def, rec->inputs());
   {
     SlotScope slot(slotDepth_);
-    if (!history_ || def.has(CommandFlags::NoUndo)) {
+    if (!history_ || def.has(CommandFlags::NoUndo) || nothing) {
       rec->discard();
     } else if (def.has(CommandFlags::UndoBarrier)) {
       rec->discard();
@@ -415,19 +417,21 @@ Result<PropertyBag> CommandExecutor::finish(Context &, RecordPtr rec)
     } else if (group_) {
       addToGroup(std::move(rec));
     } else {
-      rec->historyId_ = std::exchange(keepId_, 0); /* 0: the history gives one */
+      /* 0: the history gives one */
+      rec->historyId_ = std::exchange(keepId_, std::nullopt).value_or(0);
       history_->push(std::move(rec));
     }
   }
   if (rt_.hasStickyError()) {
     /* From the history's upkeep (byteSize, folding, discarding old entries). */
     Status s = rt_.takeStickyError();
-    return Status::error(s.code(),
-                         ("'" + std::string(def.name().c_str()) +
-                          "' ran and was recorded, but the history's upkeep "
-                          "failed: " +
-                          s.message())
-                             .c_str());
+    return Status::error(
+        s.code(),
+        ("'" + std::string(def.name().c_str()) +
+         (nothing ? "' ran and changed nothing, but discarding it "
+                  : "' ran and was recorded, but the history's upkeep ") +
+         "failed: " + s.message())
+            .c_str());
   }
   return outputs;
 }
@@ -557,7 +561,7 @@ Result<PropertyBag> CommandExecutor::subRun(Context &ctx,
   Result<RecordPtr> rec = start(ctx, def, std::move(cmd), std::move(inputs), gesture);
   if (!rec.ok()) {
     rt_.noteRead(ReadKind::SubEnd, detail::statusHash(rec.status()));
-    parent->noteFailedSub(rt_, def, nullptr);
+    parent->noteDroppedSub(rt_, def, nullptr);
     return rec.status();
   }
   auditor_->pause(ctx);
@@ -565,10 +569,16 @@ Result<PropertyBag> CommandExecutor::subRun(Context &ctx,
   auditor_->resume(ctx);
   rt_.noteRead(ReadKind::SubEnd, ran.ok() ? (*rec)->reads_.h : detail::statusHash(ran));
   if (!ran.ok()) {
-    parent->noteFailedSub(rt_, def, rec->get());
+    parent->noteDroppedSub(rt_, def, rec->get());
     return ran;
   }
   PropertyBag outputs = (*rec)->outputs();
+  if ((*rec)->changedNothing()) {
+    parent->noteDroppedSub(rt_, def, rec->get());
+    discardRecord(**rec);
+    CDCC_TRY(collect(Status()));
+    return outputs;
+  }
   parent->subs_.append(rec->release());
   return outputs;
 }
@@ -757,7 +767,7 @@ Status CommandExecutor::rerunHead(Context &ctx,
     SceneScope scene(ctx, lockScene ? old->scene_ : detail::SceneLock());
     keepId_ = old->historyId_; /* the new record stands for the old one */
     Result<PropertyBag> ran = run(ctx, def, std::move(fresh).value());
-    keepId_ = 0;
+    keepId_.reset();
     return ran;
   }();
   if (out.ok()) {

@@ -183,7 +183,8 @@ void SnapshotAuditor::end(Context &ctx, const CommandRecord &rec, bool ok)
   for (const RecordLatch::Made &m : rec.madeBlocks()) {
     f->listing.made.append(m.id); /* also for a drag's commit: the record forgets them */
   }
-  if (ok && (f->listing.used || rec.def().snapshotUndo())) {
+  const bool nothing = rec.changedNothing();
+  if (ok && (nothing || f->listing.used || rec.def().snapshotUndo())) {
     compare(ctx, *f);
     const ReadsSuspended reads(ctx.runtime());
     const Library *lib = f->lib.get();
@@ -195,12 +196,14 @@ void SnapshotAuditor::end(Context &ctx, const CommandRecord &rec, bool ok)
           std::string(n++ ? ", '" : " '") + (b ? b->name().c_str() : "?") + "' " + what;
     };
     for (const auto &c : f->changed) {
-      if (!has(f->listing.listed, c.key) && !has(f->listing.made, c.key)) {
+      if (nothing) {
+        report(c.key, "(it said that it changed nothing)");
+      } else if (!has(f->listing.listed, c.key) && !has(f->listing.made, c.key)) {
         report(c.key, "(not listed with willChange)");
       }
     }
     for (const BlockId &id : f->listing.late) {
-      if (!has(f->listing.made, id)) {
+      if (!nothing && !has(f->listing.made, id)) {
         report(id, "(changed before its willChange)");
       }
     }

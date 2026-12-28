@@ -203,6 +203,18 @@ export function write(ctx: Context, path: string, value: Writable) {
 export function willChange(ctx: Context, path: string) {
   check(cd.willChange(ctx, path))
 }
+/**
+ * In a command's `exec`: says that this run changed nothing, so it adds no undo step and leaves what
+ * could be redone. The run still succeeds with its outputs. In an interactive command, call it in
+ * `finishInteractive`, about the whole drag; a call in its `exec` is ignored.
+ * - Say it only when it is true: a change made all the same can't be undone.
+ * - What the command ran with `set`, `invoke` or `run` keeps its own undo: if any of it is recorded,
+ *   this command is too.
+ * - Throws outside those two slots.
+ */
+export function changedNothing(ctx: Context) {
+  check(cd.changedNothing(ctx))
+}
 /** Runs `mesh.extrude(distance=2)`, returning its outputs. */
 export function invoke(ctx: Context, invocation: string): Record<string, Value> {
   return take(cd.invoke(ctx, invocation), (bag) => bagToJs(ctx, bag))
