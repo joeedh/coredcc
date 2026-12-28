@@ -712,6 +712,66 @@ void testFoldRegistration()
 
 } // namespace
 
+/* changedNothing: such a run adds no step and leaves what could be redone, with a
+ * snapshot or without. Only exec and finishInteractive may say it. */
+void testChangedNothing()
+{
+  Scripts host;
+  Script put, plain, drag;
+  ScriptDoc d(host);
+  double to = 1;
+  put.exec = [&](Context &c) {
+    CDCC_TRY(sc::willChange(c, kAX));
+    if (d.at(kAX) == to) {
+      return sc::changedNothing(c);
+    }
+    return ScriptDoc::write(c, kAX, to);
+  };
+  must(d.add("js.put", put));
+  must(d.invoke("js.put"));
+  test_assert(d.steps() == 0 && put.discards == 1);
+  to = 5;
+  must(d.invoke("js.put"));
+  test_assert(d.steps() == 1 && d.at(kAX) == 5);
+  must(d.ex->undo(*d.ctx));
+  to = 1;
+  const uint64_t serial = d.history->state().serial;
+  must(d.invoke("js.put"));
+  test_assert(d.history->canRedo() && d.history->state().serial == serial);
+  must(d.ex->redo(*d.ctx));
+  test_assert(d.at(kAX) == 5 && put.undos == 1);
+
+  plain.snapshot = false;
+  plain.exec = [](Context &c) { return sc::changedNothing(c); };
+  must(d.add("js.plain", plain));
+  must(d.invoke("js.plain"));
+  test_assert(d.steps() == 1);
+  /* What it ran as a sub-command is recorded, and so is it. */
+  plain.exec = [](Context &c) {
+    CDCC_TRY(sc::changedNothing(c));
+    return sc::setValue(c, kBX, sc::makeFloat(8));
+  };
+  must(d.invoke("js.plain"));
+  test_assert(d.steps() == 2 && d.at(kBX) == 8);
+
+  drag.slots = std::string(kCore) + " redo finishInteractive";
+  drag.flags = uint32_t(CommandFlags::Interactive);
+  drag.exec = [](Context &c) { return sc::willChange(c, kBX); };
+  drag.finish = [](Context &c) { return sc::changedNothing(c); };
+  must(d.add("js.drag", drag));
+  const CommandDef *def = d.rt.ext<CommandRegistry>().find("js.drag");
+  must(d.ex->beginInteractive(*d.ctx, *def, def->newInputs()));
+  must(ScriptDoc::write(*d.ctx, kBX, 9));
+  must(ScriptDoc::write(*d.ctx, kBX, 8));
+  must(d.ex->commit(*d.ctx));
+  test_assert(d.steps() == 2 && d.findings() == 0);
+
+  const char *where = "only from a command's exec or finishInteractive";
+  test_assert(isError(sc::changedNothing(*d.ctx), StatusCode::FailedPrecondition, where));
+  plain.undo = [](Context &c) { return sc::changedNothing(c); };
+  test_assert(isError(d.ex->undo(*d.ctx), StatusCode::Internal, where));
+}
+
 int main()
 {
   testPlain();
@@ -730,5 +790,6 @@ int main()
   testFoldHistory();
   testFoldMemory();
   testFoldRegistration();
+  testChangedNothing();
   return test_end();
 }

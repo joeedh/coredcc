@@ -210,6 +210,22 @@ public:
     leftPartial_ = partial;
   }
 
+  /**
+   * Set by a command's `exec` or `finishInteractive` that changed nothing, so that the run
+   * adds no undo step: "A run that changed nothing" in command/command.h says what must
+   * hold and when the executor goes by it. The executor clears it before each slot of a
+   * command and puts the outer command's back after, so a claim counts for the command
+   * that makes it only. In any other slot it does nothing.
+   */
+  bool changedNothing() const
+  {
+    return changedNothing_;
+  }
+  void setChangedNothing(bool nothing)
+  {
+    changedNothing_ = nothing;
+  }
+
   /** Bound without members, so interface slots can take a Context&. */
   static const litestl::binding::types::Struct<Context> *defineBindings();
 
@@ -237,6 +253,7 @@ private:
   UndoPreflight *preflight_ = nullptr;
   UndoMode undoMode_ = UndoMode::None;
   bool leftPartial_ = false;
+  bool changedNothing_ = false;
 };
 
 /**

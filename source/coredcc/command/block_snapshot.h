@@ -96,6 +96,10 @@ public:
    * for a later `end`), unless the record ran sub-commands: undoing those may change the
    * block. Cancelling an interactive command restores such a block too, since it may have
    * moved since the last `end`.
+   *
+   * After it, `size() == 0` says that no listed block changed: a command that changes
+   * nothing else can pass that to Context::setChangedNothing. A claim made before `end`
+   * is taken back, with a warning, when a listed block did change.
    */
   Status end(Context &ctx);
   using ThenFn = litestl::util::function_ref<Status()>;

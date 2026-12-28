@@ -15,14 +15,17 @@ namespace coredcc::detail {
  * for the length of a slot call, restoring the outer ones after: sub-commands nest.
  * `exec` arms the latch, so only blocks the exec itself makes are charged to it, and
  * points the Runtime's ContextReads at the record's drift hash; other slots' reads
- * count for no record. */
+ * count for no record. A claim that a slot changed nothing (Context::setChangedNothing)
+ * can be read inside the scope only. */
 class BagScope {
 public:
   BagScope(Context &ctx, CommandRecord &rec, bool exec = false)
       : ctx_(ctx), inputs_(ctx.inputs()), outputs_(ctx.outputs()),
         prefix_(ctx, rec.prefix()), latch_(ctx.runtime().blockLatch()),
-        reads_(ctx.runtime().contextReads()), rec_(rec), armed_(rec.latch_.armed)
+        reads_(ctx.runtime().contextReads()), rec_(rec), armed_(rec.latch_.armed),
+        changedNothing_(ctx.changedNothing())
   {
+    ctx.setChangedNothing(false);
     ctx.setCommandBags(&rec.inputs(), &rec.outputs());
     ctx.runtime().setBlockLatch(&rec.latch_);
     ctx.runtime().setContextReads(exec ? &rec.reads_ : nullptr);
@@ -30,6 +33,7 @@ public:
   }
   ~BagScope()
   {
+    ctx_.setChangedNothing(changedNothing_);
     rec_.latch_.armed = armed_;
     ctx_.runtime().setContextReads(reads_);
     ctx_.runtime().setBlockLatch(latch_);
@@ -45,6 +49,7 @@ private:
   ContextReads *reads_;
   CommandRecord &rec_;
   bool armed_;
+  bool changedNothing_;
 };
 
 /* Puts a re-run in the scene its record started in, and the outer scene back after,

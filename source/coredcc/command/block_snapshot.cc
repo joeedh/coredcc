@@ -521,6 +521,12 @@ Status BlockSnapshot::end(Context &ctx)
       release(e.after);
     }
   }
+  if (ctx.changedNothing() && !subs && size() > 0) {
+    ctx.setChangedNothing(false);
+    ctx.runtime().warn("'" + std::string(rec ? rec->def().name().c_str() : "?") +
+                       "' said that it changed nothing, but a block that it listed with "
+                       "willChange did change: the claim is ignored");
+  }
   return Status();
 }
 

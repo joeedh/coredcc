@@ -1,7 +1,8 @@
 #pragma once
 
 /** \file
- * A check for tests that commands using BlockSnapshot list every block they change
+ * A check for tests that commands using BlockSnapshot list every block they change, and
+ * that runs which say they changed nothing didn't change any
  * (retired plan 2026-12-02-block-snapshot-undo §11.5).
  */
 
@@ -17,8 +18,10 @@ namespace coredcc {
  * Off by default: it serializes every block of the Library at the start and end of each
  * exec, and around each sub-command. A Runtime extension.
  *
- * It looks at each command that called BlockSnapshot::willChange, and at script commands
- * that declare snapshotUndo. A finding is a block that
+ * It looks at each command that called BlockSnapshot::willChange, at script commands that
+ * declare snapshotUndo, and at each run that isn't recorded because it said that it
+ * changed nothing (Context::setChangedNothing). For such a run, every block that changed
+ * is a finding. For the others, a finding is a block that
  * - changed during the command's own code (outside its sub-commands) and wasn't listed. A
  *   block that the exec made itself is fine;
  * - had changed already when the command listed it: its before image holds the change.

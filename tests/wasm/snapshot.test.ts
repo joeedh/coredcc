@@ -396,6 +396,32 @@ test('a command with folds has no undo, redo or checks of its own', () => {
   )
 })
 
+test('a run that says it changed nothing adds no step', () => {
+  cdcc.defineCommand(
+    ctx,
+    {id: 'my.put', snapshotUndo: true, inputs: {x: cdcc.float(0)}},
+    class {
+      exec(ctx: Context) {
+        const x = cdcc.commandInput(ctx, 'x') as number
+        if ((at('a') as number[])[0] === x) {
+          cdcc.changedNothing(ctx)
+          return
+        }
+        cdcc.willChange(ctx, loc('a'))
+        cdcc.write(ctx, loc('a'), [x, 0, 0])
+      }
+    }
+  )
+  const x = (at('a') as number[])[0] + 1
+  cdcc.run(ctx, 'my.put', {x})
+  const before = cdcc.historyState(ctx)
+  cdcc.run(ctx, 'my.put', {x})
+  assert.deepEqual(cdcc.historyState(ctx), before)
+  cdcc.undo(ctx)
+  assert.deepEqual(at('a'), [x - 1, 0, 0])
+  assert.throws(() => cdcc.changedNothing(ctx), fails(StatusCode.FailedPrecondition, /only from a command's exec/))
+})
+
 test('the types of folds and gestures', () => {
   class Bare {
     exec(_ctx: Context) {}

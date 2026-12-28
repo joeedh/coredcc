@@ -143,11 +143,59 @@ static void test_drag()
   made.discard(s.w.lib);
 }
 
+/* A run that says it changed nothing (Context::setChangedNothing). BlockSnapshot notices
+ * a listed block that did change, audit or not, and the step is kept. The audit names the
+ * others, which can't be undone any more. */
+static void test_changed_nothing()
+{
+  Audited s;
+  const auto claimed = [&](FlexFn fn) {
+    return s.edit([=](Context &ctx, Flex &f) {
+      ctx.setChangedNothing(true);
+      return fn(ctx, f);
+    });
+  };
+  /* True: listed, and nothing changed. */
+  test_assert(
+      claimed([&](Context &ctx, Flex &f) { return f.snap.willChange(ctx, s.a); }).ok());
+  test_assert(s.history.size() == 0 && s.findings() == 0 && s.warned.empty());
+  const int64_t was = noteOf(s.w.lib, s.a).value;
+  test_assert(claimed([&](Context &ctx, Flex &f) {
+                CDCC_TRY(f.snap.willChange(ctx, s.a));
+                noteOf(s.w.lib, s.a).value = 50;
+                return Status();
+              }).ok());
+  test_assert(s.history.size() == 1 && s.findings() == 0 && s.warned.size() == 1);
+  test_assert(s.said("'test.flex' said that it changed nothing") && s.said("is ignored"));
+  test_assert(s.ex.undo(s.ctx).ok() && noteOf(s.w.lib, s.a).value == was);
+  test_assert(claimed([&](Context &, Flex &) {
+                noteOf(s.w.lib, s.b).value = 50;
+                return Status();
+              }).ok());
+  test_assert(!s.history.canUndo() && s.history.canRedo() && s.findings() == 1);
+  test_assert(s.said("'test.flex'") && s.said("'B' (it said that it changed nothing)"));
+
+  /* A drag: the block moved during it, or ended as it began. */
+  s.history.clear();
+  g_flexExec = [&](Context &ctx, Flex &f) { return f.snap.willChange(ctx, s.a); };
+  g_flexFinish = [&](Context &ctx, Flex &) {
+    ctx.setChangedNothing(true);
+    return Status();
+  };
+  for (const int64_t moved : {0, 5}) {
+    test_assert(s.ex.beginInteractive(s.ctx, *s.drag, s.drag->newInputs()).ok());
+    noteOf(s.w.lib, s.a).value += moved;
+    test_assert(s.ex.commit(s.ctx).ok() && s.history.size() == (moved ? 1 : 0));
+  }
+  test_assert(s.said("'test.flexDrag' said") && s.findings() == 1);
+}
+
 int main()
 {
   test_unlisted();
   test_late();
   test_windows();
   test_drag();
+  test_changed_nothing();
   return test_end();
 }

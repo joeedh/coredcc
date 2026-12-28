@@ -46,6 +46,8 @@ class SnapshotAuditor;
  *   default was left unset. Either fails the run: the sub-commands are rolled back and
  *   the command's own `undo` runs (command.h). A redo that runs exec again is checked
  *   the same way, and an interactive command at commit.
+ * - A run that says it changed nothing (Context::setChangedNothing) succeeds and is
+ *   discarded, not recorded: "A run that changed nothing" in command.h has the rules.
  * - Every instance the executor makes or takes is discarded exactly once, including
  *   one whose canRun refused.
  * - Sticky errors are collected after every slot call the executor makes and returned
@@ -95,6 +97,8 @@ public:
    * FailedPrecondition before its canRun, naming both. Not checked when nothing of the
    * run can be redone: no history, or a top-level command that is NoUndo or an
    * UndoBarrier.
+   *
+   * A sub-command that says it changed nothing isn't kept in the group.
    */
   Result<PropertyBag> runSub(Context &ctx, const CommandDef &def, PropertyBag inputs);
   Result<PropertyBag> runSub(Context &ctx, Owned<Command> cmd, const CommandDef &def);
@@ -119,7 +123,8 @@ public:
    * returned; if that fails too, the command is dropped and both errors are reported.
    * Either way a record that stays has the old record's history id. If discarding the old
    * run (or a step that the budget then drops) fails, that error is returned, though the
-   * new run is recorded; the message says so.
+   * new run is recorded; the message says so. The new run is recorded even if it says
+   * that it changed nothing: else the next adjustment would change the step before it.
    *
    * Refused before anything is undone for Interactive commands (their values come from
    * the drag), for commands made by runInstance (setValueUndo: their state isn't in
@@ -166,9 +171,10 @@ public:
    * endGroup become one undo step, a `core.group` record (kGroupCommand) with them as its
    * sub-commands. Prefer UndoGroup, which ends the group at the end of a scope.
    * - Groups nest. Only the outermost endGroup records the group, under the outermost
-   *   label. A group of no commands records nothing; a group of one records that command
-   *   alone, so it can still fold into the history's head, and rerunHead works on it.
-   *   rerunHead refuses a group record, as it refuses any record made from an instance.
+   *   label. A group of no commands records nothing, and commands that said they changed
+   *   nothing don't count; a group of one records that command alone, so it can still
+   *   fold into the history's head, and rerunHead works on it. rerunHead refuses a group
+   *   record, as it refuses any record made from an instance.
    * - While a group is open, undo, redo and rerunHead refuse with FailedPrecondition ("a
    *   group is open") and change nothing, except that undo and redo still cancel an open
    *   interactive command first. Running an UndoBarrier command is refused before its
@@ -374,8 +380,9 @@ private:
   int slotDepth_ = 0;
   RecordPtr open_;
   uint64_t interactiveSerial_ = 0;
-  /** rerunHead's: the history id the new record takes, so a host sees it as the old. */
-  uint64_t keepId_ = 0;
+  /** Set while rerunHead runs the command: the history id the new record takes, so a host
+   * sees it as the old. 0 from a history that gives none. */
+  std::optional<uint64_t> keepId_;
   Context *openCtx_ = nullptr;
   class Library *openLib_ = nullptr;
   /** The open group's record; null when no group is open. */
