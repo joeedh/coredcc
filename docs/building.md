@@ -35,7 +35,7 @@ Only Windows is built and tested so far.
   - Tests that time themselves are `SERIAL` in `tests/CMakeLists.txt`.
     - No two of them run at once.
     - Each takes two of the four slots, so at most two other tests run beside it.
-  - `host_litestl_werror` runs alone, because its build uses every core.
+  - `host_litestl_werror` runs alone, because its build uses every core. Only coredcc's own builds have it.
   - `testapp`, `testapp_napi` and `test_layout_validate` also run alone. The last one's 20 s limit failed on
     CI's `native-msvc-debug` with the BVH tests beside it.
 - WASM tests run in node.
@@ -66,9 +66,13 @@ Design and measurements: retired plan 2026-12-16-tests-on-a-shared-library.
 - **Measured** (2026-12-16, RelWithDebInfo, clang, 255 tests): executables plus PDBs 7.11 GB static, 1.63 GB shared;
   a median test's PDB 28.2 MB to 6.3 MB. Debug: 7.49 GB to 1.76 GB. An edit to one library source relinks every
   test either way (256 executables: 9.7 s shared, 16.3 s static).
-- **Not done:** removing tests for another 20% cut. Removal by line coverage was rejected: removed tests asserted what
-  coverage can't see (a time bound, keys that must differ). A cut needs a choice by what each test asserts, or merging
-  a module's small tests into one executable. Untried: no PDB for tests by default (relink one to debug it), and
+- **One executable for each folder of tests** (since 2026-12-29): `coredcc_test` links a folder's tests into
+  `test_<folder>`, or a group named with `GROUP`. Each test is still a file with its own `main` and its own ctest,
+  which runs `<executable> <test>` in a process of its own. Without arguments an executable lists its tests. To build what
+  one ctest needs, build its folder's executable. A test that must link differently (`STATIC`) or replaces a global has an
+  executable of its own, `<name>_alone`. The numbers above are from before this.
+- **Not done:** removing tests. Removal by line coverage was rejected: removed tests asserted what
+  coverage can't see (a time bound, keys that must differ). Untried: no PDB for tests by default (relink one to debug it), and
   `-gline-tables-only` for the tests' own sources.
 - **For hosts:** a host that uses litestl's `task::detail::pool` or `TypeKeyHolder` needs litestl 1bc7694 or later:
   the pool moved behind a function, and `TypeKeyHolder` is gone.

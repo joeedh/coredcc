@@ -379,8 +379,9 @@ coredcc_compile_fail(iface_wrong_arg_type
 # A host that supplies litestl without SYSTEM (tests/host/), as UberTopo does: coredcc's
 # targets build there with warnings as errors. Debug info goes in the objects so that CI's
 # build cache can keep them (a shared PDB can't be cached). Its build uses every core, so it
-# takes all four of ctest's slots and runs alone. A build that is such a host needs no test of it.
-if(NOT EMSCRIPTEN AND (PROJECT_IS_TOP_LEVEL OR COREDCC_LITESTL_SYSTEM OR NOT COREDCC_WERROR))
+# takes all four of ctest's slots and runs alone. It is a build of its own, the same in any project
+# that hosts coredcc, so only coredcc's builds have it.
+if(NOT EMSCRIPTEN AND PROJECT_IS_TOP_LEVEL)
   add_test(NAME host_litestl_werror
     COMMAND "${CMAKE_CTEST_COMMAND}" -C $<CONFIG> --build-and-test
       "${CMAKE_CURRENT_SOURCE_DIR}/host" "${CMAKE_CURRENT_BINARY_DIR}/host_litestl_werror"
