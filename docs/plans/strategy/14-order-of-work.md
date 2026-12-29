@@ -152,8 +152,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
      `docs/embedding.md`, "Runs that changed nothing"). `cutBands`, `triangulate`, `setOccupancy` and `setOccupancyAt` do (UberTopo#44,
      forgedcc#145).
    - **Moving many corners at once is several times faster** (2026-12-28, UberTopo#48; UberTopo's plan `2026-12-28-faster-set-positions.md`).
-     A temporary search tree for large edits is being built. It helps narrow bands most.
-   - **Sheets that cross each other on purpose,** such as leaves and cloth: approved by the owner on 2026-12-28, built after that tree
+     A temporary search tree for large edits is built too (UberTopo#53). It is used when at least half of the mesh moves, and helps narrow bands most.
+   - **Sheets that cross each other on purpose,** such as leaves and cloth: approved by the owner on 2026-12-28, being built in five pull requests
      (UberTopo's plan `2026-12-28-crossing-sheets.md`, not on its master yet). Faces get a mark that allows it, and unmarked ones are still refused. Sheets that cross
      solids in the same mesh are put off. A warning about crossings when a mesh is made is a small change of its own.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
@@ -202,8 +202,8 @@ From UberTopo's designs of 2026-12-20 (§7). The first is done, and the others a
   is at a pixel, and cuts them in the cut view (2026-12-26, forgedcc#109, #111, #113 and #117).
   Copies block, get and give bounced light, and always share their mesh there (2026-12-26, forgedcc#129).
 - Import commands for STEP and IGES, when UberTopo's readers exist.
-- Shorter builds. litestl's `string.h` pulled `<regex>` and `<format>` into nearly every file; litestl#57 (open) takes them out, and
-  16 files compiled in 34 s in place of 59 (2026-12-28). How to measure is in forgedcc's `docs/build-profiling.md` (forgedcc#150, open).
+- Shorter builds. litestl's `string.h` pulled `<regex>` and `<format>` into nearly every file; litestl#57 took them out, and
+  16 files compiled in 34 s in place of 59 (2026-12-28). How to measure is in forgedcc's `docs/build-profiling.md` (forgedcc#150).
   - Next candidate, nobody has decided on it: `Eigen/Core`, which comes in through litestl's `math/matrix.h`, about 9% of the compile time of coredcc's scene library.
     Matrices multiply and invert through Eigen, so a change needs a plan and proof that every result stays the same to the last bit (UberTopo's floating-point rules).
 
