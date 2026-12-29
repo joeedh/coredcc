@@ -153,9 +153,12 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
      forgedcc#145).
    - **Moving many corners at once is several times faster** (2026-12-28, UberTopo#48; UberTopo's plan `2026-12-28-faster-set-positions.md`).
      A temporary search tree for large edits is built too (UberTopo#53). It is used when at least half of the mesh moves, and helps narrow bands most.
-   - **Sheets that cross each other on purpose,** such as leaves and cloth: approved by the owner on 2026-12-28, being built in five pull requests
-     (UberTopo's plan `2026-12-28-crossing-sheets.md`, not on its master yet). Faces get a mark that allows it, and unmarked ones are still refused. Sheets that cross
-     solids in the same mesh are put off. A warning about crossings when a mesh is made is a small change of its own.
+   - **Sheets that cross each other on purpose,** such as leaves and cloth: approved by the owner on 2026-12-28, built and merged on 2026-12-29
+     (UberTopo's plan `2026-12-28-crossing-sheets.md`, and forgedcc's part, `2026-12-29-crossing-sheets.md`). Faces get a mark that allows it, and unmarked ones
+     are still refused.
+     - Being built: a warning about crossings when a mesh is made. forgedcc then needs a newer UberTopo pin, for the warning and for the faster check.
+     - Put off: sheets that cross solids in the same mesh.
+     - Known limit: the cut view fills separate sheets of one mesh whose edges enclose a space exactly.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
    generators"). Its first nine plans are done, up to G5, a small fenced site (by forgedcc-procedural; merged from 2026-12-23
    to 2026-12-28, the last as UberTopo#47 and forgedcc#149).
