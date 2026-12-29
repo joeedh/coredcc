@@ -293,6 +293,7 @@ static void test_provider_slots()
   test_assert(w.notes.destroyed == 2);
 }
 
+namespace {
 /* The same through a foreign dispatcher. */
 struct FakeHost : ForeignDispatcher {
   std::string log;
@@ -326,6 +327,7 @@ struct FakeHost : ForeignDispatcher {
     return Status();
   }
 };
+} // namespace
 
 static void test_foreign()
 {
