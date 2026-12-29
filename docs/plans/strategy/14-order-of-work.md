@@ -202,6 +202,10 @@ From UberTopo's designs of 2026-12-20 (§7). The first is done, and the others a
   is at a pixel, and cuts them in the cut view (2026-12-26, forgedcc#109, #111, #113 and #117).
   Copies block, get and give bounced light, and always share their mesh there (2026-12-26, forgedcc#129).
 - Import commands for STEP and IGES, when UberTopo's readers exist.
+- Shorter builds. litestl's `string.h` pulled `<regex>` and `<format>` into nearly every file; litestl#57 (open) takes them out, and
+  16 files compiled in 34 s in place of 59 (2026-12-28). How to measure is in forgedcc's `docs/build-profiling.md` (forgedcc#150, open).
+  - Next candidate, nobody has decided on it: `Eigen/Core`, which comes in through litestl's `math/matrix.h`, about 9% of the compile time of coredcc's scene library.
+    Matrices multiply and invert through Eigen, so a change needs a plan and proof that every result stays the same to the last bit (UberTopo's floating-point rules).
 
 **Open forgedcc items** (handed out 2026-12-22). forgedcc-1 set eight items aside while building C5 and
 scattering, and listed them in forgedcc's `docs/plans/2026-12-22-open-items.md` (PR #57). The owner approved
