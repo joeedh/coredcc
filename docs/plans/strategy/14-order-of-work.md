@@ -156,7 +156,7 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
    - **Sheets that cross each other on purpose,** such as leaves and cloth: approved by the owner on 2026-12-28, built and merged on 2026-12-29
      (UberTopo's plan `2026-12-28-crossing-sheets.md`, and forgedcc's part, `2026-12-29-crossing-sheets.md`). Faces get a mark that allows it, and unmarked ones
      are still refused.
-     - Being built: a warning about crossings when a mesh is made. forgedcc then needs a newer UberTopo pin, for the warning and for the faster check.
+     - Making a mesh warns about faces that cross (UberTopo#65), and forgedcc passes the warning on to scripts (forgedcc#162).
      - Put off: sheets that cross solids in the same mesh.
      - Known limit: the cut view fills separate sheets of one mesh whose edges enclose a space exactly.
 5. The procedural systems, in the order of its `docs/plans/procedural-tasklist.md` (§7, "Procedural
