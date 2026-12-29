@@ -8,7 +8,7 @@ namespace {
 
 void testNodes()
 {
-  World w;
+  DefWorld w;
   GraphDef def(&w.rt, &w.lib);
   test_assert(def.self().isNull() && def.nodeCount() == 0);
   const NodeId a = add(def, "test.two");
@@ -139,7 +139,7 @@ void testNodes()
 
 void testLinks()
 {
-  World w;
+  DefWorld w;
   GraphDef def(&w.rt);
   const NodeId a = add(def, "test.two");
   const NodeId b = add(def, "test.two");
@@ -194,7 +194,7 @@ void testLinks()
 
 void testInterface()
 {
-  World w;
+  DefWorld w;
   GraphDef def(&w.rt, &w.lib);
   const int64_t a = addSocket(def, SocketSide::Input, "a", "float");
   const int64_t b = addSocket(def, SocketSide::Input, "b", "int");
@@ -322,7 +322,7 @@ struct Counter {
 
 void testHome()
 {
-  World w;
+  DefWorld w;
   const Graph g = makeGraph(w.lib, "G");
   test_assert(g.def && g.def->self() == g.id && g.def->library() == &w.lib);
   Counter count(w.rt, g.id);
@@ -401,7 +401,7 @@ void testHome()
 /* Names that look like keys. */
 void testInterfaceNames()
 {
-  World w;
+  DefWorld w;
   GraphDef def(&w.rt, &w.lib);
   const int64_t a = addSocket(def, SocketSide::Output, "a#1", "float");
   for (const char *name : {"", "#", "#12", "@", "@12.a"}) {
@@ -416,7 +416,7 @@ void testInterfaceNames()
 
 void testLateTypes()
 {
-  World w;
+  DefWorld w;
   GraphDef def(&w.rt, &w.lib);
   NodeState s;
   s.id = NodeId{100};

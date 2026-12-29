@@ -10,7 +10,7 @@ namespace {
 
 void testRefs()
 {
-  World w;
+  DefWorld w;
   const Graph g = makeGraph(w.lib, "G");
   w.lib.setFlag(g.h, BlockFlags::Root, true);
   const BlockHandle t1 = newThing(w.lib, "t1", 1);
@@ -72,7 +72,7 @@ void testRefs()
 
 void testGroups()
 {
-  World w;
+  DefWorld w;
   const Graph outer = makeGraph(w.lib, "outer");
   const Graph mid = makeGraph(w.lib, "mid");
   const Graph inner = makeGraph(w.lib, "inner");
@@ -219,7 +219,7 @@ void testGroups()
 /* A chain of defs that each hold two of the next: 2^n instances, n tables. */
 void testDoubling()
 {
-  World w;
+  DefWorld w;
   const int n = 40;
   litestl::util::Vector<Graph> g;
   litestl::util::Vector<int64_t> in, out;

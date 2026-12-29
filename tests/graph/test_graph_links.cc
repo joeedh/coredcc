@@ -35,7 +35,7 @@ std::set<std::string> linksOf(const GraphDef &d)
 
 void testLinkAll()
 {
-  World w;
+  DefWorld w;
   const Graph g = makeGraph(w.lib, "g");
   GraphDef &d = *g.def;
   std::vector<NodeId> n;
@@ -114,7 +114,7 @@ void testLinkAll()
 /* Through groups a cycle goes only where the def inside connects. */
 void testLinkAllGroups()
 {
-  World w;
+  DefWorld w;
   const Graph in = makeGraph(w.lib, "in"), g = makeGraph(w.lib, "g");
   const int64_t i0 = addSocket(*in.def, SocketSide::Input, "i0", "float");
   const int64_t i1 = addSocket(*in.def, SocketSide::Input, "i1", "float");
@@ -143,7 +143,7 @@ void testLinkAllGroups()
 /* A node with many links finds them by key, however they come and go. */
 void testWide()
 {
-  World w;
+  DefWorld w;
   const Graph in = makeGraph(w.lib, "in"), g = makeGraph(w.lib, "g");
   GraphDef &d = *g.def;
   const NodeId group = add(d, "graph.group");
@@ -205,7 +205,7 @@ void testWide()
 
 void testInterfaceLimit()
 {
-  World w;
+  DefWorld w;
   const Graph g = makeGraph(w.lib, "g");
   for (SocketSide side : {SocketSide::Input, SocketSide::Output}) {
     for (int i = 0; i < GraphDef::kMaxInterface; i++) {
@@ -222,7 +222,7 @@ void testInterfaceLimit()
 
 void testInteriorLimit()
 {
-  World w;
+  DefWorld w;
   const Graph in = makeGraph(w.lib, "in"), g = makeGraph(w.lib, "g");
   const int n = GraphDef::kMaxInteriorLinks;
   std::vector<NodeId> nodes;

@@ -1,6 +1,6 @@
 #pragma once
 
-/* A World with the node type `test.two`, which has every kind of socket and param, for
+/* A DefWorld with the node type `test.two`, which has every kind of socket and param, for
  * the tests of GraphDef. */
 
 #include "graph_fixture.h"
@@ -43,17 +43,17 @@ inline void addTypes(Runtime &rt)
   addType<nothing>(rt, two, "test.two");
 }
 
-struct World {
+struct DefWorld {
   Runtime rt;
   Library lib;
-  World() : lib(&rt)
+  DefWorld() : lib(&rt)
   {
     addThings(rt);
     test_assert(registerGraphBlocks(rt).ok() && registerGraphBlocks(rt).ok());
     addTypes(rt);
     lib.setQuarantine(true);
   }
-  ~World()
+  ~DefWorld()
   {
     test_assert(rt.validateAll().ok() && lib.validate().ok());
   }
