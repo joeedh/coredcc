@@ -7,7 +7,8 @@ at G1. **G1 is done** (`097b10e`, 2026-12-13, after one review; "Results"). **G2
 2026-12-13, after one review; "Results"). **G3 is done** (`76232d8`, 2026-12-13, after one review, which made the
 luminance a weighted mean; "Results"). **G4 is done** (`d287e7e`, 2026-12-13, after one review, which added
 the group budget; "Results"). **G5 is done** (`8fc24a4`, 2026-12-13, after one review, which put
-strings in the key; "Results"). G6, the upgrade hook, is put off, so the plan is built as far as it goes.
+strings in the key; "Results"). G6, the upgrade hook, was put off then. **G6 is done in a smaller form,** which
+the owner approved on 2026-12-30 (§7).
 Track A, step 6 of [the host integration strategy](strategy/README.md) (§8,
 "Shading networks"); row 12h of [the task list](../implementation-tasklist.md). forgedcc's step C4, the
 shading-network compiler, waits on it, and with it milestone 3.
@@ -296,7 +297,17 @@ and `Evaluator::follow` disagree, the evaluator is right and this section is wro
 
 ### 7. The upgrade hook
 
-Proposed last, and it may wait: see open question 4.
+**Built on 2026-12-30 in another, smaller form,** approved by the owner that day: `graph/upgrade.h`, described in
+[embedding](../embedding.md), "Upgrading old graphs". Against the proposal below:
+
+- The function belongs to a graph kind, not to a node type, and gets the whole graph when it has been read. How
+  it finds what to change (a table of steps, say) is the host's.
+- It can add nodes and links. A node type may be gone, or split into two.
+- There is no `upgradeNodes(def)`: a type registered after the file was read upgrades nothing.
+- What it couldn't upgrade is a note on the def (`GraphDef::upgradeReport`), not a mark in the view.
+- The evaluated kind has no such function.
+
+The proposal of 2026-12-13, put off then (open question 4):
 
 - **`NodeTypeDef::upgrade(fn)`:** `fn` gets a node's state as stored at an older version of the type and
   changes it to the type's version: params, literals, extras, and renames of socket keys, which its links
@@ -324,7 +335,7 @@ Proposed last, and it may wait: see open question 4.
 | G3 | `color` and the conversion table (§2, §3), with the tests it changes. | all four |
 | G4 | The view (§4), with the comparison against the evaluator. | pre-commit, clang-debug, wasm |
 | G5 | Code and values, the key, the hash, `current` (§5, §6). | pre-commit, clang-debug, wasm |
-| G6 | The upgrade hook (§7). **Put off** (the owner, 2026-12-13). | all four |
+| G6 | The upgrade hook (§7). Put off by the owner on 2026-12-13; **a smaller form is built** (2026-12-30). | all four |
 
 - **The payload is in G1** (changed 2026-12-13, before building). A duplicate of a block is made by writing
   and reading its payload, so a kind that isn't in the payload is lost by a duplicate, which would give an
@@ -382,7 +393,7 @@ Proposed last, and it may wait: see open question 4.
   - the hash of a fixed network is a constant in the test, so it can't drift between builds or platforms;
   - `current` after each sort of edit, in the def and in a group's def.
 - **G6:** a file with a node at version 1 read by a build whose type is at 2, with a renamed socket whose
-  link survives.
+  link survives. (`tests/graph/test_graph_upgrade.cc` and `test_graph_upgrade_edits.cc`.)
 
 ## Claims this plan depends on
 
@@ -926,7 +937,8 @@ took the stamp.
 
 **For G6 or forgedcc**
 
-- A node whose stored version is older than its type's has its own key until G6 upgrades it.
+- A node whose stored version is older than its type's has its own key until it is upgraded: G6 lets a kind do
+  that (§7).
 - forgedcc hashes in its compiler's version and, if it bakes them, the luminance weights.
 
 **After the review** (2026-12-13)

@@ -196,33 +196,12 @@ Status GraphDef::restoreNode(const NodeState &state)
     return makeError(StatusCode::Busy, "insertNode: the library is sweeping");
   }
 
-  GraphNode *n = litestl::alloc::New<GraphNode>("coredcc::GraphNode");
-  n->id_ = state.id;
-  n->typeName_ = state.typeName;
-  n->label_ = state.label;
-  n->pos_[0] = state.pos[0];
-  n->pos_[1] = state.pos[1];
-  n->extras_ = state.extras;
-  n->params_ = state.params;
-  n->literals_ = state.literals;
-  n->inputs_ = state.inputs;
-  n->outputs_ = state.outputs;
-  for (const NodeState::Ref &r : state.refs) {
-    NodeBlockRef ref;
-    ref.name = r.name;
-    ref.cell.kind = r.weak ? RefKind::Weak : RefKind::OptStrong;
-    n->refs_.append(ref);
-  }
   GraphNode *after = last_;
   if (state.after) {
     GraphNode *const *found = byId_.lookup_ptr(state.after->value);
     after = found ? *found : state.after->isNull() ? nullptr : last_;
   }
-  attachNode(n, after);
-  matchParamRefs(n);
-  n->typeVersion_ = state.typeVersion ? state.typeVersion
-                    : n->type_        ? n->type_->version
-                                      : 1;
+  GraphNode *n = makeNode(state, after);
   if (refs) {
     const BlockHandle owner = refOwner(*lib);
     for (int i = 0; i < int(state.refs.size()); i++) {
@@ -240,13 +219,7 @@ Status GraphDef::restoreNode(const NodeState &state)
   if (isGroup || n->refs_.size() > 0) {
     refsVersion_ = version;
   }
-  n->paramVersion_ = version;
-  for (NodeValue &v : n->params_) {
-    v.version = version;
-  }
-  for (NodeValue &v : n->literals_) {
-    v.version = version;
-  }
+  setVersions(n, version);
   announce(true);
   return Status();
 }

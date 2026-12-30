@@ -602,6 +602,60 @@ void GraphDef::detachNode(GraphNode *n)
   untyped_ -= n->type_ ? 0 : 1;
 }
 
+GraphNode *GraphDef::makeNode(const NodeState &state, GraphNode *after)
+{
+  GraphNode *n = litestl::alloc::New<GraphNode>("coredcc::GraphNode");
+  n->id_ = state.id;
+  n->typeName_ = state.typeName;
+  n->label_ = state.label;
+  n->pos_[0] = state.pos[0];
+  n->pos_[1] = state.pos[1];
+  n->extras_ = state.extras;
+  n->params_ = state.params;
+  n->literals_ = state.literals;
+  n->inputs_ = state.inputs;
+  n->outputs_ = state.outputs;
+  for (const NodeState::Ref &r : state.refs) {
+    NodeBlockRef ref;
+    ref.name = r.name;
+    ref.cell.kind = r.weak ? RefKind::Weak : RefKind::OptStrong;
+    n->refs_.append(ref);
+  }
+  attachNode(n, after);
+  matchParamRefs(n);
+  n->typeVersion_ = state.typeVersion ? state.typeVersion
+                    : n->type_        ? n->type_->version
+                                      : 1;
+  return n;
+}
+
+void GraphDef::setVersions(GraphNode *n, uint64_t version)
+{
+  n->paramVersion_ = version;
+  for (NodeValue &v : n->params_) {
+    v.version = version;
+  }
+  for (NodeValue &v : n->literals_) {
+    v.version = version;
+  }
+}
+
+void GraphDef::dropCaches()
+{
+  index_.clear();
+  linkIndex_.clear();
+  flagged_.clear();
+  flaggedAt_ = flaggedTypes_ = 0;
+  diagnostics_.clear();
+  diagnosedAt_ = 0;
+  topo_.reset();
+  topoKey_ = GraphPassKey();
+  if (reach_.size() > 0) {
+    reach_.clear();
+  }
+  reachCells_ = 0;
+}
+
 void GraphDef::typeAdded(const NodeType &type)
 {
   if (untyped_ == 0) {

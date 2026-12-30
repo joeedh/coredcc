@@ -199,6 +199,51 @@ coredcc adds one global of its own, in N-API addons only:
     saved after them as a placeholder.
   - **A pointer can't say a kind:** a pointer param that names a graph accepts a graph of any kind. Check
     the kind where the pointer is read.
+- **Upgrading old graphs** (`graph/upgrade.h`): a compiled kind may have a function that brings old nodes up
+  to date, given as `GraphKindRegistry::add(name, upgrade)` where the host or kit registers the kind.
+  - **What it gets:** a `GraphUpgrade`, the graph that was just read and the edits that are safe then:
+
+    ```cpp
+    void upgradeMine(GraphUpgrade &u)
+    {
+      litestl::util::Vector<NodeId> old; /* first the ids: a replaced node is another object */
+      u.def().forEachNode([&](const GraphNode &n) {
+        if (strcmp(n.typeName().c_str(), "my.sweep") == 0 && n.typeVersion() == 1) {
+          old.append(n.id());
+        }
+      });
+      for (NodeId id : old) {
+        GraphNodeChange c = std::move(u.changeOf(id)).value();
+        c.node.typeVersion = 2;
+        for (LinkState &l : c.links) {
+          if (l.to == id && strcmp(l.toKey.c_str(), "curve") == 0) {
+            l.toKey = "path"; /* and so for c.node.literals */
+          }
+        }
+        if (Status s = u.replace(c); !s.ok()) {
+          u.fail(id, s.message());
+        }
+      }
+    }
+    ```
+
+  - **When it runs:** whenever a graph of the kind is read: a load, an append, a duplicate,
+    `resolvePlaceholders`, and a restored payload (the undo of a `BlockSnapshot`). The undo of a graph command
+    doesn't read, so it doesn't run then. A node type that is registered later upgrades nothing by itself,
+    and neither does pasting an old node: that node is upgraded the next time its graph is read.
+  - **It may** read the graph, look things up in the registries, replace nodes (`changeOf`, `replace`), add
+    nodes and links with ids from `freeId`, set the defaults of interface inputs, and leave notes.
+  - **It may not** touch the library or another block, not even to look at one (the library is loading, and
+    the block may not be there yet), register anything, run commands, evaluate, keep pointers to what it was
+    given, or use anything random: the same file must give the same graph each time.
+  - **A node changes completely or not at all.** `replace` refuses what would make a file that can't be read
+    again, and then changes nothing. The node keeps its id, its place and the blocks it refers to.
+  - **It must leave a graph that is up to date alone,** since graphs are read far more often than files are.
+  - **It can't make a load fail.** A node that it can't upgrade stays as it is, with a note from `fail`.
+  - **What it did** is `GraphDef::upgradeReport()`: how many of the file's nodes were replaced and how many
+    defaults were set, and the notes. It is of the last time the graph was read, and isn't saved. The load's
+    own report doesn't mention it. Notes name nodes that may be gone since.
+  - A kind without a function, and the evaluated kind, which can't have one, are read as they are.
 - **Socket types and conversions** (`graph/socket_type.h`, `SocketTypeRegistry`; its doc comment has the
   table):
   - Built in: `bool`, `int`, `float`, `vec2`, `vec3`, `vec4`, `mat4`, `quat`, `string`, and `color`. A host

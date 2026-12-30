@@ -24,7 +24,9 @@ No plan is written. It is the main gap for real materials.
 - [ ] A function per group in the generated code. coredcc's view expands groups.
 
 ## Node types that change between versions (coredcc)
-- [ ] A6's stage G6, the upgrade hook. Put off by the owner on 2026-12-13.
+- [x] A6's stage G6, the upgrade hook. Put off by the owner on 2026-12-13; a smaller form was approved and built on
+      2026-12-30: `GraphKindRegistry::add` takes a function that upgrades old graphs (`graph/upgrade.h`).
+- [ ] Such a function for `forge.shader`, once a shading node gets a second version (forgedcc).
 
 ## Waiting for the window (milestone 4, put off by the owner on 2026-12-17)
 - [ ] A node editor for networks (forgedcc, on path.ux's node editor).

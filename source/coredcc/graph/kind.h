@@ -15,6 +15,11 @@
 
 namespace coredcc {
 
+class GraphUpgrade;
+
+/** Brings the nodes of a graph that was just read up to date (graph/upgrade.h). */
+using GraphUpgradeFn = void (*)(GraphUpgrade &upgrade);
+
 /**
  * The kinds of graph. A Runtime extension.
  *
@@ -42,8 +47,13 @@ public:
   GraphKindRegistry &operator=(const GraphKindRegistry &) = delete;
 
   /** Registers a compiled kind. `name` is dotted identifiers (`forge.shader`).
-   * InvalidArgument for another name, AlreadyExists for one that is registered. */
-  Status add(std::string_view name);
+   * InvalidArgument for another name, AlreadyExists for one that is registered.
+   * `upgrade`, if there is one, is called for every graph of the kind that is read:
+   * see graph/upgrade.h. */
+  Status add(std::string_view name, GraphUpgradeFn upgrade = nullptr);
+  /** The kind's upgrade function; null for none, for the evaluated kind and for one that
+   * isn't registered. */
+  GraphUpgradeFn upgradeOf(std::string_view name) const;
   /** Whether the kind is registered; true for the evaluated kind, "". */
   bool has(std::string_view name) const;
   /** The NotFound error for `name`, with suggestions. */
@@ -55,7 +65,7 @@ public:
   }
   const litestl::util::string &at(int i) const
   {
-    return kinds_[i];
+    return kinds_[i].name;
   }
   /** Moves with every registration. */
   uint64_t stamp() const
@@ -74,9 +84,14 @@ public:
   Status notEvaluated(std::string_view kind) const;
 
 private:
+  struct Kind {
+    litestl::util::string name;
+    GraphUpgradeFn upgrade = nullptr;
+  };
+
   Runtime &rt_;
   uint64_t stamp_ = 0;
-  litestl::util::Vector<litestl::util::string> kinds_;
+  litestl::util::Vector<Kind> kinds_;
 };
 
 } // namespace coredcc

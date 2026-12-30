@@ -34,6 +34,9 @@ void writeGraphDef(const GraphDef &def, BlockWriter &out);
  * than the def's are read. To check a def that was read without evaluating it, see
  * graphCycles (graph/cycles.h) and docs/embedding.md, "Checking a graph without
  * evaluating or flattening it".
+ *
+ * Last, the upgrade function of the def's kind runs, if the kind has one
+ * (graph/upgrade.h): the def has nodes that it changed, and its upgradeReport().
  */
 GraphDef *readGraphDef(BlockReader &in, BlockId self);
 
@@ -43,7 +46,8 @@ GraphDef *readGraphDef(BlockReader &in, BlockId self);
  * and its block; GraphNode, GraphLink and GraphSocketAddress pointers don't survive, and
  * neither do its topology, reach and diagnostics. Every version moves, and the block's
  * owner is notified with a structural epoch bump, as after a structural edit. Busy while
- * a graph evaluates. A payload of another kind than `def`'s is FailedPrecondition: a
+ * a graph evaluates. The payload is upgraded as readGraphDef does, and `def` gets the
+ * report of that. A payload of another kind than `def`'s is FailedPrecondition: a
  * def's kind doesn't change. On an error nothing has changed.
  */
 Status assignGraphDef(GraphDef &def, BlockReader &in);
