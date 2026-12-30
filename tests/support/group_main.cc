@@ -2,6 +2,9 @@
 //   <group> <test> [arguments]   runs one test, which sees argv without its name
 //   <group>                      lists the tests
 // A test that starts its own program again reaches itself: the name goes to the child in GROUP_TEST.
+#ifndef _CRT_SECURE_NO_WARNINGS /* a host's build may define it already */
+#define _CRT_SECURE_NO_WARNINGS /* getenv */
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
