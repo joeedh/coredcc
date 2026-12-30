@@ -292,9 +292,7 @@ struct ObjectFields {
     BlockEntry e;
     e.name = name;
     e.value = std::move(v);
-    Result<UnreadFields> more = kept.withPlain(std::span<const BlockEntry>(&e, 1));
-    must(more.status());
-    kept = std::move(more).value();
+    detail::UnreadAccess::entries(kept).append(std::move(e)); /* withPlain copies all there are */
     return *this;
   }
   BlockPayload payload()
