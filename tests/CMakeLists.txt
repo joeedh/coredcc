@@ -176,6 +176,8 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fixtures/library_v1.inc" CONT
   @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_v1}")
 coredcc_test(test_lib_library_v1 SOURCES lib/test_library_v1.cc DEPS coredcc_scene)
+# On the group, not the source: a source's include directory is written with backslashes,
+# which em++ reads from its response file as escapes.
 target_include_directories(test_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 coredcc_test(test_scene_object_builds SOURCES scene/test_scene_object_builds.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_invariants SOURCES scene/test_scene_object_invariants.cc DEPS coredcc_scene)
