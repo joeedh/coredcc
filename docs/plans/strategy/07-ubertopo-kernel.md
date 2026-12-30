@@ -109,9 +109,11 @@ UberTopo `9ebcf9f` (2026-12-24), and which plans are built is from `95522a9` (20
   forgedcc draws what they make, with repeated parts as copies. The small fenced site (G5, plan 9) is next.
 - **Known additive work, with no date:** a group instance that stays on a pinned version of its definition.
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
-- **The upgrade hook for node types** (A6's stage G6, which the owner put off) gets its first user here. Every
-  op has a version, and coredcc keeps a node type's version as a number that nothing acts on. This is this
-  session's reading; UberTopo hasn't asked for the hook.
+- **Old graphs are upgraded when they are read.** A graph kind can have a function for that (coredcc#33, 2026-12-30;
+  `docs/embedding.md`, "Upgrading old graphs"). It takes the place of A6's stage G6, which had one for each node type.
+  UberTopo is its first user: its plan `2026-12-30-graph-migrations.md` is approved, and its part comes next. Until
+  that is merged, an op in saved graphs can't change its inputs, parameters or name.
+  An old graph may give another result, but it still has to load (the owner, 2026-12-30).
 - **Not coredcc's:** iteration over elements. `graph.foreach` doesn't belong to compiled kinds, so UberTopo has
   a node of its own (`group.map`).
 
