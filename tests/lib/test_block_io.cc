@@ -576,6 +576,7 @@ static void test_registry_rules()
 
 /* ---- a foreign provider ---- */
 
+namespace {
 struct FakeHost : ForeignDispatcher {
   std::string log;
   bool fail = false;
@@ -624,6 +625,7 @@ struct FakeHost : ForeignDispatcher {
     return Status();
   }
 };
+} // namespace
 
 static void test_foreign()
 {

@@ -66,6 +66,7 @@ struct Flaky {
   }
 };
 
+namespace {
 /* A Flaky with a checkUndo slot: Ok, or HistoryLost while g_lost[id] is set. */
 struct Checked : Flaky {
   Status checkUndo(Context &) const
@@ -82,6 +83,7 @@ struct Checked : Flaky {
     return st;
   }
 };
+} // namespace
 
 /* A parent with a redo slot whose exec runs g_bodies[body]. Its own undo fails while
  * g_parentFails is set. Logs "uP;", "rP;", "P!;". */

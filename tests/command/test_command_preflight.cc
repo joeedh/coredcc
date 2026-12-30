@@ -6,7 +6,9 @@
 
 test_init;
 
+namespace {
 enum class Answer { Ok, Refuse, Lost, Sticky };
+} // namespace
 static Answer g_undoAnswer[8], g_redoAnswer[8];
 static int g_checkKey; /* the preflight counter's key */
 

@@ -34,6 +34,7 @@ constexpr uintptr_t kLevelBound = 9820; /* MSVC Debug: 7,856 */
 static uintptr_t g_frames[64];
 static int g_levels = 0;
 
+namespace {
 /* A command that runs itself, and records the frame address of each exec. */
 struct Recurse {
   Status canRun(Context &) const
@@ -63,6 +64,7 @@ struct Recurse {
     return st;
   }
 };
+} // namespace
 
 static void test_level_spacing()
 {

@@ -17,6 +17,9 @@ namespace {
  * (2026-12-12: 1,159); each byte of name adds about 7.5 (8,632 for 1,000 bytes). */
 constexpr double kChargedMost = 1160;
 
+/* More than any file here takes: where the searches for a limit start. */
+constexpr uint64_t kEnough = uint64_t(1) << 25;
+
 /* Whether `bytes` loads within `limit`, with no issue. */
 bool loadsWithin(IoDoc &d, const Bytes &bytes, uint64_t limit)
 {
@@ -90,7 +93,7 @@ void testLoadCost(bool objectsFirst)
     last = h;
   }
   const Bytes bytes = save(*d.lib);
-  uint64_t low = 0, high = uint64_t(1) << 30;
+  uint64_t low = 0, high = kEnough;
   while (low + 10000 < high) {
     const uint64_t at = (low + high) / 2;
     Library lib(&d.rt);
@@ -116,11 +119,12 @@ void testKeptCost(bool objectsFirst)
   fixIds(d, objectsFirst);
   const Bytes bytes = save(*d.lib);
   const auto limitOf = [&](const Bytes &file) {
-    uint64_t lo = 0, hi = uint64_t(1) << 30;
+    uint64_t lo = 0, hi = kEnough;
     while (lo + 256 < hi) {
       const uint64_t at = (lo + hi) / 2;
       (loadsWithin(d, file, at) ? hi : lo) = at;
     }
+    test_assert(hi < kEnough);
     return hi;
   };
   const auto heapOf = [&](const Bytes &file, uint64_t *peak) {
@@ -185,11 +189,12 @@ Cost costOf(IoDoc &d, const Bytes &base, const Bytes &file)
 {
   Cost c;
   const auto limitOf = [&](const Bytes &f) {
-    uint64_t lo = 0, hi = uint64_t(1) << 32;
+    uint64_t lo = 0, hi = kEnough;
     while (lo + 256 < hi) {
       const uint64_t at = (lo + hi) / 2;
       (loadsWithin(d, f, at) ? hi : lo) = at;
     }
+    test_assert(hi < kEnough);
     return hi;
   };
   /* The most a load of `f` held (`sampled`), or what it holds after (not sampled). */
@@ -271,7 +276,7 @@ void testAppendsCharged()
   });
   must(d.lib->collect().status());
   const auto limitOf = [&](bool appendedBefore) {
-    uint64_t lo = 0, hi = uint64_t(1) << 32;
+    uint64_t lo = 0, hi = kEnough;
     while (lo + 256 < hi) {
       const uint64_t at = (lo + hi) / 2;
       Library lib(&d.rt);
@@ -284,6 +289,7 @@ void testAppendsCharged()
       Result<AppendResult> r = appendLibrary(ctx, view(file), options);
       (r.ok() && r->report.issues.total == 0 ? hi : lo) = at;
     }
+    test_assert(hi < kEnough);
     return hi;
   };
   const uint64_t alone = limitOf(false), second = limitOf(true);

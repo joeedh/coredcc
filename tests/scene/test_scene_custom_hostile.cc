@@ -11,6 +11,7 @@
 
 #include "litestl/util/alloc.h"
 
+#include <limits>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -285,15 +286,15 @@ double loadMs(const Bytes &file, int n)
 
 /* Many fields in one attachment: a load takes time in proportion to them (each name is
  * found by a lookup, not a scan). Measured on two sizes eight times apart, the best of
- * three runs each: quadratic paths made it over 100 times; linear is about 8. Then an edit
+ * up to three runs each: quadratic paths made it over 100 times; linear is about 8. Then an edit
  * and a save keep them. */
 static void test_many_fields()
 {
   const int small = sizeof(void *) == 4 ? 5000 : 20000; /* wasm32: what its memory holds */
   const int large = small * 8;
   const Bytes a = manyFields(small), b = manyFields(large);
-  double ta = 1e30, tb = 1e30;
-  for (int k = 0; k < 3; k++) {
+  double ta = 1e30, tb = std::numeric_limits<double>::infinity();
+  for (int k = 0; k < 3 && tb >= 24 * ta + 20; k++) {
     ta = std::min(ta, loadMs(a, small));
     tb = std::min(tb, loadMs(b, large));
   }

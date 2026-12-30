@@ -3,6 +3,8 @@
 
 #include "compound_fixture.h"
 
+#include <cmath>
+
 test_init;
 
 static void test_making()

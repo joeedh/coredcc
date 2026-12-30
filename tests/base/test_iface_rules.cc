@@ -34,6 +34,7 @@ static bool contains(const Status &s, const char *needle)
 
 /* ---- value types ---- */
 
+namespace {
 struct Ray {
   float origin = 0.0f;
   static lbt::Struct<Ray> *defineBindings()
@@ -47,7 +48,9 @@ struct Ray {
     return st;
   }
 };
+} // namespace
 
+namespace {
 struct Hit {
   float t = -1.0f;
   int id = 0;
@@ -63,6 +66,7 @@ struct Hit {
     return st;
   }
 };
+} // namespace
 
 /* Two enums bound under one name with different widths. */
 enum class Mode8 : uint8_t { A = 0, B = 1 };
@@ -124,6 +128,7 @@ struct Probe : IfaceRef {
   }
 };
 
+namespace {
 /* Three levels of concatenation, plus an upcast base at the bottom. */
 struct Named : IfaceRef {
   int nameLength() const
@@ -135,6 +140,7 @@ struct Named : IfaceRef {
     BIND_STRUCT_METHOD(st, nameLength, MARGS());
   }
 };
+} // namespace
 struct LevelA : IfaceRef {
   int a() const
   {

@@ -18,7 +18,8 @@ coredcc is a C++20 DCC foundation library on litestl. The design is
   and `tests/compile_fail/`.
 - `apps/testapp/`: NW.js integration test app, driven over CDP
   (`docs/plans/2026-11-19-test-app.md`).
-- `cmake/CoredccHelpers.cmake`: `coredcc_library`, `coredcc_test`, `coredcc_compile_fail`.
+- `cmake/CoredccHelpers.cmake`: `coredcc_library`, `coredcc_test` (a folder's tests share one executable;
+  each is still a ctest of its own), `coredcc_compile_fail`.
 - `tools/`: gates, benchmarks, the build cache, worktrees, the emsdk (`docs/building.md`).
   - Native builds share an sccache through `tools/cache.mjs`. Never run `sccache` by hand.
   - Make worktrees with `node tools/new-worktree.mjs <branch>`, and run `node tools/cache.mjs setup`

@@ -298,6 +298,7 @@ static void test_rerun()
   }
 }
 
+namespace {
 /* A custom history that gives no store: its records count their chunks in full. */
 struct PlainHistory final : UndoHistory {
   RecordPtr last;
@@ -345,6 +346,7 @@ struct PlainHistory final : UndoHistory {
     }
   }
 };
+} // namespace
 
 static void test_custom_history()
 {

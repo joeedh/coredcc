@@ -176,14 +176,16 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fixtures/library_v1.inc" CONT
   @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_v1}")
 coredcc_test(test_lib_library_v1 SOURCES lib/test_library_v1.cc DEPS coredcc_scene)
-target_include_directories(test_lib_library_v1 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+set_property(SOURCE lib/test_library_v1.cc APPEND PROPERTY INCLUDE_DIRECTORIES
+  "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 coredcc_test(test_scene_object_builds SOURCES scene/test_scene_object_builds.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_invariants SOURCES scene/test_scene_object_invariants.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_master SOURCES scene/test_scene_object_master.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_differential SOURCES scene/test_scene_object_differential.cc DEPS coredcc_scene)
 coredcc_test(test_scene_snapshot_audit SOURCES scene/test_scene_snapshot_audit.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_differential_roles SOURCES scene/test_scene_object_differential_roles.cc DEPS coredcc_scene)
-target_include_directories(test_scene_object_builds PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+set_property(SOURCE scene/test_scene_object_builds.cc APPEND PROPERTY INCLUDE_DIRECTORIES
+  "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 coredcc_test(test_api_ref_text SOURCES api/test_ref_text.cc DEPS coredcc_api)
 coredcc_test(test_api_library_io SOURCES api/test_library_io.cc DEPS coredcc_api)
 coredcc_test(test_api_resolve SOURCES api/test_resolve.cc DEPS coredcc_api)
@@ -326,7 +328,7 @@ coredcc_test(test_bind_tool SOURCES bind/test_bind_tool.cc DEPS coredcc_bind)
 coredcc_test(test_bind_scene_bulk SOURCES bind/test_bind_scene_bulk.cc DEPS coredcc_bind)
 coredcc_test(test_bind_spatial SOURCES bind/test_bind_spatial.cc DEPS coredcc_bind)
 if(WIN32)
-  coredcc_test(test_compile_embed SOURCES compile_embed.cc DEPS
+  coredcc_test(test_compile_embed GROUP embed SOURCES compile_embed.cc DEPS
     coredcc_bvh coredcc_draw coredcc_scene coredcc_command coredcc_layout coredcc_graph
     coredcc_plugin)
 endif()
@@ -377,8 +379,9 @@ coredcc_compile_fail(iface_wrong_arg_type
 # A host that supplies litestl without SYSTEM (tests/host/), as UberTopo does: coredcc's
 # targets build there with warnings as errors. Debug info goes in the objects so that CI's
 # build cache can keep them (a shared PDB can't be cached). Its build uses every core, so it
-# takes all four of ctest's slots and runs alone.
-if(NOT EMSCRIPTEN)
+# takes all four of ctest's slots and runs alone. It is a build of its own, the same in any project
+# that hosts coredcc, so only coredcc's builds have it.
+if(NOT EMSCRIPTEN AND PROJECT_IS_TOP_LEVEL)
   add_test(NAME host_litestl_werror
     COMMAND "${CMAKE_CTEST_COMMAND}" -C $<CONFIG> --build-and-test
       "${CMAKE_CURRENT_SOURCE_DIR}/host" "${CMAKE_CURRENT_BINARY_DIR}/host_litestl_werror"
@@ -410,3 +413,5 @@ coredcc_test(test_tool_drag SOURCES tool/test_tool_drag.cc DEPS coredcc_tool)
 coredcc_test(test_tool_select SOURCES tool/test_tool_select.cc DEPS coredcc_tool)
 coredcc_test(test_tool_elements SOURCES tool/test_tool_elements.cc DEPS coredcc_tool)
 coredcc_test(test_tool_stroke SOURCES tool/test_tool_stroke.cc DEPS coredcc_tool)
+
+coredcc_check_test_groups()
