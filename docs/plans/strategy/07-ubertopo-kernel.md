@@ -111,8 +111,10 @@ UberTopo `9ebcf9f` (2026-12-24), and which plans are built is from `95522a9` (20
   Today an instance always follows the latest one. G5 is the first generator that calls groups.
 - **Old graphs are upgraded when they are read.** A graph kind can have a function for that (coredcc#33, 2026-12-30;
   `docs/embedding.md`, "Upgrading old graphs"). It takes the place of A6's stage G6, which had one for each node type.
-  UberTopo is its first user: its plan `2026-12-30-graph-migrations.md` is approved, and its part comes next. Until
-  that is merged, an op in saved graphs can't change its inputs, parameters or name.
+  UberTopo is its first user (UberTopo#86, 2026-12-30; plan `2026-12-30-graph-migrations.md`). So an op in saved graphs
+  can change now, with a higher version and, for most changes other than additions, a short step. UberTopo's guide is
+  `docs/design/procedural-migrations.md`. Only documents are migrated, not graph texts. forgedcc's part, telling how many
+  nodes were changed, comes with the first op that changes.
   An old graph may give another result, but it still has to load (the owner, 2026-12-30).
 - **Not coredcc's:** iteration over elements. `graph.foreach` doesn't belong to compiled kinds, so UberTopo has
   a node of its own (`group.map`).
