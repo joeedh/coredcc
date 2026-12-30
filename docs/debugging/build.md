@@ -260,3 +260,15 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   (`litestl/util/type_tags.h`), or in a variable defined in a `.cc`.
 - **How to spot it next time:** compare benchmarks before and after, with both programs built in one build
   folder shape. Two build folders alone gave 10 to 13% on a few cases.
+
+## Build: WASM "'library_v1.inc' file not found" though the include directory is set
+- **Symptom:** the wasm presets fail on `#include "library_v1.inc"` in a test, while native builds find it
+  (coredcc master 6ca5487, after tests were grouped into one executable per folder).
+- **Cause:** the directory was set on the source (`set_property(SOURCE ... INCLUDE_DIRECTORIES)`). CMake writes
+  a source's include directory with backslashes (`-IC:\...\fixtures`), and the wasm presets force response
+  files. em++ reads a response file with GNU quoting, where a backslash is an escape, so the path arrives as
+  `C:...fixtures`.
+- **Fix:** set the directory on the target (`target_include_directories`), whose paths CMake writes with
+  forward slashes.
+- **How to spot it next time:** look at the source's `INCLUDES =` line in
+  `build/wasm-st/CMakeFiles/impl-Debug.ninja`. A path with backslashes there breaks under em++.
