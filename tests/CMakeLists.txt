@@ -176,16 +176,14 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fixtures/library_v1.inc" CONT
   @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_v1}")
 coredcc_test(test_lib_library_v1 SOURCES lib/test_library_v1.cc DEPS coredcc_scene)
-set_property(SOURCE lib/test_library_v1.cc APPEND PROPERTY INCLUDE_DIRECTORIES
-  "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+target_include_directories(test_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 coredcc_test(test_scene_object_builds SOURCES scene/test_scene_object_builds.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_invariants SOURCES scene/test_scene_object_invariants.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_master SOURCES scene/test_scene_object_master.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_differential SOURCES scene/test_scene_object_differential.cc DEPS coredcc_scene)
 coredcc_test(test_scene_snapshot_audit SOURCES scene/test_scene_snapshot_audit.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_differential_roles SOURCES scene/test_scene_object_differential_roles.cc DEPS coredcc_scene)
-set_property(SOURCE scene/test_scene_object_builds.cc APPEND PROPERTY INCLUDE_DIRECTORIES
-  "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+target_include_directories(test_scene PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 coredcc_test(test_api_ref_text SOURCES api/test_ref_text.cc DEPS coredcc_api)
 coredcc_test(test_api_library_io SOURCES api/test_library_io.cc DEPS coredcc_api)
 coredcc_test(test_api_resolve SOURCES api/test_resolve.cc DEPS coredcc_api)
