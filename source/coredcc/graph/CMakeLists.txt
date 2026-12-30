@@ -30,6 +30,7 @@ coredcc_library(coredcc_graph
     system.cc
     topology.cc
     trace.cc
+    upgrade.cc
     value.cc
   DEPS
     coredcc_command

@@ -259,6 +259,7 @@ public:
 private:
   friend class GraphDef;
   friend class GraphDefReader;
+  friend class GraphUpgrade;
 
   GraphDef *def_ = nullptr;
   NodeId id_;
@@ -329,6 +330,30 @@ struct LinkState {
   litestl::util::string fromKey;
   NodeId to;
   litestl::util::string toKey;
+};
+
+/** Something the upgrade function of a graph's kind has to say of a node it read. */
+struct GraphUpgradeNote {
+  enum class Kind : uint8_t {
+    /** The node was changed, and somebody should know what became of it: a value was
+     * dropped, say. */
+    Warning,
+    /** The node couldn't be changed, and is as it was saved. */
+    Failed,
+  };
+  Kind kind = Kind::Warning;
+  /** Null for a note about the graph. The node may have been removed since. */
+  NodeId node;
+  litestl::util::string text;
+};
+
+/** What upgrading a graph did when it was read (graph/upgrade.h). Not saved. */
+struct GraphUpgradeReport {
+  /** Nodes of the file that were changed. Those that were added aren't counted. */
+  int nodes = 0;
+  /** Interface inputs whose default was changed. */
+  int defaults = 0;
+  litestl::util::Vector<GraphUpgradeNote> notes;
 };
 
 /** A link that is ignored, or whose types don't convert. */
@@ -638,10 +663,20 @@ public:
   /** Checks that nodes, links and indices agree. */
   Status validate() const;
 
+  /** What upgrading did when the graph was last read: loaded, appended, duplicated, or
+   * restored by assignGraphDef. Empty for one that was never read, and when there was
+   * nothing to do. Edits and their undo leave it as it is, so skip a note whose node
+   * isn't there. */
+  const GraphUpgradeReport &upgradeReport() const
+  {
+    return upgradeReport_;
+  }
+
 private:
   friend class GraphNode;
   friend class GraphDefReader;
   friend class GraphReachBuilder;
+  friend class GraphUpgrade;
   friend class NodeTypeRegistry;
 
   Status busy(const char *what) const;
@@ -658,6 +693,13 @@ private:
   /** Puts the node after `after`, or first. */
   void attachNode(GraphNode *n, GraphNode *after);
   void detachNode(GraphNode *n);
+  /** A node made from `state` and attached after `after`, checking nothing. Its
+   * references are null still, and its values have no version. */
+  GraphNode *makeNode(const NodeState &state, GraphNode *after);
+  /** Gives the node's params and literals the version. */
+  static void setVersions(GraphNode *n, uint64_t version);
+  /** Forgets everything that is computed from nodes and links and kept. */
+  void dropCaches();
   /** Makes the node's references those of its type's Pointer params: of the strength the
    * type says, with null ones for those it hasn't. Unchanged while there is no type. */
   void matchParamRefs(GraphNode *n);
@@ -743,6 +785,7 @@ private:
   /** By ReachKeys::toString. */
   mutable litestl::util::Map<litestl::util::string, CachedReach> reach_;
   mutable size_t reachCells_ = 0;
+  GraphUpgradeReport upgradeReport_;
 };
 
 } // namespace coredcc

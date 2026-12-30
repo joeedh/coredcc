@@ -2,6 +2,7 @@
 
 #include "coredcc/base/text.h"
 #include "coredcc/graph/kind.h"
+#include "coredcc/graph/upgrade.h"
 #include "coredcc/lib/library.h"
 #include "coredcc/lib/type_names.h"
 #include "coredcc/props/value_io.h"
@@ -187,6 +188,11 @@ public:
     in_.charge(uint64_t(links) * (sizeof(GraphLink) + kIndexBytes));
     for (uint32_t i = 0; i < links && b_.ok(); i++) {
       readLink();
+    }
+    const GraphKindRegistry &kinds = in_.library().runtime().ext<GraphKindRegistry>();
+    const GraphUpgradeFn upgrade = kinds.upgradeOf(def_.kind_.c_str());
+    if (upgrade && b_.ok()) {
+      GraphUpgrade(def_).run(upgrade);
     }
   }
 
@@ -445,17 +451,9 @@ Status GraphDefReader::assign(GraphDef &def, BlockReader &in)
   for (GraphNode *n = read->first_; n; n = n->next_) {
     n->def_ = read;
   }
+  std::swap(def.upgradeReport_, read->upgradeReport_);
   litestl::alloc::Delete(read);
-  def.index_.clear();
-  def.linkIndex_.clear();
-  def.flagged_.clear();
-  def.flaggedAt_ = def.flaggedTypes_ = 0;
-  def.diagnostics_.clear();
-  def.diagnosedAt_ = 0;
-  def.topo_.reset();
-  def.topoKey_ = GraphPassKey();
-  def.reach_.clear();
-  def.reachCells_ = 0;
+  def.dropCaches();
   def.interfaceVersion_ = def.refsVersion_ = def.stamp(true);
   def.announce(true);
   return Status();

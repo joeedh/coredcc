@@ -32,7 +32,7 @@ std::string GraphKindRegistry::describe(std::string_view kind)
                       : "kind '" + std::string(kind) + "'";
 }
 
-Status GraphKindRegistry::add(std::string_view name)
+Status GraphKindRegistry::add(std::string_view name, GraphUpgradeFn upgrade)
 {
   CDCC_TRY(rt_.busyIfEvaluating("adding a graph kind"));
   if (name.empty() || !isKindName(name)) {
@@ -47,7 +47,7 @@ Status GraphKindRegistry::add(std::string_view name)
         ("graph kind '" + std::string(name) + "' is registered already").c_str());
   }
   CDCC_TRY(rt_.kits().checkOwner(kExtName, name));
-  kinds_.append(lsString(name));
+  kinds_.append(Kind{lsString(name), upgrade});
   rt_.kits().recordOwner(kExtName, name);
   stamp_ = rt_.touch();
   return Status();
@@ -58,12 +58,22 @@ bool GraphKindRegistry::has(std::string_view name) const
   if (name.empty()) {
     return true;
   }
-  for (const litestl::util::string &k : kinds_) {
-    if (name == k.c_str()) {
+  for (const Kind &k : kinds_) {
+    if (name == k.name.c_str()) {
       return true;
     }
   }
   return false;
+}
+
+GraphUpgradeFn GraphKindRegistry::upgradeOf(std::string_view name) const
+{
+  for (const Kind &k : kinds_) {
+    if (name == k.name.c_str()) {
+      return k.upgrade;
+    }
+  }
+  return nullptr;
 }
 
 Status GraphKindRegistry::unknown(std::string_view name) const
@@ -71,8 +81,8 @@ Status GraphKindRegistry::unknown(std::string_view name) const
   Status s = Status::error(StatusCode::NotFound,
                            ("no graph kind '" + std::string(name) + "'").c_str());
   Suggester sg(name);
-  for (const litestl::util::string &k : kinds_) {
-    sg.consider(k.c_str());
+  for (const Kind &k : kinds_) {
+    sg.consider(k.name.c_str());
   }
   sg.addTo(s);
   return s;
@@ -91,13 +101,14 @@ Status GraphKindRegistry::notEvaluated(std::string_view kind) const
 Status GraphKindRegistry::validate() const
 {
   for (int i = 0; i < int(kinds_.size()); i++) {
+    const litestl::util::string &name = kinds_[i].name;
     bool twice = false;
     for (int j = 0; j < i; j++) {
-      twice |= kinds_[i] == kinds_[j];
+      twice |= name == kinds_[j].name;
     }
-    if (twice || kinds_[i].size() == 0 || !isKindName(kinds_[i].c_str())) {
+    if (twice || name.size() == 0 || !isKindName(name.c_str())) {
       return Status::error(StatusCode::Internal,
-                           (std::string("graph kind '") + kinds_[i].c_str() +
+                           (std::string("graph kind '") + name.c_str() +
                             "' isn't registered consistently")
                                .c_str());
     }
