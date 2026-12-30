@@ -147,7 +147,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
      In the procedural graph, `shape.twist` and `shape.bend` do this to a shape and cut their own bands (2026-12-29; UberTopo's plan
      `2026-12-29-graph-bending.md`), and `place.twist` and `place.bend` let placed parts follow it (2026-12-30). forgedcc has all four
      nodes (forgedcc#167); its guide is `docs/scripting/procedural-graphs.md`.
-     `curve.chords` lets `sweep` follow a bend, for barriers, curbs and pipes (UberTopo#82, 2026-12-30). forgedcc's pin comes next.
+     `curve.chords` lets `sweep` follow a bend, for barriers, curbs and pipes (UberTopo#82, 2026-12-30). forgedcc has it
+     (forgedcc#172), with a crash barrier in a bend as the example in its guide.
    - **How such meshes are drawn: done** (2026-12-28; forgedcc's plan `2026-12-28-shading-bent-meshes.md`). Outlines and cavity follow the
      real edges of bent faces (forgedcc#146). An object can ask for averaged normals, with `shadeSmooth` or `render.object.setSmoothNormals`,
      and is drawn flat without that (forgedcc#147; the guide is its `docs/rendering/smooth-shading.md`).
