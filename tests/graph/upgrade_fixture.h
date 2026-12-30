@@ -118,7 +118,9 @@ inline void upgradeProc(GraphUpgrade &u)
     } else if (isType(n, "t.sweep") && first) {
       c.node.typeVersion = 2;
       for (NodeValue &v : c.node.literals) {
-        v.name = eq(v.name, "curve") ? "path" : v.name;
+        if (eq(v.name, "curve")) {
+          v.name = "path";
+        }
       }
       NodeState cap;
       cap.id = NodeId{u.freeId(uint64_t(id.value) + 1000, c)};
@@ -136,7 +138,9 @@ inline void upgradeProc(GraphUpgrade &u)
     } else if (isType(n, "t.grid") && first) {
       c.node.typeVersion = 2;
       for (NodeState::Ref &r : c.node.refs) {
-        r.name = eq(r.name, "heights") ? "terrain" : r.name;
+        if (eq(r.name, "heights")) {
+          r.name = "terrain";
+        }
       }
     } else if (isType(n, kGraphGroupType) && c.node.literals.size() == 1 &&
                c.node.literals[0].value == less)
