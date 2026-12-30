@@ -145,7 +145,8 @@ inputs, re-run commands, block snapshot undo; `docs/implementation-tasklist.md`,
      `2026-12-27-mesh-bands.md`). `cutBands` gives a mesh corners where it should bend, `setPositions` with `split` moves them, and
      `triangulate` splits faces. The guide is forgedcc's `docs/scripting-geometry.md`, "Bending, twisting and smoothing".
      In the procedural graph, `shape.twist` and `shape.bend` do this to a shape and cut their own bands (2026-12-29; UberTopo's plan
-     `2026-12-29-graph-bending.md`). Not built yet: their pin, pictures and guide in forgedcc, and tables of placed parts that follow a twist or bend.
+     `2026-12-29-graph-bending.md`), and `place.twist` and `place.bend` let placed parts follow it (2026-12-30). forgedcc's guide is
+     `docs/scripting/procedural-graphs.md`. Not in forgedcc yet: the pin with the two nodes for placed parts, with their test and guide.
    - **How such meshes are drawn: done** (2026-12-28; forgedcc's plan `2026-12-28-shading-bent-meshes.md`). Outlines and cavity follow the
      real edges of bent faces (forgedcc#146). An object can ask for averaged normals, with `shadeSmooth` or `render.object.setSmoothNormals`,
      and is drawn flat without that (forgedcc#147; the guide is its `docs/rendering/smooth-shading.md`).
