@@ -155,7 +155,7 @@ public:
   static constexpr const char *kPartName = "acme.brushes";
   Status add(const std::string &plugin, Brush brush); // keeps it, or says what is wrong with it
   std::vector<std::string> items() const override;
-  Status check(const PluginPartContext &cx, const PluginPart *loaded) override;
+  Status checkApply(const PluginPartContext &cx, const PluginPart *loaded) override;
   Status apply(const PluginPartContext &cx, const PluginPart *loaded) override;
   bool isThere(const PluginPartContext &cx) const override;
   Status checkRemove(const PluginPartContext &cx) const override;
@@ -170,16 +170,16 @@ Status pluginBrush(PluginSetup &p, Brush brush)
 ```
 
 - **Loading a plugin** calls, in this order:
-  1. `check` of each part of the new version, and `checkRemove` of each loaded part that the new version lacks. The commands are checked too. Any error refuses the
+  1. `checkApply` of each part of the new version, and `checkRemove` of each loaded part that the new version lacks. The commands are checked too. Any error refuses the
      plugin, and nothing has changed;
   2. `remove` of the parts that the new version lacks;
   3. adding, replacing and removing commands, and then `apply` of each part, in the order of the setup function.
 - **Removing a plugin** calls `checkRemove` of all parts and then `remove`, the last part first.
 - **`loaded`** is the part of the version that is loaded, or null. It is of the same class, so a `static_cast` is safe: a part of another class with the same
   name is refused.
-- **`check` has to find everything that could go wrong in `apply`.** If `apply` fails all the same, neither version can stay: both are removed, and
+- **`checkApply` has to find everything that could go wrong in `apply`.** If `apply` fails all the same, neither version can stay: both are removed, and
   the error says so. `remove` therefore passes over what isn't there.
-- **Add or replace?** Ask `cx.owns<Registry>(name)`, in `check` and in `apply`. For node types:
+- **Add or replace?** Ask `cx.owns<Registry>(name)`, in `checkApply` and in `apply`. For node types:
   ```cpp
   CDCC_TRY(cx.checkNotOthers<NodeTypeRegistry>(name, "node '" + name + "'"));
   CDCC_TRY(cx.owns<NodeTypeRegistry>(name) ? types.checkReplaceType(def) : types.checkDef(def));
