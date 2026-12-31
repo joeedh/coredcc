@@ -45,7 +45,7 @@ The plan is A1: kits.
   the name they were registered with (a node type's without the `node:` of its id).
 - **The first registration decides.** A payload or enum socket type that two kits add belongs to
   the first; put a shared type in a kit both depend on. Replacing a node type's kernel doesn't change its owner.
-- **A loaded [C++ plugin](plugins.md) is the kit `plugin.<id>`,** and its commands are the kit's.
+- **A loaded [C++ plugin](plugins.md) is the kit `plugin.<id>`,** and its commands and what its [parts](plugins.md#parts) register are the kit's.
 - **Only these can be replaced or removed:** commands (`CommandRegistry`; [embedding](embedding.md#replacing-and-removing-commands)), node types
   of compiled kinds (`NodeTypeRegistry`) and API structs (`ApiRegistry`; [both](replacing-node-types.md)). Only the owner can, with
   its scope open. With no scope open, only an entry that nobody owns can be.
@@ -118,4 +118,4 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
   read.
 - Nothing filters by kit: profiles are a later step, and will read the owners.
 - A kit can't be unloaded. It can remove its commands, its node types of compiled kinds and its API structs, but
-  nothing else that it registered.
+  nothing else that it registered. Removing a [C++ plugin](plugins.md) does that, and its kit stays.
