@@ -59,7 +59,7 @@ public:
   {
     return names_;
   }
-  Status check(const PluginPartContext &cx, const PluginPart *loaded) override
+  Status checkApply(const PluginPartContext &cx, const PluginPart *loaded) override
   {
     const NodeTypeRegistry &types = cx.rt.ext<NodeTypeRegistry>();
     for (size_t i = 0; i < defs_.size(); i++) {
@@ -163,7 +163,7 @@ public:
     return mark.name.empty() ? std::vector<std::string>()
                              : std::vector<std::string>{mark.name};
   }
-  Status check(const PluginPartContext &, const PluginPart *) override
+  Status checkApply(const PluginPartContext &, const PluginPart *) override
   {
     return failing(mark.failCheck);
   }

@@ -55,14 +55,14 @@ struct PluginPartContext {
  * that offers it. PluginSetup::part makes one for each load of a plugin, the setup
  * function fills it through functions of the library, and PluginRegistry calls the rest:
  *
- * - **Loading:** `check` of every part of the new version, and `checkRemove` of the
+ * - **Loading:** `checkApply` of every part of the new version, and `checkRemove` of the
  *   loaded version's parts that the new one lacks. Only if all of them and the commands
  *   are fine, those parts are removed, the commands are registered, and `apply` runs for
  *   each new part.
  * - **Removing:** `checkRemove` of all parts, then `remove`, the last part first.
  *
  * Nothing runs while a command does, an undo group is open, or a graph evaluates. A part
- * may refuse for reasons of its own, such as Busy, in `check` and `checkRemove`.
+ * may refuse for reasons of its own, such as Busy, in `checkApply` and `checkRemove`.
  *
  * The class has a name for its parts, dotted and beginning with the library's:
  * `static constexpr const char *kPartName = "acme.brushes"`.
@@ -88,10 +88,10 @@ public:
    * if that one has no such part or none is loaded. It may be there although its things
    * aren't any more, so ask `cx.owns`. The part can keep what it made here for `apply`.
    */
-  virtual Status check(const PluginPartContext &cx, const PluginPart *loaded) = 0;
+  virtual Status checkApply(const PluginPartContext &cx, const PluginPart *loaded) = 0;
   /**
    * Registers what the part has, replaces what `loaded` has too, and removes what only
-   * `loaded` has. `loaded` is as for `check`, and is destroyed after this.
+   * `loaded` has. `loaded` is as for `checkApply`, and is destroyed after this.
    *
    * It isn't expected to fail. If it does, the plugin is taken off as a whole: `remove`
    * is called for this part and for `loaded`, however far this came.

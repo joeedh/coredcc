@@ -131,7 +131,7 @@ Status PluginRegistry::checkItems(const PluginSetup &setup, const Slot *slot) co
                    "the loaded version's part '" + part.name +
                        "' is another library's: remove the plugin first");
     }
-    CDCC_TRY(part.part->check(cx, before ? before->part.get() : nullptr));
+    CDCC_TRY(part.part->checkApply(cx, before ? before->part.get() : nullptr));
   }
   for (const detail::NamedPluginPart &part : loaded) {
     if (!detail::findPart(setup.parts_, part.name)) {
