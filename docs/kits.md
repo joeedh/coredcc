@@ -32,8 +32,8 @@ The plan is A1: kits.
   part it can't serve: a sculpting kit's renderer part is the kit `sculpt.forgedcc`, which depends on `sculpt`
   and needs `forgedcc.gpu`, and a host without a GPU never runs it.
 - **Declare host features first:** `rt.kits().addHostFeature("forgedcc.gpu")`, before loading kits.
-- **A kit whose function fails stays, as `Failed`,** with what it had registered, because only commands
-  can be removed. Its id stays taken, a kit that depends on it is refused, and `validateAll()` fails. Stop the host.
+- **A kit whose function fails stays, as `Failed`,** with what it had registered, because most registries
+  can't remove an entry. Its id stays taken, a kit that depends on it is refused, and `validateAll()` fails. Stop the host.
 
 ## Who owns what
 - **While a kit's function runs, a scope is open,** and whatever is added to a registry belongs to the kit.
@@ -46,11 +46,13 @@ The plan is A1: kits.
 - **The first registration decides.** A payload or enum socket type that two kits add belongs to
   the first; put a shared type in a kit both depend on. Replacing a node type's kernel doesn't change its owner.
 - **A loaded [C++ plugin](plugins.md) is the kit `plugin.<id>`,** and its commands are the kit's.
-- **Only a command can be replaced or removed** (`CommandRegistry::replace`, `remove`; [embedding](embedding.md#replacing-and-removing-commands)),
-  and only by its owner, with the owner's scope open. With no scope open, only a command that nobody owns can be.
+- **Only these can be replaced or removed:** commands (`CommandRegistry`; [embedding](embedding.md#replacing-and-removing-commands)), node types
+  of compiled kinds (`NodeTypeRegistry`) and API structs (`ApiRegistry`; [both](replacing-node-types.md)). Only the owner can, with
+  its scope open. With no scope open, only an entry that nobody owns can be.
   Replacing it keeps the owner. Removing it gives the id up, and the next registration decides again.
 - **coredcc's own things belong to the kit `core`,** which every Runtime has. That includes what coredcc
   registers late: `core.property.set` on the first property edit, `core.graph.edit` on the first graph edit,
+  `core.graph.node.setValue` on the first write by path to a node's param or input,
   and `coredcc.CommandDefaults` when a host puts the last-used collection on its root.
 - **What coredcc derives from an entry belongs to that entry's owner:** a command's
   `coredcc.CommandDefaults:<id>` struct, a tool's `coredcc.ToolSettings:<id>` struct, an enum
@@ -115,4 +117,5 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
   that is registered is read whatever the kit's version. The type's payload version says what it can
   read.
 - Nothing filters by kit: profiles are a later step, and will read the owners.
-- A kit can't be unloaded. It can remove its commands, but nothing else that it registered.
+- A kit can't be unloaded. It can remove its commands, its node types of compiled kinds and its API structs, but
+  nothing else that it registered.

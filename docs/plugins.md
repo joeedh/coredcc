@@ -70,7 +70,7 @@ COREDCC_PLUGIN("mytools", setup)
 
 ### Don't
 A running command can reach the Runtime through its context. Nothing stops it from doing these, which break later:
-- **Register anything there:** block types, interfaces, node types. It would belong to no plugin, so it can't be replaced.
+- **Register anything there:** block types, interfaces, node types. It would belong to no plugin, so the plugin's next version can't replace it.
 - **Make a Runtime extension or an interface of the plugin's own.** They would keep an old version's layout.
 - **Keep threads or timers running,** or keep pointers into the document between runs.
 - **Keep data in global variables** for the next version: each version has its own.

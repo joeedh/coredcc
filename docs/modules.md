@@ -161,6 +161,9 @@ A module uses those above it, and no others.
 ### `graph/`
 - `node_type.h`: node types and `GraphKernel`. `def.h`: `GraphDef`, a graph's nodes and links.
 - `kind.h`: `GraphKindRegistry`, the kinds of graph: the evaluated one, and those a host compiles.
+- `replace_type.cc`: replacing and removing node types of compiled kinds
+  ([replacing-node-types.md](replacing-node-types.md)). `set_value.h`: the undo step of a write by path to a node's
+  param or input.
 - `upgrade.h`: `GraphUpgrade`, with which a kind's function brings old nodes up to date when a graph is read.
 - `socket_type.h`: `SocketTypeRegistry`, the socket types (`color` among the built-in ones, and the payload and
   enum types a host adds), the one table of conversions between them, and the luminance weights a color converts

@@ -363,8 +363,9 @@ A script command without a `redo` method is redone by running its `exec` again, 
 anew. The old ones are discarded after that `exec`, so what they pin lasts through it. So its `exec` may run only
 commands without `redo` and those flagged `CommandFlags.RerunSafe` (architecture §6, "Redo"); any other is refused,
 naming both commands.
-- `cdcc.set` runs the member's set command. For coredcc's members that is `core.property.set`, which is
-  RerunSafe, but a block type may give its own (`BlockTypeInfo::setUndo`): an UberTopo complex's members run
+- `cdcc.set` runs the member's set command. For coredcc's members that is `core.property.set`, or
+  `core.graph.node.setValue` for a graph node's params and inputs. Both are RerunSafe, but a block type
+  may give its own (`BlockTypeInfo::setUndo`): an UberTopo complex's members run
   `ubertopo.complex.set`, which isn't. So a command without `redo` may `cdcc.set` only members whose set command
   is RerunSafe; a `redo` that does nothing lifts the limit. To make several commands one step from top-level
   script code, no script command is needed: `cdcc.undoGroup` ("One undo step for several commands").

@@ -39,6 +39,8 @@ In the headless mode, and as tools of the MCP server:
 - **A mistake in a plugin can end forgedcc's worker process.** The session survives, as it does after any crash: the document comes back as it was after the last
   successful request, without its undo history. The plugins are loaded again first. One that crashes while it is loaded is left out, and a notice says so.
 - **A saved document never needs a plugin,** because a plugin of this version has only commands.
+  (Replaced 2026-12-31 by forgedcc's `docs/plans/2026-12-31-plugin-graph-nodes.md`: a document may have nodes of a
+  plugin's types, and keeps them without the plugin; [replacing node types](../replacing-node-types.md).)
 
 **What a plugin looks like.** One `.cc` file, or a folder of them:
 ```cpp
