@@ -36,7 +36,14 @@ are built: replacing commands, and building and loading plugins (coredcc#25 and 
 host (forgedcc#114), and the methods of the headless mode and the MCP server (forgedcc#116). The guide for clients is forgedcc's
 `docs/plugins.md`. A trial with a model worked (2026-12-26): two fresh sessions each wrote a working command, a corner cut and a
 Catmull-Clark subdivision, and forgedcc#118 corrects the guide by what misled them. The owner approved the plan on 2026-12-26: only commands at first, only on a machine that built the host, loaded again by
-each session, and compiled by coredcc's TypeScript library.
+each session, and compiled by coredcc's TypeScript library. "Only commands" ended on 2026-12-31:
+- **Plugins can add more than commands** (the owner, 2026-12-31; forgedcc `docs/plans/2026-12-31-plugin-graph-nodes.md`).
+  - coredcc's part is built (coredcc#35). A library can give plugins something of its own to register, a *part* (`docs/plugins.md`), and coredcc needs to know nothing about it.
+  - Node types can be replaced and removed at run time, for graphs of compiled kinds only (`docs/replacing-node-types.md`). A graph keeps its values and links
+    while a type is missing.
+  - Still to do: nodes of UberTopo's procedural graphs from plugins, first in UberTopo and then in forgedcc.
+  - **A saved document may then need a plugin.** Without it, the document still opens and saves without losing anything, but the object shows an error that names
+    the missing node type. The document doesn't contain the plugin's source, because opening a file would then run native code from it.
 - **What they are for:**
   - Agents implement missing functionality quickly, when they need it. What proves useful can then be added to
     UberTopo's API.
