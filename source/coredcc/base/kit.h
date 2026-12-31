@@ -117,7 +117,7 @@ enum class KitState : uint8_t {
   Loading,
   Loaded,
   /** Its registration failed. What it registered before that stays, and so does the
-   * kit: only commands can be removed. Final for the Runtime. */
+   * kit: most registries can't remove an entry. Final for the Runtime. */
   Failed,
 };
 
@@ -295,6 +295,13 @@ public:
    * when no kit is in scope. The first record of an entry decides, until the registry
    * removes the entry (releaseOwner). */
   void recordOwner(std::string_view registry, std::string_view name);
+  /** For registries, before replacing or removing `name`: only its owner may, with the
+   * owner's scope open; with no scope open, only an entry that nobody owns can be
+   * changed. FailedPrecondition otherwise, starting with `call`, the call as the message
+   * names it; also when checkOwner refuses. */
+  Status checkChange(std::string_view registry,
+                     std::string_view name,
+                     std::string_view call) const;
   /** For registries, after removing `name`: nobody owns it, and the next recordOwner
    * decides again. */
   void releaseOwner(std::string_view registry, std::string_view name);

@@ -71,7 +71,9 @@ struct StaticResolution {
  * all of them.
  *
  * Only static defs count: an enum key that a member's dynamic hook adds isn't found.
- * Structs that are registered later are found by later calls.
+ * Structs that are registered later are found by later calls. A result keeps its members
+ * when their struct is replaced or removed (ApiRegistry::replace), but they are the old
+ * ones: resolve again after such a change.
  */
 class StaticResolver {
 public:
@@ -94,9 +96,9 @@ private:
   struct Walk;
 
   ApiRegistry &reg_;
-  /** Of a registry with `known_` structs. */
+  /** Of a registry whose changes() are `known_`. */
   std::map<uint64_t, StaticStructs> subtypes_;
-  int known_ = 0;
+  uint64_t known_ = 0;
 };
 
 } // namespace coredcc

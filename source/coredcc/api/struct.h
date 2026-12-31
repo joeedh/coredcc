@@ -394,8 +394,41 @@ public:
    * subtype of it) and Optional; this is checked whichever of the two registers first.
    */
   Result<const ApiStruct *> add(ApiStruct st);
+  /**
+   * Puts `st` in the place of the registered struct of the same name, after the checks of
+   * `add`. What inherits from it is checked against the new members too. Paths find the
+   * new members from then on, and watchers read theirs again (ChangeBus::bumpEpoch).
+   *
+   * The old struct is retired: `find` and the listing no longer have it, but pointers to
+   * it and its members stay valid until the Runtime ends.
+   *
+   * - NotFound if no struct has the name; InvalidArgument if `st` has another parent.
+   * - Only the kit that owns the struct may do it, with its scope open; with no scope
+   *   open, only a struct that nobody owns can be replaced. FailedPrecondition otherwise.
+   * - Busy while a graph evaluates or a command runs.
+   *
+   * A replacement that fails changes nothing.
+   */
+  Result<const ApiStruct *> replace(ApiStruct st);
+  /** What `replace` would say of `st`. */
+  Status checkReplace(const ApiStruct &st) const;
+  /**
+   * Retires a struct. Its name can be registered again, by any kit. The conditions are
+   * those of `replace`; also FailedPrecondition if a registered struct names it as its
+   * parent, or a runtime owner is one.
+   */
+  Status remove(StructId id);
+  /** What `remove` would say. */
+  Status checkRemove(StructId id) const;
+  /** Goes up with each struct that is added, replaced or removed: for what is computed
+   * from the listing and kept. */
+  uint64_t changes() const
+  {
+    return changes_;
+  }
   const ApiStruct *find(StructId id) const;
-  /** Registered structs, in registration order (for listings and static checks). */
+  /** Registered structs, in registration order (for listings and static checks). A
+   * replaced one keeps its place. */
   int structCount() const
   {
     return int(structs_.size());
@@ -429,12 +462,21 @@ private:
   };
   /* The member of the same name in a struct `st` inherits from, if one is registered. */
   const ApiMember *inherited(const ApiStruct &st, std::string_view name) const;
-  /* add's check of overrides, both ways. */
-  Status checkOverrides(const ApiStruct &st) const;
+  /* What add and replace check of the struct alone. */
+  static Status checkMembers(const ApiStruct &st);
+  /* The check of overrides: against the structs `st` inherits from and, with `below`,
+   * those that inherit from it. */
+  Status checkOverrides(const ApiStruct &st, bool below) const;
+  /* What replace and remove check of the registered struct; `what` names the call. */
+  Status checkChange(StructId id, std::string_view name, const char *what) const;
+  void retire(ApiStruct *old);
 
   Runtime &rt_;
   litestl::util::Vector<ApiStruct *> structs_;
+  /* Replaced and removed ones: something may still have a pointer to a member. */
+  litestl::util::Vector<ApiStruct *> retired_;
   litestl::util::Map<uint64_t, ApiStruct *> byId_;
+  uint64_t changes_ = 0;
   litestl::util::Map<uint64_t, Owner> owners_;
   /* Parents that a registered struct names and that weren't registered then. */
   litestl::util::Map<uint64_t, bool> awaited_;

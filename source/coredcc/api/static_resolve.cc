@@ -371,9 +371,9 @@ StaticStructs StaticResolver::only(StructId type) const
 
 const StaticStructs &StaticResolver::withSubtypes(StructId type)
 {
-  if (known_ != reg_.structCount()) {
+  if (known_ != reg_.changes()) {
     subtypes_.clear();
-    known_ = reg_.structCount();
+    known_ = reg_.changes();
   }
   if (const auto found = subtypes_.find(type.value); found != subtypes_.end()) {
     return found->second;

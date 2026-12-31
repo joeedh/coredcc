@@ -186,6 +186,7 @@ coredcc_test(test_scene_object_differential SOURCES scene/test_scene_object_diff
 coredcc_test(test_scene_snapshot_audit SOURCES scene/test_scene_snapshot_audit.cc DEPS coredcc_scene)
 coredcc_test(test_scene_object_differential_roles SOURCES scene/test_scene_object_differential_roles.cc DEPS coredcc_scene)
 target_include_directories(test_scene PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+coredcc_test(test_api_replace SOURCES api/test_api_replace.cc DEPS coredcc_api)
 coredcc_test(test_api_ref_text SOURCES api/test_ref_text.cc DEPS coredcc_api)
 coredcc_test(test_api_library_io SOURCES api/test_library_io.cc DEPS coredcc_api)
 coredcc_test(test_api_resolve SOURCES api/test_resolve.cc DEPS coredcc_api)
