@@ -153,7 +153,9 @@ Status PluginRegistry::takeOff(Slot &slot)
   for (const std::string &command : slot.plugin.commands) {
     if (cx.owns<CommandRegistry>(command)) {
       Status s = rt_.ext<CommandRegistry>().remove(command);
-      status = status.ok() ? std::move(s) : std::move(status);
+      if (status.ok()) {
+        status = std::move(s);
+      }
     }
   }
   slot.plugin.commands.clear();
