@@ -21,6 +21,7 @@
 #include "coredcc/graph/commands.h"
 #include "coredcc/graph/ops.h"
 #include "coredcc/graph/provider.h"
+#include "coredcc/graph/set_value.h"
 #include "coredcc/scene/builtins.h"
 #include "coredcc/scene/render_geometry.h"
 #include "coredcc/tool/builtins.h"
@@ -70,6 +71,7 @@ const Decision kDecisions[] = {
     {"core.graph.interface.remove", true, ""},
     {"core.graph.interface.move", true, ""},
     {"core.graph.interface.setType", true, ""},
+    {"core.graph.node.setValue", true, ""},
     {"core.graph.edit", false, "its edits are the caller's, and may make ids"},
     {"core.attribute.setActive", true, ""},
     {"core.customProperty.add", true, ""},
@@ -440,17 +442,21 @@ void testEveryBuiltinDecided()
     test_assert(!dec || def.has(CommandFlags::RerunSafe) == dec->rerunSafe);
     checked++;
   }
-  /* And every decision is of a registered command. core.property.set registers itself at
-   * the first setValueUndo; test_command_rerun checks its flag. */
+  /* And every decision is of a registered command. core.property.set and
+   * core.graph.node.setValue register themselves at the first write by path;
+   * test_command_rerun and test_graph_replace_undo check their flags. */
+  int missing = 0;
   for (const Decision &dec : kDecisions) {
-    const bool lazy = strcmp(dec.command, kSetPropertyCommand) == 0;
-    if (!lazy && !reg.find(dec.command)) {
+    const bool lazy = strcmp(dec.command, kSetPropertyCommand) == 0 ||
+                      strcmp(dec.command, kSetGraphNodeValueCommand) == 0;
+    const bool found = reg.find(dec.command) != nullptr;
+    if (!lazy && !found) {
       fprintf(stderr, "%s isn't registered\n", dec.command);
     }
-    test_assert(lazy || reg.find(dec.command));
+    test_assert(lazy || found);
+    missing += !found;
   }
-  const int lazy = reg.find(kSetPropertyCommand) ? 0 : 1;
-  test_assert(checked + lazy == int(std::size(kDecisions)));
+  test_assert(checked + missing == int(std::size(kDecisions)));
 }
 
 /* def.newInputs() with each required input given (its implicit value, or a pointer to
@@ -782,10 +788,11 @@ PropertyBag inputsOf(
 
 /* Each RerunSafe built-in, under the parent: undo and redo (which runs the parent's exec
  * again) give the same document each time. core.property.set is tested so in
- * tests/command/test_command_rerun.cc, through setValueUndo, which is how it is made. */
+ * tests/command/test_command_rerun.cc, through setValueUndo, which is how it is made, and
+ * core.graph.node.setValue in tests/graph/test_graph_replace_undo.cc. */
 void testMarkedRedoSame()
 {
-  std::vector<std::string> covered = {kSetPropertyCommand};
+  std::vector<std::string> covered = {kSetPropertyCommand, kSetGraphNodeValueCommand};
   std::vector<Case> all = sceneCases();
   for (Case &k : otherCases()) {
     all.push_back(std::move(k));

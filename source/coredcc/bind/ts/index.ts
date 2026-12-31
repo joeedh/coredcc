@@ -311,8 +311,8 @@ export function setCommandOutput(ctx: Context, name: string, value: Writable) {
  * - A command without `redo` is redone by running `exec` again, after its sub-commands are
  *   discarded. So its `exec` may only run commands without `redo`, or those flagged
  *   `CommandFlags.RerunSafe`; others are refused. `cdcc.set` runs the member's set command:
- *   `core.property.set`, which is RerunSafe, for coredcc's members, but `ubertopo.complex.set`,
- *   which isn't, for a complex's. A `redo` that does nothing lifts the limit.
+ *   `core.property.set` or `core.graph.node.setValue`, which are RerunSafe, for coredcc's
+ *   members, but `ubertopo.complex.set`, which isn't, for a complex's. A `redo` that does nothing lifts the limit.
  * - `checkUndo` and `checkRedo` are optional: whether `undo` (or `redo`) would succeed now,
  *   changing nothing. coredcc asks every command of a record before undoing any of them, so a
  *   refusal leaves the whole record as it was. Answer as `canRun` does. Throw a ScriptError with

@@ -25,7 +25,9 @@ coredcc_library(coredcc_graph
     payload.cc
     provider.cc
     reach.cc
+    replace_type.cc
     reports.cc
+    set_value.cc
     socket_type.cc
     system.cc
     topology.cc

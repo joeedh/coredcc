@@ -189,6 +189,26 @@ uint64_t GraphEditRecord::byteSize() const
   return n;
 }
 
+bool GraphEditRecord::foldValue(GraphEditRecord &next)
+{
+  if (ops_.size() != 1 || next.ops_.size() != 1 || block_.library() == nullptr ||
+      block_.library() != next.block_.library() || !(block_.id() == next.block_.id()))
+  {
+    return false;
+  }
+  GraphOp &a = ops_[0], &b = next.ops_[0];
+  const bool value = a.kind == GraphOp::Kind::Param || a.kind == GraphOp::Kind::Literal ||
+                     a.kind == GraphOp::Kind::Ref;
+  if (!value || a.kind != b.kind || a.id != b.id || !(a.key == b.key)) {
+    return false;
+  }
+  a.valuesAfter = std::move(b.valuesAfter);
+  a.blockAfter = b.blockAfter;
+  pin(*block_.library(), a.blockAfter);
+  next.discard();
+  return true;
+}
+
 /* ---- GraphEdit ---- */
 
 Result<GraphEdit> GraphEdit::begin(Context &ctx, BlockId id, GraphEditRecord &record)
@@ -311,18 +331,6 @@ Status GraphEdit::setPosition(NodeId id, double x, double y)
   return Status();
 }
 
-/* The stored values of one name. */
-static NodeValues named(const NodeValues &list, std::string_view name)
-{
-  NodeValues out;
-  for (const NodeValue &v : list) {
-    if (name == v.name.c_str()) {
-      out.append(v);
-    }
-  }
-  return out;
-}
-
 Status GraphEdit::setExtra(NodeId id, std::string_view name, const PropValue &value)
 {
   GraphOp op;
@@ -348,56 +356,50 @@ Status GraphEdit::setExtra(NodeId id, std::string_view name, const PropValue &va
   return Status();
 }
 
-Status GraphEdit::setParam(NodeId id, std::string_view name, const PropValue &value)
+Status GraphEdit::writeValue(NodeId id,
+                             bool param,
+                             std::string_view name,
+                             litestl::util::function<Status()> write)
 {
+  const GraphNode *n = def_->node(id);
+  if (!n) {
+    return Status::error(StatusCode::NotFound,
+                         ("no node " + std::to_string(id.value)).c_str());
+  }
+  const NodeType *type = n->type();
+  const int i = param && type ? type->paramIndex(name) : -1;
   GraphOp op;
   op.id = id.value;
   op.key = lsString(name);
-  const GraphNode *n = def_->node(id);
-  const NodeType *type = n ? n->type() : nullptr;
-  const int i = type ? type->paramIndex(name) : -1;
   if (i >= 0 && type->params[i].def.kind() == PropKind::Pointer) {
     op.kind = GraphOp::Kind::Ref;
     op.blockBefore = n->blockTarget(name);
-    CDCC_TRY(def_->setParam(id, name, value));
+    CDCC_TRY(write());
     op.blockAfter = n->blockTarget(name);
   } else {
-    op.kind = GraphOp::Kind::Param;
-    if (n) {
-      op.valuesBefore = named(n->params(), name);
-    }
-    CDCC_TRY(def_->setParam(id, name, value));
-    op.valuesAfter = named(n->params(), name);
+    op.kind = param ? GraphOp::Kind::Param : GraphOp::Kind::Literal;
+    op.valuesBefore = GraphDef::valuesOf(*n, param, name);
+    CDCC_TRY(write());
+    op.valuesAfter = GraphDef::valuesOf(*n, param, name);
   }
   push(std::move(op));
   return Status();
 }
 
-template <class Fn>
-Status GraphEdit::literalEdit(NodeId id, std::string_view input, Fn &&fn)
+Status GraphEdit::setParam(NodeId id, std::string_view name, const PropValue &value)
 {
-  GraphOp op;
-  op.kind = GraphOp::Kind::Literal;
-  op.id = id.value;
-  op.key = lsString(input);
-  const GraphNode *n = def_->node(id);
-  if (n) {
-    op.valuesBefore = named(n->literals(), input);
-  }
-  CDCC_TRY(fn());
-  op.valuesAfter = named(n->literals(), input);
-  push(std::move(op));
-  return Status();
+  return writeValue(id, true, name, [&]() { return def_->setParam(id, name, value); });
 }
 
 Status GraphEdit::setLiteral(NodeId id, std::string_view input, const PropValue &value)
 {
-  return literalEdit(id, input, [&]() { return def_->setLiteral(id, input, value); });
+  return writeValue(
+      id, false, input, [&]() { return def_->setLiteral(id, input, value); });
 }
 
 Status GraphEdit::useLiteral(NodeId id, std::string_view input, bool on)
 {
-  return literalEdit(id, input, [&]() { return def_->useLiteral(id, input, on); });
+  return writeValue(id, false, input, [&]() { return def_->useLiteral(id, input, on); });
 }
 
 Status GraphEdit::setGroup(NodeId id, BlockId block)

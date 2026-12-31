@@ -24,7 +24,8 @@ struct Command;
  * The undo mode is chosen after the path is resolved for writing, the most specific
  * first:
  * 1. the member: with the NoUndo flag it is set directly, without a command; with an
- *    `ApiMember::undoHandler`, the handler makes the write;
+ *    `ApiMember::undoHandler`, the handler makes the write (a graph node's params and
+ *    inputs have one, graph/set_value.h);
  * 2. a path through a block's `attachments` (api/attachments.h): a `core.property.set`
  *    command with SetPropertyFlags::MemberMayBeMissing, never the block type's handler;
  * 3. the block type of the path's canonical owner, if it has a `BlockTypeInfo::setUndo`

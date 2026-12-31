@@ -186,7 +186,9 @@ public:
   {
     return pos_[1];
   }
-  /** Params that were set, pointers excepted. An unset param has its def's default. */
+  /** Params that were set, pointers excepted. An unset param has its def's default. An
+   * enum may be stored as the key of its item: in a node that was read from a file, or
+   * whose type was replaced or removed. GraphDef::paramValue gives the item's number. */
   const NodeValues &params() const
   {
     return params_;
@@ -296,6 +298,12 @@ private:
   /** Made when asked for. Owned. */
   litestl::util::Vector<GraphSocketAddress *, 1> addresses_;
 };
+
+/** One of the node's params as a file and an undo record keep it: enums by the keys of
+ * their items, inside a List or Struct too, since a number means nothing without the
+ * type. The value itself if the node has no registered type, or that has no such param.
+ */
+PropValue storedParam(const GraphNode &node, const NodeValue &value);
 
 /** Everything a removed node needs to come back: undo, and reading files. */
 struct NodeState {
@@ -554,8 +562,13 @@ public:
   /** The diagnostic of a link, or null if it works. */
   const LinkDiagnostic *diagnostic(LinkId link) const;
 
-  /** A node's state, for insertNode. It doesn't say where the node is in node order. */
+  /** A node's state, for insertNode. It doesn't say where the node is in node order. Its
+   * params are as storedParam gives them, so they mean the same after the node's type was
+   * replaced or removed. */
   NodeState stateOf(const GraphNode &node) const;
+  /** What is stored for a param or (not `param`) a literal, for restoreValues: nothing if
+   * it was never set. A param's is as storedParam gives it. */
+  static NodeValues valuesOf(const GraphNode &node, bool param, std::string_view name);
   static LinkState stateOf(const GraphLink &link);
 
   /** An id that nothing in the def has, for insertNode, insertLink and addInterface: to
@@ -705,6 +718,9 @@ private:
   void matchParamRefs(GraphNode *n);
   /** After a type was registered. */
   void typeAdded(const NodeType &type);
+  /** Before a type is replaced or removed: its nodes keep what only the type knew (their
+   * sockets, the keys of enum params), and have no type from then on. */
+  void typeRemoved(const NodeType &type);
   GraphLink *attachLink(const LinkState &state, GraphNode *from, GraphNode *to);
   void detachLink(GraphLink *link);
   void refreshSockets(const GraphNode &node) const;
