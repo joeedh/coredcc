@@ -10,7 +10,8 @@
   and kits in scripts.
 - [Replacing node types](replacing-node-types.md): replacing and removing node types of compiled kinds and API structs while a
   host runs, what nodes keep, and undo across it.
-- [C++ plugins](plugins.md): writing, building and loading commands while a host runs, and what a host has to do for it.
+- [C++ plugins](plugins.md): writing, building and loading commands while a host runs, what a host has to do for it, and how a
+  library offers plugins more than commands (parts).
 - [Render geometry](render-geometry.md): how a block gives a renderer its triangles and attributes, and how a
   renderer keeps them up to date.
 - [Several materials in one mesh](mesh-materials.md): how a block gives a material for each triangle, and how a
