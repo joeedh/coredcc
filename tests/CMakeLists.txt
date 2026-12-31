@@ -209,6 +209,7 @@ coredcc_test(test_command_replace SOURCES command/test_command_replace.cc DEPS c
 coredcc_test(test_command_replace_registry SOURCES command/test_command_replace_registry.cc DEPS coredcc_command)
 coredcc_test(test_command_replace_values SOURCES command/test_command_replace_values.cc DEPS coredcc_command)
 coredcc_test(test_plugin_registry SOURCES plugin/test_plugin_registry.cc DEPS coredcc_plugin)
+coredcc_test(test_plugin_parts SOURCES plugin/test_plugin_parts.cc DEPS coredcc_bind coredcc_plugin coredcc_graph)
 if(COREDCC_TEST_SHARED)
   add_subdirectory(plugin/compile)
 endif()

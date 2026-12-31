@@ -3,7 +3,7 @@
  * 2: plug.bump with other inputs, whose class has the same name and another layout; and
  * no plug.extra. 3: a setup function that fails after its first command. 4: a compile
  * error. 5: a static initializer that crashes. 6: a command class outside the plugin's
- * namespace. 7: a static initializer that ends the process. */
+ * namespace, and a part's class inside it. 7: a static initializer that ends the process. */
 #define VERSION 1
 #define STEP 1
 
@@ -110,8 +110,14 @@ Status setup(PluginSetup &p)
 
 #if VERSION == 6
 struct Outside : COREDCC_PLUGIN_NAMESPACE::Bump {};
+namespace COREDCC_PLUGIN_NAMESPACE {
+struct OwnPart : PluginPart {
+  static constexpr const char *kPartName = "counter.own";
+};
+} // namespace COREDCC_PLUGIN_NAMESPACE
 coredcc::Status outside(coredcc::PluginSetup &p)
 {
+  p.part<COREDCC_PLUGIN_NAMESPACE::OwnPart>().status().ignore();
   return p.command<Outside>(coredcc::CommandDef("plug.outside"));
 }
 #endif
