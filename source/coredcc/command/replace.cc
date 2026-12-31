@@ -59,15 +59,7 @@ Status CommandRegistry::checkChange(std::string_view id, const char *what) const
     }
     return unknown(id);
   }
-  const KitRegistry &kits = rt_.kits();
-  CDCC_TRY(kits.checkOwner(kExtName, id));
-  const Kit *owner = kits.ownerOf<CommandRegistry>(id);
-  if (owner != kits.current()) {
-    return error(StatusCode::FailedPrecondition,
-                 owner ? "it belongs to the kit '" + std::string(owner->name().c_str()) +
-                             "', whose scope isn't the open one (KitScope)"
-                       : "no kit owns it, and a kit's scope is open");
-  }
+  CDCC_TRY(rt_.kits().checkChange(kExtName, id, call));
   return checkIdle(call.c_str());
 }
 

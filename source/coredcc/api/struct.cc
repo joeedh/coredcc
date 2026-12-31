@@ -1,5 +1,6 @@
 #include "coredcc/api/struct.h"
 
+#include "coredcc/api/change_bus.h"
 #include "coredcc/base/kit.h"
 #include "coredcc/base/text.h"
 
@@ -144,24 +145,18 @@ ApiRegistry::~ApiRegistry()
   for (ApiStruct *s : structs_) {
     litestl::alloc::Delete(s);
   }
+  for (ApiStruct *s : retired_) {
+    litestl::alloc::Delete(s);
+  }
 }
 
-Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
+Status ApiRegistry::checkMembers(const ApiStruct &st)
 {
   const std::string sname = st.name().c_str();
   auto fail = [&sname](const std::string &why) {
     return Status::error(StatusCode::InvalidArgument,
                          ("struct '" + sname + "': " + why).c_str());
   };
-  CDCC_TRY(rt_.kits().checkOwner(kExtName, sname));
-  Result<StructId> id = rt_.registerId<IdDomain::Struct>(sname);
-  if (!id.ok()) {
-    return id.status();
-  }
-  if (byId_.lookup_ptr(id->value)) {
-    return Status::error(StatusCode::AlreadyExists,
-                         ("struct '" + sname + "' is already registered").c_str());
-  }
   for (int i = 0; i < st.memberCount(); i++) {
     const ApiMember &m = st.member(i);
     const std::string mname = m.name();
@@ -224,15 +219,121 @@ Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
     }
     }
   }
-  CDCC_TRY(checkOverrides(st));
+  return Status();
+}
+
+Result<const ApiStruct *> ApiRegistry::add(ApiStruct st)
+{
+  const std::string sname = st.name().c_str();
+  CDCC_TRY(rt_.kits().checkOwner(kExtName, sname));
+  Result<StructId> id = rt_.registerId<IdDomain::Struct>(sname);
+  if (!id.ok()) {
+    return id.status();
+  }
+  if (byId_.lookup_ptr(id->value)) {
+    return Status::error(StatusCode::AlreadyExists,
+                         ("struct '" + sname + "' is already registered").c_str());
+  }
+  CDCC_TRY(checkMembers(st));
+  CDCC_TRY(checkOverrides(st, awaited_.lookup_ptr(st.id().value) != nullptr));
   ApiStruct *stored = litestl::alloc::New<ApiStruct>("coredcc::ApiStruct", std::move(st));
   structs_.append(stored);
   byId_.add(id->value, stored);
   if (stored->parentId() && !find(stored->parentId())) {
     awaited_.add_overwrite(stored->parentId().value, true);
   }
+  changes_++;
   rt_.kits().recordOwner(kExtName, sname);
   return static_cast<const ApiStruct *>(stored);
+}
+
+Status
+ApiRegistry::checkChange(StructId id, std::string_view name, const char *what) const
+{
+  const std::string call =
+      "ApiRegistry::" + std::string(what) + "(" + std::string(name) + ")";
+  const ApiStruct *st = find(id);
+  if (!st || (!name.empty() && name != st->name().c_str())) {
+    return Status::error(StatusCode::NotFound, (call + ": no such struct").c_str());
+  }
+  const std::string sname = st->name().c_str();
+  CDCC_TRY(rt_.kits().checkChange(kExtName, sname, call));
+  CDCC_TRY(rt_.busyIfEvaluating(call.c_str()));
+  return rt_.blockLatch()
+             ? Status::error(StatusCode::Busy, (call + ": a command is running").c_str())
+             : Status();
+}
+
+void ApiRegistry::retire(ApiStruct *old)
+{
+  retired_.append(old);
+  changes_++;
+  if (ChangeBus *bus = rt_.findExt<ChangeBus>()) {
+    bus->bumpEpoch();
+  }
+}
+
+Status ApiRegistry::checkReplace(const ApiStruct &st) const
+{
+  CDCC_TRY(checkChange(st.id(), st.name().c_str(), "replace"));
+  if (find(st.id())->parentId() != st.parentId()) {
+    return Status::error(StatusCode::InvalidArgument,
+                         ("struct '" + std::string(st.name().c_str()) +
+                          "': the one it would replace has another parent")
+                             .c_str());
+  }
+  CDCC_TRY(checkMembers(st));
+  return checkOverrides(st, true);
+}
+
+Result<const ApiStruct *> ApiRegistry::replace(ApiStruct st)
+{
+  CDCC_TRY(checkReplace(st));
+  ApiStruct *old = *byId_.lookup_ptr(st.id().value);
+  ApiStruct *stored = litestl::alloc::New<ApiStruct>("coredcc::ApiStruct", std::move(st));
+  for (ApiStruct *&s : structs_) {
+    s = s == old ? stored : s;
+  }
+  byId_.add_overwrite(stored->id().value, stored);
+  retire(old);
+  return static_cast<const ApiStruct *>(stored);
+}
+
+Status ApiRegistry::checkRemove(StructId id) const
+{
+  CDCC_TRY(checkChange(id, "", "remove"));
+  const std::string name = find(id)->name().c_str();
+  for (const ApiStruct *s : structs_) {
+    if (s->parentId() == id) {
+      return Status::error(StatusCode::FailedPrecondition,
+                           ("struct '" + name + "' is the parent of '" +
+                            s->name().c_str() + "': remove that one first")
+                               .c_str());
+    }
+  }
+  for (const auto &pair : owners_) {
+    if (pair.value.type == id) {
+      return Status::error(StatusCode::FailedPrecondition,
+                           ("struct '" + name + "' is that of a runtime owner").c_str());
+    }
+  }
+  return Status();
+}
+
+Status ApiRegistry::remove(StructId id)
+{
+  CDCC_TRY(checkRemove(id));
+  ApiStruct *old = *byId_.lookup_ptr(id.value);
+  for (int i = 0; i < int(structs_.size()); i++) {
+    if (structs_[i] == old) {
+      structs_.remove_at(i);
+      break;
+    }
+  }
+  byId_.remove(id.value);
+  rt_.kits().releaseOwner(kExtName, old->name().c_str());
+  retire(old);
+  return Status();
 }
 
 const ApiMember *ApiRegistry::inherited(const ApiStruct &st, std::string_view name) const
@@ -240,25 +341,25 @@ const ApiMember *ApiRegistry::inherited(const ApiStruct &st, std::string_view na
   return st.parentId() ? findMember(st.parentId(), name) : nullptr;
 }
 
-Status ApiRegistry::checkOverrides(const ApiStruct &st) const
+Status ApiRegistry::checkOverrides(const ApiStruct &st, bool below) const
 {
   for (int i = 0; i < st.memberCount(); i++) {
     if (const ApiMember *base = inherited(st, st.member(i).name())) {
       CDCC_TRY(checkOverride(*this, st, st.member(i), *base));
     }
   }
-  if (!awaited_.lookup_ptr(st.id().value)) {
+  if (!below) {
     return Status();
   }
-  /* A struct registered before its parent: its members against `st`'s and those above. */
+  /* The members of each struct that inherits from it, against `st`'s and those above. */
   for (const ApiStruct *child : structs_) {
-    bool below = false;
+    bool inherits = false;
     const ApiStruct *s = child;
-    for (int depth = 0; depth < 64 && s && !below; depth++) {
-      below = s->parentId() == st.id();
+    for (int depth = 0; depth < 64 && s && !inherits; depth++) {
+      inherits = s->parentId() == st.id();
       s = find(s->parentId());
     }
-    for (int i = 0; below && i < child->memberCount(); i++) {
+    for (int i = 0; inherits && i < child->memberCount(); i++) {
       const ApiMember &m = child->member(i);
       const ApiMember *base = st.findOwn(m.name());
       base = base ? base : inherited(st, m.name());

@@ -51,12 +51,15 @@ using Changes = std::unordered_set<Change, ChangeHash, ChangeEqual>;
 /* What a UI made a widget for. With the path, the struct says which member, if any. */
 struct Meta {
   StructId type;
-  /** Of a dynamic member. Others' don't change. */
+  /** Another one once the struct that has it was replaced (ApiRegistry::replace), even if
+   * it says the same. A retired member keeps its address, so no new one can have it. */
+  const ApiMember *member = nullptr;
+  /** Of a dynamic member. Others' don't change while the member is the same. */
   std::optional<PropertyDef> def;
 
   bool operator==(const Meta &b) const
   {
-    return type == b.type && def.has_value() == b.def.has_value() &&
+    return type == b.type && member == b.member && def.has_value() == b.def.has_value() &&
            (!def || def->sameAs(*b.def));
   }
 };
@@ -128,6 +131,7 @@ Reading read(Context &ctx, const Path &path)
     return r;
   }
   r.meta.type = rp->ptr.type;
+  r.meta.member = rp->member;
   if (rp->member && rp->member->isDynamic()) {
     Result<PropertyDef> def = getMemberMeta(ctx, *rp);
     r.meta.def = def.ok() ? std::move(def).value() : rp->member->def();

@@ -395,6 +395,24 @@ void KitRegistry::recordOwner(std::string_view registry, std::string_view name)
   (kit ? kit->owned_ : unowned_).push_back(std::move(entry));
 }
 
+Status KitRegistry::checkChange(std::string_view registry,
+                                std::string_view name,
+                                std::string_view call) const
+{
+  CDCC_TRY(checkOwner(registry, name));
+  const Kit *owner = ownerOf(registry, name);
+  if (owner == current()) {
+    return Status();
+  }
+  std::string why = "no kit owns it, and a kit's scope is open";
+  if (owner) {
+    why = "it belongs to the kit '" + std::string(owner->name().c_str()) +
+          "', whose scope isn't the open one (KitScope)";
+  }
+  return Status::error(StatusCode::FailedPrecondition,
+                       (std::string(call) + ": " + why).c_str());
+}
+
 void KitRegistry::releaseOwner(std::string_view registry, std::string_view name)
 {
   const string key = ownerKey(registry, name);
