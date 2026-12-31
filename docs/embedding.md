@@ -163,7 +163,7 @@ coredcc adds one global of its own, in N-API addons only:
 - **Values pin blocks:** a payload that aliases a block's data keeps the block, deleted or not, for as long
   as a socket or a client has the payload. `clear` lets go of the instance's.
 - **Reloading code:** `NodeTypeRegistry::replaceKernel` (`replaceNodeType` in TS). Sockets, params and the
-  version must be as they were.
+  version must be as they were. Types of a compiled kind can be [replaced and removed](replacing-node-types.md) whole.
 - A program that evaluates graphs for the user's objects builds a standalone GraphDef around theirs, and
   connects with interior sockets (`graph/interior.h`). `tests/graph/test_graph_scene.cc` is an example.
 - **Kinds** (`graph/kind.h`): a graph is of the evaluated kind, or of a compiled kind that a host registers
@@ -1063,6 +1063,7 @@ compiled and loaded again. `replaceNativeCommand<Impl>(rt, def)` is `addNativeCo
 - **Names:** the implementation is `<id>#impl@<generation>` and the struct of the last-used values
   `coredcc.CommandDefaults:<id>@<generation>`, both from generation 2 on. A path that was resolved before
   the change gives an error; resolve it again.
+- **Node types and structs** have their own calls: [replacing node types](replacing-node-types.md).
 - **Not replaced by this:** the typed commands generated for scripts. Generate them again from `apiCatalog`.
 
 ## Lists of pointers that a block keeps

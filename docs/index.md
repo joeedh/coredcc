@@ -8,6 +8,8 @@
   cycles, foreach caches), why, and what it costs.
 - [Kits](kits.md): units of code that register things under one id: loading them, who owns what, strict mode,
   and kits in scripts.
+- [Replacing node types](replacing-node-types.md): replacing and removing node types of compiled kinds and API structs while a
+  host runs, what nodes keep, and undo across it.
 - [C++ plugins](plugins.md): writing, building and loading commands while a host runs, and what a host has to do for it.
 - [Render geometry](render-geometry.md): how a block gives a renderer its triangles and attributes, and how a
   renderer keeps them up to date.

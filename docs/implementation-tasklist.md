@@ -47,6 +47,7 @@ deleted. Read one with `git log --diff-filter=D -- docs/plans/<name>.md`, then `
 | 20 | What is wrong in a graph, without evaluating it | T1, T2 | — | plan (2026-12-16), written by an Opus agent; the planner's own suggestion, which no host asked for. Pressure-tested once and made smaller: `graphCycles`, a tested example of the other checks, and tests of `topology()` on compiled kinds, in place of a `graphProblems` list, which waits for its first reader. T1 and T2 are built and on master (2026-12-16; the plan's results sections) | — |
 | 21 | [Script commands that fold](plans/2026-12-17-script-command-folding.md) | F1–F3 | 16 | v3 (2026-12-17): pressure-tested twice and revised; the owner chose the proposals of its §8. F1 to F3 built (2026-12-17) and on master; the plan's §10 has the planted faults | — |
 | 22 | [C++ plugins](plans/2026-12-26-cpp-plugins.md) | stages 1 and 2 here, 3 in UberTopo, 4 and 5 in forgedcc | — | plan (2026-12-26), draft 2 after one pressure test; the owner approved it with all four recommendations (2026-12-26). All five stages are built (2026-12-26; the plan's §13 to §17; the guide is [plugins.md](plugins.md)), and a trial with a model worked (§18) | — |
+| 23 | Graph nodes from C++ plugins (forgedcc's `docs/plans/2026-12-31-plugin-graph-nodes.md`) | stages 1 and 2 here | 22 | stage 1 is built (2026-12-31): [node types of compiled kinds and API structs](replacing-node-types.md) can be replaced and removed, and writes by path to params and inputs can be undone across it. Stage 2, the parts of a plugin, is next | — |
 
 ## Schedule of plans 13 to 16
 Scheduled 2026-12-02 by the session that owns Track A, at the owner's request through the session that wrote
@@ -249,8 +250,9 @@ then.
   2026-12-11 by the A5 plan's third pressure test, by reading; no test shows it yet). A record checks every
   step before any acts, and `core.property.set`'s check answers `HistoryLost` for a path that doesn't
   resolve on a live block (`command/set_property.cc:152-163`, `command/executor/record.cc:120-134`). Custom
-  properties get a flag for their own writes (A5, U1). A node added to a graph and written in one group looks
-  to have the same hole.
+  properties get a flag for their own writes (A5, U1). A node added to a graph and written in one group had
+  the same hole. Closed for a node's params and inputs (2026-12-31, `graph/set_value.h`,
+  `tests/graph/test_graph_replace_undo.cc`). Still open for its other members, such as `label`.
 - **A datapath write tells listeners that everything about its owner changed** (row 12c; the owner asked on
   2026-12-03 that this be scheduled).
   - `setValue` and `core.set` post to the ChangeBus with every aspect set (`api/resolve.cc:824`,

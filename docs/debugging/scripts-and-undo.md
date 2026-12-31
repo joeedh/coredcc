@@ -148,7 +148,9 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   returns ok, nothing is redone, and the redo side is gone.
 - **Cause:** the preflight found a lost history: a command's `checkUndo` (or `checkRedo`)
   answered `HistoryLost`. For `core.property.set` that is a Library that is gone, or a path
-  that no longer resolves while its owner block exists (a NoUndo rename of a keyed item).
+  that no longer resolves while its owner block exists (a NoUndo rename of a keyed item,
+  or a group that adds or removes a graph node and also sets its label by path). The params and inputs
+  of a node have a command of their own, which doesn't need the path (`graph/set_value.h`).
   `LinearHistory` then stops undo there as at a barrier and releases the records below it.
 - **Fix:** read `LinearHistory::lastNotice()` (TS: `cdcc.historyNotice(ctx)`), which names
   the command and the cause. Find what lost the history (a journal cleared by an outside
