@@ -29,6 +29,18 @@ void writePlugin(JsonWriter &out, const Plugin &plugin)
     out.string(command);
   }
   out.endArray();
+  out.key("parts").beginArray();
+  for (const PluginPartInfo &part : plugin.parts) {
+    out.beginObject();
+    out.key("name").string(part.name);
+    out.key("items").beginArray();
+    for (const std::string &item : part.items) {
+      out.string(item);
+    }
+    out.endArray();
+    out.endObject();
+  }
+  out.endArray();
   out.key("loads").integer(plugin.loads);
   out.endObject();
 }

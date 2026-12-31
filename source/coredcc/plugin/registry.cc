@@ -77,9 +77,23 @@ const Plugin &PluginRegistry::at(int i) const
   return slots_[0]->plugin;
 }
 
-bool PluginRegistry::owns(const Kit *kit, std::string_view id) const
+PluginPartContext PluginRegistry::contextOf(const std::string &id, const Slot *slot) const
 {
-  return kit && rt_.kits().ownerOf<CommandRegistry>(id) == kit;
+  return {rt_, id, slot ? slot->kit : nullptr};
+}
+
+/* Whether all that the loaded version registered is still registered. */
+bool PluginRegistry::isThere(const Slot &slot) const
+{
+  const PluginPartContext cx = contextOf(slot.plugin.id, &slot);
+  for (const std::string &command : slot.plugin.commands) {
+    if (!cx.owns<CommandRegistry>(command)) {
+      return false;
+    }
+  }
+  return std::all_of(slot.parts.begin(), slot.parts.end(), [&](const auto &part) {
+    return part.part->isThere(cx);
+  });
 }
 
 Result<const Plugin *> PluginRegistry::load(std::string_view path)
@@ -95,44 +109,121 @@ Result<const Plugin *> PluginRegistry::load(std::string_view path)
 
 /* Everything that `apply` could stumble over. With the kit's scope open, if there is one.
  */
-Status PluginRegistry::checkItems(const PluginSetup &setup, const Kit *kit) const
+Status PluginRegistry::checkItems(const PluginSetup &setup, const Slot *slot) const
 {
   const CommandRegistry &commands = rt_.ext<CommandRegistry>();
+  const PluginPartContext cx = contextOf(setup.id_, slot);
   for (const PluginSetup::Item &item : setup.items_) {
     const std::string id = item.def.name().c_str();
-    if (owns(kit, id)) {
+    if (cx.owns<CommandRegistry>(id)) {
       CDCC_TRY(commands.checkReplace(item.def));
     } else {
-      if (const Kit *other = rt_.kits().ownerOf<CommandRegistry>(id)) {
-        return error(StatusCode::AlreadyExists,
-                     "command '" + id + "': it belongs to the kit '" +
-                         other->name().c_str() + "'");
-      }
+      CDCC_TRY(cx.checkNotOthers<CommandRegistry>(id, "command '" + id + "'"));
       CDCC_TRY(commands.checkDef(item.def));
+    }
+  }
+  static const detail::PluginParts kNone;
+  const detail::PluginParts &loaded = slot ? slot->parts : kNone;
+  for (const detail::NamedPluginPart &part : setup.parts_) {
+    const detail::NamedPluginPart *before = detail::findPart(loaded, part.name);
+    if (before && before->type != part.type) {
+      return error(StatusCode::FailedPrecondition,
+                   "the loaded version's part '" + part.name +
+                       "' is another library's: remove the plugin first");
+    }
+    CDCC_TRY(part.part->check(cx, before ? before->part.get() : nullptr));
+  }
+  for (const detail::NamedPluginPart &part : loaded) {
+    if (!detail::findPart(setup.parts_, part.name)) {
+      CDCC_TRY(part.part->checkRemove(cx));
     }
   }
   return Status();
 }
 
-/* After checkItems, only a mistake in coredcc can make this fail. */
-Status PluginRegistry::apply(PluginSetup &setup, Slot &slot)
+/* Removes the slot's parts and commands. Those that are gone are passed over. */
+Status PluginRegistry::takeOff(Slot &slot)
 {
   KitScope scope(rt_, slot.kit);
+  const PluginPartContext cx = contextOf(slot.plugin.id, &slot);
+  Status status;
+  for (; !slot.parts.empty(); slot.parts.pop_back()) {
+    slot.parts.back().part->remove(cx);
+  }
+  for (const std::string &command : slot.plugin.commands) {
+    if (cx.owns<CommandRegistry>(command)) {
+      Status s = rt_.ext<CommandRegistry>().remove(command);
+      status = status.ok() ? std::move(s) : std::move(status);
+    }
+  }
+  slot.plugin.commands.clear();
+  slot.plugin.parts.clear();
+  slot.plugin.path.clear();
+  slot.entry = nullptr;
+  return status;
+}
+
+/* Registers what the setup function gave. Until it is through, the slot has all commands
+ * that may be registered, for takeOff. */
+Status PluginRegistry::put(PluginSetup &setup, Slot &slot)
+{
   CommandRegistry &commands = rt_.ext<CommandRegistry>();
+  const PluginPartContext cx = contextOf(slot.plugin.id, &slot);
+  /* First, so that what they had is free for the rest. */
+  for (int i = int(slot.parts.size()) - 1; i >= 0; i--) {
+    if (!detail::findPart(setup.parts_, slot.parts[size_t(i)].name)) {
+      slot.parts[size_t(i)].part->remove(cx);
+      slot.parts.erase(slot.parts.begin() + i);
+    }
+  }
+
+  const std::vector<std::string> before = slot.plugin.commands;
   std::vector<std::string> now;
   for (PluginSetup::Item &item : setup.items_) {
     const std::string id = item.def.name().c_str();
-    const PluginSetup::RegisterFn put = owns(slot.kit, id) ? item.replace : item.add;
-    CDCC_TRY(put(rt_, std::move(item.def)).status());
+    const PluginSetup::RegisterFn fn =
+        cx.owns<CommandRegistry>(id) ? item.replace : item.add;
+    CDCC_TRY(fn(rt_, std::move(item.def)).status());
     now.push_back(id);
+    slot.plugin.commands.push_back(id);
   }
-  for (const std::string &id : slot.plugin.commands) {
-    if (std::find(now.begin(), now.end(), id) == now.end() && owns(slot.kit, id)) {
+  for (const std::string &id : before) {
+    if (std::find(now.begin(), now.end(), id) == now.end() &&
+        cx.owns<CommandRegistry>(id))
+    {
       CDCC_TRY(commands.remove(id));
     }
   }
+
+  std::vector<PluginPartInfo> infos;
+  for (const detail::NamedPluginPart &part : setup.parts_) {
+    const detail::NamedPluginPart *loaded = detail::findPart(slot.parts, part.name);
+    CDCC_TRY(part.part->apply(cx, loaded ? loaded->part.get() : nullptr));
+    infos.push_back({part.name, part.part->items()});
+  }
   slot.plugin.commands = std::move(now);
+  slot.plugin.parts = std::move(infos);
+  slot.parts = std::move(setup.parts_);
   return Status();
+}
+
+/* After checkItems, only a mistake in coredcc or in a part's class can make this fail.
+ * What is there then is neither version, so both are taken off. */
+Status PluginRegistry::apply(PluginSetup &setup, Slot &slot)
+{
+  KitScope scope(rt_, slot.kit);
+  Status status = put(setup, slot);
+  if (status.ok()) {
+    return status;
+  }
+  const PluginPartContext cx = contextOf(slot.plugin.id, &slot);
+  for (; !setup.parts_.empty(); setup.parts_.pop_back()) {
+    setup.parts_.back().part->remove(cx);
+  }
+  takeOff(slot).ignore();
+  return error(status.code(),
+               std::string(status.message()) +
+                   ". The checks before didn't find this, so the plugin was removed");
 }
 
 Result<const Plugin *> PluginRegistry::add(const PluginEntry &entry,
@@ -147,12 +238,7 @@ Result<const Plugin *> PluginRegistry::add(const PluginEntry &entry,
                  what + ": an id is dotted lower-case parts, each [a-z][a-z0-9_]*");
   }
   Slot *slot = slotOf(id);
-  const auto isThere = [&](const std::string &command) {
-    return owns(slot->kit, command);
-  };
-  if (slot && slot->entry == &entry &&
-      std::all_of(slot->plugin.commands.begin(), slot->plugin.commands.end(), isThere))
-  {
+  if (slot && slot->entry == &entry && isThere(*slot)) {
     return static_cast<const Plugin *>(&slot->plugin);
   }
 
@@ -165,12 +251,19 @@ Result<const Plugin *> PluginRegistry::add(const PluginEntry &entry,
       return about(what, s);
     }
   }
-  PluginSetup setup;
+  PluginSetup setup(id);
   Status status = entry.setup(setup);
   if (!setup.error_.ok()) {
     status = setup.error_;
-  } else if (status.ok() && setup.items_.empty()) {
-    status = error(StatusCode::InvalidArgument, "its setup function gave no command");
+  } else if (status.ok() && setup.items_.empty() &&
+             std::all_of(setup.parts_.begin(),
+                         setup.parts_.end(),
+                         [](const auto &part) { return part.part->items().empty(); }))
+  {
+    status =
+        error(StatusCode::InvalidArgument,
+              "its setup function gave no command, and nothing that a library of the "
+              "host offers");
   }
   if (!status.ok()) {
     return about(what, status);
@@ -179,7 +272,7 @@ Result<const Plugin *> PluginRegistry::add(const PluginEntry &entry,
     /* Without a kit there is no scope to open yet, and the scope of the derived kind
      * keeps strict mode from refusing what the kit will own. */
     KitScope scope(rt_, slot ? slot->kit : nullptr, true);
-    status = checkItems(setup, slot ? slot->kit : nullptr);
+    status = checkItems(setup, slot);
   }
   if (!status.ok()) {
     return about(what, status);
@@ -213,19 +306,16 @@ Status PluginRegistry::remove(std::string_view id)
   }
   CommandRegistry &commands = rt_.ext<CommandRegistry>();
   CDCC_TRY(commands.checkIdle("removePlugin"));
-  KitScope scope(rt_, slot->kit);
-  /* Nothing here can fail: `owns` says that the command is registered and this kit's, and
-   * the rest is what checkIdle checked. If a mistake in coredcc made it fail all the same,
-   * a second call would pass over those that are gone. */
-  for (const std::string &command : slot->plugin.commands) {
-    if (owns(slot->kit, command)) {
-      CDCC_TRY(commands.remove(command));
+  {
+    KitScope scope(rt_, slot->kit);
+    const PluginPartContext cx = contextOf(slot->plugin.id, slot);
+    for (const detail::NamedPluginPart &part : slot->parts) {
+      if (Status s = part.part->checkRemove(cx); !s.ok()) {
+        return about("plugin '" + slot->plugin.id + "'", s);
+      }
     }
   }
-  slot->plugin.commands.clear();
-  slot->plugin.path.clear();
-  slot->entry = nullptr;
-  return Status();
+  return takeOff(*slot);
 }
 
 } // namespace coredcc

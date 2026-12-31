@@ -39,13 +39,35 @@ Status PluginSetup::collect(Item item)
     }
     return detail::checkNativeImpl(item.def, item.impl);
   };
-  Status status = check();
+  Status status = keepError(check());
   if (status.ok()) {
     items_.push_back(std::move(item));
-  } else if (error_.ok()) {
-    error_ = status;
   }
   return status;
+}
+
+Status PluginSetup::keepError(Status s)
+{
+  if (!s.ok() && error_.ok()) {
+    error_ = s;
+  }
+  return s;
+}
+
+Result<PluginPart *> PluginSetup::findOrMake(const char *name,
+                                             const void *type,
+                                             std::unique_ptr<PluginPart> (*make)())
+{
+  if (const detail::NamedPluginPart *part = detail::findPart(parts_, name)) {
+    if (part->type == type) {
+      return part->part.get();
+    }
+    return keepError(Status::error(
+        StatusCode::InvalidArgument,
+        ("two libraries offer a part named '" + std::string(name) + "'").c_str()));
+  }
+  parts_.push_back({name, type, make()});
+  return parts_.back().part.get();
 }
 
 } // namespace coredcc

@@ -18,8 +18,8 @@ namespace coredcc::script {
 
 using litestl::util::string;
 
-/** PluginRegistry::load. The plugin as a JSON object: `id`, `path`, `commands` (ids) and
- * `loads`. */
+/** PluginRegistry::load. The plugin as a JSON object: `id`, `path`, `commands` (ids),
+ * `parts` (each with its `name` and `items`, the names of what it has) and `loads`. */
 StringResult loadPlugin(Context &ctx, const string &path);
 /** PluginRegistry::remove. */
 Status removePlugin(Context &ctx, const string &id);

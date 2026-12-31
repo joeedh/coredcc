@@ -1,8 +1,9 @@
 #pragma once
 
 /** \file
- * The header of a C++ plugin: a few commands that are compiled and loaded while a host
- * runs (docs/plugins.md). A plugin is one .cc file, or a folder of them:
+ * The header of a C++ plugin: a few commands, and things that libraries of the host
+ * offer, compiled and loaded while the host runs (docs/plugins.md). A plugin is one .cc
+ * file, or a folder of them:
  *
  *     #include "coredcc/plugin/plugin.h"
  *
@@ -31,12 +32,16 @@
 #include "coredcc/command/command.h"
 #include "coredcc/command/executor.h"
 #include "coredcc/plugin/host_build.h"
+#include "coredcc/plugin/part.h"
 
 #include "litestl/util/alloc.h"
+#include "litestl/util/type_tags.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -126,7 +131,54 @@ public:
         Item{std::move(def), impl, &addNativeCommand<Impl>, &replaceNativeCommand<Impl>});
   }
 
-  PluginSetup() = default;
+  /** The plugin's id, as given to COREDCC_PLUGIN. */
+  const std::string &id() const
+  {
+    return id_;
+  }
+
+  /**
+   * For a library that offers a part (plugin/part.h): the plugin's part of the class `T`,
+   * made at the first call. A plugin doesn't call this, but a function of the library:
+   *
+   *     Status brush(PluginSetup &p, Brush brush) // in a .cc file of the library
+   *     {
+   *       Result<BrushPart *> part = p.part<BrushPart>();
+   *       return part.ok() ? p.keepError((*part)->add(p.id(), std::move(brush)))
+   *                        : part.status();
+   *     }
+   *
+   * Keep `T` in that .cc file too. A part that a plugin's code made would run the
+   * plugin's own copies of `T`'s functions. InvalidArgument if the plugin has a part of
+   * another class with that name.
+   */
+  template <class T> Result<T *> part()
+  {
+    static_assert(std::is_base_of_v<PluginPart, T>, "a part's class is a PluginPart");
+    static_assert(
+        !detail::inPluginNamespace<T>(),
+        "a plugin can't have parts of its own: the class of a part belongs to a "
+        "library of the host (docs/plugins.md)");
+    static_assert(detail::isPluginId(T::kPartName),
+                  "a part's name is dotted lower-case parts, each [a-z][a-z0-9_]*");
+    const Result<PluginPart *> found =
+        findOrMake(T::kPartName, litestl::util::typeKey<T>(), []() {
+          return std::unique_ptr<PluginPart>(std::make_unique<T>());
+        });
+    if (!found.ok()) {
+      return found.status();
+    }
+    return static_cast<T *>(*found);
+  }
+
+  /** Returns `s`. An error is also kept, so that the plugin isn't loaded even if the
+   * setup function ignores it. For the functions of a library that offers a part. */
+  Status keepError(Status s);
+
+  /** For PluginRegistry. */
+  explicit PluginSetup(std::string_view id) : id_(id)
+  {
+  }
   PluginSetup(const PluginSetup &) = delete;
   PluginSetup &operator=(const PluginSetup &) = delete;
 
@@ -139,8 +191,12 @@ private:
     RegisterFn add, replace;
   };
   Status collect(Item item);
+  Result<PluginPart *>
+  findOrMake(const char *name, const void *type, std::unique_ptr<PluginPart> (*make)());
 
+  std::string id_;
   std::vector<Item> items_;
+  detail::PluginParts parts_;
   Status error_;
 };
 

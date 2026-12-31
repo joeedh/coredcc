@@ -114,7 +114,7 @@ test('a folder of files, with headers of its own and of a kit', async () => {
     const withKit = {...description, headers: {...description.headers, [shared]: hash}}
     const one = await built(dirname(main), {}, withKit)
     assert.ok(!one.kept)
-    assert.match(load(one.dll)[0].text, /"commands":\["plug\.bump","plug\.extra"\]/)
+    assert.match(load(one.dll)[0].text, /"commands":\["plug\.bump","plug\.extra"\],"parts":\[\]/)
 
     /* Changed after the host was built: refused, and right again when it is restored. */
     const text = readFileSync(shared)
@@ -143,7 +143,9 @@ test('an error in the plugin has its place', async () => {
   assert.deepEqual({...error, file: ''}, {file: '', line, column: 14, severity: 'error', text: "use of undeclared identifier 'nothing'"})
 
   const outside = refused(await build(plugin('outside', 6)))
-  assert.ok(outside.some((d) => d.severity === 'error' && d.text.includes('has to be in COREDCC_PLUGIN_NAMESPACE')), JSON.stringify(outside))
+  for (const text of ['has to be in COREDCC_PLUGIN_NAMESPACE', "a plugin can't have parts of its own"]) {
+    assert.ok(outside.some((d) => d.severity === 'error' && d.text.includes(text)), JSON.stringify(outside))
+  }
 })
 
 test('a build for another build of the host is refused before its code runs', async () => {
