@@ -165,7 +165,8 @@ constexpr NodeTypeFlags operator&(NodeTypeFlags a, NodeTypeFlags b)
   return NodeTypeFlags(uint32_t(a) & uint32_t(b));
 }
 
-/** A registered node type. Lives as long as the Runtime, at a stable address. */
+/** A registered node type. Lives as long as the Runtime, at a stable address, also after
+ * it was replaced or removed (NodeTypeRegistry::replace, remove): then no node has it. */
 struct NodeType {
   litestl::util::string name;
   litestl::util::string uiName;
@@ -340,8 +341,13 @@ inline constexpr const char *kGraphForeachType = "graph.foreach";
  * - `elements.rename`: renames a column;
  * - `elements.combine`: a's rows, with b's columns.
  *
- * Types can't be removed, and only their kernels replaced. Registering is Busy while a
- * graph evaluates, and counts as an edit, so nodes waiting for the type evaluate again.
+ * Registering is Busy while a graph evaluates, and counts as an edit, so nodes waiting
+ * for the type evaluate again.
+ *
+ * What can change later goes by the type's kind:
+ * - An evaluated type can't be removed, and only its kernel replaced (replaceKernel),
+ * since instances keep state for each kernel.
+ * - A type of a compiled kind can be replaced and removed (`replace`, `remove`).
  */
 class NodeTypeRegistry {
 public:
@@ -370,10 +376,43 @@ public:
    * has no kernel to replace (FailedPrecondition).
    */
   Status replaceKernel(NodeTypeDef def);
-  /** What replaceKernel would say of `def`, but for its kernel. */
+  /** What replaceKernel would say of `def`, but for its kernel. For `replace`, see
+   * checkReplaceType. */
   Status checkReplace(const NodeTypeDef &def) const;
   /** What `add` would say of `def`, but for its kernel. */
   Status checkDef(const NodeTypeDef &def) const;
+  /**
+   * Puts `def` in the place of the registered type of its name, which is of the same
+   * compiled kind. Sockets, params, texts, flags and the version may all differ.
+   *
+   * Nodes keep all they have: values, links, references and extras. They fit the new type
+   * by name, as in a graph that was loaded before its type was registered:
+   * - a value whose param or input is gone, or doesn't take it, stays in the node unused;
+   * - an enum param goes by the key of its item, so items may move and change numbers;
+   * - a link to a socket that is gone is ignored, with a diagnostic;
+   * - a reference of a Pointer param that is gone stays, and keeps its block in use.
+   *
+   * It isn't an undo step. Undo and redo of older steps go on working
+   * (graph/set_value.h).
+   *
+   * Everything is checked before anything changes:
+   * - NotFound for an unknown name, and what `add` says of the def;
+   * - FailedPrecondition for a type of the evaluated kind, or of another kind than the
+   *   def's, and unless the kit that owns the type has its scope open (with no scope
+   * open, only a type that nobody owns can be replaced);
+   * - Busy while a graph evaluates, a command runs, or an undo group is open.
+   */
+  Result<const NodeType *> replace(NodeTypeDef def);
+  /** What `replace` would say of `def`. */
+  Status checkReplaceType(const NodeTypeDef &def) const;
+  /**
+   * Removes a type of a compiled kind, with the conditions of `replace`. Its nodes stay,
+   * as nodes of an unknown type: they keep their sockets and all they have, are saved and
+   * copied with it, and get a type again when one of the name is registered, by any kit.
+   */
+  Status remove(std::string_view name);
+  /** What `remove` would say. */
+  Status checkRemove(std::string_view name) const;
   /** The type, or null. */
   const NodeType *find(std::string_view name) const;
   /** The NotFound error for `name`, with suggestions. */
@@ -382,11 +421,12 @@ public:
   {
     return int(types_.size());
   }
+  /** In the order registered. A replaced type keeps its place. */
   const NodeType &at(int i) const
   {
     return *types_[i];
   }
-  /** Moves with every registration. */
+  /** Moves with every type that is registered, replaced or removed. */
   uint64_t stamp() const
   {
     return stamp_;
@@ -397,14 +437,27 @@ private:
   /** A type made of `def`, without its kernel. Owned by the caller (alloc::Delete). */
   Result<NodeType *> build(const NodeTypeDef &def, bool replaces = false) const;
   Result<const NodeType *> store(NodeType *type);
+  /** The name a type's id is made of. */
+  static std::string typeIdName(std::string_view name);
+  /** What replace and remove check of the registered type; `what` names the call. */
+  Status checkChange(std::string_view name, const char *what) const;
+  /** The type of a def that replaces the registered one, checked. Owned by the caller. */
+  Result<NodeType *> buildReplacement(const NodeTypeDef &def) const;
+  /** Takes the type from its nodes, before it is retired. */
+  void takeFromNodes(const NodeType &type);
+  /** Moves the stamp and the ChangeBus's epoch, so that what was made from the types is
+   * made again. */
+  void changed();
 
   friend class GraphDef;
 
   Runtime &rt_;
   uint64_t stamp_ = 0;
-  /** The Runtime's defs, which are told of new types. */
+  /** The Runtime's defs, which are told of new types and of those that go. */
   GraphDef *defs_ = nullptr;
   litestl::util::Vector<NodeType *> types_;
+  /** Replaced and removed ones, to which something may still have a pointer. */
+  litestl::util::Vector<NodeType *> retired_;
   litestl::util::Map<uint64_t, NodeType *> byId_;
 };
 

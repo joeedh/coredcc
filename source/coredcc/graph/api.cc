@@ -8,6 +8,7 @@
 #include "coredcc/graph/def.h"
 #include "coredcc/graph/ops.h"
 #include "coredcc/graph/provider.h"
+#include "coredcc/graph/set_value.h"
 #include "coredcc/lib/library.h"
 
 #include <cstring>
@@ -127,12 +128,7 @@ RefCell *paramCell(GraphNode &n, const std::string &name)
 /* The save of a param, or of a literal: what is stored under its name. */
 ValueAccessor::Stored saveValues(const GraphNode &n, bool param, const std::string &name)
 {
-  NodeValues stored;
-  for (const NodeValue &v : param ? n.params() : n.literals()) {
-    if (name == v.name.c_str()) {
-      stored.append(v);
-    }
-  }
+  const NodeValues stored = GraphDef::valuesOf(n, param, name);
   ValueAccessor::Stored out;
   out.bytes = memSizeOf(stored);
   out.restore = [node = n.id(), param, name, stored](const PointerRef &self, Context &) {
@@ -557,6 +553,19 @@ ApiStruct interfaceStruct()
 
 /* ---- node types ---- */
 
+/* Undo of a write goes by the node's id and the member's name, so that it works after the
+ * node's type was replaced or removed (set_value.h). */
+SetUndoFn undoValue(bool param, const std::string &name)
+{
+  return [param, name](Context &ctx,
+                       const ResolvedPath &rp,
+                       const Path &path,
+                       const PropValue &value,
+                       uint64_t gestureId) {
+    return detail::setNodeValueUndo(ctx, rp, path, param, name, value, gestureId);
+  };
+}
+
 ApiStruct paramsStruct(const NodeType &type)
 {
   ApiStruct st(std::string(kGraphParamsStruct) + ":" + type.name.c_str());
@@ -583,7 +592,7 @@ ApiStruct paramsStruct(const NodeType &type)
         return paramCell(nodeOf(self), name);
       };
       a.target = p.def.target()->target;
-      st.addPointer(p.def, std::move(a));
+      st.addPointer(p.def, std::move(a)).undoHandler(undoValue(true, name));
       continue;
     }
     ValueAccessor a;
@@ -600,7 +609,7 @@ ApiStruct paramsStruct(const NodeType &type)
     a.checkStored = [name](const PointerRef &self, Context &) {
       return nodeOf(self).def().checkParam(nodeOf(self), name);
     };
-    st.add(p.def, std::move(a));
+    st.add(p.def, std::move(a)).undoHandler(undoValue(true, name));
   }
   return st;
 }
@@ -626,7 +635,7 @@ ApiStruct inputsStruct(const NodeType &type)
     a.save = [name](const PointerRef &self, Context &) {
       return saveValues(nodeOf(self), false, name);
     };
-    st.add(*def, std::move(a));
+    st.add(*def, std::move(a)).undoHandler(undoValue(false, name));
   }
   return st;
 }
@@ -690,17 +699,17 @@ Status detail::checkSocketStructs(Runtime &rt, std::string_view type)
   return checkFree(rt, {kSocketStruct, kInterfaceStruct}, type);
 }
 
-Status detail::addNodeStructs(Runtime &rt, const NodeType &type)
+namespace {
+
+/* `coredcc.GraphNode:<type>`. */
+ApiStruct typedNodeStruct(const NodeType &type)
 {
-  ApiRegistry &reg = rt.ext<ApiRegistry>();
   ApiStruct st(std::string(kGraphNodeStruct) + ":" + type.name.c_str());
   st.uiName(type.uiName.c_str()).parent(StructId::of(kGraphNodeStruct));
   if (type.params.size() > 0 || type.role == NodeRole::Kernel) {
-    CDCC_TRY(reg.add(paramsStruct(type)).status());
     addPart(st, "params", structOf(kGraphParamsStruct, type.name.c_str()));
   }
   if (type.role == NodeRole::Kernel) {
-    CDCC_TRY(reg.add(inputsStruct(type)).status());
     addPart(st, "inputs", structOf(kGraphInputsStruct, type.name.c_str()));
   }
   if (hasGroup(type.role)) {
@@ -725,7 +734,57 @@ Status detail::addNodeStructs(Runtime &rt, const NodeType &type)
     st.addCollection(PropertyDef::collectionProp("sockets", StructId::of(kSocketStruct)),
                      socketsAccessor());
   }
-  return reg.add(std::move(st)).status();
+  return st;
+}
+
+} // namespace
+
+Status detail::addNodeStructs(Runtime &rt, const NodeType &type)
+{
+  ApiRegistry &reg = rt.ext<ApiRegistry>();
+  if (type.params.size() > 0 || type.role == NodeRole::Kernel) {
+    CDCC_TRY(reg.add(paramsStruct(type)).status());
+  }
+  if (type.role == NodeRole::Kernel) {
+    CDCC_TRY(reg.add(inputsStruct(type)).status());
+  }
+  return reg.add(typedNodeStruct(type)).status();
+}
+
+Status detail::checkReplaceNodeStructs(Runtime &rt, const NodeType &type)
+{
+  const ApiRegistry &reg = rt.ext<ApiRegistry>();
+  CDCC_TRY(reg.checkReplace(paramsStruct(type)));
+  CDCC_TRY(reg.checkReplace(inputsStruct(type)));
+  return reg.checkReplace(typedNodeStruct(type));
+}
+
+void detail::replaceNodeStructs(Runtime &rt, const NodeType &type)
+{
+  ApiRegistry &reg = rt.ext<ApiRegistry>();
+  const bool ok = reg.replace(paramsStruct(type)).ok() &&
+                  reg.replace(inputsStruct(type)).ok() &&
+                  reg.replace(typedNodeStruct(type)).ok();
+  CDCC_CHECK(ok, "replacing the structs of a node type, which were checked");
+}
+
+Status detail::checkRemoveNodeStructs(Runtime &rt, std::string_view type)
+{
+  const ApiRegistry &reg = rt.ext<ApiRegistry>();
+  for (const char *prefix : {kGraphNodeStruct, kGraphParamsStruct, kGraphInputsStruct}) {
+    CDCC_TRY(reg.checkRemove(structOf(prefix, type)));
+  }
+  return Status();
+}
+
+void detail::removeNodeStructs(Runtime &rt, std::string_view type)
+{
+  ApiRegistry &reg = rt.ext<ApiRegistry>();
+  bool ok = true;
+  for (const char *prefix : {kGraphNodeStruct, kGraphParamsStruct, kGraphInputsStruct}) {
+    ok = reg.remove(structOf(prefix, type)).ok() && ok;
+  }
+  CDCC_CHECK(ok, "removing the structs of a node type, which were checked");
 }
 
 } // namespace coredcc

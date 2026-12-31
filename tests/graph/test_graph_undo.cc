@@ -498,7 +498,8 @@ void testMemory()
   test_assert(d.redo().ok() && d.history.memoryUsed() == done);
 }
 
-/* A SetProperty step counts what it stores of a graph, besides the old and new values. */
+/* A step of a write by path counts what it stores of a graph. A SetProperty step has the
+ * old and new values besides; a param's step has only what is stored. */
 void testValueMemory()
 {
   UndoDoc d;
@@ -516,10 +517,11 @@ void testValueMemory()
       const uint64_t before = d.history.memoryUsed();
       test_assert(d.set(path, value).ok());
       const uint64_t used = d.history.memoryUsed() - before;
-      if (used < 200000 || used > 203000) {
+      const uint64_t least = path == d.path(".params.text") ? 100000 : 200000;
+      if (used < least || used > least + 7000) {
         printf("%s: %d\n", path.c_str(), int(used));
       }
-      test_assert(used >= 200000 && used <= 203000);
+      test_assert(used >= least && used <= least + 7000);
     }
   }
 }

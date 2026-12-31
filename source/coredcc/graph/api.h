@@ -16,9 +16,12 @@
  * to false keeps the value for the next time. Both are read-only while the group isn't
  * there.
  *
- * A node whose type isn't registered is a plain `coredcc.GraphNode`. Everything here goes
- * through GraphDef's setters. Nodes, links and the interface are edited by commands
- * (graph/commands.h).
+ * A node whose type isn't registered, or was removed, is a plain `coredcc.GraphNode`: its
+ * params and inputs have no paths until the type is there. Undo and redo of writes to
+ * them work all the same (graph/set_value.h).
+ *
+ * Everything here goes through GraphDef's setters. Nodes, links and the interface are
+ * edited by commands (graph/commands.h).
  */
 
 #include "coredcc/base/id.h"
@@ -47,6 +50,14 @@ void addGraphStructs(Runtime &rt);
 /** AlreadyExists if a struct that addNodeStructs would add is there. */
 Status checkNodeStructs(Runtime &rt, std::string_view type);
 Status addNodeStructs(Runtime &rt, const NodeType &type);
+/** What would stand in the way of replaceNodeStructs, which can't fail after it. Both are
+ * for a type with the role Kernel, which has all three structs. */
+Status checkReplaceNodeStructs(Runtime &rt, const NodeType &type);
+/** Puts the structs of `type` in the place of those registered for its name. */
+void replaceNodeStructs(Runtime &rt, const NodeType &type);
+/** The same two for removing them. */
+Status checkRemoveNodeStructs(Runtime &rt, std::string_view type);
+void removeNodeStructs(Runtime &rt, std::string_view type);
 /** AlreadyExists if a struct that addSocketStructs would add is there. */
 Status checkSocketStructs(Runtime &rt, std::string_view type);
 /** The structs that a socket of the type shows as, on a node and in an interface. For a

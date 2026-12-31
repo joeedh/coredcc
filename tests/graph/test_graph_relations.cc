@@ -54,10 +54,10 @@ void testDatapaths()
   watch.check("a param", 1, 1); /* the setter's delta; setValue's rescan */
   must(d.set(thing, pointerTo(idOf(d.lib, t2), kThingStruct)));
   watch.check("another", 1, 1);
-  must(d.undo());
-  watch.check("undo", 0, 1);
+  must(d.undo()); /* of a param: only the setter's delta */
+  watch.check("undo", 1, 0);
   must(d.redo());
-  watch.check("redo", 0, 1);
+  watch.check("redo", 1, 0);
   test_assert(d.lib.usersOf(t2).size() == 1 && d.lib.usersOf(t1).size() == 0);
 
   must(d.set(to, pointerTo(h)));

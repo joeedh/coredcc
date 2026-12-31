@@ -4,24 +4,34 @@
 
 #include "coredcc/graph/def.h"
 
+#include <algorithm>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace fixture {
 
 using namespace coredcc;
 
 /* What an edit must put back, as text: nodes and links by id, the nodes' order, and
- * sockets in order. */
-inline std::string describe(const GraphDef &def)
+ * sockets in order. The values of a node are in the order stored, which means nothing:
+ * with `sorted` they are by name. */
+inline std::string describe(const GraphDef &def, bool sorted = false)
 {
   std::map<int64_t, std::string> parts;
   std::string order = "order";
-  auto values = [](const NodeValues &list) {
-    std::string s;
+  auto values = [sorted](const NodeValues &list) {
+    std::vector<std::string> each;
     for (const NodeValue &v : list) {
-      s += std::string(v.name.c_str()) + (v.off ? "~" : "=") +
-           v.value.toString().c_str() + ",";
+      each.push_back(std::string(v.name.c_str()) + (v.off ? "~" : "=") +
+                     v.value.toString().c_str() + ",");
+    }
+    if (sorted) {
+      std::sort(each.begin(), each.end());
+    }
+    std::string s;
+    for (const std::string &v : each) {
+      s += v;
     }
     return s;
   };

@@ -256,9 +256,12 @@ NodeTypeRegistry::~NodeTypeRegistry()
   for (NodeType *t : types_) {
     litestl::alloc::Delete(t);
   }
+  for (NodeType *t : retired_) {
+    litestl::alloc::Delete(t);
+  }
 }
 
-static std::string idName(std::string_view name)
+std::string NodeTypeRegistry::typeIdName(std::string_view name)
 {
   return "node:" + std::string(name);
 }
@@ -283,7 +286,7 @@ Result<const NodeType *> NodeTypeRegistry::store(NodeType *type)
     litestl::alloc::Delete(type);
     return s;
   }
-  Result<TypeId> id = rt_.registerId<IdDomain::Type>(idName(type->name.c_str()));
+  Result<TypeId> id = rt_.registerId<IdDomain::Type>(typeIdName(type->name.c_str()));
   if (!id.ok()) {
     litestl::alloc::Delete(type);
     return id.status();
@@ -292,8 +295,7 @@ Result<const NodeType *> NodeTypeRegistry::store(NodeType *type)
     litestl::alloc::Delete(type);
     return s;
   }
-  rt_.ext<ChangeBus>().bumpEpoch(); /* nodes of the type show as another struct now */
-  stamp_ = rt_.touch();
+  changed();
   type->stamp = type->kernelStamp = stamp_;
   types_.append(type);
   byId_.add(id->value, type);
@@ -302,6 +304,12 @@ Result<const NodeType *> NodeTypeRegistry::store(NodeType *type)
     d->typeAdded(*type);
   }
   return static_cast<const NodeType *>(type);
+}
+
+void NodeTypeRegistry::changed()
+{
+  rt_.ext<ChangeBus>().bumpEpoch(); /* nodes of the type show as another struct now */
+  stamp_ = rt_.touch();
 }
 
 Result<const NodeType *> NodeTypeRegistry::add(NodeTypeDef def)
@@ -397,7 +405,7 @@ Status NodeTypeRegistry::replaceKernel(NodeTypeDef def)
     return invalid(std::string("node type '") + def.name_.c_str() + "' has no kernel");
   }
   CDCC_TRY(checkReplace(def));
-  NodeType *type = *byId_.lookup_ptr(TypeId::of(idName(def.name_.c_str())).value);
+  NodeType *type = *byId_.lookup_ptr(TypeId::of(typeIdName(def.name_.c_str())).value);
   type->kernel = std::move(def.kernel_);
   stamp_ = rt_.touch(); /* instances go by this, and foreach nodes */
   type->kernelStamp = stamp_;
@@ -611,7 +619,7 @@ Result<NodeType *> NodeTypeRegistry::build(const NodeTypeDef &def, bool replaces
 
 const NodeType *NodeTypeRegistry::find(std::string_view name) const
 {
-  NodeType *const *t = byId_.lookup_ptr(TypeId::of(idName(name)).value);
+  NodeType *const *t = byId_.lookup_ptr(TypeId::of(typeIdName(name)).value);
   return t && name == (*t)->name.c_str() ? *t
                                          : nullptr; /* a file's name can have its id */
 }

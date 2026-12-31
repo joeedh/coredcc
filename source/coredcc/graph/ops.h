@@ -87,6 +87,17 @@ public:
   {
     return int(ops_.size());
   }
+  /** The graph's block. */
+  const HistoryBlock &block() const
+  {
+    return block_;
+  }
+  /**
+   * Makes this step end where `next`, a later one, ends, for the steps of one drag.
+   * False, with nothing changed, unless each has one edit, and both edits are of the same
+   * param or literal of the same node. `next` is empty afterwards.
+   */
+  bool foldValue(GraphEditRecord &next);
 
 private:
   friend class GraphEdit;
@@ -96,7 +107,8 @@ private:
   Status revert(GraphDef &def, int from);
 
   HistoryBlock block_;
-  litestl::util::Vector<GraphOp> ops_;
+  /** One in place, as most steps have: an op is large. */
+  litestl::util::Vector<GraphOp, 1> ops_;
   litestl::util::Vector<LibraryPin> pins_;
   /** The blocks of `pins_`. */
   litestl::util::Map<BlockHandle, bool> pinned_;
@@ -127,6 +139,13 @@ public:
   Status setParam(NodeId id, std::string_view name, const PropValue &value);
   Status setLiteral(NodeId id, std::string_view input, const PropValue &value);
   Status useLiteral(NodeId id, std::string_view input, bool on);
+  /** Records what `write` does to one param or (not `param`) literal, for a write through
+   * a setter that ends in GraphDef::setParam or setLiteral. It must change nothing else
+   * of the graph. NotFound if there is no such node. */
+  Status writeValue(NodeId id,
+                    bool param,
+                    std::string_view name,
+                    litestl::util::function<Status()> write);
   Status setGroup(NodeId id, BlockId def);
   /** Also InvalidArgument for interior sockets (graph/interior.h). */
   Result<LinkId> link(SocketRef from, SocketRef to);
@@ -150,8 +169,6 @@ private:
   {
   }
   void push(GraphOp op);
-  template <class Fn> Status literalEdit(NodeId id, std::string_view input, Fn &&fn);
-
   GraphDef *def_;
   Library *lib_;
   GraphEditRecord *record_;

@@ -9,6 +9,7 @@
 #include "coredcc/graph/system.h"
 #include "coredcc/graph/topology.h"
 #include "coredcc/lib/library.h"
+#include "coredcc/props/value_io.h"
 
 #include <algorithm>
 #include <cstring>
@@ -486,6 +487,24 @@ const Vector<const GraphNode *> &GraphDef::flaggedNodes() const
   return flagged_;
 }
 
+PropValue storedParam(const GraphNode &node, const NodeValue &value)
+{
+  const int i = node.type() ? node.type()->paramIndex(value.name.c_str()) : -1;
+  return i >= 0 ? storedValue(node.type()->params[i].def, value.value) : value.value;
+}
+
+NodeValues GraphDef::valuesOf(const GraphNode &node, bool param, std::string_view name)
+{
+  NodeValues out;
+  for (const NodeValue &v : param ? node.params_ : node.literals_) {
+    if (name == v.name.c_str()) {
+      out.append(v);
+      out.last().value = param ? storedParam(node, v) : v.value;
+    }
+  }
+  return out;
+}
+
 NodeState GraphDef::stateOf(const GraphNode &node) const
 {
   NodeState s;
@@ -495,7 +514,10 @@ NodeState GraphDef::stateOf(const GraphNode &node) const
   s.label = node.label_;
   s.pos[0] = node.pos_[0];
   s.pos[1] = node.pos_[1];
-  s.params = node.params_;
+  for (const NodeValue &v : node.params_) {
+    s.params.append(v);
+    s.params.last().value = storedParam(node, v);
+  }
   s.literals = node.literals_;
   for (const NodeBlockRef &r : node.refs_) {
     s.refs.append(NodeState::Ref{r.name, r.cell.target, r.cell.kind == RefKind::Weak});

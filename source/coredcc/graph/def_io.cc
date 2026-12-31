@@ -55,13 +55,6 @@ BlockEntry entryOf(const string &name, PropValue value)
   return e;
 }
 
-/* A param as it is stored: enums by key. */
-PropValue storedParam(const GraphNode &n, const NodeValue &v)
-{
-  const int i = n.type() ? n.type()->paramIndex(v.name.c_str()) : -1;
-  return i >= 0 ? storedValue(n.type()->params[i].def, v.value) : v.value;
-}
-
 /* Equal graphs give equal bytes, so what a node has in no order is written in one. */
 template <class T> bool byName(const T &a, const T &b)
 {
