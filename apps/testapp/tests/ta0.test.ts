@@ -129,10 +129,11 @@ test('a renderer crash is detected and its artifacts are kept', async () => {
     app.client.send('Page.crash').catch(() => {})
     const reply = await app.client.call('info', [], {timeoutMs: 5000})
     assert.equal(reply.ok, false)
-    /* The call can time out before the socket closes: a crashed renderer takes longer than that to go on a
-     * loaded machine. The app exits after a crash, and by then the socket has closed. */
+    /* On Windows the crashed renderer lives on until Crashpad's handler has written its dump, for up to 60 s, and
+     * the app exits only after that. On a loaded machine it has taken over 35 s (docs/debugging/ci-and-tests.md).
+     * So this waits for longer than Crashpad does; what it catches is an app that never exits. */
     let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), 30000)))
+    const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), 90_000)))
     const exited = await Promise.race([app.exited.then(() => true), late])
     clearTimeout(timer)
     assert.ok(exited, 'the app exits after its renderer crashed')

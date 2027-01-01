@@ -110,6 +110,18 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   first: whether a renderer (`--type=renderer`, where the addon is loaded) or only the browser process was
   left says where to look. Note how much memory the machine had free, too.
 
+## CI: "the app exits after its renderer crashed" fails, and a second run passes
+- **Symptom:** "a renderer crash is detected and its artifacts are kept" (`testapp_napi`, `ta0.test.ts`) fails after
+  40 to 60 s. forgedcc's CI had it three times in about 30 runs (2026-12-31); every second run passed.
+- **Cause:** on Windows a crashed renderer stays alive until Crashpad's handler has written its dump, for up to 60 s
+  (`kMillisecondsUntilTerminate` in Crashpad's `client/crashpad_client_win.cc`), and the app exits only after that.
+  The test waited 35 s. In the runs that passed it took from 2 to 34 s, beside other tests that took all cores;
+  in two of the three failures NW.js exited by itself within 15 s after the limit, so it was slow and not stuck.
+  - That the dump is what takes the time on CI is concluded from this, not measured there. With the handler stopped for
+    45 s after the crash (Linux, NW.js 0.112), the test failed with the same message; without that, the app exits 0.1 s after the crash.
+- **Fix:** the test waits 95 s, longer than Crashpad does.
+- **How to spot it next time:** if it fails at 95 s, it is not the dump: look for the hang at exit, above.
+
 ## Tests: A native test dies of an access violation now and then
 - **Symptom:** `test_lib_library_hostile` exits with 0xC0000005 (ctest: "SegFault", Git Bash: 139) after all
   of its output, about once in 20 runs on a busy machine and never on an idle one. Seen in forgedcc's Debug
