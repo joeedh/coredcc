@@ -20,8 +20,9 @@ struct GraphNodeChange {
   NodeState node;
   /** New nodes. They come right after it, in this order, and `after` is ignored. */
   litestl::util::Vector<NodeState> added;
-  /** Every link that `node` and `added` have afterwards. A link that the node has now
-   * and that isn't here is gone. One that is keeps its id, and may have other ends. */
+  /** Every link that `node` and `added` have after the upgrade. The upgrade removes a
+   * link that the node has now and this list leaves out. A listed link that already
+   * exists keeps its id, and may get other ends. */
   litestl::util::Vector<LinkState> links;
 };
 
@@ -30,10 +31,11 @@ struct GraphNodeChange {
  * was just read, and the only edits that are safe then.
  *
  * - **When it runs:** at the end of readGraphDef, so when a graph is loaded, appended,
- *   duplicated, or restored from a payload (BlockSnapshot undo). Not when a kind or node
- *   type is registered later, and not for a node that insertNode or undo puts in.
- * - **Nobody knows the graph yet.** It isn't its block's data, or replaces that
- *   afterwards. So these edits stamp nothing, notify nobody and make no undo step.
+ *   duplicated, or restored from a payload (BlockSnapshot undo). It does not run when a
+ *   kind or node type is registered later, or for a node that insertNode or undo puts in.
+ * - **Nothing else refers to the graph yet.** The library hasn't stored it in its block
+ *   yet (or it replaces the block's data with it afterwards), so these edits stamp
+ *   nothing, notify nobody and make no undo step.
  * - **What the function may do:** read `def()`, look things up in the Runtime's
  *   registries, and call what is here.
  * - **What it may not do:**

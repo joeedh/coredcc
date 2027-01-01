@@ -63,10 +63,10 @@ public:
   /** Its place among all members, or -1. */
   int indexOf(const Library &lib, BlockHandle h) const;
   int indexOf(const Library &lib, const BlockId &id) const;
-  /** Adds a block; at the end for `index` -1. Not checked to be Transformable: what isn't
-   * is at the origin. AlreadyExists for a member. (One that cells written behind the
-   * scene's back name is found out after `contains`, or the like, was asked since: it is
-   * in two cells then, which is the same.) */
+  /** Adds a block; at the end for `index` -1. Does not check that the block is
+   * Transformable: one that isn't sits at the origin. AlreadyExists for a member. (One
+   * that cells written behind the scene's back name is found out after `contains`, or the
+   * like, was asked since: it is in two cells then, which is the same.) */
   Status add(Library &lib, BlockHandle scene, BlockHandle h, int index = -1);
   /** Removes a member: the place it had. NotFound otherwise. */
   Result<int> remove(Library &lib, BlockHandle scene, const BlockId &id);
@@ -81,9 +81,9 @@ public:
    * isn't a member. An id may be there twice. */
   Result<litestl::util::Vector<Place>>
   removeMany(Library &lib, BlockHandle scene, std::span<const BlockId> ids);
-  /** The other way: each behind the member that was before it, or where that is no member
-   * any more, at its place. Those without a record and those that are members are left
-   * out; the first one is the error. */
+  /** Reverses removeMany: puts each block behind the member that preceded it. A block
+   * whose predecessor is no longer a member goes to its old index. Those without a record
+   * and those that are members are left out; the first one is the error. */
   Status putBack(Library &lib, BlockHandle scene, std::span<const Place> places);
   /** Adds several at the end, in one pass. All or none; fails as `add`, and for one that
    * is there twice. */

@@ -201,7 +201,7 @@ public:
     lastEdit_ = nextVersion();
     return lastEdit_;
   }
-  /** The version of the last touch(); 0 before the first. */
+  /** The version of the latest touch, or 0 if nothing has been touched. */
   uint64_t lastEdit() const
   {
     return lastEdit_;
@@ -213,7 +213,8 @@ public:
   {
     return evaluating_ > 0;
   }
-  /** Busy, naming `what`, while evaluating(); else ok. */
+  /** Returns Busy (with `what` in the message) while a graph evaluates, and ok
+   * otherwise. */
   Status busyIfEvaluating(const char *what) const;
 
   /**

@@ -133,7 +133,8 @@ struct RayQuery {
     enter = tMin;
     return meets(lo, hi, reach(lo, hi) * kNodeSlack, 0.0, enter, leave);
   }
-  /** The same for a box that is the primitive. Never misses one the exact ray meets. */
+  /** Like nodeSlab, for a box that is itself the primitive. Never misses a box that the
+   * exact ray meets. */
   template <class S>
   bool boxSlab(const S *lo, const S *hi, double limit, double &enter) const
   {

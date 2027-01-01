@@ -41,10 +41,10 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 - **`folds: true`** in the spec: runs of this command with the same gesture are one undo step, if nothing else was
   recorded between them.
 - **`run(..., {gesture})`** takes an id from `beginGesture`, as `set` does, for any command, native ones too.
-- **Without a gesture** a run never folds.
+- A run that is given no gesture never folds.
 - **`cancelGesture(ctx, gesture)`** then takes such runs back (Escape), whether or not they folded. It can't take back a
   run of a `NoUndo` or `UndoBarrier` command, which leaves no record, nor a run that `rerunLast` repeated (§3.6).
-- **A gesture that isn't a whole number** (`1.5`, `NaN`, `null`) is a TypeError in TS, as for `set`.
+- TS throws a TypeError when the gesture isn't a whole number (`1.5`, `NaN`, `null`), as `set` does.
 - **The script writes no key and no fold code.**
 
 ## 3. Design
@@ -54,7 +54,7 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
   isn't from `beginGesture` is InvalidArgument, as for `setValueGesture`.
 - `runAt` runs through `runUndoable` with it, at the top level and as a sub-command.
 - `beginInteractive` refuses a gesture: a drag is one step already. `canRun` ignores it.
-- **Not an input,** so it isn't remembered, and isn't in `lastCommand().inputs`.
+- The gesture is not an input of the command, so the gesture isn't remembered and isn't in `lastCommand().inputs`.
 - **Records of different gestures never fold.** `CommandRecord::tryFold` and the copy in `UnrealHistory::push` refuse
   when the records' gestures differ, so `cancelGesture` finds every run it was given. Today `core.object.applyDelta`
   folds by its own `gesture` input, whatever the run's gesture is (§10, B1).
@@ -63,10 +63,10 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
 - `CommandDef::folds()`, set by a facade `commandDefFolds`.
 - In `exec` the wrapper notes the gesture of the innermost record, if its def folds. Both wrapper types bind both slots.
 - **`foldKey()`** is that gesture, or 0.
-- **`foldFrom(next)`** takes `next` as either wrapper type, and refuses unless the def is the same and the snapshots
-  agree (3.3). Then it calls `snap.foldFrom(next.snap)`.
-- **Nothing can half fold:** the blocks are all there is to fold, and `BlockSnapshot::foldFrom` decides before it moves
-  anything. The fold itself calls no script code. Around it, `next.discard()` calls the script's `discard`, and `push`
+- The `foldFrom(next)` method accepts either wrapper type as `next`. The method refuses to fold unless the two
+  runs have the same def and their snapshots agree (3.3). Then it calls `snap.foldFrom(next.snap)`.
+- A fold cannot stop halfway, because a fold only combines block snapshots, and `BlockSnapshot::foldFrom` decides
+  whether to fold before `foldFrom` moves any data. The fold itself calls no script code. Around it, `next.discard()` calls the script's `discard`, and `push`
   calls the head's `byteSize`; neither can change what undo does (3.4).
 
 ### 3.3 A change made outside the history
@@ -213,8 +213,10 @@ By a fresh-context agent, which read the code and built the native half of v1 in
    script keys.
 5. **A change outside the history** between two runs was folded over. → 3.3.
 6. **The JS instance has no undo code.** An `undo` assigned in `exec` passed both checks. → 3.4.
-7. **A command that can never fold is told so.** Not a `NoUndo` or `UndoBarrier` one. → 3.4.
-8. **The planted faults are catchable.** The hash hid two of them, and one couldn't be built. → No hash; §6.
+7. The draft claimed that a command which can never fold is told so. A `NoUndo` or `UndoBarrier` command was
+   not told. → 3.4.
+8. The draft claimed that tests could catch the faults planted on purpose. The hash hid two of those faults,
+   and one fault couldn't be built. → The plan dropped the hash; §6.
 
 **Held by running it:** the blocks put back after a late failure; the gate and the innermost record; both wrapper types;
 flat memory; handles released once; a new step after undo and redo; `rerunHead` and its fallback after a fold; that an

@@ -46,8 +46,8 @@ UberTopo `9ebcf9f` (2026-12-24), and which plans are built is from `95522a9` (20
 - **Status:** a draft. The owner accepted the set of generators and their order. The lists of nodes are
   proposals. Of the tasklist's eleven plans, the first eight are built and merged (2026-12-28), up to the vegetation
   stand (G4). The others aren't written.
-- **The system is general.** Outdoor environments are its first users, and its nodes, evaluator and placement
-  record are not to assume them.
+- **Design the procedural system for general use.** Outdoor environments will use the system first. Do not let the
+  system's nodes, evaluator or placement record assume an outdoor environment.
 - **Decided by the owner** (2026-12-20, as UberTopo recorded it):
   - Five generators, in this order: a simple building (G1), barriers and power lines (G2), a terrain tile with
     one road (G3), a vegetation stand (G4), a small fenced site (G5). Then the straight skeleton, then water.
@@ -76,7 +76,8 @@ UberTopo `9ebcf9f` (2026-12-24), and which plans are built is from `95522a9` (20
     loses it.
   - It noted two things coredcc lacks and asked for neither: commands to copy, paste and group nodes, and enum sockets.
     coredcc's task list has them ("Tracked, without a plan yet"). Enum sockets are built since (below).
-- **The owner's answers to the spike's three questions** (2026-12-23; UberTopo's PD-010 to PD-012):
+- On 2026-12-23 **the owner answered the spike's three questions,** and UberTopo recorded the answers as PD-010 to
+  PD-012:
   - **Lists of records** (road lanes, profile corners) get list parameters. An entry that has a number linked to
     another node stays a node of its own. Built with the evaluator's core.
   - **An enum can be an input of a group.** coredcc has enum sockets since 2026-12-24 (§14, Track A). UberTopo's use of
@@ -120,9 +121,10 @@ UberTopo `9ebcf9f` (2026-12-24), and which plans are built is from `95522a9` (20
   a node of its own (`group.map`).
 
 **What it takes to see a generator's output**
-UberTopo's tasklist lists this as later and not approved, and wants it before G1 can be looked at in forgedcc.
-Three pieces were missing when each was checked in code on 2026-12-20, and a fourth was found on 2026-12-24. Since then
-the second was built, as far as straight edges need, and coredcc's parts of the third and the fourth:
+UberTopo's tasklist lists the work of showing that output as later and not approved. The tasklist wants the work done
+before anyone can look at G1 in forgedcc. Three pieces were missing when each was checked in code on 2026-12-20, and a
+fourth was found on 2026-12-24. Since then the second was built, as far as straight edges need, and coredcc's parts of
+the third and the fourth:
 1. **A block that holds a `Lattice` complex.** UberTopo's adapter registers the `double` complex only
    (`dcc/complex_api.h`: "Only C = double"). Track B's step 2 already asks for the three coordinate types.
    - Output is derived and stays in the evaluator's store. No tree or road segment is ever a block (the boundary report).
@@ -135,7 +137,8 @@ the second was built, as far as straight edges need, and coredcc's parts of the 
      - **Built** (2026-12-25): UberTopo#21 and forgedcc#101 are merged (forgedcc's
        `docs/plans/2026-12-25-generated-output.md`). It needed nothing new from coredcc.
      - **Open:** what shows the tiles of a large world.
-   - **Two things wanted of coredcc** (`forgedcc-procedural`, 2026-12-25; neither is urgent or has a plan):
+   - The session `forgedcc-procedural` made **two requests of coredcc** on 2026-12-25. The two requests can wait, and
+     they have no plan yet:
      - A function that a host sets and coredcc calls before it evaluates a scene. Without it, a script that picks after an
        edit gets the answer for the last update, and the block's state says so.
      - Calls for graphs that take a group's inputs by name. A script has to use numbers now.
@@ -164,15 +167,15 @@ the second was built, as far as straight edges need, and coredcc's parts of the 
      - It takes a transform's mirroring from the determinant's sign, so it doesn't depend on a mirrored flag.
      - Large numbers need work there: each object has its own CPU record, id, draw item and shadow-caster
        entry. The cut view works object by object.
-     - It asked three things of the capability's plan. Each instance can be picked by itself, and keys show what
-       changed. A material can't read attributes per instance yet.
+     - forgedcc's renderer session asked for three things in the plan for the instances capability. Each instance can
+       be picked by itself, and keys show what changed. A material can't read attributes per instance yet.
 4. **Several materials in one mesh.** A building has brick, glass and a roof, and G1's bodies keep a material for each face.
    - **coredcc's part is built** (2026-12-24, [its plan](../2026-12-24-mesh-materials.md); how to use it is in
      [mesh-materials.md](../../mesh-materials.md)): each triangle has a material number, and the block names the numbers
      (`brick`, `glass`). `GeometryBuffers` gives a renderer the triangles sorted by material. The mesh of an instance
      can have several materials too, and scripts can give them.
-   - **What a name refers to is the host's matter** (the owner, 2026-12-24). A generator needs no document, and a building
-     gets other materials without being made again.
+   - **The host decides which material a name refers to** (the owner, 2026-12-24). A generator needs no document, and
+     a building gets other materials without being made again.
    - **forgedcc's part is built** (2026-12-25, its `docs/plans/2026-12-24-object-materials.md`; the guide is its
      `docs/materials.md`). A name means the first of these that exists: the material given for it on the object, the one given
      on the object's data, the document's only material with that name, the object's or its data's single material.
@@ -204,23 +207,26 @@ Read at UberTopo `a94828c`: `docs/design/nurbs-surfaces.md` (draft v0.1) and
   - A third class of face, "parametric", for a face that projects onto no axis. It is the largest change.
   - The intersection edge, tolerant edges for faces that only nearly meet, and the operators intersect,
     imprint and trim.
-  - A refusal that is data: a status with a named reason, where it happened and how close it came. Generators
-    and agents can act on it.
+  - The design returns a refusal as data. The data is a status that holds a named reason, the place where the operator
+    refused and how close the operator came to succeeding. Generators and agents can act on it.
 - **Not in it:** curved Booleans. Booleans stay polyhedral (UberTopo's DEC-022), so the example above of a
   tilted cylinder as a Boolean operand still can't be done.
 - **Its order of work:** analytic pairs; a plane against a heightfield; B-spline surfaces and parametric faces;
   intersection of patches that cross cleanly, with imprint and trim; declared tangent contacts; singular cases
   and rational surfaces; the STEP and IGES readers.
-- **Where it meets the procedural work:** water (the tasklist's plan 11) needs shorelines, which is the second
-  step here. Nothing in G1 to G5 needs it. Which generators need intersection first is open there (OI-NS-6).
+- **The patch surface design meets the procedural work at water** (the tasklist's plan 11). Water needs shorelines,
+  and the second step in the design's order of work (a plane against a heightfield) provides them. Nothing in G1 to G5
+  needs it. Which generators need intersection first is open there (OI-NS-6).
 
 **What it means outside UberTopo**
-- **coredcc: nothing is asked.** All of it works without coredcc. As this session reads it, the render-geometry
-  capability already carries what a curved face needs: positions, normals, the `face` role and changed runs.
+- **UberTopo's design asks nothing of coredcc.** The whole design works without coredcc. As this session reads it, the
+  render-geometry capability already carries what a curved face needs: positions, normals, the `face` role and changed
+  runs.
 - **§8's "coarse stand-in" needs another look** when the parametric face is planned. Its triangulation is
   refined until a certified bound is met, so it is no longer coarse. B3 is still what gives a renderer a mesh.
 - **The agent's vocabulary** (Track B's step 1) grows by trimmed surfaces. A command returns a refusal as a
   value, and list and struct values (A2) can carry it.
 - **forgedcc** gets import commands for STEP and IGES that call UberTopo's readers, and a setting for the
   precision. §4 had all import in forgedcc; these two readers are UberTopo's by the owner's direction.
-- **litestl** may get interval arithmetic (UberTopo's OI-NS-3), which is a PR and pin bumps for every host.
+- UberTopo may add interval arithmetic to **litestl** (UberTopo's OI-NS-3). That change would need a litestl PR, and
+  every host would have to bump its pin.

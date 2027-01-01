@@ -58,7 +58,8 @@ struct Geo {
     CapsuleSource<double> c;
     box = Box3d();
     for (const Prim &p : prims) {
-      /* Both have all: a shape of the other kind is one that is left out. */
+      /* Both trees get every primitive; NaN makes a tree leave out the other tree's
+       * shapes. */
       const double none = std::numeric_limits<double>::quiet_NaN();
       const double3 nan(none, none, none);
       const bool triangle = p.kind == Kind::Triangle;

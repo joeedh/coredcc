@@ -18,7 +18,7 @@ The plan is A1: kits.
   Result<const Kit *> kit = rt.kits().add(std::move(def));
   ```
 - **The id** is dotted lower case, each part `[a-z][a-z0-9_]*`. `core` and ids under `core.` are coredcc's.
-- **The version** is one number that only grows. A dependency names the least version it works with.
+- **A kit's version** is a single number that only grows. A dependency names the least version it works with.
 - **Order is the host's.** `add` doesn't sort: add a kit's dependencies before it.
 - **A library hands out its `KitDef`,** and the host adds it. A kit doesn't call another kit's registration
   function: the other's things would become its own.
@@ -27,10 +27,10 @@ The plan is A1: kits.
   - `FailedPrecondition` when a dependency is missing, failed, or too old;
   - `Unsupported` when the host lacks a feature the kit needs;
   - the function's own error when it fails.
-- **A kit that can't load here registers nothing.** The last two refusals above are kept in
-  `rt.kits().refusedAt(i)` with their reasons, and the id stays free. This is how a host goes on without a
-  part it can't serve: a sculpting kit's renderer part is the kit `sculpt.forgedcc`, which depends on `sculpt`
-  and needs `forgedcc.gpu`, and a host without a GPU never runs it.
+- **A kit that can't load on this host registers nothing.** The Runtime records the last two kinds of refusal
+  above, with their reasons, in `rt.kits().refusedAt(i)`, and the refused kit's id stays free. This is how a
+  host goes on without a part it can't serve: a sculpting kit's renderer part is the kit `sculpt.forgedcc`,
+  which depends on `sculpt` and needs `forgedcc.gpu`, and a host without a GPU never runs it.
 - **Declare host features first:** `rt.kits().addHostFeature("forgedcc.gpu")`, before loading kits.
 - **A kit whose function fails stays, as `Failed`,** with what it had registered, because most registries
   can't remove an entry. Its id stays taken, a kit that depends on it is refused, and `validateAll()` fails. Stop the host.
@@ -77,7 +77,7 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
 ## From scripts
 `bind/ts/kit.ts`, over the facades in `bind/kit_facades.h`:
 - **`defineKit(ctx, spec, body)`** loads a kit whose body is a function: what the body defines is the kit's.
-  The body is synchronous. One that throws, or returns a promise, fails the kit.
+  The body is synchronous. If the body throws (or returns a promise), the kit fails to load.
 - **`withKit(ctx, id, body)`** opens a loaded kit's scope for what it defines later. A script that is run
   again uses it, because a second `defineKit` of a loaded id is refused with its body not run.
 - **`kits(ctx)`** lists the kits, the refused ones with their reasons, the host's features, and whether the
@@ -88,8 +88,8 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
 
 ## In files
 - A save records which kit each block and attachment type came from, and that kit's version, in the
-  file's `KITS` chunk. Types of `core`, and types no kit registered, aren't listed, so a file of those
-  alone has no `KITS`.
+  file's `KITS` chunk. The save doesn't list types of `core` (or types that no kit registered), so a file that
+  holds only such types has no `KITS` chunk.
 - A load without the kit keeps its blocks as placeholders, and their messages name the kit. A script
   lists them with `listPlaceholders`, and reads their fields with `readFields` and `fieldDefs` when their
   payloads have schemas.
@@ -98,12 +98,15 @@ For a host that ships. `rt.kits().setStrict()` turns it on, for good.
   and why a file can't relabel a registered type.
 
 ## Why it is built this way
-- **A scope, not a field on each def.** A field would be set at every call site in fourteen def types, and a forgotten
-  one is silent. Nested registrations (a transform type adds a struct) get their owner from the scope without being told.
+- **coredcc takes a registration's owner from the surrounding scope, and the defs have no owner field.** With a
+  field, every call site for fourteen def types would have to set the field, and nothing would report a call
+  site that forgot. Nested registrations (a transform type adds a struct) get their owner from the scope without
+  being told.
 - **Names are not checked against the id.** coredcc's own names are not uniform (`core.`, `coredcc.`, `math.`), so a kit
   `ubertopo` may register other prefixes.
-- **`core` is one kit, not one per module.** Hosts already choose which functions to call, and a profile picks commands
-  one by one. Splitting `core` later doesn't change the API.
+- **All coredcc modules share the single kit `core`.** coredcc doesn't need a kit for each module, because hosts
+  already choose which functions to call, and a profile picks commands one by one. Splitting `core` later
+  doesn't change the API.
 - **Derived entries pass strict mode** whatever their owner: the sites that make them can't fail (they check the
   registration). Strict mode guards the parent's registration, so a host that turns it on after registering a
   command outside a kit is told at that registration, not at a later last-used path.

@@ -88,9 +88,8 @@ taken on 2026-11-19 and will drift.
 ## path.ux (`C:\dev\path.ux`, TypeScript)
 
 ### Worth keeping
-- **One property-metadata type serving two roles:** tool input and datapath member. This
-  is what makes `prop(path)`, `toolPanel()` and the last-tool panel work without extra
-  code.
+- path.ux uses **one property-metadata type** for tool inputs and for datapath members, so path.ux needs no
+  extra code to make `prop(path)`, `toolPanel()` and the last-tool panel work.
 - **The metadata set:**
   - uiname and description;
   - hard range, soft UI range, step and precision;

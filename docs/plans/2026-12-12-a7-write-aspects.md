@@ -11,10 +11,10 @@ Track A, step 7 of
 
 ## Goal and non-goals
 
-- **Goal:** a write to a property that isn't geometry stops costing what a geometry edit costs. A member of
+- **Goal:** a write to a non-geometry property should cost less than a geometry edit costs. A member of
   the data model says which aspects of its owner a write to it changes, the two general write paths post
   those, and the scene evaluator stops redoing work for a change that says it touched nothing it reads.
-- **The rule that keeps today's behaviour:** a member that doesn't say posts every aspect, as now. Nothing a
+- To keep today's behaviour, a write to a member that declares no aspects posts every aspect. Nothing a
   host has registered changes until the host tags it.
 - **Not in this plan:**
   - Finer aspects than one new bit (a bit for an object's transform, say). Bits 5 to 13 stay free for them.
@@ -32,7 +32,7 @@ Track A, step 7 of
   - Bits 16 to 31 are the client's. `kAllAspects` is every bit.
 - **Who posts with fewer than all:** `invalidateData` (`scene/object.cc:610`, the kinds it is given) and the
   driver provider (`drive/provider.cc:139`, `kDrivenAspect`). Every other `notify` posts all of them.
-- **The two general write paths**, both with every aspect:
+- coredcc has two general write paths, and each of the two posts every aspect:
   - `setValue`: `api/resolve_write.cc:198`.
   - The `core.property.set` command: `command/set_property.cc:297` (`written`).
 - **About 20 direct `notify` calls** in commands and helpers (the table in §4).
@@ -61,8 +61,8 @@ Track A, step 7 of
   the block, a custom property included.
 - **A member of the data model** is an `ApiMember` (`api/struct.h:165-248`): a `PropertyDef` plus its
   accessors and three hooks that only the datapath uses (`update`, `dynamic`, `undoHandler`).
-- **`PropertyDef` is 680 bytes** and is copied on resolver stacks; A5 measured those frames by hand and it
-  must not grow. It lives in `props/`, below `api/`, and doesn't know `ChangeAspects`. It is also what a
+- The size of `PropertyDef` is 680 bytes, and resolvers copy a `PropertyDef` on their stacks. A5 measured those
+  stack frames by hand, and `PropertyDef` must not grow. `PropertyDef` lives in `props/`, below `api/`, and doesn't know `ChangeAspects`. It is also what a
   command input, a custom property's definition and a schema in a file are made of.
 
 ## The design
@@ -84,7 +84,8 @@ Track A, step 7 of
 
 - `ApiMember &posts(ChangeAspects aspects)` and `ChangeAspects postedAspects() const`, default
   `kAllAspects`. Set while the struct is built, as `update` and `undoHandler` are.
-- **This is on the member, not on the `PropertyDef`,** where the strategy's one line put it. Why:
+- The plan stores the posted aspects on the member (`ApiMember`), although the strategy's one line put them on the
+  `PropertyDef`. The reasons are:
   - `PropertyDef` can't grow, and a `uint32_t` has no free padding promised there.
   - `props/` would have to learn a type of `api/`.
   - A def is saved in files (custom definitions, schemas) and describes command inputs. What a write posts
@@ -92,8 +93,8 @@ Track A, step 7 of
   - The hooks of the same kind already live on `ApiMember`.
 - **What it costs a kit:** `.posts(kOtherAspect)` on the `ApiMember&` that `add`, `addField`,
   `addPointer` and `addCollection` already return.
-- **A dynamic member** (`MemberDynamicFn`) posts what the member says: the hook patches a copy of the def,
-  and the aspects aren't in the def.
+- A dynamic member (`MemberDynamicFn`) posts the aspects that its `ApiMember` declares. The dynamic hook changes
+  only a copy of the def, and the def does not store the aspects.
 - **Zero is allowed** and means what it means to `invalidateData(None)` today: listeners are called with no
   aspect. coredcc tags nothing with it.
 
@@ -103,8 +104,9 @@ Track A, step 7 of
 - `command/set_property.cc:297`: the same with `rp.member`.
 - **A write below a member** (a component `location[0]`, a field of a struct value, an item of a list)
   resolves to that member and posts its aspects.
-- **A member of a struct reached through a pointer or a collection** (an attachment's data struct, a
-  custom property's slot) is its own `ApiMember` and says for itself. The owner posted stays the block.
+- A struct reached through a pointer or a collection (an attachment's data struct, a custom property's slot)
+  has its own `ApiMember`s, and each of those members declares its own aspects. A write to such a member still
+  posts the block as the owner.
 - **A member's `update` hook that posts again** posts what its author writes there. coredcc has one
   (custom properties, §4).
 
@@ -136,8 +138,9 @@ capability reads what changed, and wherever the caller can't know.
   - If W0 shows the saving is worth having: a block type opts in
     (`BlockTypeInfo::customIsOther`, say), and a script's object type never does.
   - The tag goes in `decorate()` (`scene/custom/api.cc:262`), so that every kind's struct gets it.
-- **Attachments' members** need no rule of their own: an attachment type's data struct is an `ApiStruct`,
-  and each member says for itself. A kit's material slot posts all until the kit tags it.
+- The members of attachments need no separate rule, because the data struct of an attachment type is an `ApiStruct`
+  and each member of that struct declares its own aspects. A write to a kit's material slot posts all aspects until
+  the kit tags the slot.
 
 ### 5. The scene evaluator goes by the aspects
 
@@ -146,7 +149,7 @@ capability reads what changed, and wherever the caller can't know.
   looked up again. Anything else is handled as now.
 - **This also ignores a change that has only client bits, or none.** Today those mark the block dirty. A
   host that posts only its own bit is saying no coredcc aspect changed; neither host posts one today.
-- **The safety test,** which is what makes a tag trustworthy:
+- We can trust a tag only after the safety test checks the tagged member. The test works like this:
   - An explicit list, one case for each tag (a walk of the registry can't make a valid value for any def,
     or an owner for an attachment's struct): locks on an object; a rename; and, for a type that opted in, a
     custom value on an object, on a data block and on a scene.
@@ -214,13 +217,14 @@ capability reads what changed, and wherever the caller can't know.
     value at 60 writes a second over a few hundred blocks.
   - Otherwise stop and report. The pressure test estimates tens of microseconds for a write on the shared
     block and under one for an object, and no saving for a rename.
-- **After W3, if it is built:** the same rows. Expected: the lock row at the floor; a rename unchanged; the
+- If stage W3 is built, measure the benchmark rows listed above again after W3. We expect these results: the lock row at the floor; a rename unchanged; the
   Positions-only kernel doesn't run for a lock or a rename.
-- **Not slower:** the geometry rows of `bench_scene` and `bench_tool_drag`, within noise of before.
+- The geometry rows of `bench_scene` and `bench_tool_drag` must not get slower: their new timings must be within
+  noise of the old timings.
 
 ## Claims this plan depends on
 
-1. **The two write paths are the only ones.** Every datapath write to a member posts through
+1. coredcc has no general write path other than the two listed under "What exists". Every datapath write to a member posts through
    `resolve_write.cc:198` or `set_property.cc:297`. (To try: stored-value writes, pending writes
    (`scene/pending_writes.cc`), list edits, script facades.)
 2. **Only three listeners use aspects** in coredcc, and no host listener depends on a datapath write
@@ -240,15 +244,17 @@ capability reads what changed, and wherever the caller can't know.
    carry `kOtherAspect` without a listener missing the change.
 9. **A script can't add a member to a block's struct.**
 10. **Ignoring a client-bits-only change in the evaluator breaks neither host.**
-11. **The waste is real** (W0 measures it; the pressure test may measure it first).
+11. Writes to non-geometry properties waste a measurable amount of time. W0 measures that time, and the pressure
+    test may measure it first.
 12. **Undo and redo of a tagged write post no less than the write did,** and at worst everything (a
     snapshot restore).
 
 ## Open questions for the owner
 
-1. **On the member, not the def** (§2). The strategy says "a property def says". Recommended: the member,
-   for the four reasons there.
-2. **One bit now** (`kOtherAspect`, bit 14), finer ones later beside it. The alternative is to design the
+1. Should the member or the def declare the aspects (§2)? The strategy's wording is "a property def says". I
+   recommend that the member declares them, for the four reasons in §2.
+2. I recommend adding one bit now (`kOtherAspect`, bit 14) and adding finer bits next to `kOtherAspect` later.
+   The alternative is to design the
    finer set now (transform, visibility, name), which needs kernels that would use them, and there are none.
 3. **Only names and locks are tagged in coredcc; custom properties are opt-in for each block type** (§4).
    Active attributes wait for row 12d's plan; attachments' members are the kits' to tag.
@@ -262,8 +268,8 @@ capability reads what changed, and wherever the caller can't know.
      numbers.
    - **Put step 7 off** until a kernel exists that follows a block with fewer than all aspects (step 6, or
      milestone 4's shading networks), and keep this plan as the record.
-   - **Build W1 alone,** the bit and `ApiMember::posts` with nothing tagged, so that hosts and kits can
-     start saying; it changes no behaviour and saves nothing by itself.
+   - **Build only W1** (the bit and `ApiMember::posts`, with no member tagged), so that hosts and kits can
+     start declaring aspects. W1 alone changes no behaviour and saves no time.
 
 ## Pressure test
 
@@ -284,7 +290,7 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
 
 ### Claims that broke
 
-- **11, the waste is real: mostly broke.**
+- Claim 11, which says that the wasted time is real, mostly broke.
   - A rename moves the epoch, which is in the evaluator's key: every box is forgotten and a full pass runs,
     whatever the rename posts.
   - So does the first custom property on a block.
@@ -309,13 +315,15 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
 ### How the plan changed
 
 - **Custom properties are no longer tagged by coredcc;** a block type opts in (§4).
-- **The `name` member's row is gone,** and the rename's tag is said to help graphs only.
-- **W0 is a new bench with a bar in time** and a data type that has `Invalidation`.
+- We removed the row for the `name` member from the plan, and the plan now says that tagging a rename helps only
+  graphs.
+- We changed W0 into a new benchmark that has a pass threshold measured in time and that uses a data type with
+  `Invalidation`.
 - **The safety test is an explicit list,** with a check that no tagged member lacks a case, and a
   "still heard" test for watchers and default kernels.
 - **The documents W3 must change are listed,** the scripts' promise of every aspect among them.
 - **Only W0 is proposed,** and open question 5 asks whether to do even that.
-- **Not changed:** the bit, `ApiMember::posts`, the two write paths, the evaluator's rule. The test found
+- We did not change the bit, `ApiMember::posts`, the two write paths or the evaluator's rule. The pressure test found
   nothing wrong with the mechanism, only with what it would save and what coredcc may safely tag.
 
 ## Results
@@ -355,8 +363,8 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
 
 - **The bar** (a row with the cheap bounds at least 100 µs over the floor, or more than twice the
   `invalidateData(Selection)` row), row by row:
-  - **Lock on an object: not met.** 0 to 3 µs over the floor, no bounds call: one object is evaluated
-    again.
+  - The row "lock on an object" did not meet the bar. The write costs 0 to 3 µs more than the floor and makes
+    no bounds call, and the evaluator evaluates one object again.
   - **Custom on an object: not met.** 2 to 4 µs over the floor, no bounds call.
   - **Custom on the shared block: not met, but close.** 21 to 39 µs over the floor; 1.9, 1.7 and 2.2 times
     the `invalidateData(Selection)` row, so twice only in the noisiest run. Its one bounds call is free
@@ -364,15 +372,16 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
     it is 32 to 40 µs over the floor, which is the 11.5 µs call and the same step, and more than twice
     the `invalidateData(Selection)` row in all three runs (2.35, 2.04 and 2.70 times). The bar is on the
     cheap bounds, so the verdict stands; a host without a cache of its bounds would meet it.
-  - **Rename: met by the letter, not by what it means.** 1,815 to 1,955 µs over the floor, but the epoch moves
-    and a full pass runs whatever the rename posts (9,001 bounds calls, every block's box forgotten). W2
-    can't save it; only the kernels would stop running.
+  - The rename row meets the bar's numbers, but W2 could not save that time. The rename costs 1,815 to 1,955 µs
+    more than the floor, but a rename moves the epoch, so the evaluator runs a full pass whichever aspects the
+    rename posts (9,001 bounds calls, and every block's box is forgotten). With W2, a rename would only stop
+    running the kernels.
   - **What W2 would save, per write:** §5's rule marks nothing dirty for a `kOtherAspect` write, so a
     tagged write would cost the floor. The saving is a row's distance from the floor: 21 to 39 µs for a
     write to the shared block with 1,000 users (32 to 40 µs with the costly bounds), and 0 to 4 µs for a
     write to one object. At 60 writes a second that is 1.3 to 2.3 ms a second.
   - **The `invalidateData(Selection)` row** is what a write costs that marks the block dirty and keeps its
-    box: within 3 µs of the floor. It is the bar's comparison, not what W2 would cost.
+    box: within 3 µs of the floor. The bar compares the other rows with this row. This row does not show the cost of a write after W2.
 - **The kernels:** an all-aspects write to the shared block runs both; `invalidateData(Selection)` runs only
   the one that follows everything, as it should. Writes to object 0 run neither, since neither follows it.
 - **Verdict:** the pressure test's estimate holds: tens of microseconds for a write to a shared block, about
@@ -421,7 +430,7 @@ reading: coredcc, forgedcc, UberTopo, and two other checkouts that vendor coredc
   only while it is built, in registration functions (`api/format.cc:349`, `graph/api.cc`,
   `bind/foreign_object.cc` and the like); the resolver's files (`api/resolve*.cc`, `api/static_resolve.cc`)
   have none, and reach members through pointers into the registry.
-- **After W1, the benchmarks** (nothing is tagged, so nothing should move). The machine was busy with other
+- We ran the benchmarks after W1. W1 tags no member, so no timing should change. The machine was busy with other
   sessions, so `bench.mjs --against` never found it quiet; instead the W0 build of `bench_aspects` (kept by
   `--keep`, built from W1's tree with W1's library changes stashed) and W1's ran in turns, three times each.
   - Every row's bounds calls and kernel runs are the same as W0's.

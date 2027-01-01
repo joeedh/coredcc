@@ -203,8 +203,8 @@ private:
   Frame *child(Frame &f, int group, ErrorPtr &error);
   /** Whether a node of `f` can evaluate `def`, its target. */
   Status checkGroup(const Frame &f, const GraphNode &node, const GraphDef *def) const;
-  /** Notes which inputs of `c`, and of the groups in it, others replace
-   * (graph/interior.h). */
+  /** Records which inputs of `c` (and of the groups inside `c`) are replaced by other
+   * sockets (graph/interior.h). */
   void setReplaced(Frame &f, int group, Frame &c);
   Frame *newFrame(Frame &parent, const GraphNode &node, GraphDef *def);
   void setOverBudget(const Frame &f, NodeId node);

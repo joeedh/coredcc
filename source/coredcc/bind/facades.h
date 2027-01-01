@@ -118,7 +118,7 @@ FloatResult readComponent(const PropValue &v, int32_t i);
 IntResult readEnum(const PropValue &v);
 /** A Flags value's bits, as an int64 with the same bits. */
 IntResult readFlags(const PropValue &v);
-/** A Pointer's text (api/ref_text.h); "" for null. */
+/** The text form of a Pointer (api/ref_text.h), or an empty string for a null Pointer. */
 StringResult pointerText(Context &ctx, const PropValue &v);
 /** A readable form for display and debugging (PropValue::toString): not an invocation
  * literal. */

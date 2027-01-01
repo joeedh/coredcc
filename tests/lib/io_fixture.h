@@ -193,8 +193,8 @@ inline void registerBare(Runtime &rt,
               rt.ext<AttachmentTypeRegistry>().add(info, std::move(owned).value()).ok());
 }
 
-/* A Thing whose type says it is never saved. Its id is the client's, as a host's would
- * be. */
+/* Registers a Thing type that is marked as never saved. The client owns the type's id, as
+ * a host would own the id of its own type. */
 inline void registerTransient(Runtime &rt, ThingHost &host)
 {
   host.rt = &rt;

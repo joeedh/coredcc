@@ -2,11 +2,12 @@
 
 - **Reviewed:** `graph/`, its bindings and tests at `702acec` (P5 steps 1-11), against the
   P5 plan and what P5c, P6 and a node editor will need.
-- **Reviewer:** a fresh agent given the code and the plan, not the author's reasoning. It ran
-  experiments in a scratch clone, and says which of its findings it ran and which it only reasoned.
+- **Reviewer:** a fresh agent reviewed the code against the plan. The agent never saw the author's reasoning. The
+  reviewer ran experiments in a scratch clone, and says which findings were run and which were only reasoned out.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. Round 1 is wrong
   results and lost data, round 2 cost, round 3 the API.
-- **Times** are the reviewer's, RelWithDebInfo, on a machine that other agents used too.
+- **Times:** the reviewer measured the times with a RelWithDebInfo build, on a machine that other agents were also
+  using.
 
 ## Summary
 - **What held up:**
@@ -49,7 +50,8 @@
      uses it for undo and redo. Graph params, literals, group sockets and interface defaults have one.
    - So an unset value is unset again, a stored value that its def doesn't accept comes back, and nothing
      is pinned to today's default. The note in the plan's step 6 is corrected.
-   - *Tested:* `test_graph_undo`, and the random test now compares what is stored, not what it evaluates to.
+   - *Tested:* `test_graph_undo` covers the fix. The random test now compares the stored data instead of the
+     evaluated results.
 3. **H3, results of removed sockets stayed.** `value()` still gave them, and 100 removed nodes kept 100
    payloads alive. *Fixed:*
    - NotFound drops the result. Each `evaluate` that comes after a structural edit (or a Library change,
@@ -98,9 +100,9 @@
    one takes it. So the order of `linksIn` and `linksOut` isn't kept (M10, round 3). 100,000 children: 62-88 ms
    (50,000 of them took 921).
 7. **M7, a structural edit rebuilds the whole topology.** *Deferred to P5c*, tracked in the plan.
-8. **M8, foreach has a cliff past `maxCached`.** *Fixed:* a row that is as it was in the last table keeps its
-   outputs, whether or not it has a state. Of 100,000 elements with one changed, 10 kernels run, in 3.5-4.4 ms
-   (83,616 and 490 ms).
+8. **M8: foreach becomes much slower when a table has more than `maxCached` rows.** *Fixed:* a row that is
+   unchanged since the last table keeps its outputs, whether or not the row has a state. Of 100,000 elements with
+   one changed, 10 kernels run, in 3.5-4.4 ms (83,616 and 490 ms).
 9. **M9, foreach can't be used without native code.** *Fixed:* the built-in nodes `elements.range`, `elements.count`,
    `elements.value.<type>`, `elements.rename` and `elements.combine`, and tables in scripts: `node.table`,
    `node.output(name, new Table(..))`, and instances' inputs and outputs. There is no `append`: keys of two
@@ -155,7 +157,7 @@
 12. **L12, an interface socket named `#123` shadows a key.** *Fixed:* names can't start with `#` or `@`, in
     files neither.
 13. **L13, docs.** *Fixed:* instance.h, and embedding.md on kernel purity, memory and pinned blocks.
-14. **L14, all inputs of a node are needed.** *Deferred*, tracked in the plan.
+14. **L14: a node needs every one of its inputs.** *Deferred*, and the plan tracks this item.
 
 ## Also found
 - `graph.create` kept a raw Library pointer, which undo read after the Library was gone, and didn't count

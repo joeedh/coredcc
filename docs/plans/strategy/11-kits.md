@@ -14,7 +14,7 @@ Unrelated workflows share a great deal of code and must not share a frontend. So
    editors in TS), for Unreal (actor adapters, panels). A host loads the parts it can serve.
    - What a part needs from the host is declared, a GPU device for example. sculptcore's brushes run as GPU
      compute, so that part of a sculpting kit is a forgedcc part.
-3. **A profile is what a workflow's frontend shows.** It names the kits it uses and which commands, tools and
+3. A **profile** defines the content of a workflow's frontend. The profile names the kits it uses and which commands, tools and
    property sheets appear. The catalog an agent sees is filtered by it too.
 
 ### The rule that prevents clutter
@@ -29,8 +29,8 @@ Unrelated workflows share a great deal of code and must not share a frontend. So
 - **Profile, at run time:** which workflow the window shows, within a distribution.
 
 ### Where it lives
-- **coredcc:** the registry, manifests, the ownership tags, and the part of a profile made of coredcc things:
-  the kit set, and the visibility of commands, tools and property sheets.
+- **coredcc** provides the registry, the manifests, the ownership tags and the coredcc part of a profile (the kit
+  set and the visibility of commands, tools and property sheets).
 - **Each host, for now:** menus, keymaps, editors and screen layouts. coredcc has no registry for any of them.
   - Moving menus and keymaps into coredcc, so that they are portable too, is a design question of its own.
     `menu` is a reserved layout node, and nothing is planned for keymaps.

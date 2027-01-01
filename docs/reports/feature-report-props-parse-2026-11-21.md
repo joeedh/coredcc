@@ -3,8 +3,9 @@
 - **Reviewed:** the API surface of `props/` and `parse/` and the base additions they use
   (`text`, `flags`, `block_id`, `Runtime::ext`), as committed at `be69f0d`. Reviewed
   against architecture §4–§5 and the P1 plan's P1a, P1b and implementation notes.
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning.
-  It proved its claims with scratch programs against the Debug libraries.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the
+  author's reasoning. The reviewer proved the claims with scratch programs against the
+  Debug libraries.
 - **This file:** a rewrite of its review. Each finding ends with its resolution.
 
 ## Summary
@@ -114,7 +115,7 @@
     - the metadata accessor names;
     - `HandleKey` next to `KeySegment::Handle`;
     - the small duplicated character helpers.
-- **D9, `StableRef` had no type, and runtime owners are bare hashes.**
+- **D9: `StableRef` had no type, and a bare hash identifies each runtime owner.**
   - *Fixed:* `StableRef::type` (a `StructId`). It is part of `==` and the hash, and
     `coerce(Pointer)` checks it against `TargetMeta` when both are known.
   - *Deferred to P1d:* a registry of runtime owners, with collision checks and names.
@@ -176,9 +177,10 @@
   - `parse` is its own module;
   - there is no `VectorMeta`;
   - `TargetMeta` was added.
-- **`dynamic` takes `(PropertyDef&, const void *owner)`, not `(PointerRef, Context&)`.**
+- **The parameters of `dynamic` are `(PropertyDef&, const void *owner)` instead of
+  `(PointerRef, Context&)`.**
   - It was not recorded before; it is now (D3).
-- **NumericMeta has one unit family, not separate base and display units.**
+- **NumericMeta stores a single unit family and has no separate base and display units.**
   - Display units are deferred to P1d (D12).
 - **Segments are `{kind, text, index, offset}`, not `{kind, name, index, key}`.**
   - The change is harmless: name and key share `text`.

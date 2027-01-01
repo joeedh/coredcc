@@ -284,8 +284,8 @@ struct Data {
   /** The stored view of `s`: every link, also to a block that isn't Live; Undefined while
    * it is unset. */
   PropValue stored(const Slot &s) const;
-  /** The live view: a link to a block that isn't Live, or of another struct than the
-   * definition's target, is absent. A list's is kept (`liveViews`). */
+  /** The live view treats a link as absent if its block isn't Live, or has another struct
+   * than the definition's target. A list's live view is cached (`liveViews`). */
   PropValue live(const Library &lib, const Slot &s) const;
   /** A list's live view, made (live() keeps it). */
   PropValue liveOfList(const Library &lib, const Slot &s, const RefCells &c) const;

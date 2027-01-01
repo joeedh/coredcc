@@ -23,8 +23,8 @@ inline constexpr const char *kAttachBlockDataCommand = "core.block.attachData";
 /**
  * Attaches `data` to `h` as an undo step, or as a sub-command inside a command's exec.
  * Always takes `data`: on an error the type's provider has destroyed it. The one
- * exception is InvalidArgument, for data that is null, or of a type that isn't
- * registered, which nobody here could destroy.
+ * exception is InvalidArgument for null data or an unregistered type, because nobody
+ * here could destroy that data.
  */
 Status attachUndo(Context &ctx, BlockHandle h, TypeId type, void *data);
 

@@ -80,7 +80,7 @@ struct KeySegment {
 struct StableRef {
   OwnerKey owner;
   litestl::util::Vector<KeySegment, 2> key;
-  /** The addressed struct's type (Pointer values); null when unknown. */
+  /** The struct type that a Pointer value addresses, or null when the type is unknown. */
   StructId type;
 
   bool isNull() const

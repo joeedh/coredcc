@@ -38,13 +38,13 @@
   application at most, not its browser build.
 
 ### Why a C++ renderer, stated honestly
-The first draft argued from faberforge's measured viewport cost. That cost was fixed in TypeScript (§2), so it
-is not the reason. The reasons that remain:
+The first draft argued from faberforge's measured viewport cost. The viewport cost was fixed in TypeScript (§2), so
+the cost is no longer a reason. The reasons that remain:
 - **One renderer for both modes.** Headless rendering needs no browser, so an agent run or a CI job is a Node
   process.
 - **Render features don't grow the binding surface.** faberforge's fix was a cache layer that hides property
   reads across N-API; each new feature that reads C++ state from TypeScript needs the same care.
-- **It is the direction the request gives.**
+- The owner's request asks for this architecture.
 
 The cheaper alternative is to keep rendering in TypeScript (write PBR there, on faberforge's render graph) and
 run agents in headless NW.js, which P6b showed can draw and take a screenshot. It saves the GPU layer and
@@ -69,13 +69,14 @@ So the window works with the page path, and showing a natively rendered picture 
 evaluate, not a requirement. The ways to do that, for spike S1:
 - **Electron's shared-texture import** of a native texture into the page. Found by the pressure test's search,
   not checked here. It would mean Electron in place of NW.js; UberTopo's DEC-006 keeps Electron as a fallback.
-- **Reading the frame back** into a canvas. It works everywhere and costs copies.
+- The application can read each rendered frame back and draw the frame into a canvas. Reading back works on every
+  platform, but it has to copy the pixels.
 - **A native window under or inside the NW.js window.** Unpromising: NW.js windows belong to the browser
   process, it has no API for the native handle, and transparent windows have open defects.
 
 Both paths take the same shaders, because the native one is Dawn, which is the WebGPU implementation
-Chromium uses. That, and Slang testing its WGSL against Dawn's compiler only, is why Dawn was chosen over
-wgpu-native.
+Chromium uses. We chose Dawn over wgpu-native because Chromium uses Dawn and because Slang tests its
+WGSL only against Dawn's compiler.
 
 ### Threads
 - coredcc's API is single-threaded, on the JavaScript thread, and scripts can't be called from another.

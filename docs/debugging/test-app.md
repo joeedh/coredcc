@@ -28,8 +28,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   under `apps/testapp/test-artifacts/`, which a failed run keeps.
 
 ## Test app: The test app's screenshot shows only the background
-- **Symptom:** in TA3, `shot()` gave a canvas of the background color, although `frame()` had drawn the
-  gizmo without a WebGPU error.
+- **Symptom:** In TA3, `shot()` returned a canvas that showed only the background color, even though `frame()`
+  had drawn the gizmo without a WebGPU error.
 - **Cause:** the test app runs in a hidden NW.js window. A hidden window doesn't composite frames that were
   drawn outside `requestAnimationFrame`, and rAF doesn't run there, so `capturePage` returns an old frame.
 - **Fix:** the testbus method `pixel(x, y)` reads the canvas texture back from the GPU
@@ -83,8 +83,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
     - V8's optimization timing is ruled out: the spacing between levels was the same in every run.
   - **How often:** 3 crashes in 80 runs of the unchanged `native-clang-release` build (about 4%), one run
     at a time on a loaded machine. forgedcc's checkout had four such dumps by 2026-12-20.
-  - **It is not only a test's problem.** A script that nests commands deeply under N-API can abort the
-    renderer the same way, where it should get a RangeError.
+  - **Scripts outside the tests can hit the same problem.** When a script nests commands deeply under N-API, the
+    renderer can abort in the same way, although the script should get a RangeError.
   - To read a dump without a debugger: the exception stream (type 6) holds the code and address, and the
     thread list (type 3) holds each thread's captured stack, whose size is the stack in use.
   - So a failure of A1 followed by every later case in the file is this, if `ta1-*/crash-reports` holds a
@@ -160,7 +160,7 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   stderr reaches no one.
 - **Fix:** read `<--apptest-log>.stderr`. The native page sends the addon's stderr there (`testapp::redirectStderr`);
   a failed test keeps it in `apps/testapp/test-artifacts/`.
-- **How to spot it next time:** `app.crashed()` is true, and the exit code says nothing.
+- **How to spot it next time:** `app.crashed()` is true, although the exit code doesn't show any failure.
 
 ## Test app: A test app test fails with "could not connect to CDP on port N: no page target yet"
 - **Symptom:** in the `testapp` ctest, every test of one file fails, and the first error is
@@ -189,5 +189,5 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   Windows still held it. The profile next to it is deleted by `deleteProfile`, which tries again for three
   seconds; the artifacts folder had one try.
 - **Fix:** the `rmSync` has `maxRetries`, which tries again on EPERM, EBUSY and ENOTEMPTY.
-- **How to spot it next time:** the error is from `rm`, not an assertion, in a test that passed everything
-  before its `close`, and the same test passes when run again.
+- **How to spot it next time:** a test passes every step before its `close`, then fails with an error from `rm`
+  (not from an assertion). The same test passes when you run it again.

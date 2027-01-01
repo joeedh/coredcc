@@ -24,7 +24,7 @@ export function definitions(source) {
   const text = strip(source)
   const found = []
   const hidden = new Set() // types in unnamed namespaces: a template specialized for one is this file's own
-  const scopes = [] // each open brace: {kind: 'namespace' | 'hidden' | 'body', name}
+  const scopes = [] // one per open brace: a name, and a kind ('namespace', 'hidden', 'body')
   let head = ''
   let line = 1
   let headLine = 1

@@ -22,15 +22,15 @@ below). How payloads of fields work in general is [schemas.md](schemas.md).
   Int, Float, String, Vec2, Vec3 and Vec4 (`coredcc.CustomFloatList` and so on), a pointer to a block
   (`coredcc.CustomPointer`) and a list of them (`coredcc.CustomPointerList`). See "Pointers" below. Not
   offered: struct values, lists of lists, lists of enums.
-- **`value`'s def is the property's own definition** (through the member's `dynamic` hook): its range, step,
-  unit, subtype, items, default, UI name and whether it is Optional. A script reads it with `meta(path)`. The
-  catalog shows only the kind.
+- The member's `dynamic` hook gives **`value` the def that the property was defined with**. The definition
+  includes the property's range, step, unit, subtype, items, default, UI name and whether the property is
+  Optional. A script reads it with `meta(path)`. The catalog shows only the kind.
 - **Unset properties** read as their default, or as `Undefined` when they are Optional. A write of the default
   sets the property; its undo unsets it again.
 
 ## Defining them
 
-- **Commands** (all four undoable and `RerunSafe`, so a script command may run them):
+- coredcc has the four commands below. All four are undoable and `RerunSafe`, so a script command may run them.
   - `core.customProperty.add(block, name, kind, …)`. `kind` is `BOOL` … `BYTES`, `LIST` with `itemKind`, or
     `POINTER`. A `POINTER`, or a `LIST` whose `itemKind` is `POINTER`, needs `target`, the name of a
     registered struct that a block type's data struct is or inherits from (`"coredcc.Object"`,
@@ -69,13 +69,13 @@ its value. The design is the plan.
   value back.
 - **The default** isn't clamped. An edit whose range or items the default doesn't fit is refused until it gives
   another one or clears it. The same goes for making a property with a default Optional.
-- **A range has to hold 0** (a QUAT's and a MAT4's also 1) when the property has no default of its own, when it is
-  Optional and when it is a list's, as for `add`. For a list whose item has its own default, made from C++, it is
-  that default.
+- **A new range has to contain 0** (the range of a QUAT or a MAT4 also has to contain 1) in three cases: the
+  property has no default of its own, the property is Optional, or the property is a list. The `add` command has
+  the same requirement. For a list whose item has its own default, made from C++, it is that default.
 - **Soft bounds** that the edit doesn't give are cut to the new hard range, and cleared when nothing is left.
-- **`items`** is the whole new list of keys. An item whose key stays keeps its number, UI name and description, so
-  moving or adding items changes no value. A new one gets the lowest number that is free and that this edit didn't
-  free. Removing an item that the value or the default uses is refused.
+- The **`items`** input holds the complete new list of keys. An item whose key stays keeps its number, UI name
+  and description, so moving or adding items changes no value. A new one gets the lowest number that is free and
+  that this edit didn't free. Removing an item that the value or the default uses is refused.
 - **The implicit default follows the first item.** An Enum or Flags with no default of its own defaults to its first item.
   An edit that puts another item first writes the old one as an explicit default, so unset values keep their meaning. If
   the old first item is removed, the new first one is the default.
@@ -83,7 +83,7 @@ its value. The design is the plan.
   until it is changed.
 - **No C++ setter per part.** Each part goes through `edit` with a whole definition: a setter would repeat the range,
   item and pointer checks for each part, and no host has asked for one.
-- **An edit that changes nothing is refused.**
+- If an edit would change nothing, the command returns a failure.
 - **Other blocks** that shared the set keep the old definition. An edit is per block.
 - **From C++,** `CustomProperties::edit` takes a whole definition, which replaces the one of its name. The value is
   carried over in the same way, an Enum's and Flags' items by key.
@@ -99,7 +99,8 @@ its value. The design is the plan.
   a removed property's value, and one that an edit changed. Undo and redo put those back in place and leave the other values alone, so
   a write made outside the history survives. They need no `assign` on the block type or its attachments.
 - **An edited property written outside the history** keeps that write through undo and redo, clamped to the
-  definition that is put back. One that this definition can't take, such as a removed item, is unset.
+  definition that is put back. If the restored definition can't hold the written value (such as a removed item),
+  coredcc unsets the property.
 - **Their checks ask only for the library.** A step that finds other definitions than it expects fails when it
   acts, with a sticky error.
 

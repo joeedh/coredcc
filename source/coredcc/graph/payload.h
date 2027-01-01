@@ -172,8 +172,9 @@ public:
   {
     return box_ ? box_->type() : TypeId();
   }
-  /** The value, or null if this is null, holds another type, or is an aliasing payload
-   * whose blocks' data is gone (see makeAlias). Keep the PayloadRef, not the pointer. */
+  /** Returns the value. Returns null if this ref is null, holds another type, or is an
+   * aliasing payload whose blocks' data is gone (see makeAlias). Keep the PayloadRef,
+   * not the pointer. */
   template <class T> const T *get() const
   {
     return box_ && box_->type() == payloadTypeId<T>() && box_->alive()

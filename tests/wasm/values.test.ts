@@ -240,7 +240,7 @@ test('a command that takes and returns them', () => {
   refused({modes: ['NEGATE', 'SIDEWAYS']}, 'modes[1]')
   refused({faces: {a: 1}}, 'faces')
   refused({key: [1, 2, 3, 4, 5]}, 'key')
-  /* Not remembered: the next run without one has the default, not the last set. */
+  /* `faces` isn't remembered: a run without it gets the default, not the last value set. */
   echo({faces: [1, 2, 3, 4, 5]})
   assert.deepEqual(echo({}).faces, [])
 })

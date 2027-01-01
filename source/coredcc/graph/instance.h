@@ -169,9 +169,9 @@ struct GraphSource {
  *
  * Evaluation is pulled and incremental: `evaluate` visits what the requested sockets
  * depend on, and runs a node's kernel when something it read differs from its last run.
- * Between edits it costs almost nothing, and after an edit, what depends on what was
- * edited is looked at, not all of it. (All of it is when blocks were created, destroyed
- * or renamed or references written, an interface changed, or something called
+ * After an edit, `evaluate` checks only what depends on the edit, so between edits it
+ * costs almost nothing. (It checks everything when blocks were created, destroyed or
+ * renamed, references were written, an interface changed, or something called
  * Runtime::touch.) See retired plan 2026-11-24-p5-graph.
  */
 class GraphInstance {
@@ -225,9 +225,9 @@ public:
    * since the socket was evaluated, or that was Cancelled. Cheap. */
   bool isCurrent(const SocketPath &socket) const;
 
-  /* Prepared sockets: for a client that evaluates the same ones again and again. They are
-   * looked up once, and a batch of them says which moved. They aren't part of the results
-   * above, and a socket may be prepared more than once. */
+  /* Prepared sockets: for a client that evaluates the same ones again and again. The
+   * instance looks each one up once, and one call reports which of a batch moved. They
+   * aren't part of the results above, and a socket may be prepared more than once. */
 
   /** A handle for a socket, there or not, until `release`. A socket that is gone is
    * NotFound until it is back. Busy while a graph evaluates, as `release`.
@@ -263,7 +263,7 @@ public:
   NodeReport report(const NodePath &node) const;
   /** The value a socket of any node had when it was last computed, without evaluating,
    * which `report` may say isn't current. None if it wasn't computed or has an error. An
-   * input's, or a group's output, is None too while an edit may have changed it. */
+   * input (or a group's output) also gives None while an edit may have changed it. */
   GraphValue peek(const SocketPath &socket) const;
   /** Makes the next evaluation run failed kernels again, though nothing changed. */
   Status retry();
@@ -302,7 +302,7 @@ public:
   uint64_t totalRuns() const;
   /** Sockets and nodes it looked at since it was made, whether or not they ran. */
   uint64_t totalVisits() const;
-  /** How often everything had to be looked at again. */
+  /** The number of full passes, in which every node had to be checked again. */
   uint64_t totalFullPasses() const;
 
 private:

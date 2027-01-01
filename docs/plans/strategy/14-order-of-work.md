@@ -12,14 +12,14 @@ Each is short, and each can change this strategy.
 
 S1 no longer blocks anything: the window has the page path to fall back on.
 
-**S2 is answered: yes** (2026-12-01; §9 has the result). Track C's step 2 needs no further spike. The owner
+Spike S2 answered yes (2026-12-01; §9 has the result). Track C's step 2 needs no further spike. The owner
 accepted its times, which settled the use of Slang and Dawn from the first day (§16, decided 7).
 
 **S4 is answered, and the owner accepted its recommendation** (2026-12-01; forgedcc,
 `docs/plans/2026-12-01-s4-sculptcore-gpu.md`, pressure-tested; §8 has the finding, §16 the decision). Track
 C's step 2 needs only Dawn, and the page's recording layer is milestone 4's.
 
-**S3 is answered: yes** (2026-12-01; §5 has the result and the rules it found). It changed neither the order of
+Spike S3 answered yes (2026-12-01; §5 has the result and the rules that S3 found). S3 changed neither the order of
 work nor a decision in §16. It found a coupling between the pins, since loosened (§13).
 
 ### Four tracks
@@ -36,7 +36,7 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
    - **P1 and P2 are pushed in one window with the optional-properties plan's O3** (the owner, 2026-12-05,
      that plan's OQ-O13), so the hosts change once. The hosts were told on 2026-12-06, when O2 landed:
      UberTopo has nothing to change, and forgedcc has one call in its render kit and three test invocations.
-   - **P1 is split after its pressure test** (2026-12-06, the A2 plan's §13). P1a, a list of pointers as a
+   - We split step P1 into P1a and P1b after the pressure test of P1 (2026-12-06, the A2 plan's §13). P1a, a list of pointers as a
      command's input or output or a computed member, is what P2 needs and is being built. P1b, a list of
      pointers that a block keeps (cells, files, undo), is where the test's breaks were.
    - **P1b is built** (2026-12-08, `retired plan 2026-12-07-a2-p1b-kept-pointers`, after a pressure test of its own).
@@ -89,9 +89,9 @@ They run in parallel, in their own repositories, one session each (§13, "Sessio
    Today every write posts all of them, so a write that touches no geometry makes the scene evaluator and
    graph kernels redo work (`docs/implementation-tasklist.md`, "Tracked, without a plan yet"). After the
    optional-properties plan's stage O2, and before milestone 4.
-   - **Partly done (2026-12-12):** [its plan](../2026-12-12-a7-write-aspects.md). The mechanism is in: a
-     member says what a write to it posts (`ApiMember::posts`, `kOtherAspect`), and both write paths post
-     it. Nothing in coredcc is tagged, so nothing behaves differently.
+   - **Partly done (2026-12-12):** [its plan](../2026-12-12-a7-write-aspects.md). coredcc now has the mechanism: a
+     member declares which aspects a write to the member posts (`ApiMember::posts`, `kOtherAspect`), and both
+     write paths post those aspects. Nothing in coredcc is tagged, so nothing behaves differently.
    - **Measured first:** a lock or custom-property write costs the scene evaluator 0 to 39 µs over an
      evaluation with no write, below the plan's bar of 100 µs. The evaluator's rule and the tags (the
      plan's W2 and W3) are not built; the owner put them off until later (2026-12-13).
@@ -179,15 +179,15 @@ built** (2026-12-21): the layout commands, and the first half of B3 (UberTopo `0
     material names its UV set. coredcc's active set refuses a block with no render geometry, and stays so.
   - A layout is named `uv:<layout name>` on both sides.
 - **Then a plan for the first half of B3:** the complex as a source of coredcc's render geometry over its face
-  triangulation, with layouts as `uv:<name>` and face numbers as `face`. Tessellating curved faces is the second
-  half, and is not asked for.
+  triangulation, with layouts as `uv:<name>` and face numbers as `face`. The plan leaves out the second half of B3 (tessellating curved
+  faces) because nobody has asked for tessellation.
   - Four things wait on the first half: a bare `uv` on a complex, face numbers through coredcc (UberTopo's
     accepted host request), K1, and removing forgedcc's temporary extractor.
-- **Not asked:** a UV for points inside a curved face. It belongs in the patch-surface design.
+- coredcc does not ask UberTopo for a UV for points inside a curved face. Such a UV belongs in the patch-surface design.
 - coredcc is asked for nothing.
 
 **Track C, forgedcc**
-1. The repository, the build and the one image (S3). **Done.**
+1. The repository, the build and the single native image (S3) are **done.**
 2. The offscreen PBR renderer on webgpu.h, with Dawn (S2, S4). **Done** (2026-12-02; §8, "What C2 built").
 3. The neutral material, light and camera blocks, as a portable kit. Their UI names and descriptions follow
    §12, "Visual design". **Done** (2026-12-04, forgedcc `1537b7d`; its plan
@@ -255,13 +255,13 @@ this split in this session on 2026-12-22. forgedcc-1 asks the owner before start
    network, assigns it to a material and renders it; a value edit compiles nothing. C4b's images are done
    too. A6's upgrade hook is left.
 4. **The window.** The shell (S1), path.ux with Track D, the recording webgpu.h and its player (or a native
-   picture), the first editors, coredcc's tools and gizmos. It starts with the application's design plan
-   (§12, "Visual design"). **Put off by the owner** (2026-12-17): not started, and not to be started until
-   the owner says so. Track D's step 1 (forgedcc's D1) is done. C++ plugins (§10) are designed and built before
+   picture), the first editors, coredcc's tools and gizmos. Work on the window starts with the application's design plan
+   (§12, "Visual design"). The owner postponed the window (2026-12-17). The window work has not started, and
+   agents must wait for the owner's permission before starting the window work. Track D's step 1 (forgedcc's D1) is done. C++ plugins (§10) are designed and built before
    it (the owner, 2026-12-22).
 5. **Profiles and a second workflow.** Proven by two workflows that share a library kit and show different
    frontends and different agent catalogs. Each profile's frontend is designed as §12 says.
-6. **Animation,** and drivers for any property.
+6. This step adds **animation** and also adds drivers for any property.
 7. **Unreal:** one workflow kit's portable part, and a file with neutral materials, in the Unreal plugin.
 
 **Kernel milestones** (added 2026-12-20 from UberTopo's designs, §7). They are Track B's, run beside the
@@ -300,6 +300,6 @@ them on 2026-12-20 (decision 16):
 - a render request any host answers, in coredcc (§8, "A render request any host answers").
 
 Milestone 1 is larger than in the first draft: it came to wait on four coredcc steps and on UberTopo's
-vocabulary. That is the honest size of "agents build models".
-- **The four coredcc steps, A1 to A4, are done** (2026-12-10). What milestone 1 still waits on is outside
-  coredcc.
+vocabulary. Those additions show how much work the goal "agents build models" really needs.
+- coredcc finished its four steps for milestone 1, A1 to A4 (2026-12-10). The work that milestone 1 still waits for
+  is outside coredcc.

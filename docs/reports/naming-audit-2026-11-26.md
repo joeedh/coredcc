@@ -14,10 +14,11 @@ calls almost none of the facades directly, so it rarely breaks.
 ## 1. Prevailing conventions, with counts
 
 ### Facade names (`coredcc::<name>`, 212 bound in `S/bind/manager.cc` and `S/bind/tool_facades.cc`)
-- **There are two conventions, and the first argument decides which applies:**
-  - **Subject first** (`<subject><Verb><Noun>`) when the first argument is the thing acted on: a handle, a def or
-    a path that names one. Examples: `graph*` (34), `node*` and `nodeType*` (21), `reader*` (9), `table*` (8),
-    `toolDef*` (6), `bag*` (3), `bytes*` (2), `runInputs*`, `toolChecks*`, `vec3*`. About 110 names.
+- **Facade names use one of two word orders. The first argument of a function decides the word order.**
+  - **Subject first** (`<subject><Verb><Noun>`): a name puts the subject first when the function acts on its first
+    argument (a handle, a def, or a path that names the object acted on). Examples: `graph*` (34), `node*` and
+    `nodeType*` (21), `reader*` (9), `table*` (8), `toolDef*` (6), `bag*` (3), `bytes*` (2), `runInputs*`,
+    `toolChecks*`, `vec3*`. About 110 names.
   - **Verb first** when the first argument is only the Context. Examples: `getValue`, `setValue`, `writeValue`,
     `formatValue`, `parseValue`, `resolvePath`, `invoke`, `invokeAt`, `runAt`, `canRunAt`, `beginInteractiveAt`,
     `commitInteractive`, `cancelInteractive`, `writeInteractive`, `rerunLast`, `undo`, `redo`, `beginGesture`,
@@ -78,7 +79,8 @@ calls almost none of the facades directly, so it rarely breaks.
 - **Closed sets of alternatives are `enum class` in C++.** There are about 60 in `S/**/*.h`.
 - **Bound as a script enum (`types::Enum`):** `StatusCode`, `PropValue::Type`, `CommandFlags`, `SetWorldMode` and
   `EvalStatus` (`S/scene/bindings.cc:9-34`). So binding an enum already works.
-- **Not bound, so carried as int32 instead.** Three different patterns are in use:
+- **Some enums are not bound, so the code passes their values as int32.** The code does that in three different
+  ways:
   - **An enum member plus `xValue()` and `setX(int)`:** `InputEvent::typeValue/setType` and
     `pointerValue/setPointer` (`S/tool/input.h:126-141`), and `TransformDelta::kindValue/setKind`. That is 3
     enums.

@@ -21,9 +21,9 @@
   - **One cache, one owner** (the owner decided UberTopo's OI-UV-5, 2026-12-02). In `dcc/` the block owns it
     and is its only updater. Its spatial index, the render source and `FaceBvh` read it. `FaceBvh` keeps the
     per-tree bounds, tree count and bounds-changed signal coredcc uses.
-    - **Revised by the owner, 2026-12-04** (UberTopo `b34ad0e`, the UV plan's §4.3, W1c and §13): one shared
-      cache is the default, and a second copy of a face's triangles needs a reason written in the plan.
-      `FaceGrid` moves to the cache too, and the copy the frozen caches kept is deleted. The type is
+    - **The owner revised this on 2026-12-04** (UberTopo `b34ad0e`, the UV plan's §4.3, W1c and §13). By default there
+      is one shared cache. A plan that makes a second copy of a face's triangles has to state a reason. `FaceGrid`
+      moves to the cache too, and UberTopo deletes the copy that the frozen caches kept. The type is
       `topo/tess_cache.h`; the editor owns the instance, which in `dcc/` is the block's one cache.
     - `changed_since` and the per-face box and normal (W1b), and the readers' move (W1c), are scheduled in
       UV phase 3, before the UV API, and wait on nothing.
@@ -43,7 +43,8 @@
     - It answers "all" after a full rebuild or drop (a Boolean, a tolerance change, compaction). An ordinary
       undo gives an exact list.
     - It is a later work item (W1b) than the cache. Until it is built, a reader is told "all" each time.
-  - **Attribute columns are not in the cache's stamps,** so a UV edit re-sends one layer and no indices.
+  - **The cache's stamps do not cover attribute columns,** so after a UV edit a reader re-sends one layer and no
+    indices.
   - **Curved and surfaced faces** keep their straight triangulation, flagged as a coarse stand-in. B3's
     tessellation is a second layer beside it, read where it exists.
 - **What this means for A3:**
@@ -55,18 +56,18 @@
     is judged on those triangles, so what is judged is what is drawn.
 
 ### Renderer
-- **The GPU interface is webgpu.h,** with Dawn under it (§5, "The window"). There is no interface of our own
-  to design first.
-- **sculptcore's `gpu/` layer gives ideas and no code** (spike S4; the owner accepted it, §16). Its backend
-  is wgpu-native and has no texture layer yet.
+- **The renderer uses webgpu.h as its GPU interface,** and Dawn implements that interface (§5, "The window"). We don't
+  have to design an interface of our own first.
+- **The renderer takes ideas from sculptcore's `gpu/` layer and copies none of its code** (spike S4; the owner
+  accepted this, §16). Its backend is wgpu-native and has no texture layer yet.
   - The ideas: retained draw lists with an id and a version, bundles built from them, dirty-range uploads,
     bindings grouped by how often they change, and attribute requests by name.
   - They are rewritten in the renderer, above webgpu.h.
 - **Offscreen first.** The first target is an image file.
-- **A render world:** the renderer draws an extracted copy of the scene (evaluated transforms, render
-  geometry, materials, lights). UberTopo's copy-on-write columns are atomically reference-counted, so the
-  mesh side of that copy is cheap, and safe to read across threads once it is taken. Taking it is the owning
-  thread's job (§5, "Threads").
+- **A render world:** the renderer draws an extracted copy of the scene (evaluated transforms, render geometry,
+  materials, lights). UberTopo's copy-on-write columns are atomically reference-counted, so the mesh side of that copy
+  is cheap, and safe to read across threads once it is taken. The thread that owns the scene takes the copy (§5,
+  "Threads").
 - **Basic PBR:** metallic-roughness with GGX, sun and point lights, one shadowed sun, image-based lighting,
   tone mapping.
 - **Extra outputs:** depth, normals and ids, for picking and for agents (§10).
@@ -80,8 +81,8 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
   - It returns an id table that names each object as pointer text, with counts, times and warnings.
   - It uses the software adapter (WARP) by default, and the GPU with `FORGEDCC_ADAPTER=hardware`.
   - The camera and lights come from the call's settings until C3's blocks exist.
-- **The PBR listed above is all there,** with 4x MSAA and up to 16 point lights. Shadows are one sun's, not
-  cascaded. The optional HDR picture isn't written.
+- **forgedcc has built all of the PBR features listed above.** The renderer also does 4x MSAA and draws up to 16 point
+  lights. Shadows are one sun's, not cascaded. The optional HDR picture isn't written.
 - **Ownership:** one renderer and one device for the process, made on the first render and never destroyed.
   Each document owns its extractor, render world and GPU cache, and drops them first.
 - **Render world:** the extractor reads the evaluated scene's visible members through a `GeometrySource`
@@ -102,13 +103,14 @@ The offscreen renderer exists (forgedcc `7b9635d`, 2026-12-02; its record is for
   it didn't happen.
 
 ### Framebuffer effects
-What the owner asked for on 2026-12-17. It is a requirement, not a design: the design is a forgedcc plan.
+What the owner asked for on 2026-12-17. This section states the owner's requirement. A forgedcc plan holds the design.
 
 **Built** (by 2026-12-22): every stage of that plan, the cut view and subsurface scattering, as forgedcc's
 `docs/tasklist.md` records under C5. forgedcc's `docs/rendering.md` is the guide for scripts. The voxel radiance
 field is still for later. The rest of this section and the next is the record from before the work.
-- **One plan covers this section and the next** (owner, 2026-12-17): the pipeline, point light shadows, area
-  lights and a frame accumulator. forgedcc-1 was asked for it the same day.
+- **The owner wants a single plan for the configurable pipeline and for custom overlays** (2026-12-17). The plan
+  covers the pipeline, point light shadows, area lights and a frame accumulator. The session forgedcc-1 was asked to
+  write the plan the same day.
   - **The plan:** forgedcc `docs/plans/2026-12-17-renderer-pipeline.md`, which the owner approved on
     2026-12-17.
   - It adds ten proposals the owner didn't ask for, mostly for what a CAD agent needs of a render, and five
@@ -122,8 +124,9 @@ field is still for later. The rest of this section and the next is the record fr
     - **The role `face`** (owner confirmed, 2026-12-17; forgedcc-1 agreed the same day): one float for each
       render vertex, a whole number from 0, with the fill −1 for "no face". A triangle's three vertices carry
       the same number, so a block whose faces share vertices doesn't answer it and isn't asked to split them.
-    - What a number means is the block's, for the geometry version it came with. coredcc has no method from
-      a number to a face's datapath; that is between forgedcc and UberTopo.
+    - The block that supplies a face number defines what the number means, and the meaning holds for the geometry
+      version that came with the number. coredcc has no method that turns a face number into the face's datapath.
+      forgedcc and UberTopo arrange that mapping between themselves.
     - **Built** (coredcc `c5b229e`, 2026-12-17, CI green), after the owner approved the renderer plan in
       forgedcc's session (forgedcc `3da3559`). The largest number is 16,777,215, and a given value that
       isn't a face number is refused. `docs/render-geometry.md` has the rules.
@@ -166,7 +169,8 @@ Also the owner's, on 2026-12-17. The plan named under "Framebuffer effects" cove
   - The owner's example: on an area light, each sample moves the shadow map's origin to a random point of the
     light, so the average is a soft shadow of the right width.
   - It is optional. A single frame stays a complete picture.
-- **What that needed that didn't exist** (forgedcc at `70679c1`; all of it is built since):
+- At `70679c1`, forgedcc did not yet have **the following features that an accumulated picture needs.** forgedcc has
+  built all of these features since then.
   - Area lights. The `render` kit's `LightKind` is sun, point or environment, and a light has no size.
   - A target that keeps the running average, and a count of samples that resets when anything the picture
     depends on changes. forgedcc's plan keeps the average inside one render call until there is a window,
@@ -188,16 +192,16 @@ several kinds. No plan is written, and it has no place in the order of work yet;
     with the window.
   - The render-geometry capability's named attributes (A3), which is how a value per vertex or per corner
     reaches the renderer today.
-- **Decided by the owner** (2026-12-17), in answer to forge-planner's first two questions: "both,
-  configurable".
+- forge-planner asked the owner two questions about overlays before any others. On 2026-12-17 the owner replied to
+  forge-planner with the words "both, configurable".
   - **An overlay's author chooses whether it takes part in the material system.** A field over a surface,
     such as a strain map, can be drawn over the picture or can shade the object itself.
   - **Users and agents choose which overlays are rendered,** offscreen and in a window alike.
   - **One overlay can be rendered on its own,** through the API. An agent either combines overlays in an
     ordinary render or renders them one at a time, as it wants. Nothing about overlays is saved separately:
     this replaced "save them independently" when forge-planner asked what that meant.
-- **The API is forgedcc's** (owner, 2026-12-17). An overlay written against it runs on forgedcc's renderer,
-  and not in Unreal. What a kit's portable part can ask of any host is the next section's.
+- **forgedcc provides the overlay API** (owner, 2026-12-17). An overlay written against it runs on forgedcc's
+  renderer, and not in Unreal. What a kit's portable part can ask of any host is the next section's.
 
 ### A render request any host answers (unscheduled)
 The owner's decision on 2026-12-17, on forge-planner's recommendation: a narrow interface in coredcc, as an
@@ -208,7 +212,8 @@ item of its own, with no plan and no place in the order of work yet.
   portable").
 - **What it is:** a request (a camera, a size, and which outputs and overlays are wanted, by name) and a
   result (images and an id table), which each host's renderer implements.
-- **What it is not:** passes, shaders, effects' settings or GPU resources. Those stay each host's.
+- **The request and result do not include** passes, shaders, effects' settings or GPU resources. Those stay each
+  host's.
 - **When:** not before forgedcc's renderer plan is approved, since that plan decides the names of the outputs
   and several of its proposals (readable data, named views, comparing two renders) are requests of this kind.
 

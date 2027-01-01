@@ -3,8 +3,8 @@
 - **Reviewed:** P6b steps 1 to 5 on branch `p6b-spikes` at `8067e7c`: the last-used change (`command/last_used`),
   history ids (`historyState`, `command/executor`), object types of a script host (`bind/foreign_object`,
   `bind/ts/object.ts`), and how faberforge's spike uses them.
-- **Reviewer:** a fresh agent given the code, not the author's reasoning. Every finding was checked against the
-  code before it was fixed. All ten were right.
+- **Reviewer:** a fresh agent reviewed the code. The agent never saw the author's reasoning. Every finding was
+  checked against the code before it was fixed. All ten were right.
 - **This file:** a rewrite of the review. Each finding ends with its resolution.
 - **Fixes:** in three commits after `8067e7c`: `13bd1a7` (finding 1), `58f246b` (finding 5) and `8ab90cb` (the
   rest). The documents are in the commit that adds this report. faberforge's side is on its branch
@@ -58,7 +58,7 @@
      does.
    - *Tested:* rerun, `oldestId` at a barrier and after `clearHistory`, eviction alone (`undoId` unchanged), and a
      failed undo, natively and from TS.
-6. **Three things a script host was missing.**
+6. **coredcc lacked three features that a script host needs.**
    - **(a) The host didn't hear of parent, flag and lock changes.** These are coredcc's, kept by the block's
      record, so a host that draws with its own matrices drifted from coredcc after `core.object.setParent`.
      *Fixed* (`8ab90cb`): optional slots `setParent(key, parent, parentKey)`, `setFlags` and `setLocks`, called
@@ -82,7 +82,7 @@
    when (the document closing, or the deleting command's record leaving the history by `clearHistory` or
    eviction), and that coredcc is Busy inside it. Tested natively (eviction by a smaller budget) and from TS
    (`clearHistory`, with a Busy call inside `release`).
-10. **Smaller things.** *Fixed* (`8ab90cb`):
+10. **The review found several smaller problems.** *Fixed* (`8ab90cb`):
     - The gizmo's throwing-slot test now checks that the failed drag left no record: `undoId` is the earlier
       command's, and one undo goes back to before it.
     - `notifyChanged`'s doc says its notice covers every aspect, so the evaluator asks for the bounds again.
@@ -104,8 +104,8 @@ On faberforge's branch `coredcc-spike`: `aa7354b8` (the review's changes) and `e
   the message says "the translation differs": faberforge's row-vector world = parent * local sends the parent's
   translation through the child's matrix, so a wrong rotation or scale shows there first. Step 10's random objects
   all have nonuniform scale.
-  - *Tested:* uniform scales reparent exactly (1e-16). A nonuniform parent, or a nonuniform child, is refused, and
-    faberforge's parent edge stays as it was.
+  - *Tested:* uniform scales reparent exactly (1e-16). A reparent is refused when the parent (or the child) is
+    nonuniform, and faberforge's parent edge then stays unchanged.
   - faberforge's inverse and decompose are right.
 - **The gizmo missing from step 10's screenshot:** the ToolMode copied faberforge's selection to coredcc only on a
   press, so before one there was nothing to draw the gizmo on. It now does that when the mode becomes active, and

@@ -25,7 +25,7 @@ export interface PluginInfo {
   path: string
   /** The ids of its commands. */
   commands: string[]
-  /** What it has besides commands, in the order it has them; empty if there is nothing. */
+  /** The parts the plugin offers besides commands, in the plugin's order. Empty if it has none. */
   parts: PluginPart[]
   /** How many versions of it were put in place, also before a removal. */
   loads: number

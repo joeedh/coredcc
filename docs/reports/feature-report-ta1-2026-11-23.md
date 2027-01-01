@@ -12,7 +12,7 @@
 
   It was checked against the P1 plan's "P1f step 6: TA1 design" and the test-app plan
   (`docs/plans/2026-11-19-test-app.md`), with an eye on what TA2–TA4 will need.
-- **Reviewer:** a fresh agent given the code and the design, not the author's reasoning.
+- **Reviewer:** a fresh agent reviewed the code against the design. The agent never saw the author's reasoning.
 - **Method:**
   - Built wasm-st Debug and RelWithDebInfo, and ran the `testapp` and `spike_ts` ctests
     on both.
@@ -66,9 +66,8 @@
     poisoning the module. `check()` still reports the document valid, and the next
     `reset()` aborts the module. From then on every call fails with a misleading
     message, and `check()` reads the destroyed host and keeps reporting it valid.
-  - Outside ctest, TA1 skips whenever the backend didn't load, for any reason, and
-    still exits 0. A wrong module, or a rebuild running at the same time, turned all 7
-    tests into skips.
+  - Outside ctest, TA1 skips whenever the backend didn't load, for any reason, and still exits 0. All 7 tests
+    turned into skips when the module was wrong (or when a rebuild was running at the same time).
   - `build.mjs` deletes `dist/backend-wasm.js` at the start of every build, so a page
     launched during a build has no backend.
   - When a test fails in `beforeEach`, the harness doesn't keep its artifacts, so the C++
@@ -163,8 +162,7 @@
      lines (the C++ check's text), reports it as `info().backendError`, and every later
      call throws "the wasm-st module aborted: ...". Tested with a new
      `testapp::abortForTest`.
-4. **A4 (medium-high): outside ctest, TA1 skips whenever the backend didn't load, for
-   any reason.** *Experiment.*
+4. **A4 (medium-high): outside ctest, every failure to load the backend makes TA1 skip its tests.** *Experiment.*
    - `step()` skips when `info().backend === 'none'`. Only
      `COREDCC_TESTAPP_REQUIRE_BACKEND` (set by ctest) turns that into a failure.
    - The skip message is always "no wasm-st build", and `backendError` isn't shown.
@@ -254,7 +252,7 @@
    - *Fixed:* `errorInfo` copies a string `detail`, and the rethrown error keeps the
      `ScriptError`'s stack. Loading a `_node.mjs` module says it is the node variant.
      `code` is documented as a StatusCode name or a Node error code.
-9. **A9 (low): `reset()` isn't exception-safe.** *Code reading.*
+9. **A9 (low): an exception thrown by `open()` leaves `reset()` holding a disposed session.** *Code reading.*
    - `reset` disposes of the old session and then calls `open()`. If `open()` throws,
      `doc` still holds the disposed session, and every later call fails with "bound
      object was disposed".
@@ -270,8 +268,7 @@
      of a disposed one.
 
 ## API shape for TA2–TA4
-1. **S1 (medium): the backend is wasm-only in its shape, not just its loading.** *Code
-   reading.*
+1. **S1 (medium): the backend's interface and loading code both assume wasm.** *Code reading.*
    - The test-app plan's layout has `backend/wasm.ts, native.ts: same surface over the
      generated bindings`, and TA4 runs every test against both backends. Today:
      - `main.ts` hardcodes `./backend-wasm.js` and the `--apptest-module` argument;
@@ -390,16 +387,14 @@
   reports afterwards (A1, A3).
 
 ## Design doc and code
-- *Resolution:* the plan now says one launch for the main suite. A real build id is
-  deferred: the module path in `info()` and the launcher's explicit module cover the
-  mix-ups seen so far.
+- *Resolution:* the plan now says that the main suite uses one launch of the app. A real build id is deferred: the
+  module path in `info()` and the launcher's explicit module cover the mix-ups seen so far.
 - The plan says `ta1.test.ts` runs "over one launch per test". The file uses one launch
   for the whole file, with `reset()` between tests, which is what the file's own doc
   comment says. The plan's wording should match.
-- The test-app plan's `info()` has a "build id". TA1 reports `build: 'ta1'`, a stage
-  label that is set even when there is no backend. A real id would catch a page bundle
-  generated from one module and run against another; the module's mtime, or a hash
-  baked into the bundle, would do.
+- The test-app plan's `info()` has a "build id". TA1 reports `build: 'ta1'`, a stage label that is set even when
+  there is no backend. A real id would catch a page bundle that was generated from one module and run against
+  another module. The module's mtime (or a hash baked into the bundle) would serve as that id.
 - The plan says TA1's tests skip "without a wasm-st build". The code skips on any load
   failure (A4).
 - Everything else in the design is implemented as written:
@@ -416,18 +411,17 @@
   now works on both configurations.
 
 ## Small notes
-- *Resolution:* `registerCommand` refuses a non-class with a TypeError, `registerMethod`
-  refuses a duplicate name, and `check()` documents the page factory in `foreignCount`.
-  The clamping of a ranged Float is the property layer's choice, unchanged.
+- *Resolution:* `registerCommand` refuses a non-class with a TypeError, `registerMethod` refuses a duplicate name,
+  and `check()` documents the page factory in `foreignCount`. The property layer still clamps a ranged Float. The
+  fix did not change the clamping.
 - `defineCommand(id, spec, '42')` fails with "Cannot read properties of undefined
   (reading 'redo')". `registerCommand` could check that `Cls` is a constructor and say
   so. No handle leaks in that case.
 - Backend methods are registered before `registerCoreMethods`, so a backend method named
   `info` or `echo` would be silently replaced. A `registerMethod` that throws on a
   duplicate name costs nothing.
-- `set('strength', 2)` on a 0–1 Float member succeeds and clamps to 1. That is the
-  property layer's choice, not TA1's, but tests that expect OutOfRange on a ranged Float
-  will be surprised.
+- `set('strength', 2)` on a 0–1 Float member succeeds and clamps to 1. The property layer (not TA1) decides to
+  clamp, so a test that expects OutOfRange on a ranged Float will fail.
 - `reset()` returns `{foreignCountBetween}`, and `check().foreignCount` includes the
   page's own factory (a baseline of 1). Document both, or have `check()` subtract the
   baseline.

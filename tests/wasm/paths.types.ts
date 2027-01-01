@@ -117,7 +117,7 @@ check<Equal<WritableOf<odd.Kinds['list']>, never>>(true)
 check<Equal<WritableOf<At<odd.Kinds, 'v[0]'>>, never>>(true)
 check<Equal<WritableOf<At<odd.Kinds, 'fixed[A]'>>, never>>(true)
 check<Equal<ValueOf<At<odd.Kinds, 'fixed[A]'>>, boolean>>(true)
-/* The reason is in the type of the parameter. */
+/* The type of the `$no` member gives the reason that a path is rejected. */
 check<Equal<At<TestApp, 'count.x'>['$no'], 'a value has no members'>>(true)
 check<Equal<At<TestApp, 'items.weight'>['$no'] extends `a collection has ${string}` ? 1 : 2, 1>>(true)
 check<Equal<At<TestApp, 'cuont'>['$no'], "no member 'cuont'">>(true)

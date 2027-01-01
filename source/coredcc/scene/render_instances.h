@@ -158,8 +158,9 @@ struct InstanceOwner {
     return bool(instances);
   }
 };
-/** An object's data block if that has the capability, else the object itself if it has;
- * else nothing. It is found independently of geometryOwner, and can be another block. */
+/** Returns the object's data block if that block has the capability. Otherwise returns
+ * the object itself if the object has it, and nothing if neither does. It is found
+ * independently of geometryOwner, and can be another block. */
 InstanceOwner instanceOwner(const Library &lib, BlockHandle object);
 
 } // namespace coredcc

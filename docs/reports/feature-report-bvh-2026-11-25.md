@@ -2,9 +2,9 @@
 
 - **Reviewed:** `bvh/`, `draw/View`, SceneBvh and picking at `44ebacd`, against architecture §9 and §10
   and the P3 plan (steps 1 to 5 and 9).
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning. It built a
-  scratch copy and confirmed most of its findings with programs. Its timings are from a busy
-  machine.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the author's reasoning. The
+  reviewer built a scratch copy and confirmed most of the findings with programs. The reviewer's timings are from
+  a busy machine.
 - **This file:** a rewrite of its review. Each finding ends with its resolution.
 
 ## Summary
@@ -22,15 +22,16 @@
 ## Bugs
 1. **SceneBvh never rebuilt with one huge object in the scene,** because `cost()` is relative to the
    root. 19,619 boxes were tested per region instead of 105.
-   - *Fixed:* `Bvh::growth()`, the mean over the nodes of how many times larger each is than when the
-     tree was built, counted as 1 to 8. A node is compared with itself, so an outlier changes a few
-     terms. A node that was almost nothing next to its parent counts as a little larger. SceneBvh
-     rebuilds above 2, and hosts have the same signal. `cost()` says what it is good for.
+   - *Fixed:* `Bvh::growth()`, the mean over the nodes of how many times larger each is than when the tree was
+     built, counted as 1 to 8. A node is compared with itself, so an outlier changes a few terms. A node that was
+     almost nothing next to its parent counts as a little larger. SceneBvh rebuilds a tree when `growth()` is
+     above 2, and hosts can read the same value. The doc comment of `cost()` now says what `cost()` is good for.
    - *Tested:* with an outlier, and with an object that flies away.
 2. **`View::validate` refused view matrices of common JS code,** 29% of three.js's, whose last row is
    off by an ulp.
-   - *Fixed:* what must be 0 may be up to 1e-6 of what is in its column, and then is 0. The same for the
-     projection. Tested with general inverses, scaled and rounded matrices.
+   - *Fixed:* an element of the view matrix that must be 0 may now have a magnitude of up to 1e-6 times the
+     largest element in its column, and `validate` then sets the element to 0. `validate` treats the projection
+     the same way. Tested with general inverses, scaled and rounded matrices.
 3. **Rays against flat boxes along an axis broke two contracts:** `tMax` isn't inclusive (22 to 34% of
    such hits missed), and ties went to another primitive (0.5 to 1%).
    - *Fixed:* nodes are made larger, by 1e-12 of how far from the ray's origin they reach, on both
@@ -67,7 +68,7 @@
 ## API
 6. **`GeometryChange` and `InvalidateKinds` had the same flags with swapped bits.** *Fixed:* one
    `InvalidateKinds` (`base/invalidate.h`). `None` and `Selection` do nothing.
-8. **No region but a square around a pixel.**
+8. **A caller could only query a square region around a pixel.**
    - *Fixed:* `ViewMath::regionFromRect`; `SceneBvh::objectsInRegion`, `objectsOnRay` and `objectsNear`;
      the optional `Spatial::elementsInRegion`; `pickRegion` for a scene.
    - *Argued:* there is nothing to implement `elementsInRegion` for in coredcc's own Object. It has no
@@ -98,12 +99,13 @@
     `closestElements` gets a `NearQuery` and a `NearSink`, which takes positions and limits the search.
 16. **Threading and pool use weren't in `embedding.md`,** and SceneBvh's options were fixed. *Fixed:* the
     section, and `SceneSettings`, a Runtime extension with the options.
-17. **Mixed pixel units.** *Fixed:* what is in device pixels, and isn't a position, says so in its name.
+17. **Names of pixel values left out the unit.** *Fixed:* a value in device pixels that is not a position now has
+    "device pixels" in its name.
 18. **A `size()` of 2^32 + n wrapped.** *Fixed:* compared in 64 bits; OutOfRange.
 19. **No concept for a geometry source.** *Fixed:* `GeometrySource`, which documents each function.
 20. **Headers.** *Fixed:* `BvhPlane` is next to `Ray`, so `view.h` doesn't include the BVH.
-21. **Three shapes of planes; queries that silently do nothing.** *Fixed:* `BvhPlane` everywhere in C++;
-    `rayAll`, `sphereOverlap` and `region` return InvalidArgument for what isn't finite.
+21. **The code used three plane types, and some queries silently did nothing.** *Fixed:* all C++ code now uses
+    `BvhPlane`. `rayAll`, `sphereOverlap` and `region` return InvalidArgument when an input isn't finite.
 22. **`PickQuery`'s constructor took values that could contradict each other.** *Fixed:* it takes a `PickCursor`.
 26. **`rayFromPixel` doesn't end at the far plane.** *Documented.*
 
@@ -111,9 +113,9 @@
 23. **The slack in `nearest` wasn't covered.** *Changed:* no input was found for which it matters, so it is
     gone. The slack that nodes have for rounded sources stays, and is tested with a source that rounds.
     The far, outlier, far-plane and general-inverse tests are added.
-24. **The plan claimed long-double references.** *Corrected:* the kernels' oracles are geometric, and on
-    Windows a long double is a double.
+24. **The plan claimed that the tests compared the kernels with long-double references.** *Corrected:* the tests
+    check the kernels against geometric oracles, and on Windows a long double has only the precision of a double.
 25. **The benchmark ignored `sphereOverlap` and `nearest`.** *Fixed:* both are measured and count for the
     leaf size. It has run since: 8 is the default of every tree
     (`docs/bvh-leafsize.md`), and SceneBvh has none of its own any more.
-27. **CLAUDE.md is out of date.** *Not changed:* it is the user's file.
+27. **CLAUDE.md is out of date.** *Not changed:* CLAUDE.md belongs to the user, so the fixes left the file alone.

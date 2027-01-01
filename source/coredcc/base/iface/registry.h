@@ -41,7 +41,7 @@ public:
 
   /**
    * Matches `impl` against `iface` and each related interface, slot by slot, and stores
-   * one table per interface. All or nothing: on error nothing is stored.
+   * one table per interface. If any match fails, no table is stored.
    */
   Status addImpl(const lbt::_StructBase *iface,
                  const lbt::_StructBase *impl,

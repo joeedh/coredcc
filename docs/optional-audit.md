@@ -56,8 +56,8 @@ Each def gets a decision from the code that reads it. The evidence is one of:
    callers that use an empty handle (`scene/duplicate_commands.cc:204`), a getter that can return a null
    `PointerRef` (`scene/object_struct.cc:144-148`, `:152-158`), or a setter that clears on null
    (`scene/scene.cc:607-609`). → **Optional**;
-2. **a reader that fails on null,** in `canRun` or `exec` ("no such block", "no object"). → **required**, and
-   that failure moves to `start`;
+2. **a reader that fails on null,** where `canRun` or `exec` reports an error such as "no such block" or "no
+   object". → Make the def **required**, and move that failure to `start`;
 3. **a getter or output write that always gives a target** (a fixed sub-struct, `graph/api.cc:621-628`). →
    **non-Optional**.
 

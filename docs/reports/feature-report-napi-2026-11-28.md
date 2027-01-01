@@ -3,16 +3,16 @@
 - **Reviewed:** P6a on branch `p6a-napi` at `74e7a3a`: the addon's init and scan (`bind/napi/`), the TS layer's
   loading and sessions (`bind/ts/core.ts`, `gen.ts`), the Node and NW.js tests (`tests/napi/`, `tests/wasm/`),
   and what `embedding.md` says about them.
-- **Reviewer:** a fresh agent given the code, not the author's reasoning. Every finding was checked against the
-  code before it was fixed.
+- **Reviewer:** a fresh agent reviewed the code. The agent never saw the author's reasoning. Every finding was
+  checked against the code before it was fixed.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. The eleven findings come first,
   then the two questions the reviewer left open.
 - **Fixes:** in four commits after `74e7a3a`: `771cc86` (C++ and the addon's tests), `6001b02` (the TS layer and
   its tests), `3eacafb` (documents) and `2961502` (the scan of interface methods). Nothing is deferred.
 
 ## Summary
-- **What the review didn't question:** the one-env rule itself, and the teardown order at Node exit (sessions
-  first, then finalizers). The NW.js reload it asked about works.
+- **Not questioned:** the review raised no objection to the one-env rule or to the teardown order at Node exit
+  (sessions first, then finalizers). The NW.js reload that the reviewer asked about works.
 - **What it found:**
   - a refused install kept the env claimed, so a retry gave the wrong error;
   - `checkCtx` hid fatal errors;
@@ -26,7 +26,7 @@
    that test `isFatal(e)` (a command's `byteSize` and `discard`, a brush's `byteSize`) then treated a dead module
    as an ordinary failure. *Fixed* (`6001b02`):
    - Only the backends' own detached-wrapper errors ("bound object was disposed", "outlived its call") become
-     "the context was disposed". Everything else, fatal or not, is rethrown as it is.
+     "the context was disposed". Every other error (fatal or not) is rethrown unchanged.
 2. **A refused install made every later `require` say "already in use".** `install` claimed the process's env
    before scanning the bindings, and returned on a refusal without releasing it. A second `require` in the same
    env then reported "already in use by another environment" instead of the scan's list. *Fixed* (`771cc86`):
@@ -36,8 +36,9 @@
    - *Tested:* `napi_load` requires a test addon whose manager the scan refuses (`tests/napi/bad_addon.cc`)
      twice, and both attempts must give the scan's list. With the old `install` the second gave "already in
      use"; that was checked before the fix went in.
-3. **R7's "sessions" test passed even if the exit listener did nothing.** It only checked that the child exited
-   0 with no failed assertion, which is also what happens when nothing is closed. *Fixed* (`6001b02`):
+3. **R7's "sessions" test could not detect an exit listener that did nothing.** The test only checked that the
+   child exited with code 0 and no failed assertion. A child that closes no session passes the same checks.
+   *Fixed* (`6001b02`):
    - The child adds its own exit listener after the TS layer's, and prints whether all sessions were closed and
      the foreign count before and after.
    - The parent checks it. Under N-API in "sessions" mode the sessions are closed and the count drops (8 to 2
@@ -47,8 +48,8 @@
    `createRequire(import.meta.url)`, so a relative path resolved from the bundle's directory, or as a package
    name. The WASM branch resolves against the cwd. *Fixed* (`6001b02`): the path goes through `resolve()` first.
    The suites' `fixture.ts` and `gen_paths.ts` had the same pattern and got the same fix.
-5. **The docs said coredcc has no process globals, but the addon has one.** `g_env` is coredcc's, and
-   `embedding.md` listed only litestl's. *Fixed* (`3eacafb`):
+5. **The docs wrongly said that coredcc has no process globals.** The addon has the process global `g_env`, which
+   belongs to coredcc, and `embedding.md` listed only litestl's globals. *Fixed* (`3eacafb`):
    - `embedding.md` lists it in a table of its own under litestl's, with the reason: it guards litestl's globals
      and the per-thread foreign host, which one env at a time may use.
    - It also says that each env leaks one litestl N-API `Runtime` on purpose, because its wrappers and
@@ -74,17 +75,19 @@
    `libnode.dll`, not from its executable. *Fixed* (`771cc86`): the hook tries `node.dll`, then `libnode.dll`,
    and takes one only if it exports `napi_module_register`. Otherwise it falls back to the executable. No
    shared-library Node was available to test it on.
-10. **`redirectStderr`'s doc said "this module's stderr".** With the shared CRT (`/MD`, CMake's default here)
-    there is one `stderr` for the process, so the call redirects the host's and every DLL's output as well.
-    *Fixed* (`771cc86`): the doc comment says so, and so does `embedding.md`.
+10. **The doc comment of `redirectStderr` wrongly said that the call affects only "this module's stderr".** With
+    the shared CRT (`/MD`, CMake's default here) a process has only one `stderr`, so the call also redirects the
+    output of the host and of every DLL. *Fixed* (`771cc86`): the doc comment and `embedding.md` now both state
+    this.
 11. **`run.mjs` didn't count todos.** A test marked `todo` passes in node:test, so a run could hide one. *Fixed*
     (`6001b02`): the TAP summary's `# todo` count must be 0, as `# skipped` must.
 
 ## Open questions
-12. **Does an NW.js page reload break the addon?** The reviewer asked whether the new page's `require` runs
-    before the old env is torn down, and is refused. *Not a bug.* A probe page that requires the addon, makes a
-    `Status`, and reloads itself twice worked all three times. The exports object was the same each time, and
-    the require cache held it: NW.js keeps the Node env across a reload, so the addon's init doesn't run again.
+12. **NW.js page reloads:** the reviewer asked whether a reload breaks the addon. The concern was that the new
+    page's `require` might run before Node tears down the old env, and that the addon would then refuse the
+    `require`. *Not a bug.* A probe page required the addon, made a `Status` and reloaded itself twice. All three
+    loads worked. The exports object was the same each time, and the require cache held it: NW.js keeps the Node
+    env across a reload, so the addon's init doesn't run again.
     - *Recorded* in `embedding.md` (`3eacafb`): a reload keeps the env, the new page's `load()` takes the same
       exports, and nothing closes the Sessions the old page left open. It isn't in `debugging.md`, since nothing
       fails.

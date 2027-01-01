@@ -35,8 +35,8 @@ is [here](plans/2026-12-24-render-instances.md).
   - A mesh with a key never changes. A prototype that changes gets another key.
   - A hash of all that the mesh is made from is such a key (`base/sip_hash.h`).
   - Two keys for equal meshes are allowed, and cost memory. One key may be in the list twice.
-- **An instance's key names the instance** for as long as the block says that it is the same one. Its place in the list may
-  change with every version. A selection should store the key.
+- **An instance's key identifies the instance** for as long as the block treats the instance as the same
+  instance. Its place in the list may change with every version. A selection should store the key.
 - A key is 128 bits. 0 isn't a key.
 
 ### Materials

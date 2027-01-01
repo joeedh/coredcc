@@ -13,7 +13,7 @@ namespace coredcc {
 /**
  * Loads `bytes` into the Context's library, which must have no records yet.
  *
- * - A damaged file, or one past the limits, fails the load and changes nothing:
+ * - A damaged file (or one past the limits) fails the load and changes nothing:
  *   InvalidArgument, OutOfRange, or Unsupported for a file that needs a newer build.
  * - Past that point the load always works. A block whose type is missing, is another
  *   client's, is older than the payload, or fails to read it, becomes a MissingType

@@ -106,7 +106,7 @@ Design: retired plan 2026-11-28-p6a-napi-addon.
 - **The N-API tests in CI:** `native-clang-debug` runs all four. The other native jobs run `napi_load` and leave
   out `napi-node` and `napi-nw`, which need the script dependencies only that job installs.
 - **They fail if the code changes while they run.** Documentation may change: `docs/` and `*.md`.
-- **After a failure** the other presets still run. Logs are `build/gate/<preset>.log`.
+- When one preset fails, **the gate still runs the other presets**. Logs are `build/gate/<preset>.log`.
 - **Options:** `--jobs N` (5), `--fresh` to configure from scratch, and `--only <preset>`, as often as you
   like, to run a part. A part isn't the gate.
 - **What they don't do:** sanitizers, `wasm-*-release`, running benchmarks, formatting, or any other
@@ -115,8 +115,8 @@ Design: retired plan 2026-11-28-p6a-napi-addon.
 
 ### CI
 `.github/workflows/ci.yml`, on GitHub's hosted Windows machines (Visual Studio 18 Enterprise).
-- **One job per preset.** The presets are those of `tools/gate.mjs` (`ci --matrix` prints them), so a preset is
-  added there and not in the workflow.
+- **The workflow runs one job per preset.** The workflow takes its list of presets from `tools/gate.mjs` (`ci
+  --matrix` prints the list). To add a preset, edit `tools/gate.mjs` and leave the workflow alone.
 - **It doesn't run** if only documentation changed. It can be started by hand: `gh workflow run ci`.
 - **Every push to master runs to the end.** A new push to a pull request stops the run of the previous one.
 - **If a job fails,** its log has the end of the gate's log. The whole logs, and the test app's artifacts, are

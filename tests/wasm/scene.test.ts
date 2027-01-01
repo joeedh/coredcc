@@ -161,7 +161,7 @@ const suite = () => {
     const o = add('type="ts.delta" location=(1, 2, 3)')
     const path = `scene.objects[0].transform`
     assert.deepEqual(cdcc.get(ctx, `${path}.v`), [1, 2, 3])
-    assert.equal(cdcc.get(ctx, `${path}.n`), 4) /* it is there already: the model wasn't asked */
+    assert.equal(cdcc.get(ctx, `${path}.n`), 4) /* the node exists, so the model wasn't asked */
     assert.equal(cdcc.get(ctx, `${path}.b`), true)
     cdcc.set(ctx, 'scene.units.fps', 10)
     cdcc.set(ctx, 'scene.frame', 5)
@@ -487,7 +487,7 @@ const suite = () => {
   })
 
   test('a Bvh', () => {
-    /* Unit boxes at whole numbers along x, and one that has no bounds. */
+    /* Unit boxes at whole numbers along x, plus one box without bounds. */
     const count = 1000
     const bounds = new Float64Array(count * 6)
     for (let i = 0; i < count; i++) bounds.set([i, 0, 0, i + 0.5, 1, 1], i * 6)

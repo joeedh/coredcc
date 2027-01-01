@@ -2,7 +2,7 @@
 1. **One rule decides where code goes:** what a workflow needs in both forgedcc and Unreal lives below the host,
    in coredcc, UberTopo or a portable kit. What Unreal already has (a renderer, a material system, a UI,
    asset files) lives in the host.
-2. **forgedcc does not get its own datablock.** coredcc's blocks are the datablocks. Schemas in library files,
+2. forgedcc does not define a datablock type of its own, and forgedcc uses coredcc's blocks as its datablocks. Schemas in library files,
    custom properties, animation and the kit registry are added to coredcc, on a serializer in litestl.
 3. **forgedcc is its own repository:** a C++ host that links coredcc, UberTopo and its renderer into one native
    image, with a TypeScript shell on path.ux.

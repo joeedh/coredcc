@@ -20,7 +20,7 @@ namespace coredcc::detail {
 /** Something whose bounds are near the pixel. */
 struct NearPlace {
   int32_t place = 0;
-  /** Nothing of it is nearer to the near plane. */
+  /** No part of it is closer to the near plane than this. */
   double viewDistance = 0.0;
 };
 
@@ -50,14 +50,15 @@ inline void sortNearestFirst(litestl::util::Vector<NearPlace> &places)
 }
 
 /**
- * What has been found so far, and what is still worth looking for. There is a limit in
- * two cases:
+ * The hits found so far, and what the search still has to look for. The search is limited
+ * in two cases:
  *
  * - Only the first hit is wanted (PickOptions::maxHits is 1).
  * - Everything asked belongs to one object, and one hit of it is wanted (not
  * everyDomain).
  *
- * What is left out then can't be the object's hit, whatever the other objects have.
+ * The search only skips things that can't be the object's hit, whatever the other objects
+ * have.
  */
 struct PickSoFar {
   const PickOptions &options;

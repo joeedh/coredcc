@@ -28,9 +28,9 @@
  *   A host uses it, or makes the socket a parameter of the material, and applies the
  *   chain.
  * - **Nothing:** an unlinked input whose type has no literal (a payload: a closure,
- *   say). There is nothing to put there; `value` is the type's default (a null
+ *   say). The view has no constant to give, so `value` holds the type's default (a null
  *   payload).
- * - **Error:** the evaluator would fail here: `error` is the index in `errors`.
+ * - **Error:** the evaluator would fail here, and `error` gives the index in `errors`.
  * - **NotFollowed:** an input of a node of unknown type. The evaluator doesn't look at
  *   them, as the node fails anyway, so nothing they read is in the view.
  *
@@ -214,8 +214,9 @@ struct FlatError {
     Conversion,
     /** The roots need more group frames than the evaluator allows (`maxFrames`). The
      * evaluator fails the whole call, every socket asked for, with this status (an
-     * OutOfRange that names the group node where the budget ran out, `at`). So does the
-     * view: this is its only error, and it has no nodes, roots or warnings. */
+     * OutOfRange that names the group node where the budget ran out, `at`). The view
+     * fails the same way. This status is then its only error (it has no nodes, roots or
+     * warnings). */
     TooManyGroups,
   };
   Kind kind = Kind::Cycle;
@@ -319,7 +320,7 @@ struct FlatValue {
  *   `isDefault()`; warnings, errors' texts, `sources` and the stamps; and the values (a
  *   Value input's, a value param's, a RootInterface's default, a pointer's block).
  * - **A string is structure, not a value:** a program can't take one as a uniform. A
- *   Value input's string, and a RootInterface's string default, are in the key and not in
+ *   Value input's string (and a RootInterface's string default) is in the key and not in
  *   values(). Every other literal (bool, int, float, vectors, color, mat4, quat) is a
  *   value. A value param is whatever its kit declared (NodeTypeDef::valueParam).
  * - **A host that folds a value into its code** (a constant multiplied out, a branch on a

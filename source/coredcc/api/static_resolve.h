@@ -66,9 +66,9 @@ struct StaticResolution {
 /**
  * Walks paths over every struct that a pointer or a collection's item may be: the
  * declared ones and those that inherit from them. A path is accepted if it fits one of
- * them, so it can still fail to resolve in a given document. Errors are resolve()'s; one
- * about a member that none of several structs has names them, and has suggestions from
- * all of them.
+ * them, so it can still fail to resolve in a given document. Errors come from resolve().
+ * An error about a member that none of several structs has names all of those structs,
+ * and suggests members from each of them.
  *
  * Only static defs count: an enum key that a member's dynamic hook adds isn't found.
  * Structs that are registered later are found by later calls. A result keeps its members

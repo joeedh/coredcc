@@ -63,7 +63,7 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **A Bytes def** takes Bytes within `maxSize`.
 - **A Flags def also takes a List of Strings,** its keys, and the empty list as no flags. An Enum def takes
   a List of one String.
-- **An error inside names the place:** `stops[3].position: NaN is not a value`.
+- **An error about a nested value names the path to that value,** for example `stops[3].position: NaN is not a value`.
 
 ## In text
 | Form | Is | Example |
@@ -75,8 +75,8 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **A sequence is what the input's def makes of it:** a vector for a Vec, Quat or Mat4 input, a list for a
   List input, and keys for a Flags input (`modes=[A, B]`). Both brackets mean the same, so `offset=[0, 0, 1]`
   and `faces=(3, 7, 12)` work too.
-- **Printed** (`formatLiteral`), a vector is `(…)` and a list `[…]`.
-- **Sequences and structs nest,** to 32 levels.
+- **`formatLiteral`** prints a vector as `(…)` and a list as `[…]`.
+- coredcc accepts **nested sequences and structs** up to 32 levels deep.
 - **A struct's field** is named bare when the name is an identifier and quoted otherwise: `{"my name"=1}`. A
   field that isn't given gets its default; one the def doesn't have is an error with a suggestion.
 - **An error names the place:** `stops[1].position: expected a number, got 'x'`.
@@ -111,9 +111,9 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **A pointer inside a list or struct** is written under tag 16 with a Pointer's body. An absent item beside
   it is written under tag 0, as in any list.
 - **A load's budget is charged** for a list's items, a struct's fields and bytes before they are made, so
-  a file can't make a load allocate far more than its size. A Runtime owner's or a struct's name that a
-  pointer gives, and that neither the Runtime nor the Library's table of file names has, is charged as it
-  is added to the table.
+  a file can't make a load allocate far more than its size. A pointer can give the name of a Runtime owner or of
+  a struct. If neither the Runtime nor the Library's table of file names has that name, the load charges the
+  budget when it adds the name to the table.
 - **A build from before these tags** keeps a block entry of them as bytes and writes it back, and can't
   open a graph definition that has a parameter of these kinds: the graph is a placeholder there.
 - **A name that appears twice** among a payload's entries (a newer build's value kept unread, then one set
@@ -163,8 +163,9 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   types in the typed paths.
 
 ## On the datapath
-- **A struct member may be of the three kinds.** It is read and written whole: `getValue(ctx, "tool.stops")`
-  gives the list, and `setValue` takes one, which the member's def coerces first.
+- **A struct member may have any of the three kinds.** You read and write such a member as a whole value.
+  `getValue(ctx, "tool.stops")` returns the list, and `setValue` takes a list, which the member's def coerces
+  before the write.
 - **`addField` takes these field types:**
   | Field | For a def of | Reads |
   |---|---|---|
@@ -186,7 +187,8 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
 - **With undo** (`setValueUndo`, a script's `set`), a write is one step that keeps the old and the new
   value, which for these kinds are two counts. The step counts what the values hold toward the history's
   memory budget, also when it shares them with other steps.
-- **A watcher** of such a member hears a change of the whole value, and not a set of an equal one.
+- coredcc notifies **a watcher** of such a member when the whole value changes. Setting the member to an equal
+  value doesn't notify the watcher.
 
 ## Paths into a value
 | Path | Is |
@@ -210,14 +212,15 @@ PropertyDef::bytesProp("thumbnail").maxSize(1 << 20).format("image/png");
   OutOfRange.
 - **The metadata of such a path is its place's def:** the item def, the field's def, a Float for a
   component, a Bool for a key, a read-only Int for a length. Its kind name is that def's, or `Component`,
-  `EnumKey` or `Length`. A script's `meta` says for a component and a key what it says for a member's:
-  which one, of what kind, and the item's name.
+  `EnumKey` or `Length`. For a component or a key, a script's `meta` reports the same facts as for a member:
+  which component or key the path names, its kind, and the item's name.
 - **A layout's condition** (`visibleIf`) takes a list or bytes, which hold when they aren't empty, a list's
   length, and a key inside a value.
-- **Its address is the member's,** as a component's is: two paths into one member have one canonical
-  address.
-- **An index is a place, not an identity.** After an insert, `stops[2]` is another stop. A gesture that
-  writes `stops[2].position` while something inserts a stop writes to the stop that is third now.
+- **A path into a member's value has the member's address,** as a path to a component does. Two paths into the
+  same member therefore have the same canonical address.
+- **An index names a position in the list and doesn't follow an item.** After an insert, `stops[2]` can name a
+  different stop. A gesture that writes `stops[2].position` while something inserts a stop writes to the stop
+  that is third now.
 - **A struct value's field may be called `length`:** `.length` means the count only on a list.
 - **A place that has no value:** a path into an `Undefined` value (an unset Optional list's `stops.length` or
   `stops[0]`), an absent field, or a component or key of an `Undefined` member reads NotFound. A write into one
@@ -402,9 +405,9 @@ Result<Vector<BlockId>> copies = blockIdsOf(*out.get("objects"), "objects");
 - **The items point to any block** (`blockListProp(name)` is the def), as the singular `object` and `block`
   inputs do. So a ref of any type, or of none, is taken as it is, by a plain `PropertyBag::set` too, and the
   command says what is wrong with a block: "objects: there is no block ...", "'Cube': isn't in the scene".
-- **`blockIdsOf` reads one:** the ids in order. An absent item, and a ref that isn't into a block, are
-  InvalidArgument with the place: "objects[2]: no block is given". A ref to a place inside a block gives
-  the block.
+- **`blockIdsOf` reads one:** the ids in order. `blockIdsOf` returns InvalidArgument for an absent item (and for
+  a ref that doesn't point into a block). The error names the position, for example "objects[2]: no block is
+  given". A ref to a place inside a block gives the block.
 - **From a script** it is an array of `Ref`s: `run(ctx, 'core.scene.select', {objects: [a, b]})`. The
   outputs, and `lastCommand().inputs.objects`, read as arrays of `Ref`s.
 - **In an invocation** it is a list of references or paths: `core.scene.select(objects=["...", "..."])`.
@@ -422,7 +425,7 @@ Result<Vector<BlockId>> copies = blockIdsOf(*out.get("objects"), "objects");
     `blockList` and an array of Refs take their place. `setWorld`'s `matrices` as text of numbers is gone.
   - **`blocks` isn't remembered any more.** It was a last-used input, so `core.block.delete()` by text
     without it took the last run's blocks. No list is remembered.
-- **What it costs:** a pointer in a list is 264 bytes, where an id in the text was 39. For 100,000 blocks:
+- A pointer in a list takes 264 bytes, while the text form of an id took 39 bytes. For 100,000 blocks:
   14 ms to make the list, under 1 ms to set it on the inputs, 2 ms to read the ids, and 26 MB while the
   command's record is in the history. The history's memory budget counts a record's inputs and outputs.
 

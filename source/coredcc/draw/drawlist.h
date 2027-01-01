@@ -75,9 +75,9 @@ inline constexpr uint8_t kFilled = 2;       /* Circle2D */
  *
  * - 3D coordinates are in the space of the innermost PushMatrix, or the world's. Outside
  *   any push a point is stored as the float of `p - origin`; inside one, as the float of
- *   `p`. The outermost push's matrix, and a Shape's outside any push, are stored with
- *   their translation minus the origin, in double. So nothing far from the origin is a
- *   float.
+ *   `p`. The translation of the outermost push's matrix (and of a Shape outside any push)
+ *   is stored minus the origin, in double. As a result, no float holds a coordinate that
+ *   is far from the origin.
  * - 2D records are in device pixels of the View's space, y down.
  * - After `end` the list is frozen until the next `begin`: hosts read `bytes()` then, and
  *   take them again each frame.

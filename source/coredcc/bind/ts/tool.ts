@@ -467,7 +467,7 @@ export interface StrokeSample {
   dragX: number
   dragY: number
   dragWorld: number[]
-  /** The mirror axes of this copy (bits 1, 2, 4); 0 for the stroke itself. */
+  /** Which axes this copy is mirrored on, as bits 1, 2 and 4. The stroke itself has 0. */
   mirror: number
 }
 

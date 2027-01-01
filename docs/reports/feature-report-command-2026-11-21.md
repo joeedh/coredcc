@@ -2,8 +2,9 @@
 
 - **Reviewed:** the API surface of `command/` (P1e) at `8e91f8a`, against architecture
   §5, §6 and §8a, and the P1 plan's P1e section and implementation notes.
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning.
-  It confirmed each bug with a scratch program, built from an exported copy of HEAD.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the
+  author's reasoning. The reviewer confirmed each bug with a scratch program, built from an
+  exported copy of HEAD.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. The
   regression tests are in `tests/command/test_command_review.cc`.
 

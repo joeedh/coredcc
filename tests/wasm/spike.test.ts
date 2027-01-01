@@ -207,7 +207,7 @@ describe('coredcc wasm-st spike', () => {
     assert.deepEqual([u.undoId, u.redoId], [a.undoId, b.undoId])
     cdcc.redo(ctx)
     assert.deepEqual([cdcc.historyState(ctx).undoId, cdcc.historyState(ctx).redoId], [b.undoId, 0])
-    /* oldestId is the first record, below which nothing is alive. */
+    /* oldestId is the id of the first record. No record below oldestId is alive. */
     assert.equal(cdcc.historyState(ctx).oldestId, a.undoId)
   })
 

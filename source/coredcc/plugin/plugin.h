@@ -1,9 +1,9 @@
 #pragma once
 
 /** \file
- * The header of a C++ plugin: a few commands, and things that libraries of the host
- * offer, compiled and loaded while the host runs (docs/plugins.md). A plugin is one .cc
- * file, or a folder of them:
+ * The header of a C++ plugin. A plugin adds a few commands (and other things that the
+ * host's libraries offer), and is compiled and loaded while the host runs
+ * (docs/plugins.md). A plugin is one .cc file, or a folder of them:
  *
  *     #include "coredcc/plugin/plugin.h"
  *

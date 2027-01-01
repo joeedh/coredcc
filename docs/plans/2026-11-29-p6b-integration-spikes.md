@@ -3,9 +3,9 @@
 - Status: steps 1 to 11 implemented (2026-11-29 and 30; coredcc branch `p6b-spikes`, faberforge branch
   `coredcc-spike`), and steps 1 to 5 reviewed ([report](../reports/feature-report-p6b-2026-11-30.md)). See "Outcome" at the end. Pressure-tested 2026-11-29 and revised (the summary is under
   "Pressure test", the full record in the appendix). The owner's answers are under "Decisions (user, 2026-11-29)".
-- **The UberTopo spike was retired on 2026-12-06** (the owner's decision): `apps/ubertopo-spike`,
-  `tools/ubertopo-spike.mjs` and `tools/ubertopo.json` are gone, and `9349aa1` is the last commit that has them.
-  UberTopo's own adapter (`source/ubertopo/dcc/`) replaced it. What this plan says of the spike is history.
+- **The owner decided to retire the UberTopo spike on 2026-12-06.** The repository no longer has
+  `apps/ubertopo-spike`, `tools/ubertopo-spike.mjs` or `tools/ubertopo.json`. The last commit that has them is
+  `9349aa1`. UberTopo's own adapter (`source/ubertopo/dcc/`) replaced it. What this plan says of the spike is history.
 - Phase: the rest of P6 (architecture §14, "P6 — Integration"; task list row 11b). P6a, the N-API addon, is done
   (plan, [review](../reports/feature-report-napi-2026-11-28.md)).
 - Depends on: P6a's addon and TS layer; the P4 Unreal spike (`apps/unreal-spike/`, passed 11 of 11 checks, P4 plan
@@ -116,7 +116,7 @@
 ### `finishInteractive` (step 2)
 - An optional `Command` slot, `finishInteractive(ctx) -> Status`. `CommandExecutor::commit` calls it after taking the
   live phase's sticky error and before it pushes the record, inside the same slot and bag scopes as the other slots.
-  A failure, or a sticky error it leaves, cancels the command and is returned.
+  If `finishInteractive` fails (or leaves a sticky error), `commit` cancels the command and returns the error.
 - The foreign command shim gets it as an optional slot name; `ScriptCommand` gets `finishInteractive?`, and the TS
   adapter adds it to the slot list (`bind/ts/index.ts`), as for `redo`.
 - It is the slot UberTopo's plan asks for (its §3.5), so that a drag can commit the editor's open transaction.
@@ -215,9 +215,10 @@ pass the pre-commit gate, which doesn't build them. faberforge's commits stay on
    - The slot, the executor call (under the slot and bag scopes, collecting its sticky error), the foreign slot name,
      `ScriptCommand.finishInteractive?` and the adapter's slot list.
    - Tests, in a new `tests/command/test_command_finish_interactive.cc`: called once at commit and never at cancel,
-     undo, redo or for a non-interactive command; its failure, or a sticky error it sets, cancels, returns the error,
-     leaves no record, and the command's `undo` ran; a sticky error from the live phase still cancels without calling
-     it. In `tests/wasm/spike.test.ts`: a TS command with the slot, on both backends.
+     undo, redo or for a non-interactive command; when it fails (or sets a sticky error), the command is cancelled,
+     `commit` returns the error, no record is left, and the command's `undo` has run; a sticky error from the live
+     phase still cancels without calling it. In `tests/wasm/spike.test.ts`: a TS command with the slot, on both
+     backends.
    - Then `node tools/unreal-spike.mjs` once, to check nothing changed for the ITF adapter.
 3. **`COREDCC_LITESTL_SYSTEM`.** *Done by UberTopo's session, coredcc PR #1 (`3726e96`), differently:* the option
    (default ON) has no refusal; with it OFF, litestl's header warnings show in coredcc's translation units, and the
@@ -335,7 +336,7 @@ pass the pre-commit gate, which doesn't build them. faberforge's commits stay on
   tests, the type test.
 - **UberTopo spike:** its ctests and a subset of coredcc's, built and run by `tools/ubertopo-spike.mjs`; not in the
   gates.
-- **Unreal:** S1 to S16 by `tools/unreal-spike.mjs`; not in the gates.
+- **Unreal:** `tools/unreal-spike.mjs` runs steps S1 to S16. The gates do not run them.
 - **faberforge:** its NW.js harness in the worktree; not in either repo's gates.
 - **Not tested:** faberforge with sculptcore, faberforge in a browser (WASM), UberTopo's own adapter, the Unreal plugin.
 
@@ -369,8 +370,9 @@ See step 12.
    rules.
 2. **faberforge without sculptcore (`faber-leaf-core` plus the addon).** Recommended: no sculptcore build in the
    worktree, and one native addon in the process. A spike with sculptcore loaded beside coredcc is a later check.
-3. **Native (N-API) only.** Recommended: faberforge's desktop shell is NW.js, and P6a made the addon for it. The WASM
-   backend is the same TS layer, so a browser run is a small follow-up.
+3. **Should the spike run on the native (N-API) backend only?** I recommend yes, because faberforge's desktop shell is
+   NW.js and P6a made the addon for NW.js. The WASM backend is the same TS layer, so a browser run is a small
+   follow-up.
 4. **faberforge's undo: a proxy ToolOp per coredcc record, kept in step through `historyState`.** Recommended: a small
    coredcc API (step 4) that any script host can use. The alternative, an `UndoHistory` that a script implements,
    makes faberforge's stack the only one, but needs a C++ adapter for a class that isn't an interface, and re-entrant
@@ -380,17 +382,17 @@ See step 12.
    app's DOM panel inside a faberforge editor, is quicker but tests nothing new.
 6. **UberTopo from a clone at a pinned commit.** Recommended: UberTopo's working tree has uncommitted work and its
    own session. Building from the live tree would change under the spike.
-7. **The adapter on today's UberTopo API, with label tokens and positions.** Recommended: it needs nothing from
-   UberTopo, and what it can't do is the evidence UberTopo's S1 needs. Waiting for S1 would block on another
-   session's work.
+7. **Should the adapter use today's UberTopo API, with label tokens and positions?** I recommend yes. An adapter on
+   that API needs nothing from UberTopo, and the things the adapter can't do give UberTopo the evidence that its S1
+   needs. Waiting for S1 would block on another session's work.
 8. **`finishInteractive` and `COREDCC_LITESTL_SYSTEM` in coredcc now.** Recommended: both are asked for by UberTopo's
    plan, both are small, and the spike needs the first.
 9. **UnrealHistory stays in the spike project.** Recommended: the plugin proper is deferred, and a plugin with only the
    history would be a layout decision without a user. The files are already self-contained.
 10. **The naming deferrals as in the table,** including binding the four enums. Recommended. The alternative to
     binding them is a runtime check of the strings, which catches drift only when the test runs, not when it compiles.
-11. **One plan and one task-list row for all three spikes.** Recommended: they share steps 1 to 5. The architecture's
-    names P6c and P6d are dropped.
+11. **Should all three spikes share one plan and one task-list row?** I recommend yes, because the three spikes share
+    steps 1 to 5. The architecture's names P6c and P6d are dropped.
 
 ## Decisions (user, 2026-11-29)
 "Go with the plan's recommendation" on all eleven open questions above.
@@ -407,10 +409,11 @@ See step 12.
 - One plan and one task-list row for all three spikes; the names P6c and P6d are dropped.
 
 ## Pressure test
-Done 2026-11-29 by a fresh agent that saw the plan and the three repositories, not the author's reasoning. It read the
-code and built one experiment: UberTopo cloned at `0175d8a` with coredcc's litestl, in a top-level project laid out as
-step 6 says, configured with clang-cl and cl, a few TUs compiled, and a warning probe in the clone. The full record,
-claim by claim, with its failing scenarios, is in the appendix ("Pressure test record").
+A fresh agent did the pressure test on 2026-11-29. The agent saw the plan and the three repositories, but did not see
+the author's reasoning. It read the code and built one experiment: UberTopo cloned at `0175d8a` with coredcc's
+litestl, in a top-level project laid out as step 6 says, configured with clang-cl and cl, a few TUs compiled, and a
+warning probe in the clone. The full record, claim by claim, with its failing scenarios, is in the appendix ("Pressure
+test record").
 - **Survived:** the UberTopo build layout (one litestl, the host path, `SYSTEM` hiding and showing UberTopo's warnings,
   coredcc compiling with exceptions and RTTI on); no FMA anywhere on Windows; UberTopo's labels through undo and redo;
   bounds read on the calling thread; `finishInteractive`'s place in `commit`; faberforge's worktree tool,
@@ -540,7 +543,7 @@ is in `ui.test.ts`, which `spike_napi` runs), and `unreal-spike.mjs` passed with
     location, Euler rotation and scale; faberforge's world = parent * local sends the parent's translation through
     the child's matrix, so the translation is where it shows. Uniform scales reparent exactly; a refusal leaves
     faberforge's parent edge as it was (faberforge `aa7354b8`). The mirror keeps `keepWorld=false`.
-- **Step 11, the property sheet** (faberforge `e88f0523`):
+- **Step 11 built the property sheet** (faberforge `e88f0523`).
   - Built as planned, through a `ModelInterface`, not the fallback. `CoredccModel` answers `resolvePath`,
     `getValue`, `setValue` and `getDescription` for paths under `coredcc.`; `composeInto` wraps those four methods
     of faberforge's DataAPI instance, since path.ux's DataAPI has no hook for a second model and path.ux is a
@@ -564,8 +567,8 @@ UberTopo's section 3.2 mechanisms, against what the spike needed:
   but only because the adapter's labels are unique; `NotOnTop` would make it a contract.
 - **`release(id)`:** needed, shown by the eviction and clear tests. The journal keeps 6 transactions while coredcc's
   history keeps 3, and it keeps all 6 after `clear`.
-- **`rollback()` not absorbing outside writes:** not exercised. The outside-write test writes with no transaction
-  open, and `JournalStale` catches it.
+- **The spike did not test that `rollback()` leaves outside writes unabsorbed.** The outside-write test writes with no
+  transaction open, and `JournalStale` catches it.
 - **`txn_bytes(id)`:** needed, shown by the eviction test: coredcc's budget counts only what the adapter estimates.
 - **Barrier snapshots without `geom`:** not needed by the spike.
 

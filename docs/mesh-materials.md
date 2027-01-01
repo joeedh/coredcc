@@ -32,7 +32,7 @@ The test app's box (`testapp/boxes.cc`) is a small example.
 
 ### The numbers
 - **A number** is the place of its name in the list, or `kGeometryNoMaterial` for a triangle without a material.
-- **Without names** any number below `kGeometryMaxMaterials` (65,536) is allowed.
+- **If the block gives no names,** you may use any number below `kGeometryMaxMaterials` (65,536).
 - **A fill of everything** writes a number for each triangle, or none at all. Writing an empty run counts as writing none.
 - **`materialsOut`** gives a span into the renderer's array, for writing in place.
 - **A fill of some runs** (`sink.wantsAll()` is false) writes the triangles in `sink.materialRuns()`, all of them.
@@ -49,9 +49,11 @@ The test app's box (`testapp/boxes.cc`) is a small example.
 ### The names
 - **They belong to the version,** as the triangles do. When only names change, the version changes and `changes` lists
   nothing.
-- **No names is the same as no slot.** With names, every number needs one, or is `kGeometryNoMaterial`.
+- **A block that gives no names behaves like a block that has no slot for material names.** When a block does give
+  names, every number needs a name, unless the number is `kGeometryNoMaterial`.
 - **An empty name** says that no material is stated: the host uses the object's own.
-- **Two numbers may have the same name.** They stay two numbers, and two groups.
+- **Two material numbers may have the same name.** coredcc still keeps the two material numbers separate and
+  puts their triangles in two separate groups.
 - **More than `kGeometryMaxMaterials` names** fail the update, even if the block ignores what `add` returns.
 - **A host that wants the names without a mesh** calls `geometryMaterialNames(rt, geometry, names)`. A failure of the
   block's slot is returned, and no sticky error is left.
@@ -141,6 +143,7 @@ grid of a million triangles with 8 materials.
   order of their materials avoids the copy.
 
 ## Limits
-- **One material for a triangle.** Blending several, as terrain does, is one material that reads weights from attributes.
+- **Each triangle has one material.** To blend several materials, as terrain does, use a single material that
+  reads blend weights from attributes.
 - **A pick result has no material.** It has the face, and the block knows that face's material.
 - **The memory for a sorted copy isn't checked first.** As elsewhere in coredcc, a failed allocation ends the process.

@@ -117,7 +117,7 @@ public:
    * Runtime.
    */
   ScopedConnection addListener(ListenFn fn);
-  /** The same, with all that is known about the change. */
+  /** Like addListener, but `fn` receives everything known about the change. */
   ScopedConnection addChangeListener(ChangeFn fn);
 
   /** Delivers pending changes; returns how many watchers fired. */

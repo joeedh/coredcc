@@ -4,8 +4,8 @@
   their defs, the text and file forms, scripts, struct members, paths into a value, and the list commands.
   The reference is [values.md](../values.md); the plan is
   A2.
-- **How:** a fresh agent given the commits, the docs and the plan, and not the author's reasoning. It read
-  code, and compiled one file for sizes. It built and ran nothing else.
+- **How:** a fresh agent did the review. The agent received the commits, the docs and the plan, but not the
+  author's reasoning. The agent read code and compiled one file to get sizes, and built and ran nothing else.
 - **Outcome:** no defect in the value types themselves (payload counts, copies, equality, hashing, the
   makers) or in the file reader's bounds. Sixteen findings at the edges, of which fourteen are fixed, one is
   refused with an error where it was wrong, and one is documented. The fixes are in one commit after the

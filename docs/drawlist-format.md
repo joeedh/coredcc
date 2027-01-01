@@ -74,7 +74,7 @@ The style fields of PushMatrix and PopMatrix are unused.
   `ToolManager::drawOrigin` (a floating origin, say).
 
 ## Depth modes
-- **Test:** drawn where it is in front of the depth buffer.
+- **Test:** the renderer draws a record only where the record is in front of the depth buffer.
 - **Always:** drawn over everything.
 - **X-ray:** drawn twice: tested at full color, then where it is hidden at about a third of its alpha.
 

@@ -75,7 +75,7 @@ inline Case makeCase(const Convention &c, Rand &r, double offset)
   k.offset = offset > 0.0 ? r.vec(1.0) * offset : double3();
   for (int i = 0; i < 3; i++) {
     k.offset[i] =
-        std::round(k.offset[i]); /* so that adding it to a point is nearly exact */
+        std::round(k.offset[i]); /* rounded, so adding it loses little precision */
   }
   k.eye = r.vec(3.0);
   k.scale = r.coin() ? 1.0 : r.range(0.1, 10.0);

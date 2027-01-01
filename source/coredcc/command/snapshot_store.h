@@ -79,7 +79,7 @@ public:
   {
     return total_;
   }
-  /** What one chunk adds to total(); 0 for one that isn't stored. */
+  /** The bytes that one chunk adds to total(). A chunk that isn't stored adds 0. */
   uint64_t sizeOf(const ChunkKey &key) const;
   int chunkCount() const
   {

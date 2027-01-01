@@ -240,9 +240,9 @@ public:
 
   /**
    * Whether another save of the library follows soon (SaveOptions::repeated). A provider
-   * whose payload is costly to make may keep what it wrote, and write it again while its
-   * data is the same. The payload must be the one it would write otherwise: while the
-   * library audits (Library::setAuditRelations), it is written both ways, and a
+   * whose payload is costly to make may keep what it wrote, and write those bytes again
+   * while its data is unchanged. The reused payload must equal a newly written one: while
+   * the library audits (Library::setAuditRelations), it is written both ways, and a
    * difference fails the save with Internal.
    */
   bool repeated() const
@@ -352,10 +352,10 @@ public:
    * A field (or entry) stored under a former name of a def (FieldLayout::formerly) goes to
    * that def, by the same rule: a name and its former name are two fields of one def.
    *
-   * When the library said what the reader reads for, and the payload is of an older
-   * version than the type's, the type's migrators (lib/payload_migrators.h) run first, in
-   * order, on the payload's fields as a struct value; a gap in their chain, or a migrator
-   * that fails, fails the read.
+   * The type's migrators (lib/payload_migrators.h) run first, in order, on the payload's
+   * fields as a struct value. They run when the library said what the reader reads for,
+   * and the payload is of an older version than the type's. The read fails on a gap in
+   * the migrator chain (or on a migrator that fails).
    *
    * It must be the only read of the payload: called after anything else read from it, or a
    * second time, it fails with Internal, and so does any read after it. C++ only.
@@ -539,9 +539,9 @@ Status checkPayloadRefs(const Library &lib, BlockHandle h, const BlockPayload &p
  */
 Status readPayload(Library &lib, BlockHandle h, const BlockPayload &payload);
 
-/** Whether the block's type, and each of its persistent attachments' types, has
- * `assign`: whether a block snapshot can restore it. Unsupported, naming the type, if
- * not. */
+/** Whether a block snapshot can restore the block: the block's type (and each of its
+ * persistent attachments' types) has to have `assign`. Returns Unsupported, naming the
+ * type, if one doesn't. */
 Status checkAssignable(const Library &lib, BlockHandle h);
 
 /**

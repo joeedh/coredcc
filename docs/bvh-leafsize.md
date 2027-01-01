@@ -13,7 +13,7 @@ Best of several runs; queries are single-threaded.
 - The rule: the largest size whose worst slowdown is at most 10%. A slowdown is against the best
   size, for one query kind (coherent and random closest ray, region, sphere overlap, nearest)
   on one data set; nothing is averaged.
-- **No size is within 10% everywhere.** This is the one with the smallest worst slowdown.
+- **No leaf size stays within 10% on every query and data set.** Of all the sizes, 8 has the smallest worst slowdown.
 
 | leaf | worst slowdown | where |
 |---|---|---|
@@ -80,8 +80,9 @@ Best of several runs; queries are single-threaded.
 
 ## Notes
 
-- **The default is 8,** although neither run found a size within 10% everywhere, and 10M triangles don't confirm
-  it: that is the rule's fallback, the size with the smallest worst slowdown. The P3 plan has the reasons.
+- **coredcc uses a default leaf size of 8,** although neither run found a size within 10% everywhere, and the
+  run with 10M triangles doesn't confirm 8. The rule falls back to the size with the smallest worst slowdown,
+  and that size is 8. The P3 plan has the reasons.
 - **In wasm** (`--wasm`: the same data sets without 10M; the same machine, wasm-st, RelWithDebInfo, node v24.22.1,
   2026-11-25) it is 8 as well, also without a size within 10%:
 

@@ -395,10 +395,11 @@ private:
  * Commands can be replaced and removed while the host runs. What a retired def (one that
  * was replaced or removed) still does:
  * - Pointers to it stay valid until the Runtime ends, so the history's records show it.
- * - A step of it is undone, and redone through its `redo` slot, by its own code. That
- *   code, and the code of its inputs' callbacks, must stay loaded.
- * - A redo that would run a retired sub-command again is refused (record.h), and so are
- *   `rerunHead` of its step, folding a newer step into it, and running it.
+ * - The retired def's own code undoes a step of it, and redoes it through its `redo`
+ *   slot. That code (and the code of its inputs' callbacks) must stay loaded.
+ * - The executor refuses a redo that would run a retired sub-command again (record.h). It
+ *   also refuses `rerunHead` of a retired def's step, folding a newer step into that
+ *   step, and running the retired def.
  */
 class CommandRegistry {
 public:

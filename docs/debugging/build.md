@@ -42,7 +42,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   `cmake --build --preset native-msvc-debug --target <the libraries and tests touched>`.
 
 ## Benchmarks: A benchmark's numbers don't fit the code
-- **Symptom:** `bench_scene` gave 15 ms, and the same commit gave 21 ms elsewhere. Targets seemed met for hours.
+- **Symptom:** one run of `bench_scene` reported 15 ms, but the same commit measured 21 ms in another place.
+  Targets seemed met for hours.
 - **Cause:** the program was old. The benchmarks aren't in `all`, so building and gating the rest doesn't
   rebuild them.
 - **Fix:** `node tools/bench.mjs` builds before it runs, and prints the commit and the link time. CI builds
@@ -62,7 +63,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Symptom:** a native test fails under a wasm build, but its ctest reports success.
 - **Cause:** without `-sEXIT_RUNTIME=1`, `main`'s return value never becomes node's exit code.
 - **Fix:** the test link options in `cmake/CoredccHelpers.cmake` set it, with the pre-js that copies the environment.
-- **How to spot it next time:** a wasm test that prints a failure and exits 0. Look for `EXIT_RUNTIME` on the link line.
+- **How to spot it next time:** a wasm test prints a failure but exits with code 0. Look for `EXIT_RUNTIME` on
+  the link line.
 
 ## Build: raw `crypto.getRandomValues` on a shared view
 - **Cause:** browsers throw when `crypto.getRandomValues` is given a view of shared memory, so a threaded wasm build can't seed ids that way.
@@ -114,7 +116,7 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Cause:** `FViewMatrices::GetProjectionNoAAMatrix()` is only filled when the renderer adds TAA's jitter
   (`SaveProjectionNoAAMatrix`). Before that it is the identity.
 - **Fix:** `ComputeProjectionNoAAMatrix()`, which takes the jitter out of the live projection.
-- **How to spot it next time:** log the matrix. An identity projection is the sign.
+- **How to spot it next time:** log the projection matrix, and suspect this bug if the logged matrix is the identity.
 
 ## Gate: The gate fails with "the code changed while the gate ran"
 - **Symptom:** `node tools/gate.mjs` built and tested everything, then failed at the end.
@@ -205,8 +207,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   minutes. Found in A5 stage F1.
 - **Fix:** free space. Never delete another worktree's build outputs. Your own you may delete, but it
   costs a full rebuild. After the build stops at a link error, the next gate picks up where it stopped.
-- **How to spot it next time:** `(Get-PSDrive C).Free/1GB` in PowerShell. Check it before a gate or a
-  `gate.mjs ci --only` run, and wait when it is under 4 GB.
+- **How to spot it next time:** run `(Get-PSDrive C).Free/1GB` in PowerShell to see the free disk space in GB.
+  Check it before a gate or a `gate.mjs ci --only` run, and wait when it is under 4 GB.
 
 ## Windows: Scripted edits on Windows: CRLF and clang-format noise
 - **Python's `open(p, 'w')` writes CRLF on Windows,** and the file then differs from a checkout on every

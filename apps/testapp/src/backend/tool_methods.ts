@@ -12,7 +12,7 @@ import {mul, projectPoint, type Viewport} from '../overlay/tessellate.ts'
 
 export type DefineMethod = (name: string, fn: (...args: any[]) => unknown) => void
 
-/** A camera: where it is, what it looks at, z up, and a vertical field of view in radians. */
+/** A camera's position and target (z is up), and its vertical field of view in radians. */
 export interface Camera {
   eye: number[]
   target: number[]

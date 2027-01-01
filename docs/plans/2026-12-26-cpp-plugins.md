@@ -2,8 +2,8 @@
 
 - **Status:** draft 2, 2026-12-26, after one pressure test (section 12). Approved by the owner on 2026-12-26, with all four
   recommendations of section 11. All five stages are built (sections 13 to 17), and the trial with a model worked (section 18).
-- **What it is for:** an agent writes a few C++ functions, forgedcc compiles and loads them while it runs, and the agent uses them as commands.
-  It can then replace them with a better version, without losing the document or its undo history.
+- Plugins let an agent write a few C++ functions, which the running forgedcc compiles and loads. The agent then uses the functions as commands.
+  The agent can later replace the functions with a better version, without losing the document or its undo history.
 - **Written by** `forge-planner`, from the owner's outline of 2026-12-22 (strategy, [§10](strategy/10-agents.md)) and an experiment in forgedcc
   (pull request 105, `docs/research/2026-12-25-cpp-plugin-experiment.md`, "the experiment" below).
 - Code was read at coredcc `45e2556` and forgedcc `15cebe6`.
@@ -37,12 +37,12 @@ In the headless mode, and as tools of the MCP server:
 
 - **A plugin's commands are ordinary commands:** `catalog` lists them, and `command.run`, scripts and undo use them as any other.
 - **A mistake in a plugin can end forgedcc's worker process.** The session survives, as it does after any crash: the document comes back as it was after the last
-  successful request, without its undo history. The plugins are loaded again first. One that crashes while it is loaded is left out, and a notice says so.
+  successful request, without its undo history. The plugins are loaded again first. If a plugin crashes while forgedcc is loading the plugin, forgedcc does not load that plugin, and a notice tells the client.
 - **A saved document never needs a plugin,** because a plugin of this version has only commands.
   (Replaced 2026-12-31 by forgedcc's `docs/plans/2026-12-31-plugin-graph-nodes.md`: a document may have nodes of a
   plugin's types, and keeps them without the plugin; [replacing node types](../replacing-node-types.md).)
 
-**What a plugin looks like.** One `.cc` file, or a folder of them:
+A plugin is either one `.cc` file or a folder of `.cc` files:
 ```cpp
 #include "coredcc/plugin/plugin.h"
 #include "ubertopo/dcc/complex_ops.h"
@@ -75,11 +75,11 @@ COREDCC_PLUGIN("mytools", setup)
 Today a registry can only add, and a record in the history keeps a pointer to its `CommandDef`.
 
 - **`CommandRegistry::replace(def)`** makes the checks of `add`, and puts the new def at the old one's place. **`remove(id)`** takes it out of the lists.
-  - The old def is **retired:** the registry keeps it until the Runtime ends, and it says that it is retired. So the pointers in records stay valid, and an old step still shows the name
-    and the inputs it ran with.
+  - The registry **retires** the old def: the registry keeps the old def until the Runtime ends and marks the old def as retired. So the pointers in history records stay valid, and an old undo step still shows the name
+    of its command and the inputs that the command ran with.
   - Each def has a **generation,** counted for each id and also across removals.
   - Both are refused as `Busy` while a command or a graph evaluation runs, while a group is open, and during an interactive command.
-  - Only the kit that owns the command may do it: its scope has to be open. A removal gives up the ownership, so that a plugin with another id can take the command over.
+  - Only the kit that owns a command may replace or remove the command, and that kit's registration scope has to be open. A removal gives up the ownership, so that a plugin with another id can take the command over.
   - Aliases go on pointing to the id.
 - **Implementations:** `addNativeCommand` registers `<id>#impl`, and a name can't be registered twice. From generation 2 on it is `<id>#impl@<generation>`. Old tables stay.
 - **What an old step can still do:**
@@ -126,7 +126,7 @@ new code. A host without Node can load plugins but not build them. Windows is th
 - **A build is kept** under a hash of the sources, all headers it read, the flags and the build id. Loading an unchanged plugin again compiles nothing.
   - It is written under a temporary name and then renamed. If another session was first, its file is used.
   - The hash is in the file's name, so a new version never has to overwrite a DLL that is loaded.
-  - The host names the folder. Builds of another build id, or not used for 30 days, are deleted.
+  - The host names the folder. forgedcc deletes a build if the build has another build id (or has not been used for 30 days).
 - **Build handlers:** a kit registers one with `addPluginBuildHandler(kit, handler)`. It gives include folders, definitions, libraries, and headers for the precompiled header.
   A build uses the handlers of the kits that the plugin names (all by default).
 
@@ -145,7 +145,7 @@ new code. A host without Node can load plugins but not build them. Windows is th
 
 ## 5. For the UberTopo session
 - A build handler for the kit `ubertopo`, in its TypeScript library: the include folders and the header to begin with (`ubertopo/dcc/complex_ops.h`).
-- **Nothing is asked about compile time.** Half of it is reading headers, which the precompiled header saves. `Editor` already has `extern template`, and more of it could save little.
+- The plan asks for no further change to reduce compile time. Reading headers takes half of the compile time, and the precompiled header saves that half. `Editor` already has `extern template`, and more of it could save little.
 - **Validation:** `EditSession` validates the complex when it commits. A plugin that writes to a complex in another way isn't checked. The guide tells authors to use `EditCommand`, and to call
   `ubertopo.complex.validate` otherwise.
 
@@ -158,9 +158,9 @@ new code. A host without Node can load plugins but not build them. Windows is th
 - **After a crash** the supervisor starts a worker, loads the plugins one by one from their kept builds, and then opens the document.
   - If the worker dies while it loads one, the supervisor starts another without that plugin, and a notice names it.
   - Both front ends keep the list of plugins, also when the MCP server starts a new supervisor.
-- **What coredcc only warns about** reaches the client, in the answer to the request, where plugins are concerned.
+- When coredcc logs only a warning about a plugin, forgedcc includes the warning in its answer to the client's request.
 - **The MCP server** has `plugin_load`, `plugin_list` and `plugin_remove`, and its `guide` tool has the new guide.
-- **A guide,** `docs/plugins.md`: a whole example, what an operator must do about ids and undo, how to read the compiler's errors, what is not allowed.
+- We will write a guide, `docs/plugins.md`, that covers a whole example, what an operator must do about ids and undo, how to read the compiler's errors, what is not allowed.
 - **A trial with a model at the end:** it writes a plugin for a task that scripts can't do, such as a bevel of one corner, and the guide is corrected by what went wrong.
 
 ## 7. Stages
@@ -257,8 +257,8 @@ Stages 1, 2 and 4 test them. Draft 2's changes weren't tested again, except the 
 - **Two commands that are both registered may still fold,** as before. The plan's "compares the defs" would have ended that for commands that share a fold key on purpose, so the check is that the
   defs differ and one is retired. A history that folds by itself must check it too (`CommandRecord::retiredFold`); the Unreal spike's does now, and wasn't compiled.
 - **A retired def can't be run.** C++ code that kept the pointer gets an error.
-- **`rerunHead` and sub-commands:** if the new run fails, the old one is put back by a redo. Where that would run a replaced sub-command, `rerunHead` is refused at once.
-- **An undo that fails halfway** redoes what it had undone. If that would run a replaced sub-command, it stops there: the error says so, and the step is dropped, as every step that can't be put back.
+- When the new run in `rerunHead` fails, `rerunHead` puts the old run back with a redo. If that redo would run a replaced sub-command, coredcc refuses the `rerunHead` call immediately.
+- When an undo fails halfway, coredcc redoes the parts that the undo had already undone. If that would run a replaced sub-command, it stops there: the error says so, and the step is dropped, as every step that can't be put back.
 - **`Busy` looks at all executors of the Runtime.** They enter themselves in a list when they are made, so running a command costs nothing more.
 - **A refused `replaceNativeCommand` doesn't use up the implementation's name,** because the def is checked first. Stage 2's loader can check all defs with `checkReplace` before it changes anything.
 - **An alias isn't accepted** by `replace` and `remove`; the error names the current id.
@@ -278,7 +278,7 @@ The guide is [plugins](../plugins.md), for plugin authors and for hosts.
 - **Tests:** `test_plugin_registry` (plugins linked into the test, in every configuration), `plugin_build` (`tests/plugin/compile`, compiles and loads), and
   `tests/wasm/plugin.test.ts` (a host that can't load any). `tools/gate.mjs` requires `plugin_build` in `native-clang-release`.
 
-**What the plan didn't say, or said otherwise**
+**Differences between the built code and the plan**
 - **`buildPlugin` has two more options:** `folder`, where builds are kept, and `kits`, whose handlers are used. `id` only checks: the id is in the source, in `COREDCC_PLUGIN`.
 - **The build id is written into the image after the link,** over a marker. An image without one can't load plugins, and that is how every other build (MSVC, Debug, wasm, static
   addons) says so.
@@ -328,7 +328,7 @@ Pull request UberTopo#26. The guide is UberTopo's `docs/plugins.md`.
   `addUbertopoBuildHandler(addPluginBuildHandler)`, because UberTopo doesn't know where the host's coredcc is.
 - **`EditSession` checks after every single edit,** not only when it commits as section 5 says. After `on_commit()` it checks once, at the end.
 - **An open mesh is valid,** so a face that a plugin forgets isn't refused. `ubertopo.complex.validate` gives `openEdgeCount`.
-- **`ubertopo/dcc/complex_ops.h` is in the precompiled header** (51.7 MB). With fewer headers a changed plugin takes longer: 2.3 to 2.4 s, or 3.7 to 4.0 s with coredcc's headers alone.
+- The precompiled header includes `ubertopo/dcc/complex_ops.h`, and the precompiled header is 51.7 MB. With fewer headers a changed plugin takes longer: 2.3 to 2.4 s, or 3.7 to 4.0 s with coredcc's headers alone.
 - **No CI configuration runs the test** `test_dcc_plugin`. It needs Windows, clang-cl and RelWithDebInfo with coredcc on.
 
 ## 16. Stage 4 as built, forgedcc (2026-12-26)
@@ -336,7 +336,7 @@ Pull request forgedcc#114. The guide is forgedcc's `docs/plugins.md`.
 - **`forgedcc_plugin_host`** (`cmake/ForgedccPlugins.cmake`) makes the `.def` file, links with an import library and calls `coredcc_plugin_host`. Symbols of the renderer, Dawn and Slang are left out.
 - **Claim 8 holds:** forgedcc starts as fast as before, and the DLLs that it loads late still work.
 - **Loading is refused as `Busy` in `script.run`,** because a script there is one undo group. Clients use the methods of stage 5.
-- **Not covered:** MSVC was only configured on the builder's machine.
+- The tests did not cover an MSVC build, because the builder only ran the MSVC configure step on the builder's machine.
 
 **Measured** on an Intel Core Ultra 9 386H, 14 to 60 % busy with other work:
 
@@ -364,7 +364,7 @@ Pull request forgedcc#116.
 - **After a new build of forgedcc, plugins aren't compiled again by themselves.** Their source may have been edited since, so the client would get another version without knowing. A notice asks for `plugin.load`.
 - **The text of `code` is kept in a file** beside the image, so that the compiler's errors name a file.
 - **Measured through the pipes, as medians:** 26 ms for an unchanged plugin and 2.1 s for a changed one. A crash costs 0.55 to 0.65 s with two plugins to load again, and 0.49 to 0.55 s without.
-- **Not tested:** a plugin that is a folder of files, through the pipes. A build that can't load plugins was only imitated.
+- Nobody tested loading a plugin made of a folder of files through the headless pipes. A build that can't load plugins was only imitated.
 
 ## 18. The trial with a model (2026-12-26)
 Two fresh sessions of Claude Code with Sonnet 5.6, which had only forgedcc's MCP tools.

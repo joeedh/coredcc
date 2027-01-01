@@ -25,7 +25,8 @@ Design: `retired plan 2026-11-23-build-cache-worktrees`. Windows only, native bu
     registered (`set_property(TEST ... APPEND PROPERTY ENVIRONMENT ...)` in `tests/CMakeLists.txt`).
 - **wasm in a worktree** uses the main checkout's emsdk (`cmake/Emscripten.cmake`). Build
   folders from before 2026-11-24 need `cmake --fresh --preset wasm-st`.
-- **CI's cache** is mozilla's sccache, not the fork (`docs/building.md`, "CI").
+- **CI caches compiles** with mozilla's sccache and doesn't use the fork (see "CI" in [the building
+  guide](../building.md)).
   - For cl and clang-cl it keys on preprocessed text that has no line markers. A change that only moves code
     lines can therefore hit, and the object's debug info then has old line numbers. The fork fixes this
     (d64d0f07).

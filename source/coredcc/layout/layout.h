@@ -177,8 +177,8 @@ struct LayoutLimits {
  *
  * **Versions:** in the text of a newer version (Version), elements and attributes of
  * unknown names are skipped, with what is in them, and are in `skipped`. Otherwise they
- * are errors. A later version that gives a name another meaning, or takes other values
- * for an attribute, uses another name. `list`, `menu`, `include` and `slot` are reserved
+ * are errors. A later version that changes what a name means (or which values an
+ * attribute takes) uses a new name. `list`, `menu`, `include` and `slot` are reserved
  * for elements of later versions, also in a Custom. `tool` and `toolOptions`, the old
  * names of `command` and `commandOptions`, are errors that name the new element, in the
  * text of any version. `data-` attributes are the host's own, and no version defines one.
@@ -245,7 +245,7 @@ public:
   /** Its VisibleIf or EnabledIf, joined. False without one. */
   bool condition(int node, LayoutAttrId id, LayoutCondition &out) const;
 
-  /** The same nodes and attributes. Offsets, and what was skipped, aren't compared. */
+  /** Compares nodes and attributes. Offsets (and what was skipped) aren't compared. */
   bool operator==(const Layout &b) const;
 
 private:

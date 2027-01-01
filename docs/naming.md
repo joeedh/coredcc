@@ -6,8 +6,9 @@ How coredcc names things that scripts and hosts see. New code follows these rule
 (`reports/feature-report-naming-2026-11-26.md`) settled the rules that conflicted.
 
 ## Facades
-- **The Context is never the subject.** A facade's subject is its first argument after the Context, if that
-  argument is the thing acted on: a handle, a def, or a path that names a block.
+- **Never count the Context as the subject of a facade.** Look at the facade's first argument after the Context.
+  That argument is the subject if the facade acts on it, for example a handle, a def, or a path that names a
+  block.
 - **Subject first** when there is a subject: `graphSetInput(graph, …)`, `graphAddNode(ctx, graphPath, …)`,
   `commandDefInput(def, …)`, `tableRowCount(table)`.
 - **Otherwise verb first for an action** (`saveLibrary(ctx)`, `setActiveTool(ctx, id)`,
@@ -17,7 +18,8 @@ How coredcc names things that scripts and hosts see. New code follows these rule
   `newErrorStatus`.
 - **A PropValue** is made with `make<Kind>` (`makeFloat`, `makeVec3`, `makePointer`) and read with `read<Kind>`
   (`readFloat`, `readEnum`). These two families put the verb first although the value is the subject.
-- **A registration** is `registerForeign<Thing>`: `registerForeignCommand`, `registerForeignNodeType`.
+- **Name a registration function** `registerForeign<Thing>`, for example `registerForeignCommand` or
+  `registerForeignNodeType`.
 - **A string form** is `<thing>Text`: `valueText`, `blockIdText`.
 - **The facades live in `coredcc::script`.** A facade named like a library function hides that function there,
   or makes calls to it ambiguous. Qualify such calls: `coredcc::resolvePlaceholders(ctx)` inside the facade of
@@ -47,8 +49,8 @@ How coredcc names things that scripts and hosts see. New code follows these rule
   `sendToolEvent`, `sceneChildren`.
 - **Declarations are `define<Thing>`** (`defineCommand`, `defineNodeType`), the TS face of
   `registerForeign<Thing>`.
-  - `defineKit` is the exception: it is over `beginKit` and `endKit`, because a kit's body runs in the script
-    between the two.
+  - `defineKit` breaks this rule, because `defineKit` wraps the two functions `beginKit` and `endKit`. The
+    wrapper is needed because a kit's body runs in the script between the two calls.
 - **Short forms** for the datapath functions on a Context: `get`, `set`, `write`, `resolve`, `meta`, `format`
   and `parse`.
 - **Methods follow the same rule:** `NodeExecContext`'s `setOutput`, `reportProgress` and `inputTable`.

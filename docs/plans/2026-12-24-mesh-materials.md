@@ -1,7 +1,7 @@
 # Several materials in one mesh
 
 - **Status:** approved by the owner on 2026-12-24, with names and with scripts (section 11), after a pressure test (section 12). Both stages are built (2026-12-24): meshes (section 13), then instances and scripts (section 14).
-- **What it is for:** a mesh can say which of its triangles are brick, glass or roof. Today a mesh has one material.
+- With this plan, a mesh can record which of its triangles are brick, glass or roof. Today a mesh has one material.
 - **Who needs it first:** UberTopo's first generator, a simple building (built 2026-12-24). Its bodies keep a material for
   each face, by name. This is one of the two things missing before such a building can be seen in forgedcc (strategy, milestone K1).
   The other is a block that holds such a body, which is UberTopo's.
@@ -13,8 +13,8 @@
 
 - **`RenderGeometry`** (`scene/render_geometry.h`) has `version`, `fill`, and optionally `changes`. A fill writes positions,
   indices, and attributes with a value for each vertex. Nothing has a value for each triangle.
-- **The attribute `face`** is the nearest thing: a face number for each vertex, the same at a triangle's three corners. So
-  only a mesh whose faces share no vertices can give it.
+- The closest existing feature is the attribute `face`, which stores a face number for each vertex. The three corners of a
+  triangle must have the same face number, so only a mesh whose faces share no vertices can provide the `face` attribute.
 - **`GeometryBuffers`** keeps the arrays, checks them and tracks what changed. Index counts have to be whole triangles, but a
   run of `changes` may start or end inside one.
 - **Instances** (built 2026-12-24): `InstanceList::materials` has names, `InstancePrototype::material` is one index into
@@ -31,8 +31,8 @@
 - **The block names its numbers:** 0 is `brick`, 1 is `glass`. What a name refers to is the host's matter, as with instances.
 - **The block keeps its own order of triangles.** A renderer needs all triangles of a material together, so
   `GeometryBuffers` sorts them when asked, and says where each material starts.
-- **Nothing changes for a block that says nothing.** All its triangles have the number 0, which has no name, and the object's
-  own material is used.
+- A block that gives no triangle numbers behaves as before. All triangles of such a block have the number 0, and the
+  number 0 has no name, so the triangles are drawn with the object's own material.
 
 ### Why not another way
 - **The block gives ranges that are already sorted** (as glTF and Unreal store them): every block would have to sort. One
@@ -70,7 +70,7 @@ Status geometryMaterialNames(Runtime &rt, const RenderGeometry &geometry, Materi
 ```
 
 ### The numbers
-- **Writing them is optional.** For a block that never does, all are 0 and `GeometryBuffers` keeps no array.
+- A block does not have to write triangle numbers. If a block never writes triangle numbers, every triangle has the number 0, and `GeometryBuffers` keeps no array.
 - **A fill of everything** that writes some numbers has to write one for each triangle, as with positions.
 - **A partial fill** follows the rule for attributes:
   - If the last fill of everything had numbers, `materialRuns()` says which are wanted, and all of those have to be written.
@@ -86,10 +86,10 @@ Status geometryMaterialNames(Runtime &rt, const RenderGeometry &geometry, Materi
 ### The names
 - **A slot of their own,** not part of `fill`, so a panel that lists a block's materials needs no mesh.
 - **They belong to the version,** as the triangles do. New names need a new version, and `changes` may then list nothing.
-- **No names is the same as no slot.** This matters for scripts: one C++ type serves all script types, so the slot is always there.
+- coredcc treats a slot with no names like a missing slot. This matters for scripts: one C++ type serves all script types, so the slot is always there.
 - **When there are names, every number has to have one,** or be `kGeometryNoMaterial`. More than `kGeometryMaxMaterials` names are refused.
 - **An empty name** means that no material is stated. The host uses the object's own. Two numbers may have the same name.
-- **A prototype's mesh** (`RenderInstances::fillPrototype`) has numbers in the same way. Their names come from the list (section 5).
+- The triangles of a prototype's mesh (`RenderInstances::fillPrototype`) also have numbers. The names for a prototype's numbers come from the instance list (section 5).
 
 ## 4. What a renderer reads
 
@@ -125,7 +125,7 @@ struct GroupedIndices {
 
 - **Groups go by number only.** A number with an empty name has a group of its own, and so do two numbers with one name. Names
   never move a triangle, so a change of names needs no sort.
-- **Without numbers** there is one group, number 0, with all triangles. Without triangles there is no group.
+- If a mesh has no triangle numbers, all triangles form one group with the number 0. Without triangles there is no group.
 - **The sort keeps the block's order inside each material.** Vertices aren't touched, so attributes, face numbers and runs of
   changed positions stay as they are.
 - **What to upload:**
@@ -187,10 +187,10 @@ A repaint in mixed order uploads all indices again, 12 MB for a million triangle
 
 | What | Why | Later |
 |---|---|---|
-| **Which material block a name means** | It is the host's matter, and coredcc has no materials | forgedcc's plan (section 10) |
+| **Which material block a name means** | The host decides, because coredcc has no materials | forgedcc's plan (section 10) |
 | **The material in a pick result** | The hit has the triangle's face, and the block knows that face's material | A member of `PickHit`, if a host needs it |
-| **Changing a face's material by hand** | It is an edit of the block's own data | A command of UberTopo's |
-| **Several materials blended on one triangle** (terrain) | It is one material that reads weights | Attributes with names of their own carry weights today |
+| **Changing a face's material by hand** | The change edits the block's own data | A command of UberTopo's |
+| **Several materials blended on one triangle** (terrain) | A single material can read blend weights | Attributes with names of their own carry weights today |
 
 ## 9. Tests, and the stages
 
@@ -232,8 +232,8 @@ its `GeometryBuffers`, which isn't so: it makes new ones for each read. Stage 1 
 
 Both were decided on 2026-12-24 as recommended.
 
-1. **Names, and not references to material blocks.** A generator writes `brick`, and the host decides what brick looks like. I
-   recommend it: UberTopo works without a document, and a building can get other materials without being made again. The cost is
+1. Should a mesh store material names or references to material blocks? I recommend names. A generator writes the name `brick`, and the host decides what brick looks like. I
+   recommend names because UberTopo works without a document, and a building can get other materials without being made again. The cost is
    that a new building is drawn in one material until somebody assigns materials to its names.
 2. **Scripts in this plan or later.** I recommend including them: it is little work, and otherwise a script's mesh keeps one material.
 
@@ -244,7 +244,7 @@ The rest is from reading, and the main findings were then checked again in the c
 
 **What survived:**
 - A number for each triangle, names in a slot of their own, and coredcc doing the sort.
-- What section 1 says of coredcc, UberTopo and forgedcc.
+- The statements in section 1 about coredcc, UberTopo and forgedcc were correct.
 - The cost targets that were measured (section 7).
 
 **What broke, and what changed:**
@@ -269,7 +269,7 @@ Built on 2026-12-24. The guide is [mesh-materials.md](../mesh-materials.md).
 
 **What the plan left open, and what was chosen:**
 - **`materials()` listed for a mesh without numbers** asks for nothing, as `attribute()` does for an attribute that the block doesn't give.
-- **Writing an empty run of numbers** is the same as writing none.
+- A block that writes an empty run of triangle numbers gets the same result as a block that writes no numbers.
 - **From or to no triangles** is a fill of everything for every mesh, also one without numbers. That needs no knowledge of what the next fill will write.
 - **A changed triangle is in `changedMaterials()` too,** also when its number is the same.
 - **A call of `groupedIndices()` counts as an upload** at the next `clearChanged()`. `GeometryBuffers` can't see whether the renderer uploaded.
@@ -298,7 +298,7 @@ Built on 2026-12-24, as sections 5 and 6 say. The guides are [mesh-materials.md]
 
 **What the plan left open, and what was chosen:**
 - **A refused entry's message names the number:** "prototype 1 has the material 5 for the number 0, with 2 materials".
-- **A prototype's list may be longer** than its mesh has numbers, and has no largest length.
+- The name list of a prototype may have more entries than the prototype's mesh uses numbers, and coredcc sets no maximum length for the list.
 - **An instance's own material** is used for every number, `kGeometryNoMaterial` too.
 - **`ForeignObject` always has the slot `materialNames`,** as it always has `changes`: one struct serves every script type. It gives no names
   where the script's type has no `materialNames`, which means the same as no slot.

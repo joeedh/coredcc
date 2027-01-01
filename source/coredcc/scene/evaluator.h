@@ -21,7 +21,7 @@ enum class CapMode : uint8_t {
   Dynamic,
 };
 
-/** What is the same for all blocks of a type. Types and tables are never removed. */
+/** Data that all blocks of one type share. Types and tables are never removed. */
 struct SceneBlockType {
   TypeId type;
   BlockProvider provider;
@@ -52,8 +52,8 @@ struct SceneMember {
   bool member = false;
   /** The provider drives it (OverrideProvider::Driven), and is asked about it. */
   bool driven = false;
-  /** Whether the block's data, and the data block's, was null; every evaluation compares
-   * it. */
+  /** Whether the block's data (and the data of its data block) was null; every evaluation
+   * compares this again. */
   bool isNull = false;
   bool dataIsNull = false;
   CapMode transformable = CapMode::None;

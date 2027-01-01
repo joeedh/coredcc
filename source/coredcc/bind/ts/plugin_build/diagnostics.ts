@@ -1,7 +1,7 @@
 /** What the compiler and the linker print, as a list. */
 
 export interface Diagnostic {
-  /** Absolute. Without one for the linker's, and for what is about the whole plugin. */
+  /** Absolute path. Linker messages and messages about the whole plugin have none. */
   file?: string
   /** From 1. */
   line?: number

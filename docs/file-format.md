@@ -39,8 +39,8 @@ FNV-1a 64 over a **prefix** and then the name: no separator, no length, no NUL.
   | `struct:coredcc.Object` | 0x840d303c64aafb4e | `4e fb aa 64 3c 30 0d 84` |
   | `client:coredcc` | 0xc14e25e66670ce5b | `5b ce 70 66 e6 25 4e c1` |
 
-- **An id in an Int** (def data's `target`) is the `u64`'s bits as an `i64`, two's complement:
-  0x840d303c64aafb4e is the Int -8931429450060727474.
+- When **an Int stores an id** (the `target` in def data), the Int holds the bits of the `u64` id read as a
+  two's complement `i64`. For example, coredcc stores 0x840d303c64aafb4e as the Int -8931429450060727474.
 - The id 0 means "none" and is never a name's.
 - **Two names with one hash are refused on load.** Ids aren't secret, so a file can be built with two names that
   collide, and would otherwise pass one type off as another. The load fails with InvalidArgument.
@@ -72,8 +72,8 @@ u64 checksum          FNV-1a, 64 bits, of every byte before it
   - A file with no payload schema is version 2 with `minReader` 1, and has no `SCHM`. Apart from the version
     number it is what version 1 wrote.
   - A file with a payload schema has `minReader` 2.
-  - A file whose `minReader` is 1 but that has `SCHM`, or a record whose extension has the field 0x80000001,
-    is damaged.
+  - A reader treats a file as damaged if its `minReader` is 1 but the file has `SCHM` (or a record whose
+    extension has the field 0x80000001).
 
 ## NAME: the names
 
@@ -135,8 +135,8 @@ per record: blob, holding
     doesn't read the block's data.
   - A reader keeps the fields it doesn't know and writes them back unchanged.
   - **0x80000001, schemas:** `u32` for the block's payload, then a `u32` for each attachment in the record's
-    order. Each is 0 for no schema, else a `SCHM` index + 1. It is written only when one of them isn't 0. A
-    record without a payload has 0 first.
+    order. Each is 0 for no schema, else a `SCHM` index + 1. A writer writes the schemas field only when at
+    least one of these `u32` values isn't 0. A record without a payload has 0 first.
 
 ## DATA: the payload bytes
 
@@ -147,7 +147,8 @@ per blob:   u8 lz4, u64 raw, u64 stored, then stored bytes
 
 - `lz4` 1: the bytes are one LZ4 block of `raw` bytes. 0: they are stored as they are, and `raw` equals
   `stored`.
-- The `DATA` chunk itself is never LZ4 as a whole: its blobs are, one by one.
+- A writer never compresses the whole `DATA` chunk with LZ4. Instead, the writer compresses each blob in the
+  chunk separately.
 
 ## KITS: which kit each type comes from
 
@@ -168,8 +169,9 @@ per section, kinds ascending, each kind once:
   per kit, by id ascending (bytewise):    str id, u32 version, u32 type count
     per type, by name ascending:          str name
   ```
-  - Ids and names ascend strictly, so none repeats, and none is empty. A section that breaks this, or has bytes
-    after its kits, is damaged: a reader drops that section, tells the user, and reads the other sections.
+  - Ids and names ascend strictly, so none repeats, and none is empty. A section is damaged if it breaks these
+    rules (or has bytes after its kits). A reader drops a damaged section, tells the user, and reads the other
+    sections.
 - **Damaged framing** (a section length past the chunk, kinds out of order or twice) or a `layout` other than
   0: a reader goes on without the whole chunk and tells the user.
 - **Other kinds** are for kinds of type a later version adds. A reader that doesn't know a kind keeps the
@@ -187,7 +189,7 @@ per section, kinds ascending, each kind once:
 A payload is the bytes of a block's or an attachment's data (a `DATA` blob) and the ref table beside it (the
 record's rows). A payload never holds a block id: it holds the index of a row of its ref table.
 
-- **With no schema,** the payload is the type's own bytes. Two shapes are standard:
+- **If a payload has no schema,** the payload holds bytes in a format that the type defines. Two shapes are standard:
   - **named entries**, below;
   - anything else the type writes, which only the type reads.
 - **With a schema,** the payload is one litestl record of the schema's type: a record of fields.
@@ -201,7 +203,7 @@ per entry:  str name, u8 tag, u32 ref count, ref count x u32 row, blob body
 
 - The tag is a value's (0 to 15, [Values](#values)), and the body that value's body. Any other tag is a later
   version's: a reader that doesn't know it keeps the entry's bytes and writes them back.
-- **Tags 0xFE and 0xFF are reserved** and are never a value's tag.
+- **The format reserves tags 0xFE and 0xFF,** so no value ever has either tag.
   - **0xFF, a kept field:** a field of a record that a reader couldn't read, which a type that went back from
     records of fields to named entries wrote as an entry. The entry's name is the field's; its body is `u32
     length`, that many bytes of a one-field litestl record type (the field's type and meta), then the field's
@@ -287,16 +289,17 @@ version, so a foreign reader finds which by the record type's name before it rea
 - **Reading by position:** a reader whose own layout for the record name is exactly the record's last
   fields (each field's name, def and type) may take those last fields as the object's, by index, and keep
   every field before them, whatever its name. coredcc does: a file its own build wrote keeps what it kept.
-- **Reading by name** (any other record): an own field (and `channels`) is the **last** field of its name;
-  every earlier field of that name is a kept one, to keep and write back. If that last one is absent, the
-  own field has its default. A channel takes each field of its name whose value it accepts, and the last
-  accepted stands; the others are kept and written back. So a value the writer's channel refused is among
-  its kept fields, and the writer's own value of that channel follows it.
+- **A reader reads every other record by name.** For an own field (and for `channels`), the reader takes the
+  **last** field with that name, and every earlier field of that name is a kept one, to keep and write back. If
+  the record has no field with an own field's name, the own field takes its default. A channel takes each field
+  of its name whose value it accepts, and the last accepted stands; the others are kept and written back. So a
+  value the writer's channel refused is among its kept fields, and the writer's own value of that channel
+  follows it.
 - In a typed record, `transformType` and `transformVersion` must agree with the name; a reader refuses one
   that doesn't. Every writer keeps them in step, also for an object whose type it doesn't have.
 - A numbered record must have a nonempty `transformType`.
 - **Version 1** objects without a schema were named entries; this build keeps them as placeholders and
-  writes them back unchanged. Version 0, or version 1 with a schema, is damage.
+  writes them back unchanged. A reader treats version 0 (or version 1 with a schema) as damaged.
 
 ## Values
 
@@ -333,8 +336,8 @@ body.
   - **The struct** is a name.
   - **A name** is `u8 form`: 0 for none; 1 and a `str`; 2 and a `u64` id, never 0, for a name the writer
     didn't know.
-- **Inside a List or Struct** a pointer has tag 16, never 12. A reader that doesn't know a tag inside a List
-  or Struct keeps the whole value as its bytes.
+- A writer gives a pointer **inside a List or Struct** tag 16 and never tag 12. A reader that doesn't know
+  a tag inside a List or Struct keeps the whole value as its bytes.
 
 ## Def data
 

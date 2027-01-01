@@ -57,15 +57,16 @@
    name with a NUL. *Tested.*
 7. **The last name was cleared before the detach that could fail.** A detach refused (during a sweep) left
    an attachment with no names. *Fixed:* the detach comes first, and a refusal leaves the name.
-8. **The reserved member name isn't enforced.** A data struct of a host's with its own `activeAttributes`
-   registers, and hides coredcc's. The documents said it couldn't. *Fixed in the documents:* they say it
-   must not, and that nothing checks it yet. The check belongs with the optional-properties plan's check
-   on members that hide a parent's.
+8. **coredcc does not enforce its reserved member name.** A host can register a data struct that has its own
+   `activeAttributes` member, and the host's member hides coredcc's member. The documents said that such a
+   struct could not register. *Fixed in the documents:* the documents now say that a host must not declare the
+   member, and that no check exists yet. The check belongs with the optional-properties plan's check on
+   members that hide a parent's.
 9. **Listeners aren't told of the three members when `core.block.detach` takes the attachment off.** They
    are told of `attachments`. Watchers read again either way, since the Library's epoch moves. *Not
    changed; documented.*
-10. **The member says it can be written on data that carries no geometry.** A write fails and says why.
-    *Not changed; documented.*
+10. **coredcc lists the member as writable on data that carries no geometry, but a write to the member fails
+    there.** The error gives the reason. *Not changed; documented.*
 11. **`retarget`, three small things.**
     - To a name and back before the next update still filled everything. *Fixed:* the buffers remember the
       names of the last fill. *Tested.*

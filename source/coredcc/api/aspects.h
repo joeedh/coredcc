@@ -32,12 +32,12 @@ inline constexpr ChangeAspects kAllAspects = ~ChangeAspects(0);
  *
  * - **Why a bit and not zero aspects:** a graph kernel that follows a block with every
  *   aspect (the default) may read anything, a name included, and runs again: it shares
- *   this bit. One that follows only Positions doesn't.
- * - **Tag a member with it only if no capability of its owner's type is computed from
- *   it:** not Spatial, RenderGeometry or Transformable, nor anything the scene evaluator
- *   reads. A wrong tag gives stale results (a box, the BVH, picking) with no error. A
- *   type whose capabilities may read anything of the block (a script's object type) has
- *   no member that may be tagged.
+ *   this bit. A kernel that follows only Positions doesn't run again.
+ * - **Tag a member with kOtherAspect only if no capability of the owner's type is
+ *   computed from that member:** none of Spatial, RenderGeometry or Transformable, and
+ *   nothing that the scene evaluator reads. A wrong tag gives stale results (a box, the
+ *   BVH, picking) with no error. A type whose capabilities may read anything of the block
+ *   (a script's object type) has no member that may be tagged.
  * - **Its meaning doesn't narrow.** A finer bit is added beside it later, and a member
  *   then posts both; never in place of it, which would stop the kernels that follow
  *   kOtherAspect alone.

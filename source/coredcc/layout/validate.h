@@ -29,7 +29,8 @@ struct LayoutIssue {
   Status status;
 };
 
-/** At most this many issues are reported. If there are more, the last one says so. */
+/** At most this many issues are reported. When there are more, the last reported issue
+ * says so. */
 inline constexpr int kMaxLayoutIssues = 1000;
 
 /**
@@ -38,10 +39,10 @@ inline constexpr int kMaxLayoutIssues = 1000;
  * - a container's path is a struct, or a pointer (its target is meant). A Custom's path
  * may be anything;
  * - conditions are Bools, enum keys, pointers, lengths or Strings;
- * - a Command's command is registered, and has the inputs it gives, which take the
- * literals. A pointer's path is checked from the prefix, which is the Command's `path` if
- * it has one,
- * and for the input's struct. An Interactive command is a Warning: a frontend begins it
+ * - a Command's command is registered, and has the inputs that the Command gives, which
+ *   accept the literals. A pointer's path is checked for the input's struct, from a
+ *   prefix (the Command's `path`, if it has one). An Interactive command is a Warning: a
+ *   frontend begins it
  * with beginInteractive. So is a Private one, which isn't meant for users;
  * - a CommandOptions' command is registered, and the root has the last-used inputs.
  *

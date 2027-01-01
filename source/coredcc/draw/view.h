@@ -123,9 +123,9 @@ public:
   Result<double3> unproject(double x, double y, double depth) const;
   /**
    * Through a pixel, starting on the near plane, in the direction of increasing distance.
-   * The direction has unit length, so t is a world distance. It doesn't end at the far
-   * plane: its tMax is the largest there is. In an orthographic view the near plane may
-   * be behind the eye.
+   * The direction has unit length, so t is a world distance. The ray doesn't stop at the
+   * far plane: its tMax is the largest value there is. In an orthographic view the near
+   * plane may be behind the eye.
    */
   Ray rayFromPixel(double x, double y) const;
   /**
@@ -144,7 +144,7 @@ public:
    * before it. */
   double viewDistance(const double3 &p) const;
 
-  /** World to device pixels, as three rows: a point is at (X / W, Y / W), where W > 0. */
+  /** The three rows of the world-to-device-pixel matrix: (X / W, Y / W), where W > 0. */
   const double4 *pixelRows() const
   {
     return pixelRows_;

@@ -2,8 +2,9 @@
 
 A plugin is a few C++ functions, compiled into a DLL of their own and loaded while a host runs. It has commands, and
 [parts](#parts): things that a library of the host offers, such as nodes of its graphs. A better version can take its place
-without losing the document or its undo history. The design, and why it is so, is in
-[the plan](plans/2026-12-26-cpp-plugins.md), and for the parts in forgedcc's `docs/plans/2026-12-31-plugin-graph-nodes.md`.
+without losing the document or its undo history. [The plan](plans/2026-12-26-cpp-plugins.md) describes the
+design and explains the reasons for it. For the design of the parts, see forgedcc's
+`docs/plans/2026-12-31-plugin-graph-nodes.md`.
 
 - **Where it works:** on Windows, for a host image that was built with clang-cl in RelWithDebInfo, on the machine that
   built it. Every other build says why not: `plugins(ctx).reason`, and `Unsupported` from `loadPlugin`.
@@ -71,9 +72,11 @@ COREDCC_PLUGIN("mytools", setup)
   outside of it doesn't compile. The name given to `Struct` may stay the same.
 - **The setup function** gives the commands to `PluginSetup::command<Class>(def)` and everything else to functions of the
   libraries that offer [parts](#parts). It returns an error to refuse to load. Nothing is registered until it has returned.
-- **At least one command or one thing in a part** is needed.
-- **Not allowed for a command:** the flag `Interactive`, an id under `core.`, and an id that something else registered.
-- **No exceptions and no RTTI,** as in the host. Warnings are reported and don't fail the build.
+- A plugin must register **at least one command or one thing in a part**.
+- A command must not have the flag `Interactive`. A command's id must not start with `core.`. A command must not
+  use an id that something else has already registered.
+- **Plugin code can't use exceptions or RTTI,** because the host is built without them. Warnings are reported
+  and don't fail the build.
 
 ### Don't
 A running command can reach the Runtime through its context. Nothing stops it from doing these, which break later:
@@ -104,7 +107,8 @@ else for (const d of build.diagnostics) console.log(d.file, d.line, d.column, d.
 - **An error in the plugin is in the result.** It throws for wrong options, a missing file and a compiler that can't be started.
 - **The first build after each build of the host** also makes a precompiled header (about 35 MB, and another one for `optimize`).
 - **Builds are kept** under a hash of the sources, every header they read, the flags and the host's build. An unchanged plugin isn't
-  compiled again. Builds for another build of the host, and those not used for 30 days, are deleted.
+  compiled again. coredcc deletes the plugin builds that belong to another build of the host (and the builds
+  that nothing has used for 30 days).
 - **"This header changed after ... was built":** the plugin includes a header of the host that isn't what the host was compiled
   with. The layouts might differ, which would corrupt memory. Build the host again and start it again.
 - **No debug information** is made for a plugin.
@@ -127,7 +131,8 @@ addPluginBuildHandler('acme.mesh', {
   commands that both have are replaced, new ones added, and those that it lacks removed. Parts go the same way. What this does
   to the history is in [embedding](embedding.md#replacing-and-removing-commands), and for node types in
   [replacing node types](replacing-node-types.md).
-- **All or nothing.** All commands and parts are checked first. A plugin that is refused changes nothing and can be corrected and loaded again.
+- **A load applies the whole plugin or none of it.** coredcc first checks all commands and parts. A plugin that
+  is refused changes nothing and can be corrected and loaded again.
 - **`Busy`** while a command runs, a group is open or a graph evaluates. A part may have reasons of its own.
 - **The build id is compared first,** from the file `<dll>.build`, before any of the plugin's code runs. Keep the two files together.
 - **A static initializer that crashes** is an error, since Windows catches it. One that calls `abort` ends the process.
@@ -136,9 +141,10 @@ addPluginBuildHandler('acme.mesh', {
   each with a `name` such as `acme.brushes` and its `items`, the names of what it has.
 - **Loading and removing are not undo steps.**
 - **Each plugin is the kit `plugin.<id>`,** which owns its commands and what its parts register, and stays when the plugin is removed.
-- **Nothing that was replaced or removed is freed soon.** Commands, node types and structs are retired: they are kept until the
-  Runtime ends, since something may still point to them. Code is never taken out of the process. So each version costs its
-  memory (a few hundred KB) until the process ends, which is fine for corrections by hand but not for thousands of versions.
+- **coredcc doesn't free replaced or removed definitions right away.** coredcc retires the old commands, node
+  types and structs and keeps them until the Runtime ends, because something may still point to them. Code is
+  never taken out of the process. So each version costs its memory (a few hundred KB) until the process ends,
+  which is fine for corrections by hand but not for thousands of versions.
 - **Generated TypeScript types** don't have a plugin's commands. Run them by id, or generate from `apiCatalog` again.
 
 ## Parts
@@ -177,8 +183,9 @@ Status pluginBrush(PluginSetup &p, Brush brush)
 - **Removing a plugin** calls `checkRemove` of all parts and then `remove`, the last part first.
 - **`loaded`** is the part of the version that is loaded, or null. It is of the same class, so a `static_cast` is safe: a part of another class with the same
   name is refused.
-- **`checkApply` has to find everything that could go wrong in `apply`.** If `apply` fails all the same, neither version can stay: both are removed, and
-  the error says so. `remove` therefore passes over what isn't there.
+- **`checkApply` has to find everything that could go wrong in `apply`.** If `apply` fails even though
+  `checkApply` succeeded, coredcc can keep neither the old version nor the new version. coredcc removes both
+  versions, and the error says so. For that reason `remove` must skip anything that isn't registered.
 - **Add or replace?** Ask `cx.owns<Registry>(name)`, in `checkApply` and in `apply`. For node types:
   ```cpp
   CDCC_TRY(cx.checkNotOthers<NodeTypeRegistry>(name, "node '" + name + "'"));
@@ -213,7 +220,8 @@ Status pluginBrush(PluginSetup &p, Brush brush)
 - **How long it takes:** about 0.5 s for a host of 624 object files and 866 headers. After CMake has changed ninja's manifest it takes about 3 s, once.
   - **Kept between links:** the list of the image's object files and the command that has the flags, in `<description>.manifest`. They depend only on
     the manifest and count only while a hash of its contents is the same. Deleting the file is safe.
-  - **Never kept:** anything about a header. Each link reads every header again, and ninja's records of which object read which.
+  - **coredcc keeps no information about headers between links.** Each link reads every header again, and
+    ninja's records of which object read which.
 - **No description is written if a header changed while the build ran.** The build passes with a message, and the image refuses plugins until
   it is built again.
 - **The build fails above 50,000 exported symbols.** A DLL holds 65,535.

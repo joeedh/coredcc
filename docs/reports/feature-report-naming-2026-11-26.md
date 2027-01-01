@@ -3,8 +3,8 @@
 - **Reviewed:** the naming pass at `d8bcb45`, the 11 commits from `4052d7c`. The reviewer checked them and the
   whole script- and host-facing surface (public headers, facades, bound names, command ids, ApiStructs, type
   names, the TS layer) against `naming.md`.
-- **Reviewer:** a fresh agent given the code and the rules, not the author's reasoning. It only read the code;
-  it built and ran nothing.
+- **Reviewer:** a fresh agent reviewed the code against the rules. The agent never saw the author's reasoning. The
+  reviewer only read the code, and built and ran nothing.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. The bugs come first, then the
   names that broke a rule, then the rules that were wrong, then what would be hard to change after P6.
 - **Fixes:** in nine commits after `d8bcb45` (`5d11289` to `eb2837f`), named with each finding. What is deferred is tracked in the
@@ -54,7 +54,7 @@
      names for its own children. *Fixed* by documenting it, in `naming.md` and `embedding.md` (`f733c0b`).
      Limiting the error to the top level was rejected: an old layout that nests a `<tool>` in a custom
      element should fail as loudly as one that doesn't.
-5. **Stale words and names.** *Fixed* (`f733c0b`):
+5. **Some text used outdated words and names.** *Fixed* (`f733c0b`):
    - `embedding.md` named `parseLayout` twice, and called a `<command>` element a tool. So did `bind/ts/run.ts`,
      the test app's panel and layout, and several tests.
    - The pick code's `detail::Occluder::depth` held a view distance. It is `viewDistance`.
@@ -81,7 +81,8 @@
    `kSetParentCommand`), some had the wrong one (`kAddDriverGraphCommand`), and some a plural one
    (`kDeleteObjectsCommand`). *Fixed* (`ce77ac0`): every constant now has its id's noun. `core.object.add`
    makes a block, so it is `core.object.new`.
-9. **Counts, bytes and iteration.** *Fixed* (`cffe6a5`), except as noted:
+9. **Names for counts, byte sizes and iteration broke the rules.** *Fixed* (`cffe6a5`), apart from the exceptions
+   noted below:
    - Five classes that aren't containers had a bare `count()`: `Suggester`, `graph::Frame`, `ApplyDelta`,
      `Skips` and `PendingWrites`. They now say what they count (`candidateCount`, `objectCount`, ...).
      `ObjectChanges::size()` is `objectCount()` too (`eb2837f`).
@@ -131,12 +132,12 @@ All *Fixed* in `naming.md` (`a6c690e`), with the renames they then called for.
     Flag enums are allowed now, and may be bound as bit-mask enums.
 18. **"`depth` is NDC only" was stricter than the code,** which has many nesting depths. `depth` alone now
     means NDC depth in view, draw and pick code. A nesting depth is named for what nests, so:
-    - `LayoutLimits::kMaxDepth` is `kMaxElementDepth`;
-    - `GraphEvaluator`'s and the drivers' `kMaxDepth` is `kMaxGraphDepth`;
+    - `LayoutLimits::kMaxDepth` was renamed to `kMaxElementDepth`;
+    - `GraphEvaluator` and the drivers renamed their `kMaxDepth` to `kMaxGraphDepth`;
     - `SceneMember::depth` and `Ancestry::Place::depth` are `parentDepth`;
     - `graph::Frame::depth`, `emitDepth`, `callDepth` and `kMaxSahDepth` already said what nests.
-19. **The `distance` rule named three hit types but not `NearestHit` and `NearHit`.** It is now limited to the
-    three, and says what the others measure.
+19. **The `distance` rule listed three hit types and left out `NearestHit` and `NearHit`.** The rule now applies
+    only to the three listed types, and says what the other hit types measure.
 20. **Kinds of name no rule covered.** The rules now cover:
     - Def vs Info: a def is built by a client and kept by a registry; an info describes a registered type;
     - id vs name: the text is the id a user writes, stored as `name()`, and `id()` is its hash;
@@ -165,7 +166,7 @@ All *Fixed* in `naming.md` (`a6c690e`), with the renames they then called for.
 24. **The registered names carry `coredcc::`, while the functions live in `coredcc::script`.** *Deferred* to P6:
     how that prefix maps to N-API export names.
 25. **The case-sensitive namespace check.** See finding 12.
-26. **An alias of a name that is still registered.** See finding 3.
+26. **The review also reported an alias whose old name is still registered.** Finding 3 covers that problem.
 
 ## Checks
 - Each commit passed the pre-commit gate (169 tests). Each commit that touched TS or bindings also passed

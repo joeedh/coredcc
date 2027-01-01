@@ -31,8 +31,8 @@ public:
   /** InvalidArgument for numbers below 1, OutOfRange for a rate that can't be held. */
   static Result<FrameRate> of(int64_t num, int64_t den = 1);
   /**
-   * The fraction that `fps` is the double of, or else one that is nearly that: within
-   * 2e-6 of it, relatively. `nearest(r.fps())` is `r`. Clamped to the range; 24 for NaN.
+   * Returns a fraction whose fps() is `fps`, or else one within a relative 2e-6 of `fps`.
+   * `nearest(r.fps())` returns `r`. Clamped to the range; 24 for NaN.
    */
   static FrameRate nearest(double fps);
 

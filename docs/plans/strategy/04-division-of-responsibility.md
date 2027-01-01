@@ -40,7 +40,7 @@
 | The agent harness and its tasks | forgedcc | put off for now (§10) |
 
 ### Checking the rule against Unreal
-In Unreal the host half is replaced, and the lower half is the same code:
+An Unreal build replaces the host half and runs the same lower-half code as forgedcc:
 - Unreal renders, owns materials, owns undo (`UnrealHistory`) and draws the UI.
 - A workflow kit's portable part (block types, commands, graph nodes, tools, property sheets) runs unchanged.
 - This is why the datablock, its serialization and the kit registry can't be forgedcc's: a kit that defines

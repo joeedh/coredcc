@@ -65,9 +65,9 @@ the plans. Each plan's §6 has what a stage lands and its tests.
 
 - **C1 and S1 can run side by side** in two worktrees. Both edit `lib/library.cc` and the executor's record
   code, so the second to merge rebases.
-- **O1 to O3 are worth landing early,** though nothing in milestone 1 of the strategy waits on them: O3 changes
-  what every host's command and property defs must say, and UberTopo and forgedcc are about to write many more
-  of them.
+- We should **land O1 to O3 early**. Milestone 1 of the strategy doesn't depend on O1 to O3. However, UberTopo
+  and forgedcc will soon write many more command and property defs, and O3 changes what every host must put in
+  those defs.
 - **At most 4 worktrees at a time** (`tools/new-worktree.mjs`), counted across every coredcc session.
 
 ### O3 and the hosts
@@ -261,8 +261,9 @@ then.
     bounds of the block (`scene/evaluator.cc:722-733`), and every graph kernel that read the block runs again.
   - The results are right; the work is wasted. It will show once properties on a data block are written
     often: an active attribute, a material's settings, a custom property.
-  - **The intended fix:** a property def says which aspects a write to it posts, and a write posts those. A
-    def that doesn't say keeps posting all of them, so nothing that works today changes.
+  - **The intended fix** is to let each property def list the aspects that a write to the property posts, so
+    that a write posts only those aspects. A def that doesn't say keeps posting all of them, so nothing that
+    works today changes.
   - **To settle in its plan:** a bit for "a property that isn't geometry", since bits 0 to 15 are coredcc's;
     what attachments' members post; and whether script-defined properties may say.
   - **W1 is built (2026-12-12):** a member says what a write posts (`ApiMember::posts`, `kOtherAspect`), and

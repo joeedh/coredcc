@@ -66,10 +66,10 @@ struct TangentResult {
  * - A triangle with two corners at one position isn't given to MikkTSpace. One with no
  * area in UV is, and what comes back for its corners isn't used. The others are good.
  * - A vertex gets the tangent of its first good corner, in index order. A later good
- * corner that differs (another sign, or more than two degrees away) makes a conflict.
- * - A vertex with no good corner, or whose answer has no length, gets a vector at a right
- * angle to its normal, and a w of 1.
- * - With a fallback, `out` isn't written.
+ *   corner that differs (in sign, or by more than two degrees) makes a conflict.
+ * - A vertex with no good corner (or whose answer has no length) gets a vector at a right
+ *   angle to its normal, and a w of 1.
+ * - When the result is a fallback, `out` isn't written.
  */
 TangentResult computeTangents(const TangentMesh &mesh, std::span<float> out);
 

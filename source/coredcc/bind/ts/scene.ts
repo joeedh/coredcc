@@ -148,8 +148,9 @@ export interface TransformTypeSpec {
   /** All the channels of an object whose matrix should be `target`. What the channels can't do may
    * be left out: the result is checked, with `closest` except for its translation. */
   setWorld(object: TransformChannels, target: number[], parent: TransformState, closest: boolean): ArrayLike<number>
-  /** All the channels after `delta`, the total since `base`. Where several say the same, the ones
-   * nearest to `nearTo` are wanted. Without it, `setWorld` is used. */
+  /** All the channels after applying `delta`, the total change since `base`. If several sets of
+   * channels give the same transform, return the set nearest to `nearTo`. The host uses `setWorld`
+   * when `applyDelta` is absent. */
   applyDelta?(
     base: TransformChannels,
     nearTo: readonly number[],
@@ -159,8 +160,8 @@ export interface TransformTypeSpec {
   /** The same as `evaluate` for many: their states, 23 numbers each, as `parents` has them. evaluateScene
    * uses it, for the objects of a level of the hierarchy. */
   evaluateMany?(batch: TransformBatch): ArrayLike<number>
-  /** The point in the world that the object turns about, where a gizmo is put. Without it, the translation
-   * of `evaluate`'s matrix. */
+  /** The world point that the object rotates about, which is where a gizmo is placed. Without
+   * `pivot`, the translation of `evaluate`'s matrix is used. */
   pivot?(object: TransformChannels, parent: TransformState): ArrayLike<number>
   /** Changes what a file of an older version has to what `channels` says now. */
   upgrade?(version: number, channels: ChannelEntries): void

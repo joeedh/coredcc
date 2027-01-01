@@ -123,7 +123,8 @@ struct BlockPayload {
    */
   litestl::util::Vector<RefCell> refs;
   /** The fields the bytes hold (lib/payload_schema.h), shared and never changed; null
-   * for a payload without a schema. The one thing that says a payload has one. */
+   * for a payload without a schema. Only this pointer says whether a payload has a
+   * schema. */
   std::shared_ptr<const PayloadSchema> schema;
 };
 

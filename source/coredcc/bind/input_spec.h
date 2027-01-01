@@ -44,9 +44,10 @@ struct SpecResult {
  * value means when written (values.md, "From a script"):
  * - Bool, Int, Float, String, Vec2-4, Quat and Mat4 as they are;
  * - a List of numbers is a List of Floats (an Int one is `listOf('Int')`), and of
- *   Strings or Bools a List of those. Other items, and the empty list, are refused;
+ *   Strings or Bools a List of those. A list of other items (or an empty list) is
+ *   refused;
  * - a Struct is a struct value whose fields are inferred the same way, each with its
- *   value as its explicit default. The empty struct is refused;
+ *   value as its explicit default. An empty struct is refused;
  * - Bytes are Bytes.
  * Anything else (Undefined, a Pointer) is InvalidArgument, naming what makes one.
  */

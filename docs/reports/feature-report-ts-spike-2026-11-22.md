@@ -9,7 +9,7 @@
   obligations) and "P1f step 5: the spike", the previous review's "For the TS layer
   (step 5)", and litestl's TS runtime (`foreign.ts`, `backend.ts`, `bind.ts`,
   `manager.ts`).
-- **Reviewer:** a fresh agent given the code and the design, not the author's reasoning.
+- **Reviewer:** a fresh agent reviewed the code against the design. The agent never saw the author's reasoning.
 - **Method:**
   - Extra `*.test.ts` files, kept outside the repo, ran against the wasm-st Debug
     `coredcc_spike.mjs`. They went through a copy of `run.mjs` that takes the test file
@@ -52,8 +52,8 @@
     - calling `load` twice on the same module;
     - a misnamed `getManager` on a real module, which gives a clear error;
     - an `--out` path containing spaces.
-  - **NaN and Infinity on an Int member are OutOfRange errors.** NaN on a Float member
-    is an error too, and Infinity clamps to the member's range.
+  - **Writing NaN or Infinity to an Int member returns an OutOfRange error.** Writing NaN to a Float member
+    also returns an error, but writing Infinity to a Float member clamps the value to the member's range.
 - **What didn't:**
   - Lifetimes the TS layer can't see. A `Context` view outlives its Host, and a
     collected Host's context silently addresses a different document.
@@ -83,9 +83,9 @@
      - `cdcc.get(ctx, 'count')` then returned **7, the second host's value**, and
        `cdcc.set(ctx, ...)` wrote into the second document.
      - Run under `--expose-gc`.
-   - **Why it matters past the spike:** P2's real host will hand scripts a Context the
-     same way. The previous review's H1 moved the *C++* order into one object. This is
-     the same problem one level up, between the Host and the views it hands out.
+   - **Why it matters past the spike:** P2's real host will hand scripts a Context the same way. The previous
+     review's H1 moved the *C++* order into one object. The spike has the same ordering problem one level
+     higher, between the Host and the views that the Host hands out.
    - **Fix:**
      - Don't give user code a raw Context. The TS layer wraps the host in a `Session`
        (or similar) that holds the Host wrapper, so it can't be collected, and hands out
@@ -247,8 +247,8 @@
    - *Documented* on `ScriptCommand`: undo and constructor errors report Internal, with
      the error in the message. Carrying the code needs a C++ change to foreign error
      strings, left for later.
-10. **T10 (low): `undefined` is a `Value`, but nothing accepts it, and the errors are a
-    mix of types.** *Experiment.*
+10. **T10 (low): every function rejects `undefined`, although the `Value` type includes `undefined`, and the
+    functions throw different types of error.** *Experiment.*
     - `set(ctx, p, undefined)`, `output(ctx, n, undefined)` and
       `inputs: {a: undefined}` type-check. Each throws "TypeError: fromJs: can't make a
       value of undefined". `toJs` returns `undefined` for None, so a None read can't be
@@ -311,7 +311,7 @@
       then name the expected shape in the error.
     - *Fixed:* `load` checks the module's shape and the export before
       `createWasmHelpers`.
-15. **T15 (low): `flags` is a bare number.** *Experiment.*
+15. **T15 (low): scripts have no named constants for `flags`.** *Experiment.*
     - No `CommandFlags` enum is bound, so scripts write magic numbers from `command.h`.
       Out-of-range values fail with the wrapped value ("unknown flag bits 4294967280"
       for -1).
@@ -355,7 +355,7 @@
 - *Resolution:* the suite now covers every branch listed here, plus Bool, String,
   Vec3, Enum and Flags members (added to `spike::Data`) and each finding above. Pointer,
   Quat and Mat4 values through the TS layer are still untested.
-- **The four exit-criteria steps are all covered:**
+- **The tests cover all four exit-criteria steps:**
   - step 4 checks undo, redo-by-exec, LastUsed inputs and outputs;
   - `afterEach` checks the host's invariants and the foreign handle count.
 - **Branches the suite never exercises:**
@@ -363,8 +363,8 @@
   - `canRun` throwing and returning `false`;
   - `memSize` throwing, which was the B3 obligation (verified only by this review);
   - `discard` throwing (T3).
-- **Values:** the root struct has only an int and a float, so nothing tests the
-  following through the TS layer:
+- **Values:** because the root struct has only an int and a float, no test passes the following through the TS
+  layer:
   - Bool, String, vectors, Quat and Mat4 (T10);
   - Enum and Flags reads;
   - Pointer values.

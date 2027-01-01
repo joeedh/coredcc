@@ -75,7 +75,7 @@ struct SaveReport {
   litestl::util::Vector<BlockHandle> hostPinned;
   /** Detached blocks: written without their data. */
   litestl::util::Vector<BlockHandle> detached;
-  /** What LoadLimits::maxBytes must be for a load here not to be refused. Entries that
+  /** The smallest LoadLimits::maxBytes with which a load here succeeds. Entries that
    * providers read through BlockReader come on top. A build of another pointer size needs
    * about as much. */
   uint64_t loadBytes = 0;

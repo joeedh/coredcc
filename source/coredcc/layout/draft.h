@@ -68,8 +68,9 @@ Result<LayoutAttrId> attrOf(LayoutKind kind, std::string_view name);
 /** [A-Za-z_], and [0-9.-] if it isn't the first. */
 bool isXmlNameChar(char c, bool first);
 bool isXmlName(std::string_view s);
-/** The first byte that is a control character (but tab and line ends), U+FFFE, U+FFFF or
- * not UTF-8; s.size() if there is none. `what` says what it is. */
+/** Returns the index of the first bad byte, or s.size() if there is none, and sets `what`
+ * to describe it. Bad bytes are control characters (other than tab and line ends),
+ * U+FFFE, U+FFFF and invalid UTF-8. */
 size_t firstBadByte(std::string_view s, const char *&what);
 /** joinLayoutPath as text. `prefix` is canonical text from the root. */
 Result<std::string> joinPathText(const std::string &prefix,

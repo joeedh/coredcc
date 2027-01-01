@@ -72,7 +72,7 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 ## Scripts: An enum bound in place of its accessors is missing in scripts
 - **Symptom:** after `typeValue`/`setType` and `pointerValue`/`setPointer` were removed in favor of typed
   `InputEvent` members, the wasm tests (`spike_ts` and the test app) failed. Native tests passed.
-- **Cause:** binding the enum type (`Binder<EventType>`) does not bind the struct member that has that type.
+- **Cause:** the code binds the enum type (`Binder<EventType>`) but never binds the struct member of type `EventType`.
   The member needs its own `BIND_STRUCT_MEMBER`.
 - **Fix:** `BIND_STRUCT_MEMBER(st, type)` and `(st, pointer)` in `tool/bindings.cc` (naming pass, step 3).
 - **How to spot it next time:** when an accessor is removed, grep the struct's `defineBindings` for the member.
@@ -91,10 +91,9 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Symptom:** a script command (or a native one) that ran fine before now fails at the
   first sub-command that makes a block, a node or a journal step. Or its redo fails with
   that message after an undo.
-- **Cause:** the re-run rule (architecture §6, "Redo"). `Y`, or a command above it, has no
-  `redo` slot, so its redo would throw `X` away and make it again with new ids. The check
-  runs at every runSub, at redo time too, so a redo whose exec takes another branch than
-  the first run is refused there.
+- **Cause:** the re-run rule (architecture §6, "Redo"). `Y` (or a command above `Y`) has no `redo` slot, so
+  redoing that command would throw `X` away and make `X` again with new ids. The check runs at every runSub, at
+  redo time too, so a redo whose exec takes another branch than the first run is refused there.
 - **Fix:** give `Y` a `redo` slot (a no-op is enough when its sub-commands hold all of its
   work: they are redone in order). Mark `X` RerunSafe only if running it again from the same
   inputs gives the same state with the same identities, and add its case to
@@ -113,8 +112,9 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   be empty in a valid state, give it an explicit default if the implicit one is meant, or give the input in
   the caller. A test fixture's def is decided the same way. Regenerate the inventory's golden file
   (`COREDCC_UPDATE_INVENTORY=1`) if the def is in `source/`.
-- **How to spot it next time:** the message names the command and the property. A required input is refused
-  before the command's `canRun` runs, so a breakpoint there is never hit.
+- **How to spot it next time:** if a breakpoint in the command's `canRun` is never hit, check for a missing
+  required input. coredcc refuses the run before it calls `canRun`. The error message names the command and the
+  property.
 
 ## Commands: "fromContext('p') found nothing" or "the context root 'R' has no such path"
 - **Symptom:** a command with a `fromContext` input (the stroke tool's `core.stroke.apply`, a script's
@@ -140,8 +140,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   don't let one go out of scope while an interactive command it began is still open. A host
   that clears the history calls `CommandExecutor::clearHistory`, which discards an open
   group; `UndoHistory::clear` can't see it.
-- **How to spot it next time:** `CommandExecutor::groupDepth()` is not 0 between UI
-  actions, and `openGroup()` shows what went into it.
+- **How to spot it next time:** check `CommandExecutor::groupDepth()` between UI actions. If the depth is above
+  0, call `openGroup()` to see which commands went into the open group.
 
 ## Undo: Undo does nothing and reports no error, and `canUndo` is false after it
 - **Symptom:** undo returns ok but nothing changes, and nothing older can be undone. Or redo
@@ -168,7 +168,7 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   `checkUndo` slot, the record is kept, and the next undo tries again; if it fails again,
   or the command has no `checkUndo`, `LinearHistory` sets a barrier above the record, as
   for a lost history.
-- **Fix:** the first error in the message is the command's own. Fix what made it fail; if
+- **Fix:** read the first error in the message, which comes from the failing command itself. Fix what made it fail; if
   that can be checked without acting, add a `checkUndo` that refuses (the undo then
   changes nothing and says why) or answers `HistoryLost`.
 - **How to spot it next time:** a roll-forward that fails too ("rolling forward, a redo
@@ -184,8 +184,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Fix:** call `willChange` for the block first, before any change and any sub-command. Edit a block that a
   sub-command made in a later sub-command. If X didn't change the block, its payload changes when it is read: register
   such blocks with `SnapshotAudit::addSkip`, as `scene/object.cc` does for objects that wait for their transform type.
-- **How to spot it next time:** `rt.ext<SnapshotAudit>().setEnabled(true)` in the command's test, and assert that
-  `findings()` is 0.
+- **How to spot it next time:** call `rt.ext<SnapshotAudit>().setEnabled(true)` in the command's test, and
+  assert that `findings()` is 0.
 
 ## Undo: A redo warns "ran in a changed context"
 - **Symptom:** `lastNotice()` (or `historyNotice` in a script, or stderr) says

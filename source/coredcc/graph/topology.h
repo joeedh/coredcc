@@ -41,7 +41,8 @@ struct GraphTopology {
      * the range is the index in the interface. */
     int inBegin = 0, inCount = 0;
     int outBegin = 0, outCount = 0;
-    /** How many of them are of the node itself. Interior ones that links use follow. */
+    /** How many of those are the node's own sockets. Interior ones that links use follow
+     * them. */
     int interfaceIns = 0, interfaceOuts = 0;
     /** Index in `groups`, or -1. */
     int group = -1;
@@ -64,7 +65,8 @@ struct GraphTopology {
     /** The interfaceVersion of its def; 0 while it isn't there, when its sockets are the
      * last known ones. */
     uint64_t targetInterface = 0;
-    /** GraphNode::socketsVersion: what is last known can change while nobody looks. */
+    /** GraphNode::socketsVersion, kept because the last known sockets can change
+     * unnoticed. */
     uint64_t sockets = 0;
     litestl::util::Vector<Interior, 1> interior;
     /** The index in `interior` of each of the node's interior outputs, in their order. */

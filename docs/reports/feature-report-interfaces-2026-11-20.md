@@ -2,7 +2,8 @@
 
 - **Reviewed:** the API surface of the interface system as committed on `spine` (`ce7b7da`),
   against architecture §2a and the P0 plan.
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the
+  author's reasoning.
 - **Evidence:** it proved 11 findings with small programs (scratch `review/exp.cc`, plus a
   two-DLL experiment).
 - **This file:** a rewrite of its review. Each finding ends with its resolution.
@@ -50,7 +51,7 @@
      failed registration isn't cached.
    - Adaptors: one `bindFn` per adaptor name, covering every interface it implements
      (documented).
-6. **`own<I, Impl>` didn't check that `Impl` is the registered type.**
+6. **`own<I, Impl>` did not compare `Impl` with the registered type.**
    - *Fixed:* `own` checks `as<Impl>()`.
    - The typed `query<I>(rt, type, T *self)` overload debug-asserts the same, for
      native tables.
@@ -91,7 +92,7 @@
   - `buildNative` is a free function, so there's no `const_cast`.
 - **Native tables couldn't be marked `ThreadAffine`.**
   - *Fixed:* `registerImpl`/`registerAdaptor` take `IfaceFlags`.
-- **A forwarder whose slot was never bound aborts on its first call.**
+- **A forwarder aborts when code calls the forwarder before binding its slot.**
   - *Documented.*
   - The tests call every forwarder they declare. A real fix needs the constexpr binding
     redesign.
@@ -106,7 +107,7 @@
   - The registry's `add*` methods stay as the low-level layer under the `register*`
     templates.
   - §3's `Iface<I>` was never built; `IfaceRef` plus derived interfaces cover it.
-- **The `Runtime` doc comment had moved onto a forward declaration.**
+- **The doc comment of `Runtime` sat on a forward declaration instead of on the class.**
   - *Fixed.*
 - **The primitive out-parameter check flagged `const int*`, and missed `int**`.**
   - *Fixed:* only non-const references and pointers to primitives are rejected, and

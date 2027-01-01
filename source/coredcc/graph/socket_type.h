@@ -81,8 +81,8 @@ struct SocketType {
 /** Converts `in`, a value of the source type, to the target type. */
 using SocketConvertFn = Status (*)(const GraphValue &in, GraphValue &out);
 
-/** What a `color` is worth as a number: the weighted mean (r R + g G + b B) / (r + g +
- * b). The weights are relative; the default's sum is 1. */
+/** The weights that turn a `color` into a number, (r R + g G + b B) / (r + g + b). The
+ * weights are relative, and the default weights sum to 1. */
 struct LuminanceWeights {
   double r = 0.2126;
   double g = 0.7152;
@@ -119,8 +119,8 @@ struct LuminanceWeights {
  *   vec3 and color: component by component. vec2 and vec4 to and from color: by way of
  *   vec3, so a color to vec4 has w = 0 and a vec4's w is dropped.
  *
- * What is registered can't be replaced or removed. Registering, and setting the weights,
- * are Busy while a graph evaluates.
+ * Nothing registered can be replaced or removed. Registering (and setting the weights)
+ * returns Busy while a graph evaluates.
  */
 class SocketTypeRegistry {
 public:
@@ -133,15 +133,16 @@ public:
 
   /** Registers payload type T, as a socket type named PayloadTraits<T>::name. Registering
    * T again is fine, and so is T after addNamedPayloadType of its name: they are one
-   * type. Another C++ type under its name, or a type with a literal, is AlreadyExists. */
+   * type. Returns AlreadyExists if the name belongs to another C++ type (or to a type
+   * with a literal). */
   template <class T> Result<const SocketType *> addPayloadType()
   {
     return addPayload(PayloadTraits<T>::name, litestl::binding::types::typeKeyOf<T>());
   }
   /**
    * Registers a payload type by its name alone, for graphs whose values are never made in
-   * coredcc, as those of a compiled kind. It is a payload type as any other: no literal,
-   * a null default, and it links only to itself.
+   * coredcc, as those of a compiled kind. Graphs treat it like any payload type. It has
+   * no literal, defaults to null, and links only to itself.
    *
    * A name that a payload type has already, by name or by C++ type, gives that type. A
    * name that a type with a literal has is AlreadyExists, and one that isn't identifiers

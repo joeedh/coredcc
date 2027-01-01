@@ -47,15 +47,14 @@ private:
 };
 
 /**
- * Who drives channels of a Library's objects: animation curves, or a graph. The one way
- * for that: evaluateScene, computeState and the commands all ask it, and so see the same
- * values.
+ * Who drives channels of a Library's objects: animation curves, or a graph.
+ * evaluateScene, computeState and the commands all ask this provider about driven
+ * channels, so they all see the same values.
  *
  * - `overridesOf` sets the channels of `object`, of the type `type`, that are driven at
- * `time` (in seconds), and leaves the others. `out` comes without any.
- * - It answers for the document as it is now, and for the time it is asked for. If it
- * can't (it only has another time's values, say), it fails, and doesn't leave the
- * channels out.
+ *   `time` (in seconds), and leaves the others. `out` arrives empty.
+ * - It answers for the current document and for the requested time. If it can't (say it
+ *   only has values for another time), it fails instead of leaving the channels out.
  * - It may be asked about any Transformable, also one of no scene, and several times for
  * the same one. Asking again gives the same until the document changes.
  * - It changes nothing in the document, and doesn't evaluate a scene. It is asked while
@@ -115,8 +114,8 @@ OverrideProvider *overrideProvider(const Library &lib);
  * the provider reports its errors through overridesOf. */
 void prepareOverrides(const Library &lib, double time, OverrideProvider::Driven &driven);
 
-/** What drives an object. The only caller of the provider: an exception that it left is
- * the error. */
+/** Asks what drives an object. Only this function calls the provider, and it returns an
+ * exception that the provider left as the error. */
 Status overridesOf(const Library &lib,
                    BlockHandle object,
                    const TransformType *type,

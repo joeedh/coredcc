@@ -64,8 +64,9 @@ from [P3](plans/2026-11-24-p3-objects-bvh.md) and [P5c](plans/2026-11-25-p5c-sce
   redo writes them.
 
 ## Driven channels and commands (the contract for overrides)
-- One `OverrideProvider` per Library. Evaluation, `computeState`, `computePivot` and all commands ask it through
-  `overridesOf`, for the document as it is at the time asked, with the same answer until the document changes.
+- One `OverrideProvider` per Library. Evaluation, `computeState`, `computePivot` and all commands query the
+  provider through `overridesOf`. The provider answers for the current state of the document and the requested
+  time, and returns the same answer until the document changes.
 - Its stored values stay as they are, except in `setTransformType`, which bakes the driven values into the new type.
   Setting a path writes the stored value and doesn't see the driven one.
 - `applyDelta` and drags never fail on a driven or locked channel. The solver sees the driven value, the free channels
@@ -91,8 +92,9 @@ from [P3](plans/2026-11-24-p3-objects-bvh.md) and [P5c](plans/2026-11-25-p5c-sce
   orthographic views it can be behind the eye, so depths are negative there.
 - Pixel radii are logical, multiplied by `dpiScale`. `unproject` at an infinite far plane is FailedPrecondition.
 - The pick region is four side planes and the near plane around a square of at least 0.5 px. Each plane moves out
-  by 1e-12 of its terms' magnitude, and the radius grows by 1e-9. This is conservative; scoring decides. It is exact
-  in double to offsets of about 1e9. At 1e12, double itself is off by up to 20 px.
+  by 1e-12 of its terms' magnitude, and the radius grows by 1e-9. This is conservative; scoring decides. The
+  pick region computation stays exact in double precision for offsets up to about 1e9. At 1e12, double itself is
+  off by up to 20 px.
 
 ## BVH (`bvh/`)
 - Binned SAH with 16 bins, over centroids `0.5·min + 0.5·max`, with areas in double over extents scaled by the
@@ -116,7 +118,8 @@ from [P3](plans/2026-11-24-p3-objects-bvh.md) and [P5c](plans/2026-11-25-p5c-sce
   point to nearest queries. A zero-length capsule is a sphere. A negative or NaN radius skips the primitive.
 - A shared-edge hit may be found twice; "closest" keeps the lower primitive id.
 - `AnyBvh` gathers all bounds on the calling thread, in chunks of 4,096, before it builds. No slot is called from a
-  worker. A wrong length, or a sticky error after a chunk, fails the build and keeps the previous tree.
+  worker. The build fails if a chunk has the wrong length (or leaves a sticky error), and `AnyBvh` then keeps
+  the previous tree.
 - `SceneBvh` refits when the refit costs less than twice the last build, and rebuilds otherwise.
 
 ## Picking (`scene/pick*`, `scene/outline`)
@@ -146,13 +149,15 @@ from [P3](plans/2026-11-24-p3-objects-bvh.md) and [P5c](plans/2026-11-25-p5c-sce
   - Measured: against an independent minimizer on 393 solids (whole, across the near plane, across the eye plane),
     never more than 1e-4 px above it. Against GJK on dual conics, on 36,000 whole capsules, within 1e-5 px. 2.5 to
     6.4 µs per candidate in JS.
-- Rejected: the support of the dual conic along the separation direction. It is only a lower bound: for radii 10 and
+- Rejected: the support of the dual conic along the separation direction. The dual-conic support along that
+  direction gives only a lower bound: for radii 10 and
   - Rejected: separate rules for solids that cross the eye plane. The dual-conic support is exact only for solids wholly
     in front. The clipped support is closed form, so one method covers all cases, at about twice the cost per candidate.
   cross the eye plane, since the clipped support is closed form and one method covers all cases at about twice the cost.
 - Cost: 0.04 to 0.07 ms with 36 candidates, and 14 to 24 ms with 7,000. An earlier map keyed for ranking collided
   on all keys: 11,685 candidates took 200 ms, and about 35 ms after the fix.
-- Candidate interfaces are queried again for each candidate. One that is no longer Live, or whose data is null, is skipped.
+- Candidate interfaces are queried again for each candidate. The pick skips a candidate interface that is no
+  longer Live (or whose data is null).
 
 ## Evaluator (`scene/evaluator*`)
 - `evaluateScene` order: check Busy and the sticky error, flush pending writes, `OverrideProvider::prepare` (the drivers),
@@ -206,8 +211,9 @@ from [P3](plans/2026-11-24-p3-objects-bvh.md) and [P5c](plans/2026-11-25-p5c-sce
 
 ## Driver graphs (`drive/`)
 - The generated graph holds only the objects that a reader graph reads (`G`), with all their ancestors. Every other
-  object goes through the direct pass, with its driven channels from the provider. The reason is the cost above, and
-  that a driver's parent, when itself driven, is read in the same evaluation, with no frame of lag.
+  object goes through the direct pass, with its driven channels from the provider. We chose this design for two
+  reasons: the cost given above, and because the design reads a driven parent of a driver in the same
+  evaluation, with no frame of lag.
 - An object in `G` is evaluated twice per pass, by its node and by the direct pass, with the same inputs. For pure
   models they agree bitwise, and a test checks it. A non-pure foreign model can break that; the direct pass's
   result is shown.
@@ -239,7 +245,8 @@ from [P3](plans/2026-11-24-p3-objects-bvh.md) and [P5c](plans/2026-11-25-p5c-sce
 - **Frame rates** are fractions in lowest terms, from 1/1000 to 1,000,000. 29.97, 23.976 and 23.98 are the broadcast
   rates over 1001. `startFrame` is the frame at time 0, so `time = (frame - startFrame) / fps`. A frame is a Time unit
   of `1/fps`.
-- **Unit and subtype must agree** in a `PropertyDef` that sets both (`validate()`). A subtype without a unit is fine.
+- If a `PropertyDef` sets both a unit and a subtype, **the unit and subtype must agree** (`validate()` checks
+  this). A subtype without a unit is fine.
 
 ## Conventions and gotchas (`bvh/`, `draw/`, `scene/`)
 - litestl's `Matrix * Vec` uses the transpose of the convention that `Matrix * Matrix` uses. sculptcore relies on it, so

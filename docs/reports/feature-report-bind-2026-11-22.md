@@ -4,7 +4,8 @@
   `props/`, `command/` and `base/`, at `1d0f667`. It was checked against the P1 plan's
   "P1f step 4: `bind/` design" through "P1f step 4 implementation", and against the C2
   foreign-dispatch contract (`extern/litestl/documentation/binding.md`).
-- **Reviewer:** a fresh agent given the code and the design, not the author's reasoning.
+- **Reviewer:** a fresh agent reviewed the code against the design. The agent never saw the
+  author's reasoning.
 - **Method:**
   - A throwaway native test (since deleted) drove the facades and script commands
     through `tests/bind/fake_host.h`.
@@ -121,8 +122,8 @@
        0 with a warning instead of a sticky error.
    - *Deferred to step 5:* the TS adapter always supplies `memSize`, catching to 0. A
      test pins today's behaviour (reported, recorded, and the history consistent).
-5. **B4 (medium): scripts can't compose commands, and the surface is inconsistent about
-   it.** *Experiment.*
+5. **B4 (medium): a script cannot compose commands with `invoke`, although the same script
+   can compose commands with `setValue`.** *Experiment.*
    - **Scenario:** a TS command's exec calls `invoke(ctx, "test.add(amount=1)")` and gets
      Busy. The same exec may call `setValue`, which becomes a sub-command.
    - No facade reaches `runSub`, so a script "macro" command is impossible. Native
@@ -198,7 +199,8 @@
     - *Fixed:* documented on `registerForeignCommand`.
 12. **B11 (low): `statusError` accepts any code number.** *Experiment.*
     - `statusError(99, "x")` makes an error whose code prints as "Unknown".
-    - **Fix:** map out-of-range codes to InvalidArgument, as `Ok` already is.
+    - **Fix:** map out-of-range codes to InvalidArgument. `statusError` already maps `Ok` to
+      InvalidArgument.
     - *Fixed.*
 
 ## For the TS layer (step 5)
@@ -229,7 +231,7 @@
    - **Fix:** the adapter catches inside `canRun` and returns
      `statusError(StatusCode.FailedPrecondition, msg)`. For that it needs the runtime
      enum, so see item 5.
-4. **int64 is typed `bigint` only.** *tsc.*
+4. **The TS types require a `bigint` for every int64 value.** *Checked with tsc.*
    - `makeInt(3)` doesn't type-check, and `readInt(...).value` is a `bigint`. The
      runtime accepts numbers as arguments.
    - **Fix:** wrap these as number helpers in the TS layer.
@@ -288,5 +290,5 @@
   - ForeignFactory as a plain `isInterface` struct;
   - `make` raising the depth;
   - building `coredcc_gen_ts` now.
-- **Unrecorded, and cosmetic:** the plan's `ScriptDispatcher` is the private
-  `ForeignBindings::Dispatcher`.
+- **Unrecorded, and cosmetic:** the code implements the plan's `ScriptDispatcher` as the
+  private class `ForeignBindings::Dispatcher`.

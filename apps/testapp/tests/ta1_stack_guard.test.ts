@@ -4,8 +4,8 @@
  *
  * Each sweep puts a script call at a different depth by recursing in plain JS first (`pad`), and
  * checks what it ends in. A run may end in coredcc's own error (OutOfRange, "too little stack
- * left") or in V8's RangeError, and never in a lost process. litestl's own refusal (Internal, the
- * same words) means coredcc's guard didn't act: it is a failure here.
+ * left") or in V8's RangeError, but the process must survive every run. litestl can also refuse
+ * (Internal, with the same words). The test fails then, because coredcc's guard didn't act.
  */
 import assert from 'node:assert/strict'
 import {after, before, describe, test} from 'node:test'

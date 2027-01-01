@@ -243,7 +243,7 @@ inline void redirect(GraphDef &def, Library &lib, BlockId to)
   def.forEachRef(v);
 }
 
-/* Where an error comes from, whichever element it is in. */
+/* The node that an error comes from, with the element indices removed. */
 inline NodePath place(const GraphError *e)
 {
   NodePath p = e->origin;

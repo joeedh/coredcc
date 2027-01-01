@@ -201,7 +201,8 @@ coredcc adds one global of its own, in N-API addons only:
     the kind where the pointer is read.
 - **Upgrading old graphs** (`graph/upgrade.h`): a compiled kind may have a function that brings old nodes up
   to date, given as `GraphKindRegistry::add(name, upgrade)` where the host or kit registers the kind.
-  - **What it gets:** a `GraphUpgrade`, the graph that was just read and the edits that are safe then:
+  - The upgrade function receives a `GraphUpgrade`, which holds the graph that coredcc just read and offers the
+    edits that are safe at that point:
 
     ```cpp
     void upgradeMine(GraphUpgrade &u)
@@ -258,7 +259,8 @@ coredcc adds one global of its own, in N-API addons only:
     - **At a path** a value reads as the item's number, as an Enum property's does. `SocketType::fromProp` and
       `toProp` translate between the two.
     - **It links only to itself,** not to `string`, `int` or another enum, unless a host adds a conversion.
-    - **The same name again** is fine with the same keys, numbers, order and default, and AlreadyExists otherwise.
+    - If you register an enum type's name a second time, the registration succeeds when the keys, numbers, order
+      and default all match. Otherwise it returns AlreadyExists.
     - **A node type's input** of an enum type is `NodeTypeDef::enumInput(name, socketType, defaultKey, uiName)`; its
       output is `output(name, socketType)`, as for any type. The enum type has to be registered first.
     - **Setting a value** (`setLiteral`, `setInterfaceDefault`, or a write to a path) takes the key or the number,
@@ -273,9 +275,9 @@ coredcc adds one global of its own, in N-API addons only:
       fast converts the key to an integer or a bool of its own before its loop.
     - **A script** gives an instance's input, or its kernel's output, the key or the number. It always reads the key.
       Scripts can't register enum types or enum inputs.
-    - **In a table** an enum's column is text. A text column of a foreach feeds an enum input if every value is a key
-      of it; an element whose value isn't one fails, with the column and the keys in the message. A conversion from
-      `string` that a host added gets the texts that aren't keys instead.
+    - **A table** stores an enum's column as text. A text column of a foreach feeds an enum input if every value
+      is a key of it; an element whose value isn't one fails, with the column and the keys in the message. A
+      conversion from `string` that a host added gets the texts that aren't keys instead.
   - **`color`** is linear RGB in the host's working color space, a Vec3 as `vec3` is. Alpha is a float of its
     own. A node type's input given as a Vec3 property with subtype `Color` is a `color` socket (in TS: the
     spec's `colors`); `ColorGamma`, and a Vec4 of subtype `Color`, stay `vec3` and `vec4`. `value.color` is
@@ -286,18 +288,19 @@ coredcc adds one global of its own, in N-API addons only:
     and color convert to each other; mat4, quat, string, enums and payloads to nothing unless a host adds a
     conversion. `addConversion` of a pair of the table is AlreadyExists. A link between two types that
     don't convert is refused (TypeMismatch).
-  - **A closure** (forgedcc's, say) is a payload type of an empty struct: no literal, and it links to nothing
-    but itself, on nodes and on groups' interfaces.
+  - A host defines **a closure type** (such as forgedcc's) as a payload type whose struct is empty. A closure
+    socket has no literal and links only to sockets of its own type, both on nodes and on groups' interfaces.
   - **The luminance weights** (`setLuminanceWeights(r, g, b)`, `luminanceWeights()`): a `color` into a
     `float` or an `int` is the mean of its components weighted by them, computed as
     R + (g / s)(G - R) + (b / s)(B - R) with s = r + g + b, so a gray gives its own value exactly.
-    - **They are relative.** The default is linear Rec. 709's (0.2126, 0.7152, 0.0722), whose sum is 1. A
-      host that passes them to a shader divides them by their sum. One may be negative (ACES AP0's blue);
-      a weight that isn't finite, or a sum that isn't finite and above zero, is InvalidArgument.
+    - **Only the ratios between the luminance weights matter.** coredcc uses the linear Rec.709 weights (0.2126,
+      0.7152, 0.0722) by default, and those three weights add up to 1. A host that passes them to a shader
+      divides them by their sum. One weight may be negative (ACES AP0's blue). Setting the weights returns
+      InvalidArgument if a weight isn't finite (or if their sum isn't finite and above zero).
       `luminanceWeights()` returns them as they were set.
-    - **A host whose working space is another** (ACEScg, say) sets its own at startup: they are a setting of
-      the Runtime, and **no file saves them.** They are values, not structure: a compiler passes them as a
-      uniform.
+    - **A host that works in another color space** (such as ACEScg) sets its own luminance weights at startup.
+      The Runtime holds the weights as a setting, and **no file saves the weights.** A compiler should pass the
+      weights as a uniform, because they are values that can change without changing the structure of the graph.
     - **Setting them** is Busy while a graph evaluates. Setting the values they already have changes nothing.
       A change costs a full pass: when next asked, every graph instance walks its whole graph and rebuilds
       its topology, and every foreach visits all its elements. Only the kernels fed by a color-to-number
@@ -313,8 +316,9 @@ walks it and emits code. **It says what the evaluator would use**, case by case;
 `test_graph_flat_random` holds it to the evaluator.
 
 - **Roots** are nodes of the def, in your order: kernel nodes (a material output with no outputs, say), a
-  foreach node, or `graph.output`. A group or input node, or a node of another def, is InvalidArgument.
-  `roots[i]` is the index in `nodes` of the i-th root; a root given twice is there twice.
+  foreach node, or `graph.output`. The call returns InvalidArgument for a group node, an input node (or a node
+  of another def). `roots[i]` holds the index in `nodes` of the i-th root. If you pass a root twice, `roots`
+  lists that root twice.
 - **`nodes`** come depth first from the roots, each after every node it reads (but for nodes on a cycle),
   following each node's inputs in its type's order. The order depends on the structure only: not on ids, the
   order of edits or links, or a hash map. Emit them in that order.
@@ -348,11 +352,12 @@ walks it and emits code. **It says what the evaluator would use**, case by case;
   foreach node (not expanded); a socket type that isn't registered, or a constant whose conversion fails,
   where a value is converted. A cycle's `at` is the node of its input the walk met first; the status's text
   lists them by path, as the evaluator's does.
-- **The group budget:** the evaluator stops at `maxFrames` group frames (262,144 by default,
-  `GraphInstance::kDefaultMaxFrames`) and fails the whole call: every socket asked for gets the same
-  OutOfRange, naming the group node where it ran out. The view does the same: past the budget it has one
-  `TooManyGroups` error with that status, and no nodes, roots or warnings. Pass an instance's own budget as
-  `flattenGraph`'s third argument if it set one. 262,144 frames flatten in about 0.3 s (release).
+- The evaluator limits the number of group frames. It stops at `maxFrames` frames (262,144 by default,
+  `GraphInstance::kDefaultMaxFrames`) and fails the whole call. Every socket that you asked for then gets the
+  same OutOfRange error, which names the group node where the evaluator ran out of frames. The view does the
+  same: past the budget it has one `TooManyGroups` error with that status, and no nodes, roots or warnings. Pass
+  an instance's own budget as `flattenGraph`'s third argument if it set one. 262,144 frames flatten in about 0.3
+  s (release).
 - **`warnings`:** what the evaluator works around, in the order the walk met them, once per node, socket and
   kind. A link that names a missing socket is ignored, and its
   input is unlinked (an interior key that names nothing is one of these). An output of a group whose def has
@@ -468,9 +473,9 @@ ordinary `link` inside a group's def can also close a cycle in every def that us
 | Group contains this def | a group or foreach node | its def is `def`, or reaches it through groups |
 | Cycle | an input | `graphCycles(def)` (`graph/cycles.h`) |
 
-- **Not in the library:** a `graphProblems` list of all six kinds. Each reader would shape it (how many problems a node
-  gets, what a nested def's cycle means), so it waits for the first one. Interior links stay valid in compiled kinds:
-  refusing them would change what `link` accepts, for no reader yet.
+- The library has no `graphProblems` function that lists all six kinds of problem. Each reader would shape it
+  (how many problems a node gets, what a nested def's cycle means), so it waits for the first one. Interior
+  links stay valid in compiled kinds: refusing them would change what `link` accepts, for no reader yet.
 - **One problem per node, in the evaluator's order:** unknown type, then another kind; for a group, missing,
   then kind, then recursion. So in A → B (another kind) → A, both groups are "another kind", as the evaluator
   says.
@@ -608,8 +613,9 @@ Check check(const GraphDef &root)
   `beginInteractive` under the element's prefix, and changes it with `updateInteractive`.
 - **`CollectionAccessor::staticItem`** lets it see the struct of one item by its key, for collections
   whose items have structs of their own.
-- **A node's own paths are relative to its parent's prefix;** a leading `/` is the Context's root.
-  The paths that a Layout and its JSON give start with `/`, so a Context's own prefix doesn't change them.
+- **coredcc resolves a node's own paths against the prefix of the node's parent.** A path with a leading `/`
+  starts at the Context's root instead. The paths that a Layout and its JSON give start with `/`, so a Context's
+  own prefix doesn't change them.
 - **The JSON** (`layoutToJson` in C++, the `parseLayout` facade, and `parseLayout` in TS) has `version`, 1,
   at its root: fields are only added under it. Each node has its `kind` and what was written, and the joined
   `effectivePath`, `prefix` (a `command` element's, with its own `path`), `optionsPath` and condition paths,
@@ -625,11 +631,12 @@ Check check(const GraphDef &root)
 - **Conditions** are of a Bool, an enum's key, a pointer (it points to something), a collection's
   length (it isn't 0) or a String (it isn't empty). One without a value is false, also if it is
   negated. `conditionHolds` is the rule, in C++ and in TS.
-- **What isn't there.** A container whose own `path` names nothing now is hidden (`containerIsThere`),
-  unless `validateLayout` has an Error about it. A prop shows why it has no value, and a `command` element
-  is disabled when `canInvokeAt` gives a reason.
-- **`canInvokeAt` and `InvocationChecks`** ask each command's `canRun`, so keep those cheap. An open
-  interactive command, or a stray error, is a reason for every `command` element.
+- **Missing data.** coredcc hides a container whose own `path` currently names nothing (`containerIsThere`),
+  unless `validateLayout` reports an Error about that container. A prop shows why it has no value, and a
+  `command` element is disabled when `canInvokeAt` gives a reason.
+- **`canInvokeAt` and `InvocationChecks`** ask each command's `canRun`, so keep those cheap. While an
+  interactive command is open (or a stray error is pending), `canInvokeAt` gives every `command` element a
+  reason.
 - **The active item as a prop** is the collection's own pointer member (`activeItem`), not
   `items.active`, which can't be null.
 - **`invokeAt` runs a `command` element's invocation under its prefix,** which is resolved when it starts: undo and redo run where
@@ -652,8 +659,8 @@ Check check(const GraphDef &root)
   - **Under N-API, a foreign call from another thread fails at once** with "no foreign host": litestl's host is
     per thread, and only the thread that loaded the addon has one. The slot's Status is Internal. Nothing waits
     for the main thread.
-- **Queries of a `GeometryBvh`, `Bvh` or `AnyBvh` are const** and may run on several threads at once, but
-  not while it is built or refitted.
+- **Queries of a `GeometryBvh`, `Bvh` or `AnyBvh` are const.** Several threads may query one BVH at once, but no
+  thread may query a BVH while it is being built or refitted.
 - **coredcc uses litestl's task pool** (`parallel_for`) in these places, and nowhere else so far:
   - BVH builds of more than 4,096 primitives and refits of more than 16,384 (a partial refit by the
     leaves it touches). `BvhOptions::parallel = false` keeps one on the calling thread. A build that
@@ -815,8 +822,8 @@ Check check(const GraphDef &root)
 ## Picking
 - **Positions are in device pixels** (x and y of `rayFromPixel`, `regionFromRect` and `pickScene`), y
   down. **Sizes are in logical pixels** (`PickOptions::radius`, `PickHit::distance`, the pixel radii of
-  a sink's points and segments), which are `View::dpiScale` device pixels. What is in device pixels all
-  the same says so (`radiusDevicePixels`).
+  a sink's points and segments), which are `View::dpiScale` device pixels. A size field that holds device pixels
+  has `DevicePixels` in its name (`radiusDevicePixels`).
 - `pickScene` answers for the last `evaluateScene`. A `pick` slot is called while nothing may change.
 - To find the first hit only, as a hover does, set `maxHits` to 1: objects behind it aren't asked.
 - **A hit on an instance** has `PickHit::instanceKey`. Store the key, not `instance`, which is a place in a list that
@@ -834,7 +841,7 @@ its DEC-023, which builds on DEC-020.
   report faces. coredcc never sees UberTopo's triangles.
 - **`SceneBvh` stays the scene-level tree.** It holds the object's `localBounds`, as it does
   for any host object.
-- **Bounds are in the object's local frame**, which is the complex's tile-local metres. The
+- **The bounds use the object's local frame**, whose coordinates are the complex's tile-local metres. The
   tile origin is part of the object's transform.
 - **An empty tree reports min above max.** The source drops it rather than adding a point box
   at the origin.
@@ -853,8 +860,8 @@ built when its `UBERTOPO_COREDCC` option is on. Read that code for a working ada
 - **A failed undo is rolled forward:** the executor redoes what it undid and sets a barrier (since `26a6f59`). A
   host whose journal was written from outside answers that in `checkUndo`.
 - **History:** coredcc had a spike of this, `apps/ubertopo-spike` (P6b steps 6 and 7), on UberTopo's API before
-  it had transaction ids. It was retired on 2026-12-06, once UberTopo's own layer had replaced it; `9349aa1` is
-  the last commit that has it.
+  it had transaction ids. coredcc retired the spike on 2026-12-06, after UberTopo's own layer had replaced the
+  spike. `9349aa1` is the last commit that contains `apps/ubertopo-spike`.
 - **What the journal API couldn't do, as the spike found it:** `Journal` has only `clear()`, so discarding a record frees
   nothing, and the journal keeps what coredcc's budget has evicted. `byteSize` is an estimate from the transaction's
   public fields. A barrier can't carry a label, so one undone after a `clear()` at the same position looks like the
@@ -890,14 +897,15 @@ built when its `UBERTOPO_COREDCC` option is on. Read that code for a working ada
 - **Drags change objects only through `core.object.dragDelta`.** Element drags have their own command with the same delta. The gizmos add no transform math of their own.
 - **Gestures ended behind the manager's back** (an undo, a slot's commit, the host's cancel) are noticed through a serial the executor moves on every begin, commit and cancel. The manager checks it before each event and draw, and after every slot call.
 - **Cost:** `bench_tool_drag` (clang, RelWithDebInfo), per move: one object 0.002 ms (target 0.2); 1,000 objects 0.77 ms, nearly all ApplyDelta; 100,000 objects 117 ms, nearly all ApplyDelta, so the manager and gizmo add 0.8 ms (target 1).
-- **Drag precision** (doubles, all 48 conventions): the worst error relative to the move is 2.4e-13 at offset 0, 7e-9 at 1e6 and 3.6e-6 at 1e9.
+- We measured **drag precision** with doubles in all 48 conventions. The largest error relative to the length of
+  the move was 2.4e-13 at offset 0, 7e-9 at offset 1e6 and 3.6e-6 at offset 1e9.
 - **Gizmo look** copies Blender's transform gizmo (size 75 logical pixels, axis colors, fade angles). It has not been reviewed with the user yet.
 - **The test app** (`apps/testapp/src/overlay/`) is a WebGPU renderer of DrawLists, and
   `apps/unreal-spike/Source/CoredccSpike/Private/DrawListPdi.cpp` draws one through Unreal's PDI and canvas.
 
 ## Keys
-A printable key is the code point it gives without Shift: 'g' for both g and G, '1' for 1 and !. The others
-are `keys::*` in `tool/input.h` (`Keys` in TS):
+The key code of a printable key is the code point that the key types without Shift. For example, both g and G
+give 'g', and both 1 and ! give '1'. The others are `keys::*` in `tool/input.h` (`Keys` in TS):
 
 | coredcc | DOM `KeyboardEvent.key` | Unreal `EKeys` |
 |---|---|---|
@@ -961,14 +969,16 @@ Status exec(Context &ctx)
 
 - **The run succeeds** and returns its outputs, which must be written as always. Its inputs are remembered as last
   used, and the command is discarded. The history doesn't change: no step, the same serial, the redo side kept.
-- **Say it only when it is true.** The executor believes it, so a change made all the same can't be undone. In tests,
-  `SnapshotAudit` names each block that such a run changed.
+- **A run should claim that it changed nothing only when that claim is true.** The executor trusts the claim, so
+  the user can't undo a change that the run made anyway. In tests, `SnapshotAudit` names each block that such a
+  run changed.
 - **With a `BlockSnapshot`,** pass `snap.size() == 0` after `end(ctx)`, if the command changes nothing but the blocks it
   lists. When a listed block changed, `end` takes back an earlier claim, with a warning.
 - **Sub-commands make claims of their own.** One that claims isn't kept in its parent's record. If another one is kept,
   the parent's own claim is ignored and the run is a step, so no sub-command's change loses its undo.
 - **A command that made blocks in its `exec`** is recorded whatever it claims, with a warning.
-- **An interactive command** claims in `finishInteractive`, about the whole drag. A claim in its `exec` is ignored.
+- **An interactive command** makes the claim in `finishInteractive`, and the claim covers the whole drag. A
+  claim in its `exec` is ignored.
 - **In an undo group** the run adds nothing, and a group of only such runs is a group of no commands.
 - **Runs that fold** still do when such a run comes between them.
 - **`UndoBarrier`:** no barrier is set. `NoUndo`: the claim makes no difference.
@@ -1047,8 +1057,9 @@ compiled and loaded again. `replaceNativeCommand<Impl>(rt, def)` is `addNativeCo
     graph evaluates;
   - `FailedPrecondition` unless the kit in scope owns the command ([kits](kits.md#who-owns-what));
   - `NotFound` for an id that isn't registered, and `InvalidArgument` for an alias.
-- **The old def is retired** (`CommandDef::retired`), and kept until the Runtime ends. Look a command up by its id each
-  time: running a retired def is refused. `CommandDef::generation` counts the defs of an id, across removals too.
+- coredcc retires the old def (`CommandDef::retired`) and keeps the old def until the Runtime ends. Look a
+  command up by its id each time: running a retired def is refused. `CommandDef::generation` counts the defs of
+  an id, across removals too.
 - **The code of a retired command must stay loaded.** The history still calls its slots, its `discard` and the
   callbacks of its inputs.
 - **A changed class needs another C++ name,** such as a namespace of its own, because types are told apart by name.
@@ -1071,7 +1082,8 @@ A block type may keep a list or struct with pointers to other blocks inside, as 
 (`docs/values.md`, "Pointers a block keeps"). What the host does:
 - **Keep a `BagRefs` beside the bag,** for as long as the bag lives, and report it from `forEachRef`
   (`refs.forEachRef(visitor)`). A `BagRefs` made for one `serialize` call has no cells to keep the links in.
-- **Set the property only through the `BagRefs`.** A bag that was set behind it fails the block's save.
+- **Set the property only through the `BagRefs`.** If other code sets the bag without going through the
+  `BagRefs`, saving the block fails.
 - **Give the member three accessors:** `get` is `BagRefs::liveValue`, `getStored` is `BagRefs::value`, and
   `set` is `BagRefs::setAt` with the Runtime, which takes a pointer typed as a subtype of the target.
 - **Call `Library::noteRefsChanged(block)`** after a write that doesn't go through `setValue`, which calls it.
@@ -1138,7 +1150,8 @@ the attachments plan.
 A datapath write (`setValue`, and `core.property.set` with its undo and redo) tells change listeners which
 aspects of the owner changed (`ChangeAspects`, `api/aspects.h`). The member says which:
 `.posts(aspects)` on the `ApiMember&` that `add`, `addField`, `addPointer` and `addCollection` return.
-- **The default is every aspect** (`kAllAspects`): a member that isn't tagged posts what it posted before.
+- By default a member posts every aspect (`kAllAspects`), so a member that you don't tag posts the same aspects
+  as it did before.
 - **`kOtherAspect`** is for stored data that is none of the `InvalidateKinds` and that no capability is made
   from: a name, a lock, a material's roughness. A graph kernel that follows the block with every aspect
   still runs again after such a write; one that follows only Positions doesn't.
@@ -1284,7 +1297,8 @@ A command without a `redo` slot is redone by running its `exec` again
 - **A folded record isn't compared.** Folding clears its first run's reads, so a drift between the fold and the first
   redo goes unnoticed.
 - **A purge in a re-run may free other blocks** than its first run did: what held a block then (a Host pin, a record the
-  budget dropped) may be gone. The count can differ. That is documented behaviour, not a bug.
+  budget dropped) may be gone. The count can differ. coredcc intends this behaviour, so don't report a different
+  count as a bug.
 - **Rejected for re-runs:** seeded id streams, which made ids repeat (three reviews broke each version), and a recording
   resolver that replays the first run's answers (it depends on call order, and a replayed answer can name something gone).
 
@@ -1306,8 +1320,9 @@ the plan's U-A and U-B notes have the findings). What a real integration takes f
   (`apps/unreal-spike/coredcc/CMakeLists.txt`). The include roots are `source/` and `extern/`. litestl includes its own
   headers, and Eigen, by relative path, so don't put `extern/litestl/` on the path: on Windows its root
   answers engine headers' `"Math/Vector.h"` with litestl's `math/vector.h`.
-- **C4668 must not be an error around coredcc's headers:** Eigen tests GCC's macros in `#if`. Push and
-  disable it around coredcc's includes (`CoredccIncludesBegin.h`, `CoredccIncludesEnd.h`).
+- **A host must not treat warning C4668 as an error while it includes coredcc's headers,** because Eigen tests
+  GCC's macros in `#if`. Push and disable it around coredcc's includes (`CoredccIncludesBegin.h`,
+  `CoredccIncludesEnd.h`).
 - **History:** each coredcc command is one Unreal transaction holding an `FCommandChange` on a transactional
   UObject (`UnrealHistory.cpp`). Expire the changes before the Runtime goes, and root the document object.
   - A failed undo or redo from Unreal expires that change and every newer one; their transactions stay in UE's

@@ -35,8 +35,8 @@ inline constexpr const char *kSetActiveAttributeCommand = "core.attribute.setAct
 /**
  * The active set of `role` on `block`, or empty: for none, for a block without the
  * attachment, and for GeometryRole::None. Tangent reads the UV set: `tangent:<set>`
- * belongs to `uv:<set>`. Copy the view before anything else is done to the block: a
- * change of its names, or a restore of the block, ends it.
+ * belongs to `uv:<set>`. Copy the view before doing anything else to the block, because a
+ * change of the block's names (or a restore of the block) invalidates the view.
  */
 std::string_view activeAttribute(const Library &lib, BlockHandle block, GeometryRole role);
 

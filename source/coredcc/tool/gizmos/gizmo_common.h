@@ -56,7 +56,7 @@ inline constexpr double kPlaneHide = 0.175, kPlaneShow = 0.25;
 inline constexpr float kLineWidth = 2.0f, kRingWidth = 3.0f;
 } // namespace look
 
-/** Where the gizmo is: the objects that a drag moves, and their pivot and orientation. */
+/** The objects that a drag moves, and the pivot and orientation that place the gizmo. */
 struct Placement {
   bool visible = false;
   double3 pivot;

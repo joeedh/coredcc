@@ -2,9 +2,9 @@
 
 /** \file
  * A block's payload as named entries, so that a newer build can add some without making
- * the payload unreadable. An entry that a build doesn't know, or whose value it can't
- * use, is kept as it is and written again. Of two with one name, the later counts: kept
- * ones are written first.
+ * the payload unreadable. A build keeps an entry that it doesn't know (or whose value it
+ * can't use) and writes it again. If two entries have one name, the later one counts, and
+ * kept entries are written first.
  */
 
 #include "coredcc/lib/block_io.h"

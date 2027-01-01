@@ -145,21 +145,22 @@ in.fields(layout, data->bag, data->refs, data->unread);    // was in.bag(...)
   `type` field names. A reader fills a left-out type from that meta, never from its own def, so a def
   retargeted between builds doesn't retype a pointer: a Mesh pointer read under a Light def goes to unread.
   Two targets give two field types.
-- **A pointer set and then nulled** is written with no parts. Any pointer def reads it as not set, and it
-  never goes to unread. A payload of named entries reads a pointer whose row a save nulled the same way.
+- **A pointer set and then nulled** is written with no parts. Every pointer def reads such a pointer as not set,
+  so coredcc never puts such a pointer in `unread`. A payload of named entries reads a pointer whose row a save
+  nulled the same way.
 - **A record's `Ref`s and the payload's rows must be equal in number;** more or fewer is InvalidArgument.
-- **Reading fast:** a payload whose schema is the layout's own, or has the same bytes, is read by index.
-  Any other schema (an older build's, a newer build's, one whose defs differ in a UI name) goes through
-  litestl's `matchFields`. During a load or an append the answer, either one, is worked out once per pair
-  of schemas and kept in `Library::fieldMatches_`, keyed by the two schemas (which it holds) and the
-  layout's former names. Outside a load, a read with another schema makes its own. Values are coerced by
-  the def on both paths.
+- coredcc reads a payload quickly, by index, when the payload's schema is the layout's own schema (or has the
+  same bytes). Any other schema (an older build's, a newer build's, one whose defs differ in a UI name) goes
+  through litestl's `matchFields`. During a load or an append the answer, either one, is worked out once per
+  pair of schemas and kept in `Library::fieldMatches_`, keyed by the two schemas (which it holds) and the
+  layout's former names. Outside a load, a read with another schema makes its own. Values are coerced by the def
+  on both paths.
   - In F5's runs the `matchFields` path cost 5 to 7% more than the fast path with a bag per block, and
     nothing measurable with a `FieldView`.
 
 ## What a read forgives
 The same as for named entries ([values.md](values.md), "In files"):
-- **A field the program has gained** is at its default.
+- **A field that the program has added** since the save takes its default value.
 - **A field the program no longer has, or whose value its def wouldn't take as it is** (out of its hard
   range, of another type, a pointer to another target), goes to `unread`. The provider keeps it, reports
   its references from `forEachRef`, and gives it back to `fields()`, which writes it as it was.
@@ -198,7 +199,7 @@ The same as for named entries ([values.md](values.md), "In files"):
 
 ## Renames and migrators
 Four levels, cheapest first:
-1. **By name, with no code:** what a read forgives, above.
+1. **By name, with no code:** a read already handles the changes that "What a read forgives" (above) lists.
 2. **A former name,** for a type without migrators: `layout.formerly("roughness", "rough")`, after
    `make`. A top-level field or named entry stored as `rough` then goes to `roughness`, from either
    payload shape, and a save writes `roughness`. A field renamed twice gets both former names.
@@ -250,8 +251,8 @@ Four levels, cheapest first:
      stored version otherwise, so a provider that fixes old values by hand can still tell old from new.
    - Migrators reach only payloads read with `in.fields`, of either shape. A provider that reads anything
      else branches on `in.version()`.
-4. **A type that isn't registered** at all: its blocks stay placeholders that keep their payload and
-   schema, and can be read without the kit (below).
+4. When no kit has registered **a block's type**, coredcc keeps the block as a placeholder. A placeholder keeps
+   the block's payload and schema, and you can read the block without the kit (see below).
 
 **A type that has migrators renames in a migrator,** at the version that renamed the field
 (`fieldedit::renameField`), or in its lowest migrator when the rename came before it. `fields()` with a
@@ -389,11 +390,11 @@ own, and the record type name says which (plan: `retired plan 2026-12-12-object-
   - **Numbered:** the six own fields, then one field `channels`, a List of Float. Record type name
     `coredcc.Object`. Used when the type isn't registered, the channel count isn't the type's, a channel is
     named like an own field, or the record name would pass litestl's 1,024 bytes.
-- **The record name is the truth.** A reader parses it before any field (from the right: T may hold `:`).
-  A typed payload whose `transformType` or `transformVersion` field disagrees with it fails to read, so
-  every write keeps the two in step: an object waiting for its type writes the name its record had, not
-  the name an alias of this Runtime gives it. A numbered payload without a `transformType`, or with an
-  empty one, is damage.
+- **The record name decides the transform type and version.** A reader parses the record name before it reads
+  any field (it parses from the right, because T may hold `:`). A typed payload whose `transformType` or
+  `transformVersion` field disagrees with it fails to read, so every write keeps the two in step: an object
+  waiting for its type writes the name its record had, not the name an alias of this Runtime gives it. A reader
+  treats a numbered payload as damaged if its `transformType` is missing (or empty).
 - **Reading picks a plan per record name** (`ObjectLayouts::planFor`):
   - T registered at version v: this build's typed layout, whatever the file's channels are. lib matches
     the file's fields to it by name; a field no def takes is kept whole.
@@ -408,8 +409,8 @@ own, and the record type name says which (plan: `retired plan 2026-12-12-object-
   (`detail::takeValue`), the same whether the type registered before the load or after it. Bool, Int and
   Enum channels hold doubles their kinds don't (0.5, 2.5, an Enum number no item has): a save writes them
   by the kind, as before this change.
-- **The rule between builds is master's** (before the schema, objects were named entries, and this is
-  what they did):
+- **Different builds exchange fields by the same rule that the master branch uses.** Before coredcc added the
+  schema, it saved objects as named entries, and named entries followed this rule:
   - **Write:** the kept fields first, in file order, each as it came; then the layout's own fields. A
     record may hold two fields of one name. An own field (`transformVersion`, `flags`, `locks`, `parent`,
     `data`, or a numbered object's `channels`) that a kept field is named like is written present, its
@@ -491,9 +492,10 @@ own, and the record type name says which (plan: `retired plan 2026-12-12-object-
   the peak refuses the load and that the charge isn't more than a quarter over what was measured.
 - **Payload version 2.** Version 1 was named entries; this build doesn't read it. Such an object stays a
   `MissingType` placeholder holding its payload, with the issue "this object was saved before objects had
-  a schema, and only a build from before that change can read it: ...", and is saved unchanged. A version
-  0 payload, or a version 1 with a schema, is damage (InvalidArgument). A file opened here with old objects, given new objects and saved,
-  holds objects that no single build reads all of (`docs/debugging.md`).
+  a schema, and only a build from before that change can read it: ...", and is saved unchanged. A reader treats
+  a version 0 payload (or a version 1 payload that has a schema) as damaged and returns InvalidArgument. A file
+  opened here with old objects, given new objects and saved, holds objects that no single build reads all of
+  (`docs/debugging.md`).
 - **Rejected for the layout:** one List of Float for all channels (it loses the names that `upgrade` and a reader
   without the kit need); one nested struct field for the channels (a struct value per object to make on each save and
   load); choosing the layout by a field's value (the payload is read once, so the layout comes first); `flags` as a

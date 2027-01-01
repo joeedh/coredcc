@@ -1,8 +1,8 @@
 # Modules
 
-What is in `source/coredcc/`, where to start reading, and what depends on what. The design, and the reasons
-for it, are in the [architecture plan](plans/2026-11-19-architecture.md) (§ below). The comments at the top of
-the headers are the reference.
+What is in `source/coredcc/`, where to start reading, and what depends on what. The [architecture
+plan](plans/2026-11-19-architecture.md) describes the design and gives the reasons for it (the § numbers below
+refer to that plan). The comments at the top of the headers are the reference.
 
 ## Layers
 A module uses those above it, and no others.

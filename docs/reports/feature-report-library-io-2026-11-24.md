@@ -3,9 +3,9 @@
 - **Reviewed:** `lib/` (payloads, the library section, append, duplicate, lifetime), `command/`
   (block, attachment and library commands, snapshot undo) and `api/library_io.h` at `3e6cc1d`,
   against architecture §8a and the P2 plan's A1 to A6.
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning. It ran most
-  of its findings in scratch programs, built from an exported copy of the sources, and made 40
-  mutations.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the author's
+  reasoning. The reviewer ran most of the findings in scratch programs, which were built from an
+  exported copy of the sources, and made 40 mutations.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. Round 1 is commit
   `319b81d` (what other phases build on: 1, 2, 5, 9, 23 to 25 and part of 31). Round 2 is the
   commit that adds this file.
@@ -55,7 +55,7 @@
      it has them again. It is in `SaveReport::transient` as before.
 
 ## Medium
-7. **Blocks that only a Host pin keeps were lost at the second save.**
+7. **The second save lost the blocks that only a Host pin kept.**
    - *Fixed:* `SaveReport::hostPinned` lists them, and what only they lead to. They stay save roots.
      The claim that a loaded file saves to the same bytes names its exceptions, the OptStrong
      pointer to a deleted block among them.
@@ -84,7 +84,7 @@
 13. **An attachment type without `serialize` was dropped silently.**
     - *Fixed:* `AttachmentTypeInfo::storage`. A type without `serialize` says Transient, or a save
       of a block that has one fails and names it. `SaveReport::skippedAttachments` is gone.
-14. **Opaque attachments couldn't be removed.**
+14. **No call could remove an opaque attachment.**
     - *Fixed:* `Library::detachOpaque` and `attachOpaque`, and `core.block.detach` takes one out.
 15. **A hostile file made every save quadratic** through raw ids with equal low halves.
     - *Fixed:* the writer's name table and `NameTable` are ordered maps.
@@ -95,7 +95,7 @@
       (`detail::libraryOf`). A refused undo drops the step, as any undo that fails.
 17. **A bag read clamped silently.**
     - *Fixed:* an entry whose value coercion would change stays unread, so a save writes it back. A
-      number of another type with the same value, or an enum's key, is still taken.
+      read still takes a number of another type that has the same value (and also an enum's key).
 18. **Nothing is bound.**
     - *Fixed in the docs:* `embedding.md` says that TS hosts are planned.
     - *Deferred to B4:* minimal save, load, append and resolve facades with their reports (P2 plan,
@@ -112,9 +112,9 @@
 
 ## Low
 22. **Who owns data when attaching fails.**
-    - *Fixed:* `attachUndo` always takes it. The exception is InvalidArgument, for null data or a
-      type that isn't registered: nobody here could destroy that. `Library::attach` says that the
-      data stays the caller's.
+    - *Fixed:* `attachUndo` always takes it. The one exception is an InvalidArgument result, which
+      means that the data is null or that the data's type isn't registered. `attachUndo` has no way to
+      destroy such data. The documentation of `Library::attach` says that the data stays the caller's.
 23. **Unknown codes in a newer file came back as damage.** *Fixed:* Unsupported in a newer file.
 24. **Old readers dropped trailing record bytes.** *Fixed:* each record ends with an extension of
     tagged fields, kept and written back, with a critical bit.
@@ -144,8 +144,10 @@
 32. **Documentation.**
     - *Fixed:* `registry.h`, `provider.h` (Doomed blocks, the hook's states), `embedding.md` (what is
       saved, Host pins, checking SaveReport) and the task list.
-    - *Not here:* `CLAUDE.md` says that only `base/` exists. No phase edits it.
-33. **"Equal bytes" holds for one lz4 version.** *Fixed:* the header says so.
+    - *Not fixed here:* `CLAUDE.md` still says that only `base/` exists, and no phase of the plan
+      edits `CLAUDE.md`.
+33. **The promise of "equal bytes" holds only within one lz4 version.** *Fixed:* the header now states
+    that limit.
 34. **Test gaps.**
     - *Added:* the four surviving mutations (new aliases before an append, the epoch after a late
       attachment, `probeMemory`, client names that collide), undo of an adoption, a second

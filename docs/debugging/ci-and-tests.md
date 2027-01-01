@@ -10,8 +10,9 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Fix:** `tests/wasm/run.mjs` calls the native `esbuild`, the version `apps/testapp` has, through its API. No
   record says why `esbuild-wasm` was chosen. The retry that hid the hang is gone: a bundle that takes 120 s fails
   the run with "esbuild timed out after 120 s".
-- **How to spot it next time:** that message. Search for it only in failed runs: ctest prints the output of failed
-  tests only, so nothing a passing test says, such as "attempt 2 of 3", is in a CI log.
+- **How to spot it next time:** a run fails with "esbuild timed out after 120 s". Search for "esbuild timed out"
+  only in the logs of failed runs: ctest prints the output of failed tests only, so nothing a passing test says,
+  such as "attempt 2 of 3", is in a CI log.
 
 ## Tests: `core.block.delete` of one object deletes another that only points to it
 - **Symptom:** after `core.block.delete` of T, `scene.objects["O"]` is "no such item in 'objects'": O is
@@ -63,17 +64,18 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Symptom:** a ratio over the limit of 64 between the time to drop n records and 16 times as many in
   `native-clang-release` ("0.0782 ms for 100, 7.1124 ms for 1600", 2026-12-08; "0.5897 ms for 400, 39.93 ms for
   6400", 2026-12-15). A re-run passed.
-- **Cause:** memory latency, not the algorithm. A small run that drops a history it has just built finds it in
-  the cache, and is about twice as fast per record as dropping a cold one, so the ratio sat near the limit
-  whatever n was. Dropping itself is linear: most of its time is freeing the records.
+- **Cause:** memory latency made the ratio high, and the deletion algorithm was not at fault. A small run that
+  drops a history it has just built finds it in the cache, and is about twice as fast per record as dropping a
+  cold one, so the ratio sat near the limit whatever n was. Dropping itself is linear: most of its time is
+  freeing the records.
 - **Fix:** each run builds 16n objects in histories of its size and drops them all, so the small histories are
   as cold as the large one (ratio 17 to 22 at every n). n is 800 in release, because at 400 an injected
   quadratic still passed; debug keeps 400 for time (8 s at 800). Earlier quadratic causes, fixed: eviction
   with `remove_at(0)`, and a delete that walked the whole library (the relations index, S1-S5).
 - **How to spot it next time:** make `grows()` print always, and time the phases with `steady_clock`. If every
-  phase grows by the same factor it is the cache; if one grows faster, that one is the algorithm. Time the
-  small run again with it made cold. `testOneDelete` in the same file fails if a delete starts to depend on
-  the library's size.
+  phase grows by the same factor, the cache causes the slowdown. If one phase grows faster than the others, the
+  algorithm of that phase causes it. Time the small run again with it made cold. `testOneDelete` in the same
+  file fails if a delete starts to depend on the library's size.
 
 ## CI: `test_scene_growth` fails "evaluate after each ..."
 - **What it says:** the evaluations after n steps took more than 64 times as long at 6400 objects as at 400
@@ -93,10 +95,11 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Cause:** NW.js answered `quit` but did not exit within the time that `close()` in
   `apps/testapp/tests/harness.ts` allows (5 s then), so the harness killed it, and a killed child exits with
   code `null`. A slow runner was the first guess, and it was wrong.
-- **It is a hang at exit, not a slow exit** (2026-12-16). It recurred in forgedcc's clang Debug build of
-  coredcc `3253206` (7.6 s; a second run passed). With the kill timer at 30 s, one `native-clang-debug` gate
-  run here had five instances still alive 30 s after `quit`: three suites' main instances, one of a pair, and
-  the one whose renderer had crashed. The next gate run and a run of the test alone had none.
+- Evidence from 2026-12-16 shows that NW.js **hangs at exit** rather than exiting slowly. It recurred in
+  forgedcc's clang Debug build of coredcc `3253206` (7.6 s; a second run passed). With the kill timer at 30 s,
+  one `native-clang-debug` gate run here had five instances still alive 30 s after `quit`: three suites' main
+  instances, one of a pair, and the one whose renderer had crashed. The next gate run and a run of the test
+  alone had none.
   - The old 5 s kill hid it: only this test and "a renderer crash is detected" look at the exit.
   - It was seen before the tests moved to a shared library, so that is not the cause.
   - The machine was out of memory during that gate run: another session's compiler died with "out of
@@ -120,7 +123,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   - That the dump is what takes the time on CI is concluded from this, not measured there. With the handler stopped for
     45 s after the crash (Linux, NW.js 0.112), the test failed with the same message; without that, the app exits 0.1 s after the crash.
 - **Fix:** the test waits 95 s, longer than Crashpad does.
-- **How to spot it next time:** if it fails at 95 s, it is not the dump: look for the hang at exit, above.
+- **How to spot it next time:** if the renderer crash test fails after 95 s, Crashpad's dump did not cause the
+  failure. Look for the NW.js hang at exit that the previous entry describes.
 
 ## Tests: A native test dies of an access violation now and then
 - **Symptom:** `test_lib_library_hostile` exits with 0xC0000005 (ctest: "SegFault", Git Bash: 139) after all
@@ -167,7 +171,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Symptom:** a test that fails under ctest took 6.5 s instead of 0.06 s, or a test binary run by hand stopped at a debugger break or an assert dialog.
 - **Cause:** a failed `test_assert` calls `__debugbreak` unless `LITESTL_TEST_NO_BREAK` is set in the environment.
 - **Fix:** `coredcc_test` sets `LITESTL_TEST_NO_BREAK=1` for each test (`cmake/CoredccHelpers.cmake`). Set it yourself when you run a test binary by hand.
-- **How to spot it next time:** a test's run time that is around 6 s when it fails, and a debugger break in a test that is run outside ctest.
+- **How to spot it next time:** a failing test takes around 6 s to run, or a test that you run outside ctest
+  stops at a debugger break.
 
 ## Technique: Measuring a function's stack frame
 - **When:** a change touches a function on the nested-command stack (`walkPath`,

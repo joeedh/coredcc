@@ -3,8 +3,9 @@
 - **Reviewed:** P4 at `bcc330c`. That covers `tool/` (the ToolManager, the built-in tools and gizmos,
   element transforms and strokes), `draw/` (DrawList, its reader and View), the tool facades, and
   `bind/ts/tool.ts` and `drawlist.ts`. They were checked against architecture §11 and the P4 plan.
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning. Its experiments
-  (E1 to E14) were a scratch program linked against the release libraries.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the author's
+  reasoning. The reviewer's experiments (E1 to E14) were a scratch program linked against the release
+  libraries.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. The bugs come first, then
   the design findings (A to M).
 - **Fixes:** all in `ba60694`, which also holds their tests. What is deferred is tracked in the P4 plan,
@@ -53,8 +54,9 @@
    *Fixed:* only `dispatch` calls it. It takes the serial first and runs the orphan check after. A change
    made between events reaches the tool at the next event.
    - *Tested:* `test_tool_manager`.
-5. **A stroke's samples had no bound** (E13). The step's floor was 1e-5 pixels, and the settings allowed a
-   radius of 1e-9 and a spacing of 1e-4. At those values, 400 pixels made 30,000,001 samples. *Fixed:*
+5. **A stroke could produce an unlimited number of samples** (E13). The step's floor was 1e-5 pixels, and
+   the settings allowed a radius of 1e-9 and a spacing of 1e-4. At those values, 400 pixels made
+   30,000,001 samples. *Fixed:*
    - Samples are at least half a device pixel apart (`kMinStepPixels`). In World space, that is half a
      pixel's size at the segment's middle.
    - The smallest settings are a spacing of 0.01 and a radius of 1e-6 (`StrokeSettings::kMinSpacing` and
@@ -64,11 +66,11 @@
    - *Tested:* `test_tool_stroke` (`testFlood`):
      - the 300 pixels that are fixed give about 600 samples;
      - a jump of 3,000 pixels is capped.
-6. **The gizmo scaled and turned about the last evaluation's pivot** (E4). Take a box at (1, 1, 0) that a
-   command then moves by 3 in x. Scaled by 2 before the next evaluation, it went to (7, 1, 0) instead of
-   (4, 1, 0). *Fixed:* `beginDrag` takes the pivot from the command it begins (`ApplyDelta::startState`,
-   or `ElementsDelta::centre`). The drawn frame still gives the screen geometry, since the press was on
-   what was drawn.
+6. **The gizmo used the pivot from the last evaluation when it scaled or rotated an object** (E4). Take a
+   box at (1, 1, 0) that a command then moves by 3 in x. Scaled by 2 before the next evaluation, it went
+   to (7, 1, 0) instead of (4, 1, 0). *Fixed:* `beginDrag` takes the pivot from the command it begins
+   (`ApplyDelta::startState`, or `ElementsDelta::centre`). The drawn frame still gives the screen
+   geometry, since the press was on what was drawn.
    - *Tested:* `test_tool_drag` (`testPivotAfterCommand`).
 7. **`drawTools` in TS threw the whole frame away when one slot failed.** It checked the draw's status
    before it read the bytes, and the test app draws through it. *Fixed:* it reads the bytes first and
@@ -102,7 +104,7 @@
     - The scene's overlays and every slot of `ToolManager::draw` run inside one. The caller's own pop is
       checked.
     - *Tested:* `test_drawlist` (`testFloor`) and `test_tool_manager`.
-13. **The C++ reader and the TS decoder disagreed.**
+13. **The C++ reader and the TS decoder each accepted invalid buffers.**
     - The reader didn't check the header's flags or its reserved word, the padding, or that matrices are
       affine.
     - The decoder accepted:
@@ -132,7 +134,8 @@
   - *Tested:* `test_tool_manager`. A modal commits, begins the next drag and pushes a modal for it, and
     the new modal stays.
 - **E. The DrawList's origin was always the eye.** *Fixed:*
-  - `ToolManager::drawOrigin` lets the host choose it. Unset, the default, it is the camera's position.
+  - `ToolManager::drawOrigin` lets the host choose it. `drawOrigin` is unset by default, and then the
+    origin is at the camera's position.
   - `drawlist-format.md` used to say that nothing far from the origin is ever a float. That was wrong:
     points are stored as floats relative to the origin, so precision falls with the distance from it. The
     format now says so.
@@ -151,7 +154,7 @@
   - Validating still registers one struct for each set of settings, because checking a layout needs a
     registered struct. This is documented.
   - *Tested:* `test_tool_manager`: a tool with a layout adds one struct.
-- **I. `toolRemoveGizmo` has the Read gate.** *Rejected.*
+- **I. `toolRemoveGizmo` requires only the Read gate.** *Rejected.*
   - Removing a gizmo changes the manager, not the document.
   - A removal during a call waits for the call's end, so even a draw slot can do it safely.
     Deactivating does exactly that.

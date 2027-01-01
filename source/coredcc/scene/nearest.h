@@ -30,8 +30,8 @@ struct NearestOptions {
   int32_t maxCount = 1;
 };
 
-/** What a Spatial is asked for: the elements of a domain that are near a point. In its
- * object's space. */
+/** The query that a Spatial receives. It asks for the elements of a domain that are near
+ * a point in the object's space. */
 class NearQuery {
 public:
   NearQuery() = default;
@@ -102,10 +102,10 @@ public:
   NearSink(const NearSink &) = delete;
   NearSink &operator=(const NearSink &) = delete;
 
-  /** An element, and a point of it, in the object's space: the one that is nearest in the
-   * world. The object's own nearest is the same unless the matrix stretches unevenly, and
-   * isn't wrong then, but says that the element is farther away. Those that are too far
-   * away, or not finite, are ignored. */
+  /** Reports an element, and its point (in object space) that is nearest in the world.
+   * That point differs from the nearest one in object space when the matrix stretches
+   * unevenly. Passing the object-space one is not wrong, but makes the element seem
+   * farther away. Points that are too far away, or not finite, are ignored. */
   void add(int32_t element, const double3 &position);
   /** Many at once: three numbers for each. InvalidArgument if the sizes don't match. */
   Status addAll(const litestl::util::Vector<int32_t> &elements,

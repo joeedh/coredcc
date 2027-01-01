@@ -37,8 +37,8 @@ protected:
   ~ExecBlocks() = default;
 };
 
-/** What a kernel may ask of, and tell, the evaluation it is in. The evaluator's, or a
- * test's. */
+/** The queries a kernel can make of its evaluation, and the reports it can send back. The
+ * evaluator implements this, or a test does. */
 class ExecMonitor {
 public:
   virtual bool cancelled() = 0;

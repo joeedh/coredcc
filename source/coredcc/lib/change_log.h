@@ -26,7 +26,8 @@ enum class ChangeKinds : uint16_t {
   State = 1 << 0,
   /** A record was made. */
   Made = 1 << 1,
-  /** A sweep destroyed the record: the handle is dead, and the id says what it was. */
+  /** A sweep destroyed the record. The handle no longer works, so the id identifies the
+   * block. */
   Destroyed = 1 << 2,
   /** References: see the entry's RefDelta. */
   Refs = 1 << 3,

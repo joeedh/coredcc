@@ -328,8 +328,8 @@ struct Doc {
   {
     return *static_cast<Host *>(slot(h).data);
   }
-  /** For changing it: what it answers may be different, so its bounds are asked for
-   * again. */
+  /** Returns the shape for editing. The caller may change what the shape answers, so the
+   * block's bounds are asked for again. */
   Shape &shape(BlockHandle h)
   {
     rt.ext<ChangeBus>().notify(OwnerKey::ofBlock(idOf(h)));

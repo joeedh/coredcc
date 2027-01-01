@@ -29,8 +29,9 @@ export const kGeometryNoMaterial = 0xffffffff
 /** What an object type's `renderGeometry` is: triangles for a renderer, kept in the script's own state. None
  * of the four may change anything: every coredcc call that takes the context is Busy inside them, reads too. */
 export interface RenderGeometrySpec {
-  /** A whole number above 0, at most 2^53. Equal versions mean equal content: a counter that only grows does
-   * that. It is asked each frame, so it has to be cheap. */
+  /** A whole number above 0, at most 2^53. Equal versions mean equal content, which a counter that
+   * only grows guarantees. The host asks for the version each frame, so version() has to be
+   * cheap. */
   version(key: number): number
   /** Writes what `sink` asks for: everything, or the runs it lists. */
   fill(key: number, sink: GeometrySink): void

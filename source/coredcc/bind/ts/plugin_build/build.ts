@@ -251,7 +251,7 @@ async function compilePlugin(builder: Builder, sources: Source[], request: strin
     /* A plugin's types have other names in each build, as coredcc tells types apart by them. */
     const pluginNamespace = `coredcc_plugin_${randomBytes(6).toString('hex')}`
     const own = [`-DCOREDCC_PLUGIN_NAMESPACE=${pluginNamespace}`, `-DCOREDCC_PLUGIN_HOST_BUILD=${description.hostBuild}`]
-    /* The precompiled header doesn't have the two macros, which is what that warning is for. */
+    /* The precompiled header was built without those two macros, so the compiler would warn. */
     const usePch = ['-Wno-clang-cl-pch', `/Yu${pch.text}`, `/FI${pch.text}`, `/Fp${join(pch.kept.folder, pch.kept.record.file)}`]
     const started = Date.now()
     /* All of them have to end before the folder can be deleted, also when one is cancelled. */

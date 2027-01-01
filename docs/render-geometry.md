@@ -39,8 +39,8 @@ A3. All of it is built, and reviewed
 - `parseGeometryName` takes a name apart.
 - **A role with no set** is answered by a block that has one unnamed set, and not by a block whose sets all
   have names. Which named set a bare role means for a block is its active set ("Active attributes", below).
-- **A block's vertices don't depend on what is asked for.** A block with several sets splits its vertices
-  wherever any of them has a seam.
+- **A block produces the same vertices whichever attributes the renderer asks for.** A block with several UV
+  sets splits its vertices wherever any of the sets has a seam.
 
 ## Implementing it
 ```cpp
@@ -62,9 +62,9 @@ struct MyMesh {
 };
 registerImpl<RenderGeometry, MyMesh>(rt, "acme.Mesh");
 ```
-- **The version** is what lets a renderer ask every frame. A counter that only grows works, and so does a
-  number made from the content (the test app's box uses the bits of its size). A number that can come back
-  for other content doesn't: an undo depth, say.
+- A renderer can afford to ask a block every frame because the block reports **a version**. A counter that only
+  grows works, and so does a number made from the content (the test app's box uses the bits of its size). A
+  number that can come back for other content doesn't: an undo depth, say.
 - **`fill` calls `begin` once,** then writes runs, in any order and any number of calls.
   - `begin` refuses more than 2^26 vertices or 3 * 2^26 indices (`kGeometryMaxVertices`,
     `kGeometryMaxIndices`), and sizes there is no memory for.
@@ -93,8 +93,10 @@ Without this, every other version is a fill of everything. A block that can do b
   happened between `since` and now says `all()`.
 - **Runs are in the numbering the block has now.** When a size changed, `resize(vertexCount, indexCount)`
   comes first; what is past the old sizes counts as changed without being listed.
-- **A face that changed size** moves all that follows it: list from that face to the end, or say `all()`.
-- **Nothing listed** means the version changed and the geometry didn't. The renderer uploads nothing.
+- **When a face changes size,** all the data after that face moves. List every triangle from that face to the
+  end, or call `all()`.
+- If `changes` **lists nothing**, the renderer takes it that the version changed but the geometry did not, and
+  the renderer uploads nothing.
 - **An attribute that appears or goes** needs `all()`.
 - **`fill` is then asked for those runs:** `sink.wantsAll()` is false, and `positionRuns()`,
   `attributeRuns(a)` and `indexRuns()` say what to write. `begin` gives the sizes `changes` gave.
@@ -138,7 +140,7 @@ defineObjectType(ctx, {
 - **A script's failure is the update's failure:** a throw in any of the slots, a write that coredcc refuses
   (even when the script catches the error), a version that isn't a whole number from 1 to 2^53. The update
   returns the script's message, and no sticky error is left.
-- **When a script fails, and when it is asked again:**
+- The table shows what `update` returns when a script fails, and when coredcc asks the script again:
 
   | What fails | What `update` returns | When the script is asked again |
   |---|---|---|
@@ -168,8 +170,9 @@ defineObjectType(ctx, {
     from its own repo, and coredcc keeps `hostGate` and `geometryVersion`. If it is revisited:
     - its storage must be `Transient`: a save fails on `Unspecified` storage as soon as a script makes one block, and
       forgedcc saves through coredcc;
-    - a reentry flag on `GeometryBuffers` was rejected, since a host that makes new buffers per read never trips it. The
-      gate is the guarantee, and it must look at the whole call stack, as `hostGate` does;
+    - a reentry flag on `GeometryBuffers` was rejected, since a host that makes new buffers per read never trips
+      it. Only a gate guarantees that no reentry happens, and the gate must check the whole call stack, as
+      `hostGate` does;
     - a host keys its buffers by owner block to fill once per version for objects that share one block. coredcc doesn't key them for the host.
 
 ## Using it
@@ -193,7 +196,8 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
 - **What `update` leaves true:**
   - whole triangles, and every index below the vertex count;
   - every value finite;
-  - a `normal` of unit length: one that isn't is scaled, and one of no length becomes 0, 0, 1;
+  - a `normal` of unit length: `update` scales a normal that has another length, and replaces a normal of zero
+    length with 0, 0, 1;
   - bounds around every position: the block's own, widened to `float` and checked, or computed.
 - **An attribute the block doesn't have** is filled, and `attributeSource(i)` says how: `Given` (the block
   wrote it), `Computed` or `Default`. `attributeGiven(i)` is true for `Given`.
@@ -210,13 +214,14 @@ if (buffers.changed()) { /* upload */ buffers.clearChanged(); }
   - `resized()` says a size changed. An uploader that has to make its own buffer anew for another size
     uploads all of it: the lists say what changed, not what a new buffer lacks.
   - They add up over updates until `clearChanged()`. One uploader reads them; two need two buffers.
-- **Normals that are computed** are computed for every vertex whenever a position or an index changed, and
-  the whole attribute is marked. A block that wants cheap edits gives its own.
+- Whenever a position or an index changes, coredcc computes the **computed normals** again for every vertex and
+  marks the whole attribute as changed. A block that wants cheap edits gives its own.
 - **A failed update empties the buffers.** `valid()` is false and `error()` says why. The block isn't asked to
   fill again until its version changes. The renderer draws nothing for it and reports the error.
   - It marks a change only when there was something to drop: a block whose version is wrong on every frame
     doesn't.
-- **`update` refuses while a sticky error is pending,** and touches nothing: take the error first.
+- While a sticky error is pending, **`update` returns a failure** and changes nothing, so take the error before
+  you call `update`.
 - **`validate()`** checks everything above again. It reads every value, so it is for tests and debug builds.
 
 ## Computed tangents
@@ -233,16 +238,18 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
   - The tangent points the way `u` grows across a triangle and the bitangent the way `v` grows, in the UV
     values as the block gives them. A renderer that flips `v` for its textures flips the bitangent with it.
   - The sign comes from a triangle's winding in UV against its winding in space, not from the normal.
-- **It is exact only where a vertex's corners agree.** MikkTSpace answers for each corner of each triangle,
-  and a vertex here has one tangent: that of its first corner, in index order.
+- **The tangents match MikkTSpace exactly only at vertices whose corners all get the same tangent.** MikkTSpace
+  computes a tangent for each corner of each triangle, but coredcc stores one tangent per vertex. coredcc uses
+  the tangent of the vertex's first corner in index order.
   - `tangentConflicts(i)` counts the vertices where a later corner wanted another tangent (another sign, or
     more than two degrees away). They are wrong for one of the sides.
   - It happens on a mirror seam whose vertices are shared, at a pole or an apex given as one vertex, where
     triangles touch at a point only, and all over a surface given twice with one set of vertices.
   - A block that needs those exact gives such vertices twice, or writes its own tangents. Only the block can
     split a vertex.
-- **Triangles that don't count:** one with two corners at one position, and one whose three UVs have no area.
-  A vertex that only such triangles use gets some vector at a right angle to its normal, and a w of 1.
+- coredcc ignores two kinds of triangle when it computes tangents: a triangle with two corners at one position,
+  and a triangle whose three UVs enclose no area. A vertex that only such triangles use gets some vector at a
+  right angle to its normal, and a w of 1.
   - **A block marks a face as having no usable UVs by writing one UV value for all its vertices** (0, 0, say).
     A NaN isn't a mark: it fails the update.
 - **When nothing is computed** the attribute is 1, 0, 0, 1, its source is `Default`, the update still succeeds,
@@ -273,9 +280,9 @@ coredcc computes it with MikkTSpace (`extern/mikktspace`), the method most baker
 - **A block's own tangents are taken as written:** finite, and otherwise unchecked.
 
 ## Active attributes
-A material may ask for `uv` without naming a set. For a block whose sets all have names, something has to say
-which one that is. It is said per block, kept with the block, and so saved, undone and seen by agents
-(`scene/active_attributes.h`).
+A material may ask for `uv` without naming a set. If every UV set of a block has a name, the block needs a
+setting that says which named set a plain `uv` means. It is said per block, kept with the block, and so saved,
+undone and seen by agents (`scene/active_attributes.h`).
 
 - **Three names for each block that carries geometry:** `uvSet`, `colorSet` and `normalSet`. Tangents have
   none of their own: `tangent:<set>` belongs to `uv:<set>`, so the active tangents are the active UV set's.
@@ -325,8 +332,8 @@ which one that is. It is said per block, kept with the block, and so saved, undo
     itself, and clears them before a save.
 - **A command that renames or deletes a set** runs `core.attribute.setActive` too, as a sub-command, so that
   one undo covers both. It may do so even if it has no `redo`.
-- **What a renderer does with them.** A block is never asked which of its sets is the default: a bare role
-  is turned into a named set before the block is asked.
+- **How a renderer uses the active names.** The renderer never asks a block which set is the default. Before the
+  renderer asks the block for data, it turns a bare role (such as `uv`) into a named set.
   ```cpp
   std::string name;
   for (size_t i = 0; i < asked.size(); i++) {           /* the names the materials asked for */
@@ -415,7 +422,7 @@ The mesh is a grid of a million triangles with shared vertices.
 
 ## Limits
 - Triangles only: no lines or points.
-- One mesh for a block. More, and the same one at many places, are [instances](render-instances.md).
+- One mesh for a block. To draw more meshes (or one mesh at many places), use [instances](render-instances.md).
 - One material for a triangle, and several for a mesh ([mesh-materials.md](mesh-materials.md)).
 - `float` attributes only.
 - From a script, object types only (above).

@@ -3,11 +3,11 @@
 - **Status:** draft 2, 2026-12-24, after one pressure test (section 7). Approved.
   **Built** (2026-12-24), all three stages. Section 8 has what building them decided, and section 6 what UberTopo does
   next.
-- **Asked for by** UberTopo's procedural graphs. The owner decided on 2026-12-23 that enum sockets come before UberTopo's
-  second generator, G2 (the host strategy, [§14](strategy/14-order-of-work.md)).
+- **UberTopo's procedural graphs need enum sockets.** The owner decided on 2026-12-23 that enum sockets come before
+  UberTopo's second generator, G2 (the host strategy, [§14](strategy/14-order-of-work.md)).
 - **What they must do** is PD-011 in UberTopo's `docs/procedural-decisions.md`. The payload sockets are the first request
   under "For forge-planner" in its plan `2026-12-23-evaluator-core.md`.
-- **Read at** coredcc `8e43524` and UberTopo `e7ff0b0`.
+- I wrote this plan after reading the code at coredcc `8e43524` and UberTopo `e7ff0b0`.
 - Branch `coredcc/enum-sockets`.
 
 ## 1. What is missing
@@ -29,8 +29,8 @@ Both are the same gap: a socket type can't be registered from data.
   - files hold the name, so the order of the items can change;
   - `FlatGraph::structureKey()` holds it, since a string is structure and not a value. An enum picks code, so that is right;
   - an older build keeps the type's name and the value, as it does for any socket type it doesn't know.
-- **The socket type says that it is an enum.** `builtin(String)` and `typeOf` of a value go on answering `string`, as they
-  answer `vec3` for a color.
+- **A socket's type records that the socket is an enum.** For an enum value, `builtin(String)` and `typeOf` still
+  answer `string`, just as they answer `vec3` for a color.
 
 ### 2.2 The items belong to the socket type
 - New: `SocketTypeRegistry::addEnumType(name, items)`. `items` is a `PropertyDef` of kind Enum, which has the keys, the
@@ -41,8 +41,9 @@ Both are the same gap: a socket type can't be registered from data.
 
 - `name` is identifiers joined by dots. The registry refuses with InvalidArgument: a def that fails `validate()`, one of
   another kind, and one that is dynamic, Optional, from the context or with items at run time.
-- **The same name again** is fine if the keys, the numbers and the default are the same, with the items in the same order, and
-  AlreadyExists if not. The first registration's UI names and owner stay.
+- When a caller registers **the same name a second time,** the call succeeds if the keys, the numbers and the default
+  match the first registration and the items are in the same order. Otherwise the call returns AlreadyExists. The
+  first registration's UI names and owner stay.
 - Busy while a graph evaluates, as for the other registrations.
 - `SocketType::enumMeta()` gives the items, or null for any other type. This is how a bridge compares them with its own.
 - `SocketType::holds()` is true for a String only if it is the key of an item. So a kernel that sets an output to
@@ -56,9 +57,9 @@ Both are the same gap: a socket type can't be registered from data.
 ### 2.3 Links
 - An enum links only to a socket of the same type. The registry compares types by address, so a link compares nothing else.
 - There is no conversion to or from `string`, `int` or another enum. A host may add one with `addConversion`, as for `quat`.
-- **Tables are the exception.** A column of a foreach has values and no socket type, so a color in one is a `vec3` already.
-  In the same way, a text column feeds an enum input if every value is one of its keys, and an enum's column reads as text.
-  A value that isn't a key fails that element with the error above.
+- **Tables don't follow this rule.** A column of a foreach has values and no socket type, so a color in such a column
+  is a `vec3` already. In the same way, a text column feeds an enum input if every value is one of its keys, and an
+  enum's column reads as text. A value that isn't a key fails that element with the error above.
 
 This answers the two reasons for which [graph-evaluation.md](../graph-evaluation.md) rejects enum sockets:
 - *A socket has no place for items.* It doesn't need one, since its type has them.
@@ -84,8 +85,9 @@ These places call `GraphValue::fromProp` or `toProp` on what a path or a caller 
 | `graph/api.cc`: `inputsStruct`, `addSocketStructs` (`value` and `default`) | getters |
 | `bind/graph_instance_facades.cc`: `fromScript` | a script's value for a socket |
 
-These must keep the plain `toProp`, or a number would be stored, hashed or handed to a kernel: `useLiteral` (`def_edit.cc`),
-`KeyWriter` (`flat_key.cc`), `toScript` (`graph_instance_facades.cc`) and `script_table.cc`.
+The following callers must keep using the plain `toProp`: `useLiteral` (`def_edit.cc`), `KeyWriter` (`flat_key.cc`),
+`toScript` (`graph_instance_facades.cc`) and `script_table.cc`. If they did not, they would store, hash or hand to a
+kernel a number.
 
 ### 2.5 Node types
 - **Inputs:** `NodeTypeDef::enumInput(name, socketType, defaultKey = {}, uiName = {})`. An empty `defaultKey` is the type's
@@ -127,9 +129,10 @@ An item can go away, a group's input can change from one enum to another, and a 
 - New: `SocketTypeRegistry::addNamedPayloadType(name)`, for graphs whose values are never made in coredcc, as those of a
   compiled kind.
 - The type is an ordinary payload type: no literal, a null default, links only to itself.
-- **In either order with `addPayloadType<T>` of that name** it is one type. The C++ type claims the name when it comes second.
-  A second C++ type is AlreadyExists, as today. This lets UberTopo move over without breaking a host that still has the template.
-  The first registration's kit owns the name.
+- **Registering an enum type by name and calling `addPayloadType<T>` with that name** gives one type, whichever call
+  comes first. The C++ type claims the name when it comes second. A second C++ type is AlreadyExists, as today. This
+  lets UberTopo move over without breaking a host that still has the template. The first registration's kit owns the
+  name.
 - The name follows the same rule as an enum type's.
 - A name that a type with a literal has (`float`, or an enum) is AlreadyExists. The check has to look at the value type, since
   neither those nor a type registered by name have a C++ type to compare.
@@ -148,8 +151,9 @@ An item can go away, a group's input can change from one enum to another, and a 
 - Enum params, and the evaluator.
 
 ## 4. Not in scope
-- **Scripts that register enum types or enum inputs.** Nobody has asked for it. A script can set and read enum sockets, and use
-  graphs that have them. The bindings can be added later.
+- **This plan does not let scripts register enum types or enum inputs.** Nobody has asked to register enum types or
+  enum inputs from a script. A script can set and read enum sockets, and use graphs that have them. The bindings can
+  be added later.
 - **Constant nodes** (`value.*`) for enum types. A kit registers its own.
 - **A renamed item.** Enum params have no alias for one either. A renamed *type* works through `TypeAliases`.
 - **Flags sockets.**
@@ -226,7 +230,8 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
 - **`addEnumType` checks its arguments, then makes `NodeTypeRegistry`, then looks the name up.** The registry adds a
   payload type of its own (`Elements`), which could have the name. So a name or a def that is refused as invalid
   makes no registry, and a name that is taken does.
-- **The two structs are added before the type.** If one of them can't be, there is no type without its structs.
+- **`addEnumType` adds the two structs before it adds the type.** If `addEnumType` can't add one of the structs, it
+  doesn't add the type, so a type never exists without its structs.
 - **`addPayloadType<T>` doesn't check the form of its name,** as before. Only the types registered by name follow the
   rule for names.
 - **A C++ type that takes over a name** changes no stamp, since nothing that a graph can see changes.
@@ -243,8 +248,8 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
   registered. `checkInterfaceDefault` is the same for an unknown id.
 - **`useLiteral(on)` is refused also when the value that doesn't fit is in use already.** Nothing changes then, not even
   a version.
-- **`setLiteral` and `setInterfaceDefault` of a wrong key or number** give the errors of any Enum property: NotFound and
-  OutOfRange.
+- **When `setLiteral` or `setInterfaceDefault` gets a wrong key or number,** the call returns the same errors as an
+  Enum property does: NotFound and OutOfRange.
 - **`NodeTypeRegistry::checkReplace` needed no change.** It compares the inputs' socket types by address, so an enum with
   the same items under another name is another type. Defaults still don't count.
 - **At a path** a stored value that doesn't fit can be replaced, but not reset, as for any member that isn't Optional. A
@@ -264,7 +269,7 @@ Rules that draft 1 left open are now in 2.2, 2.5 and 2.7.
   Half of the worlds of `random_world.h` add the conversion from `string` to an enum at the start. The default runs of
   `test_graph_random` and `test_graph_flat_key_random` have 10 worlds more, since the enums thin out the other types.
 
-**After the first CI run of the pull request:**
+**We made the following change after CI first ran on the pull request:**
 - **`SocketType::checkValue` was called `check`,** which broke all four native builds in `test_compile_embed`. That test
   includes the public headers after a macro `check`, as Unreal defines one. The stages were built without that test, so
   only CI found it. A change to a public header should build `test_compile_embed` locally.

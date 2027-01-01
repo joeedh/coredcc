@@ -82,8 +82,8 @@ public:
 
   /**
    * Takes some primitives at other positions: `primitives[k]` is now element k of
-   * `moved`, which has as many. The time is that of the leaves they are in, not of the
-   * whole tree.
+   * `moved`, which has as many. The cost depends on the leaves that hold those
+   * primitives, not on the size of the whole tree.
    *
    * As for refit(), one that has no bounds any more stays without them, and one that the
    * build left out but that has bounds now is FailedPrecondition. On an error nothing
@@ -277,9 +277,9 @@ public:
 
   /**
    * Candidates for overlapping the intersection of up to 8 half-spaces:
-   * `fn(int) -> bool`, false stops. A primitive that overlaps it is always among them;
-   * one that doesn't may be, if it isn't entirely outside any single plane. More planes
-   * are InvalidArgument.
+   * `fn(int) -> bool`, false stops. `fn` always receives a primitive that overlaps the
+   * intersection. `fn` may also receive a primitive that doesn't overlap it, if that
+   * primitive isn't entirely outside any single plane. More planes are InvalidArgument.
    */
   template <class Fn> Status region(std::span<const BvhPlane> planes, Fn &&fn) const
   {

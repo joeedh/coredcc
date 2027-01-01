@@ -139,8 +139,8 @@ const char *unitKey(UnitFamily unit);
 const char *sliderKey(SliderStyle slider);
 } // namespace defdata
 
-/** How deep a def may nest as data: a List's item def, or a StructValue's fields, is one
- * level below it. Deeper, its value would pass kValueMaxDepth. */
+/** How deep a def may nest as data. A List's item def (or a StructValue's fields) is one
+ * level below the def that holds it. A deeper value would exceed kValueMaxDepth. */
 inline constexpr int kDefMaxNesting = 12;
 
 /** How deep `def` nests: 0 for a def that is neither a List nor a StructValue. Stops counting

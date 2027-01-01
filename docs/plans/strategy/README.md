@@ -12,7 +12,7 @@ refer to the numbered headings.
   - On 2026-12-23 the status of what has been built was brought up to date in §4, §6 to §8 and §12 to §15. No
     decision or order of work changed.
 - Date: 2026-12-01.
-- Scope: strategy only. It says what is built where and in what order. Every step below gets its own plan,
+- Scope: strategy only. The strategy states which repository builds each part and the order of the work. Every step below gets its own plan,
   pressure-tested, in the repository that owns it.
 - The new application is **forgedcc**, in `C:\dev\forgedcc` (github.com/joeedh/forgedcc). It is meant to
   replace faberforge eventually.

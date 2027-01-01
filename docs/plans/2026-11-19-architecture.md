@@ -99,11 +99,10 @@ virtual classes.
 **History of this section:**
 - **Draft 1** was hand-rolled fat pointers declared with an X-macro. It was
   pressure-tested and then revised.
-- **Draft 2** (at the user's suggestion) builds interfaces on litestl's binding system.
-  A litestl method descriptor already carries a name, parameter names and types, a
-  return type, a const flag, and a `MethodThunk(void *self, void **args, void *ret)`.
-  That is a vtable slot in all but name, and it is the ABI that foreign implementations
-  use anyway.
+- **Draft 2** (at the user's suggestion) builds interfaces on litestl's binding system. A litestl method descriptor
+  already carries a name, parameter names and types, a return type, a const flag, and a `MethodThunk(void *self, void
+  **args, void *ret)`. Such a descriptor does the job of a vtable slot, and foreign implementations already use that
+  ABI.
 - Draft 2 was pressure-tested by building a working prototype with clang-cl, MSVC and
   emcc. It was then revised into the text below.
 - Both records are at the end of the plan.
@@ -231,8 +230,7 @@ struct Spatial : IfaceRef {   // IfaceRef = {const IfaceTable *table; void *self
   The TypeScript compiler then checks `class JsMesh implements Spatial`.
 - **Foreign tables.** `rt.implement(block or typeName, "coredcc::Spatial", jsObject)`
   builds a foreign `IfaceTable` per JS class. Slots for missing optional methods are null.
-- **The dispatcher.** There is one per host: `EM_JS` under WASM, and `napi_call_function`
-  under N-API.
+- **The dispatcher.** Each host has one dispatcher. It uses `EM_JS` under WASM and `napi_call_function` under N-API.
   - It marshals arguments using the slot's parameter descriptors. Each slot's marshal
     closure is precompiled when the table is built.
   - **Return ownership.** The dispatcher copy-constructs the JS result into `ret`, then
@@ -753,9 +751,8 @@ API for one block to reference another. Requirements from the user, 2026-11-19:
 This section was revised after a pressure test. See the record at the end of the plan.
 
 ### Terms
-- **Client:** the system that provides datablocks and owns the data behind them. Examples
-  are coredcc itself, an Unreal adapter, ubertopo, and faberforge (through foreign
-  vtables, §2a).
+- **Client:** a system that provides datablocks and owns the data behind those datablocks. Examples are coredcc
+  itself, an Unreal adapter, ubertopo, and faberforge (through foreign vtables, §2a).
   - A client registers under a stable name such as `"unreal.actor"`.
   - `ClientId` is a 64-bit hash of the name: the same constexpr FNV-1a 64 used for type
     ids, with a `client:` domain tag (P0 plan). The collision chance is negligible.
@@ -820,7 +817,8 @@ So:
   never maintained incrementally.
 - **A debug audit** at `collect()` checks the cached relations against a fresh
   enumeration.
-- **Ref kinds.** Strength and nullability are independent:
+- **Ref kinds.** A reference's strength (strong or weak) and its nullability can be chosen independently of each
+  other:
   - `Ref<T>`: strong, with a non-null record.
   - `OptRef<T>`: strong and nullable, for an optional material slot or an empty
     object's data.
@@ -995,9 +993,8 @@ Helpers: `project`, `unproject`, `rayFromPixel`, `regionFromRect` and
   - Each frame, the host fetches the pointer and length again. It never caches a
     typed-array view, because Vector reallocation and WASM heap growth both invalidate
     views.
-  - Under Electron, N-API copies the buffer, because the V8 sandbox refuses external
-    ArrayBuffers. That is accepted: it is still one copy per frame, not one call per
-    primitive.
+  - Under Electron, N-API copies the buffer, because the V8 sandbox refuses external ArrayBuffers. We accept this copy
+    because it happens once per frame, which costs less than one call per primitive.
     - P6a measured the copy under Node and NW.js (not Electron): with litestl #21 it is 0.06 ms for 240 KB, 1.7% of
       the frame. coredcc copies on every N-API host, so no external buffer is needed (P6a, step 5).
 - **Format doc:** the format is versioned and specified in `docs/drawlist-format.md`,
@@ -1059,7 +1056,8 @@ produces so that a stroke command can override `redo` by replaying them.
 The reasons are in the P4 plan's notes (`retired plan 2026-11-25-p4-tools`).
 - **Gizmos are a list, not a tree.** Each gizmo has numbered parts. `beginDrag` begins the command, pushes
   the modal, and returns a Status.
-- **Tools have no `hover` slot.** Moves without a button come to `onEvent` like any other event.
+- **Tools have no `hover` slot.** A tool's `onEvent` receives pointer moves made with no button held, as it receives
+  other events.
 - **`UndoHistory` has no interactive hooks.** The executor holds the open command; Unreal's adapter opens its
   own transaction for a gesture.
 - **§2 for Unreal:** Unreal's editor builds have exceptions on. coredcc's library for Unreal is built with
@@ -1299,7 +1297,7 @@ Each phase ends with tests passing on native. P1 onward also builds as `wasm-st`
    `ClientId` are accepted too.
 2. **sculptcore's `source/props` will migrate onto coredcc props** eventually. Not
    scheduled; props should not paint themselves into a corner that blocks it.
-3. **Rejecting graph cycles in v1 is fine.**
+3. **v1 can safely reject graph cycles.**
 4. **The N-API runtime** is being moved into litestl by another session, and will arrive
    as a litestl PR.
 5. **litestl changes go up as PRs** against litestl's GitHub repo, as ubertopo's did.
@@ -1360,9 +1358,9 @@ MSVC, clang-cl and emcc.
   - Change: P6 uses sculptcore's copy; open question 4.
 
 **Objects, transforms and picking**
-- **Capabilities come from geometry-contract.md.** Broke: Pickable and OverlayDrawable are
-  not in it, and Invalidation and Symmetry were dropped. The contract also makes object
-  matrices graph outputs.
+- **Capabilities come from geometry-contract.md.** This claim broke. The contract in geometry-contract.md does not
+  contain Pickable or OverlayDrawable, and the plan had dropped the contract's Invalidation and Symmetry capabilities.
+  The contract also makes object matrices graph outputs.
   - Change: capabilities renamed and extended, and the scene evaluator made a graph client
     (§8).
 - **The TransformModel signature is enough for FBX.** Broke: `world` had no EvalCtx and
@@ -1404,7 +1402,7 @@ MSVC, clang-cl and emcc.
      selected objects.
 8. **Version ABA after a snapshot undo.**
    - Handled by a global monotonic version counter that is never snapshotted.
-9. **Embedding: macros, Eigen, duplicate statics, two litestl submodules.**
+9. **Embedding coredcc in a host runs into macros, Eigen, duplicate statics and two litestl submodules.**
    - Handled by the P0b hygiene work, the `if(NOT TARGET)` guard, hashed type ids, and
      coredcc as one UE module.
 10. **WASM threading and DrawList memory.**
@@ -1449,7 +1447,7 @@ knowledge, not from running code.
 - **A 64-bit SipHash `ClientId` with the name stored** is enough.
 - **Placeholders round-trip** when refs live in the library section. This matches
   faberforge's `MissingDataBlock`.
-- **The 128-bit `LocalId` size** is adequate.
+- A `LocalId` of 128 bits is large enough.
 - **History pins can be released** from host undo-record destructors.
 
 ### Broke, and what changed
@@ -1483,14 +1481,15 @@ knowledge, not from running code.
   - Change: unknown attachments become opaque bytes, and slot keys are namespaced.
 - **Sweep order and re-entrancy.**
   - Change: a two-phase sweep, with library mutations from `destroy` deferred.
-- **Graph and evaluated state aliasing block data was not rooted.**
+- **The plan failed to root graph state and evaluated state that alias block data.**
   - Change: host pins, and `collect()` returns Busy during evaluation or an interactive
     command.
 - **Name clash** between the graph's and the library's `Ref<T>`.
   - Change: the graph's is now `Payload<T>`.
 - **Canonical paths kept hops through refs.**
   - Change: re-root at the innermost block.
-- **Refusing a delete is poor UX, and idle GC freed fresh orphans.**
+- **The plan refused some deletes, which gives users a poor experience, and idle GC freed blocks that had only just
+  become orphans.**
   - Change: deletion cascades with a preview, and orphans persist until save or purge.
 
 ### Still unverified
@@ -1553,7 +1552,7 @@ COM-style query, the Microsoft `proxy` library, dyno/te, and `std::function` bun
   - Change: explicit type names.
 - **There was no downcast,** yet `foldFrom` needs one.
   - Change: `implType` in the header and `as<T>()`.
-- **`query<I>` is a template and cannot be bound.**
+- **The binding system cannot bind `query<I>`, because `query<I>` is a template.**
   - Change: `queryRaw` plus a checked constructor.
 - **`Owned<I>` can't be bound,** because it is move-only.
   - Change: bindings use handles.
@@ -1624,8 +1623,8 @@ prototype.
      `Vector<BlockHandle>`.
 
 Also changed:
-- **A missing forwarder slot** was caught on first call, not at startup. Now
-  `CDCC_CALL` catches it at compile time.
+- **The plan caught a missing forwarder slot** on the first call to that slot instead of at startup. Now `CDCC_CALL`
+  catches it at compile time.
 - **`registerImpl`** rebuilt the implementation's descriptor once per interface. It is
   now cached per Runtime.
 

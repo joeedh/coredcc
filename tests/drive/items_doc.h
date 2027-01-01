@@ -153,7 +153,7 @@ template <class P> void addTagType(Runtime &rt, Hooks &hooks, const char *name)
   must(rt.ext<AttachmentTypeRegistry>().add(info, std::move(owned).value()).status());
 }
 
-/** Whether `got` is `want`; says what differs if not. */
+/** Returns whether `got` equals `want`, and prints the difference if not. */
 inline bool sameText(const std::string &got, const std::string &want, const char *what)
 {
   if (got == want) {

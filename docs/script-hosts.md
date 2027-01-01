@@ -19,16 +19,16 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
   NW.js's `node.dll`, a shared-library Node's `libnode.dll`, or the host exe. An addon without the hook dies
   silently at the `require` in NW.js.
 - **N-API version 8:** the addon is built with `NAPI_VERSION=8` (litestl's `binding/napi/CMakeLists.txt`), below the
-  version that NW.js and Node both have (10). That is what lets one binary load in both.
+  version that NW.js and Node both have (10). Building against version 8 lets one binary load in both NW.js and Node.
 - **`load(module, opts)`:** `opts.getManager` names a WASM module's manager export (default `CDCC_GetManager`);
   an addon ignores it. `opts.replace` switches from the loaded module to another, and invalidates everything
   made through the first; without it, a second module is refused. `load(module, getManager, opts)` is the
   older form, and still works.
 - **One thread and one env per process.** A second env, such as a `process.dlopen` of the loaded file or a
   worker thread that requires it, is refused with "already in use by another environment".
-- **Each env leaks one litestl N-API `Runtime`,** on purpose: its wrappers and finalizers point at it until the
-  env is gone. A process that runs a series of workers, each loading the addon after the last one ended, leaks
-  one per worker.
+- **litestl deliberately leaks one N-API `Runtime` for each env,** because the env's wrappers and finalizers
+  point at that `Runtime` until the env is gone. A process that runs a series of workers, each loading the addon
+  after the last one ended, leaks one per worker.
 - **An NW.js page reload keeps the env.** The new page's `require` returns the same exports, and `load()` takes
   them again. Nothing closes the Sessions the old page left open.
 - **`install` checks the bindings** for parameter, return and field types the N-API runtime can't pass
@@ -59,16 +59,18 @@ coredcc's TS layer runs on an N-API addon as it does on the WASM module: `load(a
     `--stack-size`, and each thread has its own. There is none under WASM, and none on Linux without glibc.
   - **coredcc refuses a call from less than 64 KB above the floor** (`kScriptStackReserve`,
     `bind/stack_guard.h`), without calling: `OutOfRange`, "too little stack left to call into a script (N
-    calls deep)". The reserve is there so that this error, and not V8's "Maximum call stack size exceeded",
-    is the one a script sees; a script can still get V8's when its own JS runs out first.
+    calls deep)". coredcc keeps the reserve so that a script sees coredcc's error (and not V8's "Maximum call
+    stack size exceeded"). A script can still get V8's error when the script's own JavaScript uses up the stack
+    first.
   - **Cleanup slots get no reserve:** a command's `discard` and `byteSize`, a tool's `deactivate`, a modal's
     `end`, a stroke brush's `byteSize` and an object model's `release`. What they follow has already taken
     effect, so a refusal would make a command that worked report failure. They are called down to the
     floor. Below it they are skipped and count as done (`byteSize` gives 0), so a script's `discard` is not
     told at that depth.
-  - **litestl refuses below the floor by itself**, with `Internal` and the same words. That is what keeps
-    V8 from aborting the process there (`docs/debugging/test-app.md`, "Nested script commands"). Seeing it means a
-    call reached litestl without passing coredcc's guard.
+  - **litestl also refuses a call that starts below the floor.** litestl returns `Internal` with the same
+    message as coredcc. litestl's check keeps V8 from aborting the process at that depth
+    (`docs/debugging/test-app.md`, "Nested script commands"). Seeing it means a call reached litestl without
+    passing coredcc's guard.
   - **Measuring commits the stack:** the thread's committed stack grows from about 90 KB to about 1 MB, for
     good.
 
@@ -296,8 +298,9 @@ with `defineObjectType(ctx, spec)` (`bind/foreign_object.h`, `bind/ts/object.ts`
   - A load and a duplicate (`core.object.duplicate`, which copies a block through its saved form) call `load`,
     then write the channels back with `writeChannels`. The parent, flags and locks are coredcc's: `setParent`
     and the like aren't called, so a host that needs them saves them too. A duplicate is `load(save(key))`.
-  - Both run as slots, so coredcc calls are Busy inside them. A throw in `load`, or a key that an object has,
-    fails a duplicate; in a load the object stays a placeholder, which a save writes back as it was.
+  - Both run as slots, so coredcc calls are Busy inside them. A duplicate fails if `load` throws (or if the
+    payload has a key that an object already has). During a file load, the same problem leaves the object as a
+    placeholder, and a save writes the placeholder back unchanged.
   - A document loaded before the kit that defines its types has placeholders for their objects.
     `resolvePlaceholders` makes them objects once the type is defined, while the history is empty
     (`clearHistory`).
@@ -336,8 +339,8 @@ they call `script::hostGate(ctx, what, kind)` first (`bind/foreign_command.h`).
   or under a `Command` slot other than `exec`, however deep.
   - Otherwise it passes outside every slot, in a tool's event slots, and in a command's `exec`. In `exec` it runs
     as a sub-command.
-- **The message** is `<what>: not from inside a script's <Interface>.<slot>`, naming the outermost frame that
-  refused.
+- **The refusal's error message** has the form `<what>: not from inside a script's <Interface>.<slot>` and names
+  the outermost frame that refused the call.
 - **It is per Runtime.** A render that starts during another render through another document isn't seen. A host
   that has several documents counts its renders itself.
 - A render that reads script geometry also needs the rules for failures in
@@ -349,9 +352,10 @@ they call `script::hostGate(ctx, what, kind)` first (`bind/foreign_command.h`).
 `CommandExecutor::beginGroup`).
 - Groups nest; only the outermost records, under its label. A group of no commands records nothing, and a group of
   one records that command alone.
-- **A throw in the body rewinds it:** its commands are undone and dropped, so nothing is left to redo, and the throw
-  goes on. An interactive command the body left open is cancelled first. If the rewind fails, the throw is a
-  `SuppressedError` whose `error` is the rewind's and whose `suppressed` is the body's.
+- **If the body throws, coredcc rewinds the undo group.** coredcc undoes and drops the body's commands, so the
+  user has nothing to redo, and then the exception propagates to the caller. An interactive command the body
+  left open is cancelled first. If the rewind fails, coredcc throws a `SuppressedError`. Its `error` property
+  holds the rewind's error, and its `suppressed` property holds the body's error.
 - **Top-level script code only.** Inside a command's exec that command is one step already, and coredcc refuses it
   as it refuses any call from a slot: Busy, "beginGroup: not from a script's coredcc::Command.exec (only outside
   script slots)". A native command's exec gets the executor's FailedPrecondition, "beginGroup inside a command".
@@ -433,8 +437,9 @@ exec(ctx: Context) {
 
 - **Only in `exec`,** or in `finishInteractive` for an interactive command. It throws elsewhere, and an interactive
   command's `exec` can't claim for the drag that follows: there it is ignored.
-- **Say it only when it is true.** A change made all the same can't be undone. With `snapshotUndo`, coredcc notices a
-  named block that did change, warns, and records the step.
+- **A script should claim that a run changed nothing only when that claim is true.** The user can't undo a
+  change that the run made despite the claim. With `snapshotUndo`, coredcc notices a named block that did
+  change, warns, and records the step.
 - **`set`, `invoke` and `run` in the command keep their own undo:** if any of them is recorded, so is the command.
 - The rules are those of C++ commands (`docs/embedding.md`, "Runs that changed nothing").
 
@@ -477,7 +482,8 @@ cdcc.run(ctx, 'my.nudge', {x: 1}, {gesture})    // at each repeat
     runs change are checked: a host's write to a block only the earlier run changed is undone with the step;
   - a run after an undo and a redo, or across the start of an undo group's level. A run may fold across a level's
     end, and a group of one may fold into the history's head.
-- **The memory** stays flat: the images between the first and the last are released.
+- **Memory use stays constant across folded steps,** because coredcc releases the images between the first image
+  and the last image.
 - **`lastCommand()` gives `folded: true`** for a folded step, and has no `folded` key otherwise. `rerunLast`
   refuses such a step (FailedPrecondition), for native commands too: undoing the step and running the last
   inputs once would undo every run but one. Repeat a command with `run(id, lastCommand().inputs)` instead; that

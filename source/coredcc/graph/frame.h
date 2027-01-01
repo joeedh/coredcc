@@ -35,7 +35,8 @@ struct WalkState {
  * pass `walk.pass` once done. */
 struct InputState {
   WalkState walk;
-  /** What feeds it, and that vertex's output if it is a kernel. */
+  /** The vertex that feeds this input. `sourceOutput` picks the output of a kernel
+   * vertex. */
   Vertex source;
   int sourceOutput = 0;
   /** Whether `source` is an input around this frame that replaces this one. */

@@ -13,8 +13,8 @@ For code that is compiled and loaded again while the host runs, as a [C++ plugin
   - `FailedPrecondition` unless the kit in scope owns the type ([kits](kits.md#who-owns-what)), for a type of the evaluated kind, and
     for a def of another kind than the type's. To change the kind, remove the type and add it again;
   - `NotFound` for a name that isn't registered, and what `add` says of the def.
-- **The old type is retired,** and kept at its address until the Runtime ends. Don't keep a `NodeType *` to work with later:
-  look it up by its name.
+- coredcc retires the old node type and keeps the old type at its address until the Runtime ends. Don't keep a
+  `NodeType *` to work with later: look it up by its name.
 - **Neither is an undo step.** Undoing an older step changes the document, never the types.
 - **What follows by itself:** the registry's `stamp`, the Runtime's edit count and the ChangeBus's epoch move, so flat keys,
   evaluated scenes and watchers are made again.
@@ -53,7 +53,8 @@ type's `params`, `inputs` and node structs, so call them only for structs of you
   struct, and for a replacement whatever `add` says of it. Also:
   - `replace` with another parent (`InvalidArgument`), and members that don't agree with those of the structs that inherit from it;
   - `remove` of a struct that another one has as its parent, or that is a runtime owner's (`FailedPrecondition`).
-- **The old struct is retired** and kept until the Runtime ends, so an `ApiMember *` stays readable. It is out of date: resolve paths again.
+- coredcc retires the old struct and keeps that struct until the Runtime ends, so an `ApiMember *` that points
+  into the old struct stays readable. The old member is out of date, so resolve your paths again.
 - `ApiRegistry::changes()` goes up with each struct that is added, replaced or removed. `StaticResolver` goes by it.
 - **A watcher** of a path through the struct is read again at the next flush. Its `meta` callback runs even if the member says the
   same as before.

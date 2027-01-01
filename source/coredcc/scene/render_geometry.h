@@ -82,8 +82,8 @@ using GeometryRuns = litestl::util::Vector<GeometryRun>;
  * GeometryBuffers, and of what this call wants.
  *
  * The block calls `begin` once, with the sizes it has now, and then writes runs, in any
- * order and any number of calls. It may write more than was asked, up to everything, and
- * not less. An attribute it doesn't have it leaves alone.
+ * order and any number of calls. The block may write more than was asked (up to
+ * everything), but not less. The block leaves alone an attribute that it doesn't have.
  *
  * Material numbers are optional (docs/mesh-materials.md): a mesh whose triangles all have
  * one material writes none. A fill of everything that writes some has to write one for
@@ -367,8 +367,9 @@ struct GeometryOwner {
     return bool(geometry);
   }
 };
-/** An object's data block if that has the capability, else the object itself if it has;
- * else nothing. Either way the geometry is in the data's space (ObjectEval::dataWorld). */
+/** Returns the object's data block if that block has the capability. Otherwise returns
+ * the object itself if the object has it, and nothing if neither does. Either way the
+ * geometry is in the data's space (ObjectEval::dataWorld). */
 GeometryOwner geometryOwner(const Library &lib, BlockHandle object);
 
 /**

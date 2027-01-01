@@ -2,9 +2,9 @@
 
 - **Reviewed:** `drive/`, the incremental direct pass, the commands and the script facades at `de20fe9`
   (P5c steps 1-9), against the P5c plan.
-- **Reviewer:** a fresh agent given the code and the plan, not the author's reasoning. It wrote probes
-  linked against the branch's RelWithDebInfo libraries, and says which findings it proved by running them
-  and which it only reasoned out.
+- **Reviewer:** a fresh agent reviewed the code against the plan. The agent never saw the author's reasoning. The
+  reviewer wrote probes linked against the branch's RelWithDebInfo libraries, and says which findings were proved
+  by running the probes and which were only reasoned out.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. The bugs come first, then
   the design findings.
 - **The fixes** are in `46a09ee`. The probes that fit are regressions in `tests/drive/test_drive_review.cc`.

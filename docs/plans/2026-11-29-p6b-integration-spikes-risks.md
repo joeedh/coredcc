@@ -140,7 +140,7 @@ and S11. What it hasn't been tested on, and two faults the pressure test found b
 | R4 | Two undo stacks disagree in faberforge: a coredcc command run from a script or a coredcc hotkey has no proxy | Medium | An undo reverts the wrong step | `historyState` (step 4): proxies follow record ids, folds make no new proxy, a proxy refuses unless `undoId` is its own; the spike counts refusals |
 | R5 | path.ux's `ResolvePathResult` needs a `DataStruct` and tool property that can't be made from coredcc's meta | Medium | The property sheet uses the fallback | Open question 5's fallback |
 | R6 | Two litestl copies in the UberTopo spike: the clone's `source/litestl` and coredcc's `extern/litestl` | Low | Duplicate definitions, or `#pragma once` letting both copies of a header in | coredcc adds its own only `if(NOT TARGET util)`; the report checks one include root |
-| R7 | Inline litestl math compiled with UberTopo's FP flags in its TUs and without them in coredcc's, linked into one binary | Low | An inline function's contracted copy replaces UberTopo's exact one | Moot on Windows: no TU has `/arch:`, `-mfma` or `-march` (pressure test), and cl and clang-cl default to the precise model. A gcc host, or one that enables FMA, must give coredcc the same FP flags |
+| R7 | Inline litestl math compiled with UberTopo's FP flags in its TUs and without them in coredcc's, linked into one binary | Low | An inline function's contracted copy replaces UberTopo's exact one | Moot on Windows: no TU has `/arch:`, `-mfma` or `-march` (pressure test), and cl and clang-cl default to the precise model. A gcc host (or a host that enables FMA) must give coredcc the same FP flags |
 | R8 | coredcc built with exceptions and RTTI on (UberTopo's defaults) | Low | Something assumes they are off | The Unreal spike built coredcc with `/EHsc`; no coredcc code uses either. A compile error here is a finding |
 | R9 | UberTopo headers warn under coredcc's warning flags | High | With `COREDCC_LITESTL_SYSTEM` off, a spike TU fails `/WX` | The spike's own target builds without `/WX`; the report counts warnings for UberTopo's session |
 | R10 | Label identity: a barrier after `clear()` at the same position (ABA); a host commit with an empty label at the top | Certain for the ABA case | A wrong undo the spike can't detect | The ABA case is a known failing check, and evidence for UberTopo's generations |
@@ -152,10 +152,10 @@ and S11. What it hasn't been tested on, and two faults the pressure test found b
 | R16 | The pre-commit gate re-links `build/native-clang/.../coredcc.node` while faberforge's NW.js holds it open | High | The gate fails with a locked file; the generated TS drifts | `sync.mjs` copies the addon from a build of the spike's own |
 
 ## Pressure test record
-Done 2026-11-29 by a fresh agent that saw the plan and the three repositories, not the author's reasoning. It read the
+A fresh agent ran this pressure test on 2026-11-29. The agent saw the plan and the three repositories but did not see the author's reasoning. It read the
 code, and built one experiment: UberTopo cloned at `0175d8a` with coredcc's litestl, and a top-level project laid out
 as step 6 says, configured with clang-cl and with cl, a few TUs compiled at 2 jobs, and a warning probe in the
-clone. The plan's "Pressure test" section is the summary.
+clone. The section "Pressure test" in the P6b plan summarizes the results of that review.
 
 ### The failing scenarios it constructed
 1. **Last-used, a stale value wins.** With an addon off, `foo.op(x=1)` is kept as unknown. The addon registers

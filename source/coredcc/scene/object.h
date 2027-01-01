@@ -321,7 +321,8 @@ struct ObjectRead {
     return overrides.any() ? EvalContext(channels, time, overrides.values, overrides.mask)
                            : EvalContext(channels, time);
   }
-  /** What a tool that moves it gives to a solver: the same, with its locks. */
+  /** The context that a tool moving the object gives to a solver: ctx() plus the
+   * locks. */
   EvalContext solveContext() const
   {
     return ctx().withLocks(info.locks);

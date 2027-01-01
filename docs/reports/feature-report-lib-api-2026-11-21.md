@@ -2,9 +2,10 @@
 
 - **Reviewed:** the API surface of `lib/` (P1c) and `api/` (P1d) at `42c2dd3`, against
   architecture §5 and §8a and the P1 plan's P1c, P1d and implementation notes.
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning.
-  It confirmed 13 of its findings with scratch programs, built from an exported copy of
-  HEAD so it stayed clear of the P1e work in progress.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the
+  author's reasoning. The reviewer confirmed 13 findings with scratch programs. The
+  reviewer built the programs from an exported copy of HEAD, and so stayed clear of the
+  P1e work in progress.
 - **This file:** a rewrite of its review. Each finding ends with its resolution.
 
 ## Summary
@@ -13,7 +14,7 @@
   - the per-Library handle checks;
   - path resolution over every grammar form;
   - the ChangeBus's alias and NaN behaviour.
-- **What didn't:** the walk assumed things it never checked.
+- **What didn't hold up:** the path walk made assumptions that the code never checked.
   - Every struct reached in another owner was assumed to be that owner's root.
   - Every pointer inside one owner was assumed fixed.
   - Both produced canonical paths that undo would follow to the wrong struct.

@@ -33,7 +33,7 @@ interface Entry {
   parent?: Entry
   children: Entry[]
   enabled: boolean
-  /** Its own condition, and that of what it is in. */
+  /** The result of the entry's own enabledIf. `enabled` also includes the ancestors' conditions. */
   enabledHere: boolean
   /** Its visibleIf, and whether what its path names is there. */
   wanted: boolean
@@ -403,7 +403,7 @@ export class Panel {
       }
       e.el.classList.toggle('error', e.error !== undefined)
       this.refresh()
-      /* A refused write, or one that was clamped, leaves what the user typed. */
+      /* When a write is refused (or clamped), the widget keeps what the user typed. */
       const i = e.path === undefined ? undefined : this.indices.get(e.path)
       if (i !== undefined && e.widget) this.show(this.last[i])
     } catch (err) {

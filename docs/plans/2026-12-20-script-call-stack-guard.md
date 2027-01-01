@@ -23,7 +23,8 @@
 
 ## 2. What is built
 1. **Smaller frames** (the report's fix 3): each nesting level of commands uses less stack. Section 3.
-2. **A floor and a safety guard in litestl's N-API host:** nothing calls into V8 below L. Section 4.
+2. litestl's N-API host gets a floor and a safety guard, so that the host never calls into V8 below the
+   address L. Section 4 describes both.
 3. **A guard with a reserve in coredcc** (the report's fix 2): coredcc refuses to call a script when less
    than 64 KB is left above L, and returns a Status. Section 5.
 
@@ -59,7 +60,7 @@ Not in scope:
   it at each of five levels, and the case asserts the spacing is under a bound set the same way.
 - Both fail with a message that names this plan and says what to look at.
 
-## 4. The floor and the safety guard (litestl, one PR)
+## 4. Adding the floor and the safety guard to litestl in one PR
 The fault belongs to litestl's N-API runtime: any of its users with deep C++ under a script call can meet it.
 And the pressure test found calls into V8 that coredcc's own code never sees (section 8).
 
@@ -79,7 +80,8 @@ And the pressure test found calls into V8 that coredcc's own code never sees (se
     (`GetCurrentThreadStackLimits`, the pthread calls elsewhere), checked by a native call every so many
     frames. If it gets within 64 KB of the real end with no RangeError, it stops, and that address is the
     floor.
-  - **No way to find the real stack on a platform:** no measuring, no floor, and the guards are off.
+  - If a platform gives no way to find the bounds of the real stack, litestl does not measure, records no floor
+    and turns the guards off.
   - **Too little stack to measure** (an addon loaded deep in a call stack): the first call into the script
     throws, its outer catch records a floor about 2 KB below the measuring frame. Where nothing was
     recorded there is no floor. (Changed after a review, section 9; the draft said "the address at install".)
@@ -93,8 +95,8 @@ And the pressure test found calls into V8 that coredcc's own code never sees (se
 - **`release` skips its `WeakMap.delete` below the floor.** It is reached from destructors at any depth, and
   the stale entry is harmless (`registerObject` tolerates one; to be confirmed in the PR).
 - **The other entries into V8** (`registerObject`, the view factory, getter and `then` lookups, reading a
-  pending exception, `napi_throw_*`) run next to a call or in a facade's own frame. They are safe while
-  that frame and the runtime under it stay well under 40 KB. Section 3 brings the largest facade to 5.3 KB,
+  pending exception, `napi_throw_*`) run next to a call or in a facade's own frame. Those other entries are safe as long as the
+  calling frame plus the runtime frames below the calling frame use much less than 40 KB of stack. Section 3 brings the largest facade to 5.3 KB,
   and its test keeps it there.
 - Frame addresses come from `_AddressOfReturnAddress()` or `__builtin_frame_address(0)`, not from a local,
   which a sanitizer may move off the stack.
@@ -116,9 +118,9 @@ And the pressure test found calls into V8 that coredcc's own code never sees (se
 
 ### 5.2 The reserve
 - 64 KB (`kScriptStackReserve`), for every slot but cleanup ones.
-- **It is not what prevents the abort.** Section 4 does, and the pressure test saw no crash at reserve 0 in
+- The reserve does not prevent the abort. The floor and the guard in section 4 prevent the abort, and the pressure test saw no crash at reserve 0 in
   452 trials.
-- **It makes coredcc's error the one a script sees,** and keeps V8's own from firing first:
+- The reserve makes the script receive coredcc's error, because V8 does not raise its own error first:
   - V8 refuses to compile a function it hasn't run yet within about 42 KB above L;
   - about 11 KB of JS runs under a call site before the script's own code.
   - So about 53 KB of the 64 is spoken for, and it doesn't shrink when the frames do. With 64 KB and with
@@ -200,17 +202,18 @@ guard on, 42 with it off.
   restated (section 7, 1).
 - **The measuring under `--stack-size=9000`** kills Node at load. **Changed:** it is bounded by the real
   stack (4.1).
-- **An addon loaded with little stack left** measured nothing and left no floor. **Changed:** the address at
-  install is the floor then (4.1).
+- In draft 1, an addon that was loaded with little stack left measured nothing and recorded no floor. **Changed:**
+  in that case, the stack address at install became the floor (4.1).
 - **`Vector<Entry, 0>`** doesn't build with MSVC. **Changed:** one inline entry (3.2).
-- **The reason given for the reserve.** Draft 1 said it had to exceed the stack between two guard sites.
-  What it buys is room for V8 to compile and for JS under a site. **Changed:** section 5.2 is rewritten, and
-  the reserve doesn't shrink with the frames.
+- Draft 1 gave the wrong reason for the reserve. Draft 1 said that the reserve had to be larger than the stack used between
+  two guard sites. In fact, the reserve provides stack space in which V8 can compile functions and in which JS can run under a
+  call site. **Changed:** we rewrote section 5.2, and the reserve stays the same size when the C++ frames get smaller.
 - **A thread-local floor in coredcc** would be coredcc's first, against the conventions and
   `docs/embedding.md`. **Changed:** the floor lives in litestl's host.
 - **The guard made a working command report failure** (the `discard` scenario). **Changed:** cleanup slots
   get no reserve (5.2).
-- **The 200-run loop** was a weak test: the crash band is one pad frame wide and moves with frame layout.
+- The test with a loop of 200 runs was weak, because the range of stack depths that crash is only one padding
+  frame wide, and the range moves when the frame layout changes.
   **Changed:** deterministic sweeps (5.4).
 - **A1 stops testing the guard** once the frames shrink. **Changed:** the guard has tests of its own (5.4).
 - **The error text varies** by run. **Changed:** tests match one phrase (5.3).
@@ -246,7 +249,7 @@ guard on, 42 with it off.
   and Debug, one each in the two MSVC builds. V8's error did not appear.
 - Tests: `tests/command/test_command_stack_frames.cc`, and the step "a script command that runs itself takes
   little stack a level" in `apps/testapp/tests/ta1.test.ts` (native backend only).
-- **The benchmarks did not answer the 5% question.**
+- The benchmarks could not tell whether the 5% claim holds.
   - `tools/bench.mjs --against` reads only benchmarks that print "best" times, which `scene_commands` and
     `tool_drag` don't, and it waits for a quiet machine, which this one was not.
   - Old and new programs, both built by the tool, were run in turns and compared by the best time of each
@@ -277,10 +280,10 @@ guard on, 42 with it off.
 - **Cleanup slots** (no reserve): a command's `discard` and `byteSize`, a tool's `deactivate`, a modal's
   `end`, a stroke brush's `byteSize`, an object model's `release`. Every other slot of every foreign
   interface was read and is ordinary: its caller acts on the failure, or refuses before anything changes.
-- **Below the floor a cleanup slot is skipped** and returns ok (`byteSize` gives 0). litestl would refuse it
-  there, and the refusal would put an error on a command that worked. The cost: a script's `discard` is not
+- When the stack is below the floor, coredcc skips the call to a cleanup slot and returns ok (`byteSize` returns 0).
+  If coredcc made the call, litestl would refuse the call, and the refusal would put an error on a command that worked. The cost: a script's `discard` is not
   told at that depth.
-- **What section 5.4 expected and what happened:**
+- The test results differed from the expectations in section 5.4 in these ways:
   - "With the guard off this scenario crashed": no longer. litestl's floor alone prevents the abort, so with
     coredcc's guard off the sweeps lose no process either. What differs is the error a script sees:
     `Internal` from litestl in place of coredcc's `OutOfRange`. The tests assert on that.

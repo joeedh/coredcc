@@ -17,7 +17,7 @@ Surveyed 2026-12-01. Each line was read in code unless it says otherwise.
 - **Drivers exist** (`drive/`): graphs that drive object channels, kept in a `coredcc.DriverList` block.
   `OverrideProvider` (`scene/overrides.h`) is the hook, and its comment names animation curves as a provider.
   It covers object channels only.
-- **Animation does not exist.** It is on the architecture plan's deferred list, as are the Triangles and
+- **coredcc has no animation yet.** The architecture plan lists animation as deferred, along with the Triangles and
   Attributes capabilities.
 - **No registry of kits (the request's addons) exists.** Every registry is per `Runtime` (block types,
   commands, tools, node types, type aliases). There is no registry of menus, keymaps or editors, and a layout
@@ -31,11 +31,12 @@ Surveyed 2026-12-01. Each line was read in code unless it says otherwise.
   "Interfaces across binary images"). A call into a script from another thread fails.
 
 ### UberTopo (`C:\dev\UberTopo`, master `c541e05`)
-- **The three coordinate types exist** and are instantiated: `double`, `float`, and `Lattice` (int64 fixed
-  point, the exact one, |raw| ≤ 2^26 per tile). Curves evaluate in `double`. Conversion between coordinate
-  types exists per point only.
+- **UberTopo has implemented and instantiated three coordinate types:** `double`, `float`, and `Lattice` (an int64
+  fixed point type, which is the exact one, with |raw| ≤ 2^26 per tile). Curves evaluate in `double`. Conversion
+  between coordinate types exists per point only.
 - **Booleans are a stored tree, not an operation on a complex** (design 08, DEC-022):
-  - "The CSG tree is what is stored and edited... A solid is always derived... and is never an operand itself."
+  - UberTopo stores and edits the CSG tree, and derives every solid from that tree. Design 08 states that a derived
+    solid "is never an operand itself".
   - Operands are immutable `Complex<Lattice>` in an `OperandStore`. A leaf places one by a signed axis
     permutation and an integer translation.
   - "Not done: applying a result to an existing complex."
@@ -49,7 +50,8 @@ Surveyed 2026-12-01. Each line was read in code unless it says otherwise.
   complexes only, has no `serialize` and no `Spatial`, and an open follow-up plan (`datapath-undo`) asks
   coredcc for changes to undo.
 - **No render mesh.** `face_tess.h` says its triangulation "isn't a render mesh".
-- **No bindings and no WASM.** DEC-005 chose a native N-API addon; design 06 says "WASM is not a target".
+- Scripts cannot call UberTopo, because UberTopo has **no bindings and no WASM** build. UberTopo's DEC-005 chose a
+  native N-API addon, and UberTopo's design 06 says "WASM is not a target".
 - **Its root CMake file adds its own litestl** unconditionally. In the P6b spike UberTopo supplied litestl
   and coredcc was added after it.
 - **Procedural authoring is research only.** The core data model design is still marked a draft.
@@ -57,9 +59,9 @@ Surveyed 2026-12-01. Each line was read in code unless it says otherwise.
     surfaces (§7). No plan is written and nothing is built.
 
 ### litestl
-- **The schema serializer is `io/binfile.h`, and it is a prototype.** It writes the schema at the end of the
-  file. It has no migration code, aborts on dynamic arrays, writes pointers as raw addresses, and stores each
-  name in 508 bytes. Only its own test uses the schema half.
+- **UberTopo has a prototype schema serializer in `io/binfile.h`.** The serializer writes the schema at the end of the
+  file. It has no migration code, aborts on dynamic arrays, writes pointers as raw addresses, and stores each name in
+  508 bytes. Only its own test uses the schema half.
 - sculptcore uses `BinFile` for headers and primitives only. Its mesh format is hand-written.
 - It is not compatible with nstructjs, in script syntax or in bytes.
 
@@ -70,7 +72,8 @@ Surveyed 2026-12-01. Each line was read in code unless it says otherwise.
   migrators.
 - **Rendering:** WebGPU from TypeScript, executing draw batches that sculptcore describes in C++. No GGX, no
   image-based lighting, and shadows are a constant 1.0, so there is no PBR renderer to port.
-- **Its viewport cost was measured and fixed** (its profile of 2026-07-15, 1.5M polygons, not re-measured):
+- **UberTopo measured and fixed its viewport cost** (UberTopo's profile of 2026-07-15, 1.5M polygons, not re-measured
+  since):
   - Before: 40 to 71 ms of main-thread time a frame, mostly property reads across N-API for each of 827 draw
     commands.
   - After caching per batch and using render bundles: 2.0 ms a frame, and sub-range buffer uploads.

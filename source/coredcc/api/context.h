@@ -65,7 +65,7 @@ enum class UndoMode : uint8_t {
  * A **path prefix** makes paths resolve from another struct than the root, as a panel
  * does to run against its own data (Blender's context override). It is a path, which is
  * resolved at each use, or a struct's address, which stays where it is. The sticky error
- * is the Runtime's; a Context has none of its own.
+ * belongs to the Runtime, and a Context has no sticky error of its own.
  */
 class Context {
 public:

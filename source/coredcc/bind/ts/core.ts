@@ -313,8 +313,8 @@ export function moduleHeap(): Uint8Array | undefined {
 /**
  * Throws unless `ctx` still addresses a live context: not detached by its session, nor a
  * slot's argument after the slot returned. A side-effect-free call is the probe, since
- * N-API wrappers show no pointer to look at. Any other error, such as a fatal one after an
- * abort, is rethrown as it is.
+ * N-API wrappers show no pointer to look at. Any other error (such as a fatal one after an
+ * abort) is rethrown unchanged.
  */
 export function checkCtx(ctx: Context) {
   try {
@@ -545,7 +545,7 @@ export function bagToJs(ctx: Context, bag: PropertyBag): Record<string, Value> {
   const n = cd.bagSize(bag)
   for (let i = 0; i < n; i++) {
     const name = take(cd.bagName(bag, i), (s) => s)
-    /* defineProperty: an output named __proto__ is data, not the prototype. */
+    /* defineProperty stores an output named __proto__ as data, and leaves the prototype alone. */
     const value = take(cd.bagGet(bag, name), (v) => toJs(ctx, v))
     Object.defineProperty(out, name, {value, enumerable: true, writable: true, configurable: true})
   }

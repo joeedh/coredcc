@@ -12,13 +12,13 @@
   API, and the layer is generated, with a test that compares native and recorded images. The asynchronous
   parts of WebGPU are where it can differ from Dawn.
 - **Linked-in native kits** make every product a build.
-- **Five repositories and one litestl.** A litestl change that forgedcc needs goes through litestl's PRs and then
-  two or three pin bumps.
+- **Five repositories share one litestl.** When forgedcc needs a litestl change, someone has to open a PR on litestl
+  and then make two or three pin bumps.
 - **A coredcc change can break UberTopo's adapter in forgedcc first** (§13), since forgedcc may run a newer
   coredcc than UberTopo has built against.
 - **The floating-point rule is easy to break by accident:** one `/arch:` flag on the wrong target changes
   UberTopo's results without failing a build (§5). Only forgedcc's check guards it.
-- **Crashes.** An abort in the kernel takes the window's document with it.
+- **Crashes.** If the kernel aborts, the user loses the document that is open in the window.
 - **From G2 on, a generator's output can't be seen whole** (§7) until its block gives its copies through `RenderInstances`, which
   is Track B's work. forgedcc draws such lists since 2026-12-26 (forgedcc#109, #111 and #113; its plan is
   `docs/plans/2026-12-25-draw-instances.md` there), also in the cut view (forgedcc#117). Bounced light leaves copies out until

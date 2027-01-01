@@ -54,6 +54,17 @@ A skipped test is a failure in both.
     (`node tools/install-emsdk.mjs`), and `wasm-st-debug` also `npm ci` in `tests/wasm` and `pnpm install` in
     `apps/testapp`.
 
+### Comment and prose lint
+Run `pnpm install` once, then `pnpm lint`. The script runs `commentlint` (from the `comment-lint` package,
+which uses a small model) over code comments and markdown files, and fails on any finding. Run `pnpm lint`
+before committing, including before a commit that only changes documentation.
+- To lint one file or folder, run `pnpm exec commentlint <path>`. `pnpm exec commentlint --list-rules`
+  explains the rule ids.
+- commentlint needs Python on the machine, and builds its own Python environment.
+
+### Writing documents
+- When writing a document, never copy the style of other documents.
+
 ### Test app
 `cd apps/testapp && pnpm install && pnpm test` (builds the page, runs `node:test` files that
 launch NW.js on throwaway profiles). `pnpm run typecheck` type-checks page and tests.
@@ -91,8 +102,8 @@ Manual: `pnpm run launch`, then `node apps/testapp/cdp.mjs --port <port> call in
 - Plans go in `docs/plans/` and must be committed to the repo, not left in a scratch folder
   or only in the conversation.
 - Pressure-test every plan before implementing it, which means trying to falsify it. Always
-  do this in a fresh subagent: give it the plan and the code, but not your reasoning, so its
-  attempt is not anchored on the author's view. Tell it to:
+  do this in a fresh subagent. Give the subagent the plan and the code. Leave out your reasoning,
+  so that the author's view does not anchor its attempt. Tell the subagent to:
   - List the claims the plan depends on (about the code, the data, performance, APIs) and
     try to prove each one false: read the code, run a quick experiment, or find a
     counterexample.

@@ -194,8 +194,8 @@ public:
   /** One material number for each triangle, in the block's order. Empty for a block that
    * gave none: then all are 0.
    *
-   * A number is kGeometryNoMaterial, or one that has a name. Without names it is below
-   * kGeometryMaxMaterials. */
+   * Each number is kGeometryNoMaterial or a number that has a name. When there are no
+   * names, each number is below kGeometryMaxMaterials. */
   const litestl::util::Vector<uint32_t> &materials() const
   {
     return materials_;

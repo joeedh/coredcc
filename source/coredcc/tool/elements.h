@@ -119,7 +119,7 @@ public:
   /** Points moved, and the partners written for them. */
   int32_t moved() const;
   int32_t mirrored() const;
-  /** The mean position, in the world, of the points it moves: the gizmo's pivot. */
+  /** Writes the mean world position of the moved points. The gizmo's pivot goes there. */
   bool center(double3 &out) const;
 
   Status canRun(Context &ctx) const;

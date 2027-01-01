@@ -34,7 +34,8 @@ public:
                                     const TransformState &parent) const;
 
 private:
-  /** `cycle` if one is above it: nothing is remembered then. */
+  /** Sets `cycle` if a parent above `object` forms a cycle. No state is remembered
+   * then. */
   Status walk(BlockHandle object, bool &cycle, TransformState &out);
 
   const Library &lib_;

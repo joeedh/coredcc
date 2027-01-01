@@ -64,8 +64,9 @@ struct DeletedChild {
   int depth = 0;
 };
 
-/** The Transformables with setParentId whose parent is in `gone`, and that aren't in it,
- * parents first: the objects core.object.delete moves when it keeps children's worlds. */
+/** Lists the Transformables with setParentId whose parent is in `gone` (but which aren't
+ * in it), parents first. core.object.delete moves these objects when it keeps children's
+ * worlds. */
 Status deletedChildren(const Library &lib,
                        const HandleSet &gone,
                        double time,

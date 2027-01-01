@@ -6,10 +6,10 @@
   references are [schemas.md](../schemas.md), [file-format.md](../file-format.md) and
   [custom-properties.md](../custom-properties.md); the plan is
   A5.
-- **How:** a fresh agent given the headers, the bindings, the documents, the plan's goal and design, and the
-  two hosts' sources (forgedcc's render kit, UberTopo), and not the authors' reasoning. It read code and
-  built nothing. Its findings were fixed on a branch, which a second fresh agent then reviewed; that review's
-  findings are the second table.
+- **How:** a fresh agent did the review. The agent received the headers, the bindings, the documents, the goal and
+  design of the plan, and the sources of the two hosts (forgedcc's render kit and UberTopo). The agent did not
+  receive the authors' reasoning. The agent read code and built nothing. Its findings were fixed on a branch, which
+  a second fresh agent then reviewed; that review's findings are the second table.
 - **Outcome:** no finding against how references are counted or how a file is bounded. The findings are about
   what the format fixes for good and about rules that were only documented. Twenty-six findings in the first
   review: seventeen fixed, eight deferred and one left as it is. Twelve in the review of the fixes: eleven
@@ -43,7 +43,7 @@
 | 20 | A save doesn't warn when one type writes many schemas (data of one block in a default) | Deferred: tracked |
 | 21 | A `coredcc.CustomProperties` attachment of a later version isn't listed by `listPlaceholders`, and its `custom` reads as empty | Deferred: tracked |
 | 22 | Scripts get a definition in `propertyMeta` form, not as definition data, and the add command takes less than definition data holds | Deferred: tracked |
-| 23 | A schema's identity includes UI text, so a changed tooltip sends older files down the slower matching path | Deferred: tracked. It is a choice made at run time, not in the format. F5 measured the path at +7% of a load with a bag and level with a view |
+| 23 | A schema's identity includes UI text, so a changed tooltip sends older files down the slower matching path | Deferred: tracked. The code makes that choice at run time, and the file format does not fix the choice. F5 measured the path at +7% of a load with a bag and level with a view |
 | 24 | `FieldLayout` has two error channels: `make`'s Result and `formerly()`'s sticky status | Deferred: tracked |
 | 25 | The sibling read functions are named and shaped unevenly, and the TS `readFields` takes id text where commands take a `Ref` | Deferred: tracked |
 | 26 | `FieldView::cells` is valid only until the next call, and a `BlockReader` needs its payload to outlive it | Left as it is: both are documented where they are declared, and neither can be held across a call by accident in the code that uses them |

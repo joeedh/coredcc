@@ -2,9 +2,9 @@
 
 ### Blocks
 - Every persistent thing is a coredcc block.
-- **Geometry is whatever implements the render-geometry capability** (§8), not UberTopo specifically. A
-  complex, a plain triangle mesh (a 2M-triangle scan from glTF) and later a sculptcore mesh are all blocks
-  that an object references as its data.
+- **A block counts as geometry if it implements the render-geometry capability** (§8). The block does not have to come
+  from UberTopo. A complex, a plain triangle mesh (a 2M-triangle scan from glTF) and later a sculptcore mesh are all
+  blocks that an object references as its data.
 - **Materials, lights and cameras** are neutral blocks in a portable kit (§4).
 - **Large data stays out of the library section.** A save is one buffer, and a load is bounded. Images and
   other large blobs are sections of the project file, or external files, that a block refers to. forgedcc's
@@ -28,7 +28,7 @@ What exists already: bag payloads load by name and keep unknown entries. What a 
 - a block whose kit is missing can be read and listed by tools and agents, not only round-tripped;
 - migrators can rewrite a generic tree of values before the type sees it.
 
-**Two layers** (owner's decision, 2026-12-01):
+The owner decided on 2026-12-01 to split the data model into **two layers:**
 
 *litestl `io/`: the general serializer.* It knows nothing of blocks.
 - Field types, the schema's own encoding, the packed data, and the generic tree of values that `binfile.h`
@@ -81,11 +81,11 @@ making a schema a table of property definitions, which would have kept the seria
   - Optional, because in Unreal Sequencer owns animation.
   - The real design work is driving any property by datapath, not only object channels. Materials and lights
     need that, and so do drivers.
-  - It is not in the first priority and nothing in the first slice waits for it.
-- **The skeletal system** is coredcc's too, and the code that deforms geometry is UberTopo's (decision 14). The
-  owner said the exact system is designed later.
-  - UberTopo reads "skeletal system" as skeletons, poses, animation curves and their editing. That is its
-    reading, not the owner's words.
+  - Animation is not a first priority, and nothing in the first slice waits for animation.
+- coredcc also owns **the skeletal system**, and UberTopo owns the code that deforms geometry (decision 14). The owner
+  said the exact system is designed later.
+  - UberTopo reads "skeletal system" as skeletons, poses, animation curves and their editing. The owner did not say
+    this; UberTopo interpreted the term that way.
   - UberTopo's deformation code can't link coredcc (decision 12), so a pose reaches it as plain data: joint
     transforms and weights, say.
   - A procedural assembly takes its joint motion as an input of a run (§7). The skeletal system is one thing

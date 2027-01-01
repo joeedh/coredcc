@@ -13,8 +13,8 @@
   - undo, to back out of a bad step;
   - UberTopo's validation, and its content hash to compare results exactly. The commands
     `ubertopo.complex.validate` and `contentHash` give an agent both (UberTopo PR #5, merged 2026-12-23).
-- **Reproducible in content, not in bytes.** UberTopo's content hash is deterministic. Block ids are random, so
-  two runs save different files. The harness compares hashes and queries.
+- **Two runs produce the same content but different bytes.** UberTopo's content hash is deterministic. Block ids are
+  random, so two runs save different files. The harness compares hashes and queries.
 - **One process per session.** UberTopo aborts on a broken invariant, which ends the process and the document.
   The harness treats that as a result, and a session saves often.
 - **A watched agent** drives the window's document from inside the page or over CDP, as faberforge's tests do.
@@ -26,8 +26,8 @@
     `docs/plans/2026-12-23-headless-mode.md`. The MCP server is built too (forgedcc `docs/plans/2026-12-24-mcp-server.md`).
   - Clients can run scripts through the protocol (the owner, 2026-12-23, in that session).
   - Clients will also be able to invoke C++ plugins once that system exists (the owner, the same day, there).
-- **The full harness is put off for now** (the owner, the same day). It is a set of modeling tasks with geometric
-  acceptance checks, run headless.
+- **On the same day the owner decided not to build the full harness yet.** It is a set of modeling tasks with
+  geometric acceptance checks, run headless.
 
 ### C++ plugins (before the window)
 The owner's, on 2026-12-22. The system is designed and built at some point before the frontend shell (§14, milestone 4).

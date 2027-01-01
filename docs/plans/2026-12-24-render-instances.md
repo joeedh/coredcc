@@ -2,7 +2,7 @@
 
 - **Status:** draft 2, 2026-12-24, after one pressure test (section 10). Approved by the owner on 2026-12-24, with
   both points of section 9 as recommended. **Both stages are built** (2026-12-24, sections 11 and 12).
-- **What it is for:** a block can say "draw these 4 meshes at these 100,000 places". Today it can only give one mesh.
+- This plan lets a block ask coredcc to "draw these 4 meshes at these 100,000 places". Today it can only give one mesh.
 - **Decided before this plan** (strategy, decision 15): instances are part of coredcc's render-geometry capability, as a
   list of transforms over a prototype's mesh. forgedcc's renderer and Unreal read the same list.
 - **Who needs it first:** UberTopo's generator G2 (poles, arms and insulators along a road). What its placement record
@@ -42,8 +42,8 @@ struct RenderInstances : IfaceRef {
 - **`instanceKey`:** the key of the instance at a place of the list as it is now. Picking needs it (section 4).
 - **One list for each block.** A block with several tables, such as poles, arms and insulators, joins them under one origin.
   Their keys must differ, which UberTopo's reader checks already.
-- **The rules of the other capabilities hold:** nothing is changed by a call, calls come on the thread that owns the
-  Library, and nobody keeps the interface. The block keeps its prototypes and gives a mesh again whenever it is asked,
+- The instance capability follows the same rules as the other capabilities: a call changes nothing, the caller makes calls on the thread that owns the
+  Library, and no caller keeps the interface pointer. The block keeps its prototypes and gives a mesh again whenever it is asked,
   for example when a material needs another UV set.
 - **`InstanceOwner instanceOwner(lib, object)`** finds the block, as `geometryOwner` does: the object's data, or else the
   object. The two are found independently.
@@ -73,13 +73,13 @@ struct InstanceList {
 };
 ```
 
-- **A transform** is three rows of four numbers. The point (x, y, z) of the prototype goes to
+- Each instance transform consists of three rows of four numbers. The point (x, y, z) of the prototype goes to
   `origin + (m0 x + m1 y + m2 z + m3, m4 x + ..., m8 x + ...)` in the block's space. The object's `dataWorld()` comes after
   that.
   - The origin is in doubles, so a block far from its own origin loses nothing. An instance 1 km from the list's origin
     is placed to about 0.06 mm. Blocks should put the origin near the middle.
   - Any matrix with finite numbers is allowed: size, uneven size and shear included. Normals then need the usual normal
-    matrix. A matrix that flattens its prototype is allowed, and nothing has to be seen of it.
+    matrix. A block may give a matrix that flattens its prototype, and coredcc does not have to make the flattened prototype visible.
 - **A mirrored instance** has a negative determinant. There is no flag beside it. The determinant of the object's matrix
   counts too: a mirrored instance in a mirrored object isn't mirrored. The documentation says that a negative one
   reverses the winding, and `instanceMatrix(list, place)` gives the matrix in doubles.
@@ -91,7 +91,7 @@ struct InstanceList {
   - A host tells meshes apart by the block type's table and the key together. Two types can't get in each other's way.
   - Two keys for equal meshes are allowed. They only cost memory.
   - One key may be in the table twice, for example with two materials.
-- **An instance's key** names it for as long as the block says that it is the same one. Its place in the list may change
+- An instance's key identifies the instance for as long as the block reports the instance as the same instance. Its place in the list may change
   with every version.
 - **`materials`** are names, such as `timber`. An instance's number overrides its prototype's; -1 means none given, and
   the object's own material is used. What a name refers to is the host's matter. A mesh has one material, as every mesh
@@ -269,7 +269,7 @@ How to use it is in [render-instances.md](../render-instances.md).
 - **Two headers instead of one:** `scene/render_instances.h` is what a block needs, and `scene/instance_buffers.h` what a
   renderer needs. `RenderGeometry` and `GeometryBuffers` are divided in the same way.
 - **A document of its own,** `docs/render-instances.md`, because `docs/render-geometry.md` is near the limit for its size.
-- **Refused as well,** beyond section 3: an origin that isn't finite, and a prototype whose bounds aren't finite. An empty
+- In addition to the cases in section 3, coredcc also refuses an origin that isn't finite and a prototype whose bounds aren't finite. An empty
   box is allowed.
 - **`GeometryBuffers::update` for a prototype also refuses,** with nothing touched, instances that have no list, a number
   outside the list, and a `Context` of another Library than the instances were read from.
@@ -291,7 +291,7 @@ How to use it is in [render-instances.md](../render-instances.md), "Picking".
   `pickScene` and `InstanceIndex::pick` both use it. For objects it is what it was.
 - **A block may stop with any `maxHits`,** because one object has one hit. Only `everyDomain` with `maxHits` other than 1
   makes it ask everything near the pixel.
-- **The case where stopping early lost a hit:** a block has a thin hit in front, and farther back a surface that is only
+- Stopping the search early could lose a hit. In the failing case, a block has a thin hit in front and, farther back, a surface that is only
   near the cursor. In the block alone the thin hit comes first, so `pickScene`'s rule, taken as it was, would stop looking for
   such surfaces. But another object can hide the thin hit, and then the surface is the block's hit.
   - So a thin hit ends that search only if one hit is wanted in all, or if `occlusion` is off.

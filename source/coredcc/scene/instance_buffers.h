@@ -67,7 +67,7 @@ public:
   /** The place in list() of the instance with this key, or -1. */
   int32_t find(const Hash128 &key) const;
 
-  /** The version of list(); 0 when it isn't valid. */
+  /** The version of list(), or 0 when the list isn't valid. */
   double version() const
   {
     return version_;

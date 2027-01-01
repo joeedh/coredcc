@@ -452,8 +452,8 @@ public:
   {
     return sweeping_;
   }
-  /** How many records have gone, by sweeps and destroyFromHistory. While it is the same,
-   * a reference to a block that had a record still has one. */
+  /** How many records have gone, by sweeps and destroyFromHistory. As long as this count
+   * doesn't change, a reference to a block that had a record still has one. */
   uint64_t removedCount() const
   {
     return removed_;
@@ -525,7 +525,7 @@ private:
   /** One move of the epoch, about `h`; unnamed if `h` has no record. */
   void
   changed(BlockHandle h, detail::ChangeKinds kinds, const detail::RefDelta &delta = {});
-  /** One move that names nothing: anything may have changed. */
+  /** Moves the epoch once without naming a block, so anything may have changed. */
   void changedUnnamed();
   /** The parts, for a move that names several blocks or ids taken earlier (a deferred
    * report): moveEpoch, then name each. A null id is unnamed. */

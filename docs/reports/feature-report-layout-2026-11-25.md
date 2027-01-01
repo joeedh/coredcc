@@ -1,9 +1,10 @@
 # Feature report: UI layouts and TA2 (`layout/`, `bind/`, the test app's panel), 2026-11-25
 
-- **Reviewed:** P2b's steps B1 to B5 at `a374d5c`, against architecture §13 and the
-  P2 plan.
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning. It ran
-  experiments in TS, C++ and the test app, linked against builds of that commit.
+- **Reviewed:** the review checked P2b's steps B1 to B5 at `a374d5c` against architecture §13 and
+  the P2 plan.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the author's
+  reasoning. The reviewer ran experiments in TS, C++ and the test app, linked against builds of
+  commit `a374d5c`.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. Round 1 took the
   findings that give wrong results, round 2 the API and the formats.
 
@@ -87,7 +88,7 @@
     - *Fixed:* a tool of an Interactive command and any use of a Private one are Warnings: a host
       may handle the first with `beginInteractive`, and means the second. `toolOptions` is an Error
       if the root has no `commandDefaults`, and the JSON gives the `optionsPath`.
-13. **Conditions can't express "there is one".**
+13. **A condition could not test whether a value exists.**
     - *Fixed:* a condition may be of a pointer, a collection's length or a String. A condition
       without a value is false, also if it is negated. A container whose own path names nothing is
       hidden. `conditionHolds` and `containerIsThere` say so in C++ and TS, for every frontend.

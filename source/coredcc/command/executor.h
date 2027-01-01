@@ -38,9 +38,10 @@ class SnapshotAuditor;
  * - Before that check, `start` captures each fromContext input that wasn't given and
  *   hasn't captured before (PropertyDef::fromContext; command/executor/capture.cc),
  *   under a slot scope. The bag marks it captured (PropertyBag::captured), and the
- *   record keeps the bag. A required one with nothing there is refused, naming its path.
- * - A failed exec, or a sticky error left by it, undoes its sub-commands in reverse and
- *   returns the error. Nothing reaches the history.
+ *   record keeps the bag. `start` refuses a required input that has nothing there to
+ *   capture, and names the path.
+ * - When exec fails (or leaves a sticky error), the executor undoes its sub-commands in
+ *   reverse and returns the error. Nothing reaches the history.
  * - After an exec returns ok, its outputs are checked (checkOutputs): a write of
  *   Undefined to an output that isn't Optional was refused, or one with no explicit
  *   default was left unset. Either fails the run: the sub-commands are rolled back and
@@ -158,10 +159,10 @@ public:
    * Undoes and drops the commands at the history's head that `which` is true for, the
    * newest first, until one isn't: a drag that is cancelled. They can't be redone. Each
    * one's undo preflight runs first: a refusal (or HistoryLost, with no barrier set)
-   * stops there and is returned, leaving that one and those older as they were. If
-   * undoing one fails and rolls forward, it stays where it was, applied, and the error
-   * is returned; if it fails and can't be rolled forward, it is dropped, and that is the
-   * end.
+   * stops there and is returned, leaving that one and those older as they were. If a
+   * command's undo fails and rolls forward, that command stays where it was, still
+   * applied, and the error is returned. If the undo fails and can't be rolled forward,
+   * revertHead drops the command and stops there.
    */
   Status revertHead(Context &ctx,
                     litestl::util::function_ref<bool(CommandRecord &rec)> which);

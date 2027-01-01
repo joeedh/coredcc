@@ -85,10 +85,10 @@ design follows it.
 ## Decided by the owner
 
 - **Blender's implicit casting** between value sockets (2026-12-13).
-- **A closure converts to nothing and from nothing** (2026-12-13).
+- **No conversion goes from a closure to another socket type, or from another socket type to a closure** (2026-12-13).
 - **One rule for every graph,** drivers included (2026-12-13).
-- **The luminance weights can be set,** with linear Rec. 709's as the default (2026-12-13). Color management
-  itself is not built now; this is the hook coredcc leaves for it.
+- **The luminance weights can be set,** with linear Rec. 709's as the default (2026-12-13). coredcc does not build
+  color management now. The setting for the weights lets a color management system plug in later.
 
 ## The design
 
@@ -100,7 +100,8 @@ whose name is empty.
 - **`GraphKindRegistry`,** a Runtime extension in `graph/kind.h`. `add(name)` registers a compiled kind
   (`forge.shader`, say). A kind can't be removed. A kit owns it, as it owns its node types.
 - **A node type has one kind:** `NodeTypeDef::kind(name)`, the evaluated kind unless set.
-  - A type of a compiled kind has **no kernel** (one given is an error) and **may have no outputs.**
+  - A node type of a compiled kind has **no kernel,** and coredcc returns an error if a caller registers such a type
+    with a kernel. Such a type **may have no outputs.**
   - A type of the evaluated kind is as today: a kernel and at least one output.
   - `graph.input`, `graph.output` and `graph.group` belong to every kind. `graph.foreach` is evaluated only.
 - **A def has one kind,** given when it is made (`newGraph(lib, name, kind)`, an optional `kind` input of
@@ -149,8 +150,8 @@ registers two types.
     them per `builtin(Type)` today (`graph/api.cc:644-649`), so a color socket would have no `value`,
     `isSet` or `default`;
   - there is a `value.color` constant node, as for the other built-ins.
-- **An input given as a Vec3 property with subtype `Color` is a `color` socket.** Today it is `vec3`. No
-  node type in `source/` has such an input.
+- **coredcc turns an input given as a Vec3 property with subtype `Color` into a `color` socket.** When this plan was
+  written, coredcc turned such an input into a `vec3` socket. No node type in `source/` has such an input.
 - **A table column holds values, not socket types** (`elements.value.*`, foreach columns): a color put in a
   column is a `vec3` when it is read out, and converts as one.
 - **A host can't add a value socket type.** Nothing needs it once `color` is coredcc's; it would have to
@@ -178,26 +179,26 @@ each pair is fixed here.
 
 - **The luminance weights are a setting of the Runtime** (the owner, 2026-12-13), on the
   `SocketTypeRegistry`: `setLuminanceWeights(r, g, b)` and `luminanceWeights()`.
-  - **The luminance is the weighted mean of the components** (the owner, 2026-12-13, after G3's review),
-    computed from R as in the table. A gray (R = G = B) gives R exactly, whatever the weights; with weights
-    whose sum is 1 it is the weighted sum, up to rounding.
+  - **The luminance is the weighted mean of the components** (the owner, 2026-12-13, after G3's review), computed from
+    R as in the table. A gray input (R = G = B) gives a luminance of exactly R, whatever the weights are. When the
+    weights add up to 1, the luminance equals the weighted sum of the components, up to rounding.
     - **Why:** the plain weighted sum broke grays. The default weights as doubles sum to a little under 1,
       so `color(5, 5, 5)` to a float gave 4.9999999999999991 and to an int 4, and for n in 1..100,000,
       23,979 grays gave n - 1 as an int.
-  - **The weights are relative.** `setLuminanceWeights` refuses (InvalidArgument) a weight that isn't
-    finite, and a sum that isn't finite and greater than zero. One negative weight is allowed: ACES AP0's
-    blue coefficient is about -0.0721. `luminanceWeights()` returns them as they were set, and setting the
-    values already there changes nothing. A host that passes them to a shader divides them by their sum.
-    The default's sum is 1.
+  - **coredcc treats the weights as relative to their sum.** `setLuminanceWeights` returns InvalidArgument if a weight
+    isn't finite, or if the sum of the weights isn't finite and greater than zero. One negative weight is allowed:
+    ACES AP0's blue coefficient is about -0.0721. `luminanceWeights()` returns them as they were set, and setting the
+    values already there changes nothing. A host that passes them to a shader divides them by their sum. The default's
+    sum is 1.
   - **A color with an infinite component** makes the formula NaN (inf - inf); the registry then gives the
     plain weighted sum over s, so `color(inf, 0, 1)` is inf, as its limit is.
   - **The default is linear Rec. 709's,** the sRGB primaries: 0.2126, 0.7152, 0.0722. That is the space
     forgedcc's renderer works in (2026-12-13: linear colors in `rgba16float`, an ACES fit that takes linear
     sRGB, then sRGB encoding; its documents say "linear" and name no primaries, and its one luminance sum
     uses these weights, `host/render_api.cc:201`).
-  - **Why a setting:** a document has one working color space, and a host may one day render in another
-    (ACEScg, say). The weights are the one thing in coredcc's graphs that depends on it. Blender reads
-    them from its color configuration.
+  - **Why a setting:** a document has one working color space, and a host may one day render in another (ACEScg, say).
+    In coredcc's graphs, only the luminance weights depend on the working color space. Blender reads them from its
+    color configuration.
   - **A `color` is RGB in the host's working space.** coredcc gives it no other meaning.
   - **Setting them is Busy while a graph evaluates, and counts as a registration:** the registry's stamp
     moves, so a flat view is out of date and evaluated graphs convert again.
@@ -220,9 +221,9 @@ each pair is fixed here.
 
 ### 4. The view a compiler reads
 
-`graph/flat.h`: `flattenGraph(def, roots)` gives a `FlatGraph`, a value that points at nothing in the def.
-**The rule for every case below is one: the view says what the evaluator would use.** Where this section
-and `Evaluator::follow` disagree, the evaluator is right and this section is wrong.
+`graph/flat.h`: `flattenGraph(def, roots)` gives a `FlatGraph`, a value that points at nothing in the def. **A single
+rule covers all of the cases below. The view reports what the evaluator would use.** If this section and
+`Evaluator::follow` disagree, treat the evaluator as correct and this section as wrong.
 
 - **Roots** are nodes of `def`, in the order the caller gives, which is part of the result. A host with one
   material output passes that one. Only what the roots reach is in the view.
@@ -231,7 +232,7 @@ and `Evaluator::follow` disagree, the evaluator is right and this section is wro
 - **The order is stable:** a depth-first walk from the roots that follows each node's inputs in the order
   its type gives, a node after everything it reads. It depends on the structure alone, not on ids, edit
   history, the order of a node's links or the order of a hash map.
-- **Each input** of a node in the view is one of:
+- The view records **each input** of a node as linked or as one of the other states in this list:
   - *linked:* the node and output it reads, and the **chain** of socket types the value passes through:
     the output's type, the type of each group interface socket it crosses, the input's type, with
     neighbours that are equal merged. The evaluator converts at every hop (`evaluator.cc:753-821`), so a
@@ -254,8 +255,8 @@ and `Evaluator::follow` disagree, the evaluator is right and this section is wro
   of another kind than the def's, marked so. A compiler falls back and reports; the view doesn't fail.
 - **Errors** are a list, not a failure: a cycle (`insertLink` can make one), a group whose def is missing,
   of another kind or recursive, a foreach node.
-- **It works for any def,** evaluated ones too, with no foreach nodes. That is what makes it testable: see
-  "Tests", the comparison with the evaluator.
+- **It works for any def,** evaluated ones too, with no foreach nodes. Because the view works for an evaluated def, a
+  test can compare the view with the evaluator (see "Tests").
 
 ### 5. Code and values
 
@@ -304,7 +305,8 @@ and `Evaluator::follow` disagree, the evaluator is right and this section is wro
   it finds what to change (a table of steps, say) is the host's.
 - It can add nodes and links. A node type may be gone, or split into two.
 - There is no `upgradeNodes(def)`: a type registered after the file was read upgrades nothing.
-- What it couldn't upgrade is a note on the def (`GraphDef::upgradeReport`), not a mark in the view.
+- The function records anything it couldn't upgrade in a note on the def (`GraphDef::upgradeReport`). The view carries
+  no mark for it.
 - The evaluated kind has no such function.
 
 The proposal of 2026-12-13, put off then (open question 4):
@@ -397,8 +399,8 @@ The proposal of 2026-12-13, put off then (open question 4):
 
 ## Claims this plan depends on
 
-As written for the pressure test, before it ran. Claims 3, 5 and 6 broke; "Pressure test" says how, and
-the sections above are the revised design.
+As written for the pressure test, before it ran. The pressure test broke claims 3, 5 and 6. "Pressure test" explains
+each of those three failures. I revised the design, and the sections above describe the revised version.
 
 1. A param may already be a list of structs, set through the datapath and through `setParam`, saved and
    loaded; nothing in step 6 is needed for a color ramp.
@@ -438,14 +440,15 @@ off; an evaluated node type keeps needing an output. The questions as they were 
    lets a host add a value socket type, with its datapath structs, and forgedcc registers `color` and its
    conversions: more to build, and a driver graph then has color sockets only where forgedcc's kit is
    loaded.
-2. **The table's lossy rows.** They follow Blender as I remember it: a vector to a float is the mean, a
-   color to a float is luminance, vectors of other sizes drop or add components. Say if any row should be
-   refused instead.
+2. **The conversion table has rows that lose information.** I wrote those rows from my memory of Blender. Converting a
+   vector to a float takes the mean, converting a color to a float takes the luminance, and converting between vectors
+   of different sizes drops or adds components. Say if any row should be refused instead.
 3. **One kind per node type.** Recommended. The other way is a set of kinds per type.
 4. **The upgrade hook: now or later?** Recommended: later. Nothing can use it until a node type has a second
    version, and files already store what it needs. It is G6 so that it can be dropped without touching
    G1 to G5.
-5. **Should an evaluated node type be allowed no outputs?** Recommended: no. Nothing would ever run it.
+5. **Should an evaluated node type be allowed no outputs?** I recommend that coredcc refuse such a type, because the
+   evaluator would never run a node of that type.
 
 ## Pressure test
 
@@ -469,13 +472,14 @@ code before changing the plan.
 
 **Broke, and what changed**
 
-- **One pair of types per link is wrong** (§4, §5). A value is converted at each group boundary it crosses.
-  The view now gives a chain of types per input, the key holds it, and unlinked values are converted along
-  it by coredcc.
-- **"Failed, with its diagnostic" is not what the evaluator does** (§4). A link to a missing socket leaves
-  the input unlinked; a group without an output node gives the source type's default. The view now follows
-  the evaluator in each case, and the diagnostic is a warning beside it.
-- **A root def's `graph.input` had no answer** (§4). It is now its own state, with the interface's default.
+- **§4 and §5 of the plan wrongly gave each link only one pair of socket types.** A value is converted at each group
+  boundary it crosses. The view now gives a chain of types per input, the key holds it, and unlinked values are
+  converted along it by coredcc.
+- **The evaluator does not do what the plan called "Failed, with its diagnostic"** (§4). A link to a missing socket
+  leaves the input unlinked; a group without an output node gives the source type's default. The view now follows the
+  evaluator in each case, and the diagnostic is a warning beside it.
+- **The plan did not say what the view reports for a `graph.input` node in a root def** (§4). The view now reports a
+  separate state for such a node, with the interface's default.
 - **Claim 6, the order:** a group node's interior sockets are in link order, which is no order
   (`topology.cc:103-108`, `def.h:222`), and several roots found by node order follow edit history. The view
   now never lists a group node's sockets, and the roots' order is the caller's.
@@ -585,7 +589,7 @@ code before changing the plan.
 - Tests: `test_graph_kind_commands` (the command, its memory, the member), `test_bind_graph_kinds` (the
   facades), a case in `tests/wasm/graphs.ts`, and type checks in `tests/wasm/paths.types.ts`.
 
-**Where it differs from the plan or the brief**
+**How the built code differs from the plan and from the brief**
 
 - Node types weren't listed anywhere for scripts before (`apiCatalog` has structs and commands only), so
   the listing is a facade of its own, in the style of `kitList`, and not a part of `apiCatalog`. That keeps
@@ -617,11 +621,12 @@ code before changing the plan.
 - The table: one function per target value type (`convertTo<To>`), registered for the 42 pairs. The rows
   from `color` to `float` and `int` are marked, and `convert` gives them the luminance as a float. Every
   existing pair gives what it gave; `addConversion` of a pair of the table is AlreadyExists.
-- `setLuminanceWeights(r, g, b)` and `luminanceWeights()`: Busy while a graph evaluates, InvalidArgument for a
-  weight that isn't finite, and setting the weights to the values they already have changes nothing; any other
-  change moves the stamp (`rt.touch()`). **After the review:** the luminance is the weighted mean, and a sum of
-  the weights that isn't finite and above zero is InvalidArgument (§3).
-  `conversionStamp(from, to)` is the stamp of their last change for the two marked rows, 0 for the rest.
+- `setLuminanceWeights(r, g, b)` and `luminanceWeights()` were added. `setLuminanceWeights` returns Busy while a graph
+  evaluates and InvalidArgument for a weight that isn't finite. Setting the weights to the values they already have
+  changes nothing, and any other change moves the stamp (`rt.touch()`). **After the review** we made the luminance the
+  weighted mean, and `setLuminanceWeights` returns InvalidArgument if the sum of the weights isn't finite and above
+  zero (§3). For the two marked rows, `conversionStamp(from, to)` returns the stamp of the last change to the weights.
+  For the other rows it returns 0.
 - `validate` checks that only `color` has a subtype, that it comes after `vec3`, that every pair of the table
   has its function and mark, and that the weights are finite.
 - Scripts: a node type spec's `colors: ['tint']` names the Vec3 inputs (or params) that are colors; the facade
@@ -654,17 +659,17 @@ code before changing the plan.
 
 **After the review** (2026-12-13, in new commits on `a6-g3`)
 
-- **A gray to a number gives that gray.** The luminance is the weighted mean, and the weights are relative
-  (§3 says why). New tests: grays 1..100,000 to float and int, exactly, by the default weights and by ACES
-  AP0's (one negative); weights (2, 2, 2) give the plain mean; a sum of zero, below zero or infinite is
-  refused and moves nothing. The random test's oracle computes the mean with its own code, and one of its
-  three sets of weights is (3, 2, -1).
+- **Converting a gray color to a number now gives the gray's value.** coredcc computes the luminance as the weighted
+  mean and treats the weights as relative to their sum (§3 says why). New tests: grays 1..100,000 to float and int,
+  exactly, by the default weights and by ACES AP0's (one negative); weights (2, 2, 2) give the plain mean; a sum of
+  zero, below zero or infinite is refused and moves nothing. The random test's oracle computes the mean with its own
+  code, and one of its three sets of weights is (3, 2, -1).
 - `test_graph_conversions` also covers ±inf (to int, to bool, in a vector's mean, in a color), INT64_MAX and
   INT64_MIN through float to a vector and back, and -0.0 in a color.
 - `test_graph_foreach`'s `testLuminanceWeights`: a foreach whose body converts a color to a number gives the
   new value after a change of the weights, with only that kernel run again in each element.
 
-**Where it differs from the plan or the brief**
+**How the built code differs from the plan and from the brief**
 
 - Scripts could not say that an input is a color (a script input is typed by its default), so `colors` and
   `nodeTypeDefColor` are new.
@@ -727,11 +732,11 @@ took the stamp.
   vertices (kernel nodes and input sockets per frame), `follow`, `feed`, `child`, `checkGroup`,
   `setReplaced` and `computeInput`, each with its twin in `evaluator.cc` and `frame.cc`, and the same
   `GraphTopology` (`def.topology()`), so missing sockets and interior keys resolve as they do there.
-- **Shared with the evaluator:** the topology, `SocketTypeRegistry::convert`, and the rule for a usable
-  interface default, moved out of `evaluator.cc` into `usableInterfaceDefault` (`topology.h`). **Not
-  shared:** the walk itself. The evaluator's `follow`, `feed` and `computeInput` are members over its frames,
-  kernel states, traces, dependents, budget and pins, and compute values as they go; sharing them would mean
-  templating the hot path. `flat.cc` repeats them rule for rule, and the comparison test holds the two
+- **The view shares the following code with the evaluator:** the topology, `SocketTypeRegistry::convert`, and the rule
+  for a usable interface default, which we moved out of `evaluator.cc` into `usableInterfaceDefault` (`topology.h`).
+  **The view does not share the evaluator's graph walk.** The evaluator's `follow`, `feed` and `computeInput` are
+  members over its frames, kernel states, traces, dependents, budget and pins, and compute values as they go; sharing
+  them would mean templating the hot path. `flat.cc` repeats them rule for rule, and the comparison test holds the two
   together.
 - Tests: `test_graph_flat_random` (the comparison) and `test_graph_flat` (directed cases and the order).
 - Docs: `flat.h`'s doc comments, "Flattening a network for a compiler" in `docs/embedding.md`,
@@ -758,12 +763,12 @@ took the stamp.
   default, before the chain (the evaluator's `external` with nothing set).
 - **"Whether it is the node's default"** is `from`, with `origin`: a literal on a group node around the input
   counts as set (`Literal`, `origin` the group node), the group's interface default as a default.
-- **A group of another kind** is one of another kind than the root def's. For an evaluated root that is the
-  evaluator's own error (any compiled kind); for a compiled root, a group of the evaluated kind is one too.
-  Groups nested deeper than 64 are an error as well.
+- **A group of another kind** is a group whose kind differs from the root def's kind. For an evaluated root, a group
+  of a compiled kind gets the same error that the evaluator gives. For a compiled root, a group of the evaluated kind
+  also counts as a group of another kind. Groups nested deeper than 64 are an error as well.
 - **A foreach node** is in the view (role Foreach, inputs followed) with an error, Unsupported.
-- **A root** may be a kernel node, a foreach node or `graph.output`. One that isn't a node of the def, or is a
-  group or input node, is InvalidArgument: a mistake of the caller, not of the graph.
+- **A root** may be a kernel node, a foreach node or `graph.output`. The call returns InvalidArgument for a root that
+  isn't a node of the def (or is a group or input node). The caller made that mistake, and the graph is not at fault.
 
 **What the comparison covered** (the default run, 40 worlds of 100 batches)
 
@@ -804,8 +809,8 @@ took the stamp.
   (a closure linked into a float), Conversion (a group's null closure into a float), UnknownType (an
   interface input of an unregistered type, against the evaluator). **InteriorKeyNamesNothing has none:** it
   can't be reached through the API (see "Where the evaluator differed"); its doc says so.
-- **The input order** is pinned: three chains into a, b, c come in that order, each after its inputs, and two
-  roots in theirs (`testInputOrder`).
+- **A test pins the input order** (`testInputOrder`). The view lists three chains into a, b and c in that order, each
+  node after its inputs, and it lists two roots in the order the caller gave.
 - **The comparison** now compares the message, and the node and input where the view knows them. A cycle's
   origin is checked as the first member its message names. Failures along a chain (which hop fails, the
   view doesn't say) are counted apart: 504 of 5,489.
@@ -864,12 +869,12 @@ took the stamp.
 
 **What I found**
 
-- **A bug in the view's sources, fixed.** `current` could say true while a fresh view differed: a link from a
-  group node's socket that its def didn't have, or by an interior key naming nothing, leaves its input
-  unlinked, and the group isn't expanded; when that def got the socket or node, nothing the view recorded
-  moved (the def's `contentVersion` and the ChangeBus's epoch did, not the Library's). `flattenGraph` now adds
-  to `sources` every Live def a frame's group nodes point at and each def along an interior key's path
-  (`addConsulted`). Shown failing first by `test_graph_flat_current`.
+- **A bug in the view's sources, fixed.** `current` could say true while a fresh view differed. The view leaves an
+  input unlinked, and does not expand the group, when the input's link comes from a group node's socket that the
+  group's def doesn't have (or goes through an interior key that names nothing). When that def later got the socket or
+  node, nothing that the view had recorded changed. The def's `contentVersion` and the ChangeBus's epoch changed, but
+  the Library's epoch did not. `flattenGraph` now adds to `sources` every Live def a frame's group nodes point at and
+  each def along an interior key's path (`addConsulted`). Shown failing first by `test_graph_flat_current`.
 - **What moves what.** `contentVersion` moves with every edit of a def but labels, positions and extras (an
   extra moves nothing at all), including a group pointed at another def (`setGroup`, which also moves the
   epoch, as any reference written does), a pointer param's target, and an undo that restores the def's state
@@ -886,7 +891,7 @@ took the stamp.
   a big-endian host), enums and flags by key (`storedValue`): so one structure gives one key in two Runtimes
   whose enum items have other numbers (`testSameStructure`), and on wasm (the constants below run there).
 
-**Differences from §5, §6 and the brief**
+**How the built code differs from §5, §6 and the brief**
 
 - **Value inputs' luminance:** two views with one key may differ in an Input entry's `luminance` (a constant
   made through `color` to `float` and one given directly have one key). The promise covers it for

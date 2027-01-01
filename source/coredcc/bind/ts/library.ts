@@ -125,7 +125,7 @@ export function clearHistory(ctx: Context) {
   check(cd.clearHistory(ctx))
 }
 
-/** A block whose type, or one of whose attachments' types, isn't registered: `listPlaceholders`. */
+/** A block with an unregistered type (its own, or an attachment's): see `listPlaceholders`. */
 export interface PlaceholderEntry extends BlockEntry {
   /** The block's type: a placeholder's as the file named it. */
   type: string

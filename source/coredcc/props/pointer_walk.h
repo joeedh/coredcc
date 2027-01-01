@@ -15,7 +15,8 @@ namespace coredcc {
 
 /** Called for each Pointer of a walk. False stops the walk. */
 using PointerVisit = litestl::util::function<bool(const StableRef &ref)>;
-/** What a Pointer becomes: nullopt leaves it as it is. */
+/** Maps a Pointer value to its replacement. Returning nullopt keeps the Pointer as it
+ * is. */
 using PointerMap = litestl::util::function<std::optional<PropValue>(const StableRef &ref)>;
 
 /**

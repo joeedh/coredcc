@@ -40,10 +40,9 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   data block may keep them too. Whoever changes a block's data
   directly must call `invalidateData(ctx, block, kinds)`, which calls the block's `Invalidation`
   and posts the change for watchers. The kinds must include Topology or Positions.
-- **If a driven channel stays old:** ask the Library's `OverrideProvider` itself, for that time. Only one that
-  answers for another time or an older document can be the reason.
-- **Commands and tools** that must not see old results use `computeState`, which reads the
-  objects themselves.
+- **If a driven channel stays old:** ask the Library's `OverrideProvider` itself, for that time. The provider
+  can be the cause only if it returns the value for another time or for an older document.
+- **A command or tool** that must not see old results should call `computeState`, which reads the objects themselves.
 - **The same goes for picking:** `pickScene` answers for what was drawn. Objects that were added or
   moved since are where they were. An object without bounds (no Spatial, or an empty
   `localBounds`) can't be picked at all.
@@ -78,7 +77,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Not an audit failure:** a host whose `read` answers otherwise each time gets Internal here
   instead of FailedPrecondition; turn the audit off for such tests (`test_scene_cache.cc`,
   `testUnstable`).
-- **Vacant places (S3):** `auditLookups: place 7: …` is about the places themselves, not a block:
+- **Vacant places (S3):** the message `auditLookups: place 7: …` reports a problem with the place itself rather
+  than with a block:
   - `the index names another block`: the shared `HandleIndex` and the evaluator's places disagree. The index
     is patched only at the swap (`applyIndex`); a change to it anywhere else, or a place vacated or taken
     without `reindex(i)`, shows here.
@@ -141,8 +141,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Look at `SceneDrivers::diagnostics()`:** a channel the transform type doesn't have, an adapter of another
   kind, a channel driven twice (also by one subgraph used twice), a link that would make a cycle, an
   adapter inside a foreach body.
-- **The object is ModelFailed:** `computeState` and the commands give the reason (FailedPrecondition, "its
-  drivers: ..."). A graph that reads an object whose driver failed fails too.
+- If a driver fails, the driven object gets the state ModelFailed. `computeState` and the commands report the
+  reason (FailedPrecondition, "its drivers: ..."). A graph that reads an object whose driver failed fails too.
 - **It moves only after another edit:** the host changed something that a graph reads without a notification
   or an epoch move. `SceneDrivers` re-reads the document when the edit counter, the epoch or the time moves.
 - **A cache of driven objects is stale after a graph edit:** driven objects are notified when the graphs are
@@ -184,8 +184,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   `changedAt`.
 - **Fix:** the oracle compares such values with `sameAs` (`random_world.h`), and relabels a Vec3 for the
   socket that takes it (`Evaluation::as`).
-- **How to spot it next time:** print both values in the failing check; a difference in the type name only is
-  the oracle's.
+- **How to spot it next time:** print both values in the failing check. If only the type names differ, the
+  oracle is wrong and the engine is right.
 
 ## Graphs: A test of "the order doesn't depend on edits" passes with the order broken
 - **Symptom:** in G4 (`flattenGraph`), a mutation that followed each node's inputs in link order instead of
@@ -202,7 +202,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   0.7 s on the same graph; in release both were about 0.3 s.
 - **Cause:** each frame held six `std::vector`s. A debug MSVC STL vector allocates a proxy even when empty,
   and a vector was made per vertex of the walk.
-- **Fix:** litestl `Vector`s in the frame, and no vector for a component of one vertex: 1.2 s.
+- **Fix:** we changed each frame to use litestl `Vector`s and stopped allocating a vector for a component that
+  has only one vertex. The debug run then took 1.2 s.
 - **How to spot it next time:** a debug-only slowdown that grows with the count of small objects; time the
   release build before optimizing anything else.
 

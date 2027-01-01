@@ -24,7 +24,7 @@ namespace coredcc {
  * the first pick, and again at the first pick after its list has changed.
  *
  * It knows the box of each prototype, and not its mesh, which the block looks in itself.
- * Instances that have no box, or one that isn't finite, are never found.
+ * An instance is never found if it has no box (or a box that isn't finite).
  */
 class InstanceIndex {
 public:

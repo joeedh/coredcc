@@ -15,8 +15,8 @@ struct AnyBvhSource : IfaceRef {
   {
     return CDCC_CALL(size);
   }
-  /** Six values for each primitive: its minimum x, y, z, then its maximum. One with a
-   * minimum above a maximum, or a value that isn't finite, is left out of the tree. */
+  /** Six values for each primitive: its minimum x, y, z, then its maximum. A primitive is
+   * left out of the tree if a minimum is above its maximum (or a value isn't finite). */
   litestl::util::Vector<double> bounds(int first, int count) const
   {
     return CDCC_CALL(bounds, first, count);
@@ -48,8 +48,8 @@ public:
   /** The same, but only asks for `count` primitives, from `first`. OutOfRange past the
    * end of the tree. */
   Status refit(Runtime &rt, AnyBvhSource src, int first, int count);
-  /** GeometryBvh::onInvalidate. The source is asked once, or not at all if nothing has to
-   * be done. */
+  /** GeometryBvh::onInvalidate. This asks the source once (or not at all, when there is
+   * nothing to do). */
   Status onInvalidate(Runtime &rt, AnyBvhSource src, InvalidateKinds kinds);
 
   const GeometryBvh<BoxSource> &boxes() const

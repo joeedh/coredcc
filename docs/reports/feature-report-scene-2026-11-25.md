@@ -2,8 +2,8 @@
 
 - **Reviewed:** `scene/` (without picking), its commands, paths, files and script facades at `3811878`,
   against architecture §8 and the P3 plan (steps 6 to 11).
-- **Reviewer:** a fresh agent given the code and the spec, not the author's reasoning. It ran its
-  experiments in a scratch clone. Its timings are from a busy machine.
+- **Reviewer:** a fresh agent reviewed the code against the spec. The agent never saw the author's reasoning. The
+  reviewer ran experiments in a scratch clone. The reviewer's timings are from a busy machine.
 - **This file:** a rewrite of its review. Each finding ends with its resolution. Round 1 is wrong
   results, lost data and formats; round 2 is cost; round 3 is the API.
 
@@ -41,7 +41,8 @@
    - *Tested:* `test_scene_scale`, against 3 by 3 matrices made in the test: TRS and all FBX types, any
      basis and pivot, mirrored and scaled parents; own axes; drags through 0; results that are exact only
      with another rotation, found with singular vectors; a mirror by command, with a child.
-   - *Not exact, as before:* factors that would shear. They are applied along the object's own axes.
+   - *Not exact, as before:* scale factors that would shear an object are instead applied along the object's own
+     axes.
 3. **Commands will ignore P5c's channel overrides.** *Fixed:* `OverrideProvider`, one per Library, which
    evaluation, `computeState` and all commands ask through one function. Solvers leave driven channels as they
    are. The contract is in the P3 plan ("What P4 and P5c rely on").
@@ -103,8 +104,9 @@
       way does no harm.
 14. **Host objects are second class by path.** *Fixed:* `coredcc.SceneObject` has all members of any Transformable
     block, and is what the scene's lists and pointers have.
-15. **The Context says any host scene works.** *Documented* in `context.h`, and in `embedding.md` how to mirror a
-    host's scene. *Deferred:* an interface for membership.
+15. **The doc comment of `Context::scene` said that any host scene works.** *Documented:* `context.h` says
+    that evaluation, picking and the `scene/` commands work only with a `coredcc.Scene`, and `embedding.md`
+    explains how to mirror a host's scene. *Deferred:* an interface for membership.
 16. **`setTransformType` rewrote objects that have the type already.** *Fixed:* they stay to the bit. One whose
     channels are another type's is still converted.
 17. **keepWorld didn't keep descendants that inherit FBX-style.** *Fixed by counting:* `approximate` counts every
@@ -132,11 +134,11 @@
     Matrix 17 (18).
     - Matrix decomposes columns at right angles without `hypot`. A state that is decomposed only when a child asks
       for it wasn't needed for that.
-    - FBX leaves out zero rotations. It is still above 20 ms; the rest is its pivots, matrix products and the
-      rotation itself.
-    *Correction:* it isn't known which build these numbers came from, as round 3's came from a program that had not
-    been built. The code of round 3 took 24 ms for FBX, above the target. The plan's round 3 section has the cause and
-    provisional new numbers from a busy machine (FBX 13.4).
+    - FBX leaves out zero rotations. FBX still takes more than 20 ms, and the remaining time goes to its pivots,
+    matrix products and the rotation itself. *Correction:* nobody knows which build produced these numbers, because
+    the numbers of round 3 came from a program that had not been built. The code of round 3 took 24 ms for FBX,
+    above the target. The plan's round 3 section has the cause and provisional new numbers from a busy machine (FBX
+    13.4).
 24. **Selected objects that are hidden or made unselectable later** were still transformed and deleted.
     *Decided:* they stay selected, so that showing them again brings the selection back, but commands that
     work on the selection leave them out. `objects` may name them. Documented in `commands.h`.

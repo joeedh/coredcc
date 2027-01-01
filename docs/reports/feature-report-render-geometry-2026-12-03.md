@@ -58,9 +58,10 @@
      no array's size passes 32 bits.
    - Before the arrays grow, `begin` tries to allocate what they will need, and fails the update if it can't.
    - *Tested:* the two limits. The allocation check isn't: it needs a machine without the memory.
-   - *Not fixed:* `Vector` itself, which is litestl's; every `Vector` in coredcc has this. A buffer that
-     failed also keeps the memory it had, until it is destroyed.
-6. **The tangent limits could be defeated.**
+   - *Not fixed:* litestl's `Vector` itself still does not check for a failed allocation, and every `Vector` in
+     coredcc therefore has the same flaw. A buffer that failed also keeps the memory it had, until it is
+     destroyed.
+6. **Some inputs got around the tangent limits.**
    - **The density check's own table:** positions made to share their slots took a step for each pair, so a
      million of them would hang it. *Fixed:* the hash is mixed once more, and a check that takes more than 64
      steps for each vertex answers `TooDense`.
@@ -86,10 +87,11 @@
    given a block of another Library with that handle and that version kept the first document's geometry.
    *Fixed:* the buffers remember the Library, and another one is a fill of everything.
    - *Tested:* two Libraries of one Runtime with equal handles and versions.
-10. **"Not less than was asked" is a count.** A block that writes one run twice and skips another passes.
-    The buffers stay valid: what wasn't written is zero, or what an earlier fill left. *Not changed:* knowing
-    which elements were written would cost a pass over a map of the arrays on every fill. The document now
-    says that the amount is checked and not the elements.
+10. **The "not less than was asked" check only counts the elements written.** A block that writes one run twice
+    and skips another run passes the check. The buffers stay valid: what wasn't written is zero, or what an
+    earlier fill left. *Not changed:* knowing which elements were written would cost a pass over a map of the
+    arrays on every fill. The document now says that a fill checks how many elements were written, and does not
+    check which elements were written.
 11. **Smaller ones.**
     - A buffer that failed marked itself changed again on every frame of a bad version. *Fixed:* a failure
       marks a change only if there was something to drop.

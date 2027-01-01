@@ -201,9 +201,9 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
   - (third review) an absent field named like a channel was kept while the object waited, written as a
     kept field once the type arrived, and dropped by the next typed read, so the first re-save after the
     type's arrival differed from the second. Now the arrival consumes it, as a typed read does.
-- **How to spot it next time:** print `payloadFieldDefs` of both payloads; a missing or extra field, or one
-  whose def changed, names the cause. Compare `unreadFields()` with what a read through a layout without
-  defs keeps (`keptOf` in the test).
+- **How to spot it next time:** print `payloadFieldDefs` of both payloads. Look for a field that is missing or
+  extra (or whose def changed), because that field points to the cause. Compare `unreadFields()` with what a
+  read through a layout without defs keeps (`keptOf` in the test).
 
 ## Files: A value another build refused comes back, or a save loses it
 - **Symptom:** after an edit, a save, an undo or a copy, a field another build wrote is gone, or the next
@@ -243,8 +243,8 @@ Part of the [debugging guide](../debugging.md), which has the entry format. Area
 - **Fix:** don't call `contract()` on a Vector of such types. Size it first with `reserve_exact(n)` and append
   (`scene/custom/data.cc`, `install`). litestl fixed `contract()` in PR #48 (`e85a8a5`, pinned since
   2026-12-11), and copy assignment, which destroyed its elements twice when it had to grow.
-- **How to spot it next time:** symbolize the crash frames (`llvm-symbolizer --relative-address`); look for
-  `contract` under `operator=`.
+- **How to spot it next time:** symbolize the crash frames (`llvm-symbolizer --relative-address`) and look for a
+  call to `contract` that calls `operator=`.
 
 ## Kits: a core feature's first use fails in a strict host, "'core.x' is registered outside a kit"
 - **Symptom:** the first call of a coredcc feature fails only in a host with strict kits, such as forgedcc's:

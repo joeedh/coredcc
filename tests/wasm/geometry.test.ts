@@ -353,7 +353,7 @@ test('without changes, another version is a fill of everything', () => {
 test('with changes, the script is asked for the runs it listed', () => {
   const o = make('host.live', 1)
   const mesh = meshes.get(1)!
-  /* The first fill is of everything: there is nothing to compare with. */
+  /* The first update fills everything, because there is no earlier fill to compare with. */
   assert.deepEqual([update(o).changedAll, calls.changes], [true, 0])
 
   /* A moved vertex: its position and its attributes, and the normals coredcc computes. */
@@ -441,7 +441,7 @@ test('a script mesh of two materials: numbers, names, and groups to draw', () =>
   /* Nothing is asked for while the version stays. */
   assert.deepEqual([update(o).changed, calls.names, calls.fill], [false, 1, 1])
 
-  /* The last triangle is painted: its number is asked for, and nothing else. */
+  /* Only the last triangle is repainted, so only that triangle's number is requested. */
   mesh.version = 2
   mesh.materials![3] = 1
   inChanges = (_key, _since, sink) => sink.materials(3, 1)

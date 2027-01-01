@@ -138,7 +138,8 @@ enum class NodeTypeFlags : uint32_t {
    * does from their outputs (GraphDef::forEachNode(flags) finds them). */
   OutputAdapter = 1 << 0,
   /**
-   * The kernel may run on any thread, and at the same time as itself and others. Nothing
+   * This flag says the kernel is safe on any thread, including while other kernels (or
+   * other runs of the same kernel) execute. Nothing
    * does so yet: kernels run one at a time on the main thread, and one without the flag
    * always will. A kernel that has it
    * - keeps no state of its own, or guards it;
@@ -385,9 +386,10 @@ public:
    * Puts `def` in the place of the registered type of its name, which is of the same
    * compiled kind. Sockets, params, texts, flags and the version may all differ.
    *
-   * Nodes keep all they have: values, links, references and extras. They fit the new type
-   * by name, as in a graph that was loaded before its type was registered:
-   * - a value whose param or input is gone, or doesn't take it, stays in the node unused;
+   * Nodes keep all they have: values, links, references and extras. The new type takes
+   * over that data by name, as for a graph that was loaded before its type was
+   * registered:
+   * - a node keeps a value unused if its param or input is gone or no longer accepts it;
    * - an enum param goes by the key of its item, so items may move and change numbers;
    * - a link to a socket that is gone is ignored, with a diagnostic;
    * - a reference of a Pointer param that is gone stays, and keeps its block in use.
