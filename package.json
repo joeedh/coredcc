@@ -1,0 +1,11 @@
+{
+  "name": "coredcc",
+  "private": false,
+  "scripts": {
+    "lint:comments": "pnpm exec commentlint",
+    "lint": "pnpm lint:comments"
+  },
+  "devDependencies": {
+    "comment-lint": "^0.5.1"
+  }
+}

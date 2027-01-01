@@ -1,0 +1,24 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      comment-lint:
+        specifier: ^0.5.1
+        version: 0.5.1
+
+packages:
+
+  comment-lint@0.5.1:
+    resolution: {integrity: sha512-9bb8PguigURI1A1pv92YZMRonEUfZXhVCWnVRUetrykEX08KkTdsrS80ETf/xKwUy98zdJEKdgViF737LOWzHw==}
+    engines: {node: '>=16'}
+    hasBin: true
+
+snapshots:
+
+  comment-lint@0.5.1: {}
