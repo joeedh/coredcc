@@ -41,8 +41,9 @@ each session, and compiled by coredcc's TypeScript library. "Only commands" ende
   - coredcc's part is built (coredcc#35). A library can give plugins something of its own to register, a *part* (`docs/plugins.md`), and coredcc needs to know nothing about it.
   - Node types can be replaced and removed at run time, for graphs of compiled kinds only (`docs/replacing-node-types.md`). A graph keeps its values and links
     while a type is missing.
-  - Still to do: nodes of UberTopo's procedural graphs from plugins, first in UberTopo and then in forgedcc.
-  - **A saved document may then need a plugin.** Without it, the document still opens and saves without losing anything, but the object shows an error that names
+  - Plugins can add nodes to UberTopo's procedural graphs, and replace or remove them, while the host runs (UberTopo#101, forgedcc#187). The guide is forgedcc's
+    `docs/plugins/graph-nodes.md`. What is left is a trial in which a model writes a node from the guide alone.
+  - **A saved document may need a plugin.** Without it, the document still opens and saves without losing anything, but the object shows an error that names
     the missing node type. The document doesn't contain the plugin's source, because opening a file would then run native code from it.
 - **What they are for:**
   - Agents implement missing functionality quickly, when they need it. What proves useful can then be added to
